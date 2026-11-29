@@ -62,12 +62,33 @@ object JellytipHomeMovies {
             fallback
         }
 
-    /** Continue Watching: home videos are kind VIDEO (films are MOVIE, episodes EPISODE), so they are left out by kind. */
-    fun resumeExcludedKinds(includeEpisodes: Boolean): List<BaseItemKind> =
-        buildList {
-            if (!includeEpisodes) add(BaseItemKind.EPISODE)
-            add(BaseItemKind.VIDEO)
-        }
+    /**
+     * Continue Watching: drop the items found by a resume query scoped to the home-videos libraries, then cap at [limit]
+     * (the main query asks for limit + that many, so the row stays full). By library, not by kind: DVR recordings, extras
+     * and videos in other libraries are kind Video too and must stay.
+     */
+    fun <T, K> withoutHomeVideos(
+        items: List<T>,
+        homeVideoIds: Set<K>,
+        limit: Int,
+        idOf: (T) -> K,
+    ): List<T> = items.filterNot { idOf(it) in homeVideoIds }.take(limit)
+
+    /** Search: library item types come from every library except home-videos ones. */
+    fun <T> searchableLibraries(
+        libraries: List<T>,
+        typeOf: (T) -> CollectionType?,
+    ): List<T> = libraries.filterNot { isHomeVideos(typeOf(it)) }
+
+    /** A saved Home row that belongs to a home-videos library ("Recently added in Home Videos and Photos"): skipped on Home. */
+    fun isHomeVideosRow(
+        parentId: Any?,
+        homeVideoLibraryIds: Set<Any>,
+    ): Boolean = parentId != null && parentId in homeVideoLibraryIds
+
+    /** Ask chat: the companion's picks are films and shows; never show a home video / photo / folder it might hand back. */
+    fun askChatKeeps(kind: BaseItemKind): Boolean =
+        kind != BaseItemKind.VIDEO && kind != BaseItemKind.PHOTO && kind != BaseItemKind.PHOTO_ALBUM && kind != BaseItemKind.FOLDER
 
     /** Default / web-config Home rows: no "Recently added in" row for a home-videos library. */
     fun showOnHome(type: CollectionType?): Boolean = !isHomeVideos(type)
@@ -86,14 +107,33 @@ object JellytipHomeMovies {
             else -> Open.DEFAULT
         }
 
-    /** The slideshow's own position for a photo, found by id in its (photos-only) list; the grid index is clamped as a fallback. */
-    fun slideshowIndex(
-        ids: List<Any>,
-        startId: Any?,
+    const val SLIDESHOW_PAGE = 500
+    const val SLIDESHOW_MAX = 20_000
+
+    /**
+     * The slideshow's own position for a photo: paged through its (photos-only) list by id, stopping at the page that has it, at
+     * the end of the list, or after [maxItems]. Not found: [gridIndex] clamped into what was seen (0 when nothing was).
+     */
+    suspend fun <T> slideshowIndex(
         gridIndex: Int,
+        pageSize: Int = SLIDESHOW_PAGE,
+        maxItems: Int = SLIDESHOW_MAX,
+        fetch: suspend (start: Int, limit: Int) -> List<T>,
+        isStart: (T) -> Boolean,
     ): Int {
-        val at = if (startId == null) -1 else ids.indexOf(startId)
-        if (at >= 0) return at
-        return if (ids.isEmpty()) 0 else gridIndex.coerceIn(0, ids.size - 1)
+        var start = 0
+        while (start < maxItems) {
+            val page = fetch(start, pageSize)
+            val at = page.indexOfFirst(isStart)
+            if (at >= 0) return start + at
+            start += page.size
+            if (page.size < pageSize) break
+        }
+        return clampIndex(gridIndex, start)
     }
+
+    fun clampIndex(
+        index: Int,
+        size: Int,
+    ): Int = if (size <= 0) 0 else index.coerceIn(0, size - 1)
 }

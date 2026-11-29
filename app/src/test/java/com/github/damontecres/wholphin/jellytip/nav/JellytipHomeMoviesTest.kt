@@ -5,6 +5,8 @@ import org.jellyfin.sdk.model.api.CollectionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import com.github.damontecres.wholphin.ui.components.baseItemKinds
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import java.util.UUID
 
@@ -63,10 +65,50 @@ class JellytipHomeMoviesTest {
     }
 
     @Test
-    fun resumeLeavesOutVideos() {
-        assertEquals(listOf(BaseItemKind.VIDEO), JellytipHomeMovies.resumeExcludedKinds(includeEpisodes = true))
-        assertEquals(listOf(BaseItemKind.EPISODE, BaseItemKind.VIDEO), JellytipHomeMovies.resumeExcludedKinds(includeEpisodes = false))
-        assertFalse(BaseItemKind.MOVIE in JellytipHomeMovies.resumeExcludedKinds(includeEpisodes = false))
+    fun resumeLeavesOutHomeVideosByLibrary() {
+        // (id, kind): a home video, a film, a DVR recording that is kind Video too, an episode
+        val items = listOf("home1" to BaseItemKind.VIDEO, "film" to BaseItemKind.MOVIE, "dvr" to BaseItemKind.VIDEO, "ep" to BaseItemKind.EPISODE)
+        val kept = JellytipHomeMovies.withoutHomeVideos(items, setOf("home1"), limit = 3) { it.first }
+        assertEquals(listOf("film", "dvr", "ep"), kept.map { it.first })
+        // the main query asked for limit + home ids: still capped at limit
+        assertEquals(listOf("film", "dvr"), JellytipHomeMovies.withoutHomeVideos(items, setOf("home1"), limit = 2) { it.first }.map { it.first })
+        // nothing to drop: unchanged (up to limit)
+        assertEquals(items, JellytipHomeMovies.withoutHomeVideos(items, emptySet<String>(), limit = 10) { it.first })
+    }
+
+    @Test
+    fun searchSkipsHomeVideosLibrary() {
+        val libs = listOf(Lib("Movies", CollectionType.MOVIES), Lib("Home Videos and Photos", CollectionType.HOMEVIDEOS), Lib("Shows", CollectionType.TVSHOWS))
+        assertEquals(listOf("Movies", "Shows"), JellytipHomeMovies.searchableLibraries(libs) { it.type }.map { it.name })
+        // the types search then builds can no longer include the home-videos library's albums
+        val kinds =
+            JellytipHomeMovies
+                .searchableLibraries(libs) { it.type }
+                .flatMap { it.type?.baseItemKinds.orEmpty() }
+        assertFalse(BaseItemKind.PHOTO_ALBUM in kinds)
+        assertFalse(BaseItemKind.PHOTO in kinds)
+        assertFalse(BaseItemKind.VIDEO in kinds)
+        assertTrue(BaseItemKind.MOVIE in kinds)
+    }
+
+    @Test
+    fun savedHomeVideosRowSkipped() {
+        val home = UUID.randomUUID()
+        val movies = UUID.randomUUID()
+        assertTrue(JellytipHomeMovies.isHomeVideosRow(home, setOf(home)))
+        assertFalse(JellytipHomeMovies.isHomeVideosRow(movies, setOf(home)))
+        assertFalse(JellytipHomeMovies.isHomeVideosRow(null, setOf(home)))
+        assertFalse(JellytipHomeMovies.isHomeVideosRow(home, emptySet()))
+    }
+
+    @Test
+    fun askChatDropsHomeMedia() {
+        assertTrue(JellytipHomeMovies.askChatKeeps(BaseItemKind.MOVIE))
+        assertTrue(JellytipHomeMovies.askChatKeeps(BaseItemKind.SERIES))
+        assertFalse(JellytipHomeMovies.askChatKeeps(BaseItemKind.VIDEO))
+        assertFalse(JellytipHomeMovies.askChatKeeps(BaseItemKind.PHOTO))
+        assertFalse(JellytipHomeMovies.askChatKeeps(BaseItemKind.PHOTO_ALBUM))
+        assertFalse(JellytipHomeMovies.askChatKeeps(BaseItemKind.FOLDER))
     }
 
     @Test
@@ -86,17 +128,41 @@ class JellytipHomeMoviesTest {
         assertEquals(JellytipHomeMovies.Open.DEFAULT, JellytipHomeMovies.openFor(BaseItemKind.MOVIE))
     }
 
-    @Test
-    fun slideshowStartsOnThePhoto() {
-        val a = UUID.randomUUID()
-        val b = UUID.randomUUID()
-        val c = UUID.randomUUID()
-        val photos = listOf(a, b, c)
-        // grid index 5 (after two folders and a video) is photo b, index 1 of the photos-only list
-        assertEquals(1, JellytipHomeMovies.slideshowIndex(photos, b, 5))
-        // not found: the grid index, clamped into the list
-        assertEquals(2, JellytipHomeMovies.slideshowIndex(photos, UUID.randomUUID(), 5))
-        assertEquals(0, JellytipHomeMovies.slideshowIndex(photos, null, -1))
-        assertEquals(0, JellytipHomeMovies.slideshowIndex(emptyList(), a, 3))
+    /** A photos-only list of [n] ids, served in pages; records the starts asked for. */
+    private class Pages(
+        n: Int,
+    ) {
+        val ids = (0 until n).map { "p$it" }
+        val starts = mutableListOf<Int>()
+
+        suspend fun fetch(
+            start: Int,
+            limit: Int,
+        ): List<String> {
+            starts += start
+            return ids.drop(start).take(limit)
+        }
     }
+
+    @Test
+    fun slideshowStartsOnThePhoto() =
+        runBlocking {
+            // grid index 5 (after folders and a video) is photo p1
+            val small = Pages(3)
+            assertEquals(1, JellytipHomeMovies.slideshowIndex(5, pageSize = 2, fetch = small::fetch, isStart = { it == "p1" }))
+            assertEquals(listOf(0), small.starts)
+            // found on a later page: stops there, never reads past it
+            val big = Pages(1200)
+            assertEquals(1050, JellytipHomeMovies.slideshowIndex(0, pageSize = 500, fetch = big::fetch, isStart = { it == "p1050" }))
+            assertEquals(listOf(0, 500, 1000), big.starts)
+            // not found: the grid index clamped into what exists (never past the end, which drew a blank start)
+            assertEquals(2, JellytipHomeMovies.slideshowIndex(5, pageSize = 2, fetch = Pages(3)::fetch, isStart = { false }))
+            assertEquals(0, JellytipHomeMovies.slideshowIndex(4, fetch = Pages(0)::fetch, isStart = { false }))
+            // capped: stops after maxItems
+            val huge = Pages(10_000)
+            JellytipHomeMovies.slideshowIndex(0, pageSize = 500, maxItems = 1000, fetch = huge::fetch, isStart = { false })
+            assertEquals(listOf(0, 500), huge.starts)
+            assertEquals(0, JellytipHomeMovies.clampIndex(-3, 4))
+            assertEquals(3, JellytipHomeMovies.clampIndex(9, 4))
+        }
 }

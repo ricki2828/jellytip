@@ -107,7 +107,8 @@ class SearchViewModel
         private fun init() {
             viewModelScope.launchDefault {
                 userLibraryTypes =
-                    navDrawerService.state.value.allLibraries
+                    // Jellytip Home Movies: the home-videos library adds no searchable types (its albums / photos stay out)
+                    com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.searchableLibraries(navDrawerService.state.value.allLibraries) { it.collectionType }
                         .flatMap { it.collectionType.baseItemKinds }
                         .toSet()
 

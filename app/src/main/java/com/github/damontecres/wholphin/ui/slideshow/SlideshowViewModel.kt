@@ -156,28 +156,33 @@ class SlideshowViewModel
                         }
                     }
                     // Jellytip Home Movies: the grid's index also counts folders and videos, so find the photo by id
+                    // (paged ids-only lookup, stops at the photo's page; failure = start at the first photo)
                     val startIndex =
                         slideshowSettings.startItemId?.let { startId ->
                             try {
-                                val ids =
-                                    GetItemsRequestHandler
-                                        .execute(
-                                            api,
-                                            request.copy(
-                                                fields = emptyList(),
-                                                enableImages = false,
-                                                enableUserData = false,
-                                                startIndex = null,
-                                                limit = null,
-                                            ),
-                                        ).content.items
-                                        .map { it.id }
-                                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.slideshowIndex(ids, startId, slideshowSettings.index)
+                                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.slideshowIndex(
+                                    gridIndex = slideshowSettings.index,
+                                    fetch = { start, limit ->
+                                        GetItemsRequestHandler
+                                            .execute(
+                                                api,
+                                                request.copy(
+                                                    fields = emptyList(),
+                                                    enableImages = false,
+                                                    enableUserData = false,
+                                                    enableTotalRecordCount = false,
+                                                    startIndex = start,
+                                                    limit = limit,
+                                                ),
+                                            ).content.items
+                                    },
+                                    isStart = { it.id == startId },
+                                )
                             } catch (ex: CancellationException) {
                                 throw ex
                             } catch (ex: Exception) {
                                 Timber.w(ex, "Slideshow start lookup failed")
-                                slideshowSettings.index
+                                0
                             }
                         } ?: slideshowSettings.index
                     val pager =
@@ -191,6 +196,8 @@ class SlideshowViewModel
                     }
                     updatePosition(startIndex)?.join()
                     if (slideshowSettings.startSlideshow) onMain { startSlideshow() }
+                } catch (ex: CancellationException) {
+                    throw ex
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error")
                     _state.update { it.copy(loading = LoadingState.Error(ex)) }
