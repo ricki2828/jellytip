@@ -57,21 +57,40 @@ fun CollectionFolderPhotoAlbum(
             remember {
                 GridClickActions(
                     onClickItem = { index, item ->
+                        // Jellytip Home Movies (29-Nov): videos play straight away (from their resume point), sub-folders open as
+                        // this same page, photos open the slideshow on themselves (the grid index counts folders and videos too)
                         val destination =
-                            if (item.type == BaseItemKind.PHOTO) {
-                                Destination.Slideshow(
-                                    parentId = itemId,
-                                    index = index,
-                                    filter =
-                                        CollectionFolderFilter(
-                                            filter = state.filter,
-                                        ),
-                                    sortAndDirection = state.sortAndDirection,
-                                    recursive = recursive,
-                                    startSlideshow = false,
-                                )
-                            } else {
-                                item.destination(index)
+                            when (com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.openFor(item.type)) {
+                                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.Open.SLIDESHOW -> {
+                                    Destination.Slideshow(
+                                        parentId = itemId,
+                                        index = index,
+                                        filter =
+                                            CollectionFolderFilter(
+                                                filter = state.filter,
+                                            ),
+                                        sortAndDirection = state.sortAndDirection,
+                                        recursive = recursive,
+                                        startSlideshow = false,
+                                        startItemId = item.id,
+                                    )
+                                }
+
+                                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.Open.PLAY -> {
+                                    Destination.Playback(item)
+                                }
+
+                                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.Open.FOLDER -> {
+                                    Destination.MediaItem(
+                                        itemId = item.id,
+                                        type = BaseItemKind.FOLDER,
+                                        collectionType = org.jellyfin.sdk.model.api.CollectionType.HOMEVIDEOS,
+                                    )
+                                }
+
+                                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.Open.DEFAULT -> {
+                                    item.destination(index)
+                                }
                             }
                         viewModel.navigateTo(destination)
                     },

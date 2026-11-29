@@ -9,6 +9,8 @@
     <string name="jellytip_movie_night" translatable="false">Movie night</string>
     <string name="jellytip_journeys" translatable="false">Journeys</string>
     <string name="jellytip_my_channels" translatable="false">My Channels</string>
+    <!-- Home Movies (29-Nov): the sidebar name of the server's home-videos library -->
+    <string name="jellytip_home_movies" translatable="false">Home Movies</string>
     <string name="jellytip_personalise" translatable="false">Personalise</string>
     <string name="jellytip_personalise_summary" translatable="false">Your taste, Home rows, follows, kids profile and settings that follow you</string>
     <string name="jellytip_follow" translatable="false">Follow</string>

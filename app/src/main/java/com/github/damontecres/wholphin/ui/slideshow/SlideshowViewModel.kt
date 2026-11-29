@@ -155,16 +155,41 @@ class SlideshowViewModel
                             albumImageFilter = filter
                         }
                     }
+                    // Jellytip Home Movies: the grid's index also counts folders and videos, so find the photo by id
+                    val startIndex =
+                        slideshowSettings.startItemId?.let { startId ->
+                            try {
+                                val ids =
+                                    GetItemsRequestHandler
+                                        .execute(
+                                            api,
+                                            request.copy(
+                                                fields = emptyList(),
+                                                enableImages = false,
+                                                enableUserData = false,
+                                                startIndex = null,
+                                                limit = null,
+                                            ),
+                                        ).content.items
+                                        .map { it.id }
+                                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.slideshowIndex(ids, startId, slideshowSettings.index)
+                            } catch (ex: CancellationException) {
+                                throw ex
+                            } catch (ex: Exception) {
+                                Timber.w(ex, "Slideshow start lookup failed")
+                                slideshowSettings.index
+                            }
+                        } ?: slideshowSettings.index
                     val pager =
                         ApiRequestPager(api, request, GetItemsRequestHandler, viewModelScope)
-                            .init(slideshowSettings.index)
+                            .init(startIndex)
                     _state.update {
                         it.copy(
                             loading = LoadingState.Success,
                             items = pager,
                         )
                     }
-                    updatePosition(slideshowSettings.index)?.join()
+                    updatePosition(startIndex)?.join()
                     if (slideshowSettings.startSlideshow) onMain { startSlideshow() }
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error")

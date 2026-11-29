@@ -217,6 +217,9 @@ class NavDrawerService
             val checked = knownLiveTv ?: kotlinx.coroutines.withTimeoutOrNull(LIVE_TV_CHECK_MS) { jellytipIptv.hasLiveTv() }
             val liveTv = checked ?: (com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvState.hasIptv.value == true)
             val allLibraries = getAllUserLibraries(user.id, userDto.tvAccess)
+            // Jellytip Home Movies (29-Nov): the one home-videos library reads "Home Movies" (picked by type, never by id or name)
+            val homeVideoLibraries = allLibraries.count { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
+            val homeMoviesLabel = context.getString(com.github.damontecres.wholphin.R.string.jellytip_home_movies)
             val libraries =
                 allLibraries
                     // Jellyfin's own box-sets view is the old "Collections"; the Jellytip hub replaces it in the drawer
@@ -234,18 +237,18 @@ class NavDrawerService
                             }
                         ServerNavDrawerItem(
                             itemId = it.itemId,
-                            name = it.name,
+                            name = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.drawerLabel(it.collectionType, it.name, homeVideoLibraries, homeMoviesLabel),
                             destination = destination,
                             type = it.collectionType,
                         )
                     }
             // Default order: Movies/Shows directly under Home, then Favorites etc., then other libraries.
             // (User-customised orders are stored per item and still win in the sort below.)
-            val (mainLibraries, otherLibraries) =
-                libraries.partition { it.type == CollectionType.MOVIES || it.type == CollectionType.TVSHOWS }
+            // Jellytip Home Movies: right after Live TV (its Recordings / Game Centre go in after Live TV), before the built-in pages
+            val groups = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.groupLibraries(libraries) { it.type }
             val allItems =
-                mainLibraries.sortedBy { if (it.type == CollectionType.MOVIES) 0 else 1 } +
-                    (if (liveTv) listOf(NavDrawerItem.LiveTv) else emptyList()) + builtins + otherLibraries
+                groups.main +
+                    (if (liveTv) listOf(NavDrawerItem.LiveTv) else emptyList()) + groups.homeVideos + builtins + groups.others
 
             val navDrawerPins =
                 withContext(WholphinDispatchers.IO) {

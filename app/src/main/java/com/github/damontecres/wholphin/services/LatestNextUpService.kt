@@ -62,7 +62,8 @@ class LatestNextUpService
                     fields = SlimItemFields + ItemFields.PROVIDER_IDS, // PROVIDER_IDS: TMDB id to match a library film with its IPTV copy
                     limit = limit,
                     mediaTypes = listOf(MediaType.VIDEO),
-                    excludeItemTypes = if (!includeEpisodes) listOf(BaseItemKind.EPISODE) else null,
+                    // Jellytip Home Movies: no home videos (kind Video) in Continue Watching
+                    excludeItemTypes = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.resumeExcludedKinds(includeEpisodes),
                     enableTotalRecordCount = false,
                 )
             val items =

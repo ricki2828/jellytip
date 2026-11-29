@@ -323,6 +323,8 @@ class HomeSettingsService
 
             val includedIds =
                 libraries
+                    // Jellytip Home Movies: no "Recently added in" row for the home-videos library
+                    .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.showOnHome(it.collectionType) }
                     .mapIndexed { index, library ->
                         val parentId = library.itemId
                         val title = getRecentlyAddedTitle(library.name)
@@ -376,6 +378,8 @@ class HomeSettingsService
                     .filterNot {
                         it.itemId in config.latestItemsExcludes
                     }
+                    // Jellytip Home Movies: no "Recently added in" row for the home-videos library
+                    .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.showOnHome(it.collectionType) }
 
             return if (customPrefs.isNotEmpty()) {
                 var id = 0
