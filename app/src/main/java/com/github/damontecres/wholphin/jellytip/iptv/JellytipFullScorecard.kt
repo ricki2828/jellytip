@@ -52,6 +52,15 @@ internal fun stepFullTab(
     size: Int,
 ): Int = if (size <= 0) 0 else (tab + delta).coerceIn(0, size - 1)
 
+/** Smallest Up / Down step, and the step before the sheet's scroll area has been measured (the old fixed step). */
+internal const val SHEET_SCROLL_MIN_PX = 260f
+
+/**
+ * Up / Down on the full scorecard and box score sheets: about a page (80% of the visible scroll area, so the last
+ * row or two stay on screen as context), never less than [SHEET_SCROLL_MIN_PX].
+ */
+internal fun sheetScrollStep(viewportPx: Int): Float = (viewportPx * 0.8f).coerceAtLeast(SHEET_SCROLL_MIN_PX)
+
 @Composable
 fun FullScorecardSheet(
     card: FullCard,

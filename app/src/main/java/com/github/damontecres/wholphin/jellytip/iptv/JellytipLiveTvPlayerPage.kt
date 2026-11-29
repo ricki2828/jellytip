@@ -1208,8 +1208,8 @@ fun JellytipLiveTvPlayerPage(
                                 }
                             }
                         }
-                        Key.DirectionUp -> fullScope.launch { fullScroll.animateScrollBy(-260f) }
-                        Key.DirectionDown -> fullScope.launch { fullScroll.animateScrollBy(260f) }
+                        Key.DirectionUp -> fullScope.launch { fullScroll.animateScrollBy(-sheetScrollStep(fullScroll.viewportSize)) }
+                        Key.DirectionDown -> fullScope.launch { fullScroll.animateScrollBy(sheetScrollStep(fullScroll.viewportSize)) }
                         Key.Back, Key.Escape, Key.DirectionCenter, Key.Enter, Key.NumPadEnter ->
                             if (e.nativeKeyEvent.repeatCount == 0) {
                                 fullOpen = false

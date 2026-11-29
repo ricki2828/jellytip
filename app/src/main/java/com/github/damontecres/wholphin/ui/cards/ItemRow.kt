@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -62,7 +63,9 @@ fun <T> ItemRow(
     // row scrolled one tile in: keys keep the old first tile anchored, so scroll back to the start when it was at the start
     var rowFocused by remember { mutableStateOf(false) }
     val firstKey = keys?.firstOrNull()
-    var lastFirstKey by remember { mutableStateOf<String?>(null) }
+    // Saveable: a row scrolled off the page (or left by navigating) comes back knowing its old first tile, so a front
+    // insert made meanwhile still scrolls it back to the start instead of being taken for a first composition
+    var lastFirstKey by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(firstKey) {
         val previous = lastFirstKey
         if (firstKey != null) lastFirstKey = firstKey
