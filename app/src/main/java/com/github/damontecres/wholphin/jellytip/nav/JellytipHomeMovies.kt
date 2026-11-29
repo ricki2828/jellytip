@@ -74,6 +74,12 @@ object JellytipHomeMovies {
         idOf: (T) -> K,
     ): List<T> = items.filterNot { idOf(it) in homeVideoIds }.take(limit)
 
+    /**
+     * Home-videos resume ids are fetched up to this many per library (ids only), NOT the row's limit: with limit 10 and 15
+     * part-watched home videos, a limit-capped lookup let 5 of them through.
+     */
+    const val HOME_RESUME_CAP = 500
+
     /** Search: library item types come from every library except home-videos ones. */
     fun <T> searchableLibraries(
         libraries: List<T>,

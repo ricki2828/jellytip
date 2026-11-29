@@ -77,6 +77,23 @@ class JellytipHomeMoviesTest {
     }
 
     @Test
+    fun moreHomeVideosThanTheRowLimitNoneLeak() {
+        // limit 10, 15 part-watched home videos: the ids lookup is capped at HOME_RESUME_CAP, not at the limit
+        val limit = 10
+        val home = (1..15).map { "home$it" }
+        assertTrue(home.size <= JellytipHomeMovies.HOME_RESUME_CAP)
+        val homeIds = home.take(JellytipHomeMovies.HOME_RESUME_CAP).toSet()
+        // the main resume query asks for limit + homeIds.size, newest first: home videos interleaved with films
+        val main = (home.take(8) + (1..6).map { "film$it" } + home.drop(8) + (7..12).map { "film$it" }).take(limit + homeIds.size)
+        val kept = JellytipHomeMovies.withoutHomeVideos(main, homeIds, limit) { it }
+        assertEquals(limit, kept.size)
+        assertTrue(kept.none { it.startsWith("home") })
+        // a lookup capped at the row limit (the old behaviour) would have let 5 through
+        val capped = home.take(limit).toSet()
+        assertEquals(5, JellytipHomeMovies.withoutHomeVideos(main, capped, main.size) { it }.count { it.startsWith("home") })
+    }
+
+    @Test
     fun searchSkipsHomeVideosLibrary() {
         val libs = listOf(Lib("Movies", CollectionType.MOVIES), Lib("Home Videos and Photos", CollectionType.HOMEVIDEOS), Lib("Shows", CollectionType.TVSHOWS))
         assertEquals(listOf("Movies", "Shows"), JellytipHomeMovies.searchableLibraries(libs) { it.type }.map { it.name })

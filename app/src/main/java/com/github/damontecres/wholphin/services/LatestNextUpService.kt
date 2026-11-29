@@ -47,6 +47,8 @@ class LatestNextUpService
         private val datePlayedService: DatePlayedService,
         private val displayPreferencesService: DisplayPreferencesService,
         private val favoriteWatchManager: FavoriteWatchManager,
+        // Jellytip Home Movies: the libraries the drawer already has (Provider: no construction-order coupling)
+        private val navDrawerService: javax.inject.Provider<NavDrawerService>,
     ) {
         /**
          * Get resume (continue watching) items for a user
@@ -58,7 +60,7 @@ class LatestNextUpService
             useSeriesForPrimary: Boolean = true,
         ): List<BaseItem> {
             // Jellytip Home Movies: what is part-watched in the home-videos libraries is left out (by library, not kind)
-            val homeVideoIds = homeVideoResumeIds(userId, limit)
+            val homeVideoIds = homeVideoResumeIds(userId)
             val request =
                 GetResumeItemsRequest(
                     userId = userId,
@@ -79,22 +81,31 @@ class LatestNextUpService
         }
 
         /** Ids of part-watched items inside the user's home-videos libraries (none, or the lookup failed: empty). */
-        private suspend fun homeVideoResumeIds(
-            userId: UUID,
-            limit: Int,
-        ): Set<UUID> =
+        private suspend fun homeVideoResumeIds(userId: UUID): Set<UUID> =
             try {
-                api.userViewsApi
-                    .getUserViews(userId = userId)
-                    .content.items
-                    .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
-                    .flatMap { lib ->
+                // The drawer's libraries when it has them, else ask the server (they are the signed-in user's; a library this user cannot see just yields no ids)
+                val known =
+                    navDrawerService
+                        .get()
+                        .state.value.allLibraries
+                        .takeIf { it.isNotEmpty() }
+                val libraryIds =
+                    known
+                        ?.filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
+                        ?.map { it.itemId }
+                        ?: api.userViewsApi
+                            .getUserViews(userId = userId)
+                            .content.items
+                            .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
+                            .map { it.id }
+                libraryIds
+                    .flatMap { libId ->
                         api.itemsApi
                             .getResumeItems(
                                 GetResumeItemsRequest(
                                     userId = userId,
-                                    parentId = lib.id,
-                                    limit = limit,
+                                    parentId = libId,
+                                    limit = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.HOME_RESUME_CAP,
                                     fields = emptyList(),
                                     enableImages = false,
                                     enableUserData = false,
