@@ -204,7 +204,8 @@ object JellytipSleepTimer {
     /** Library / IPTV player: the item ended. True = stop (go back) now. */
     fun onItemEnded(): Boolean {
         val (next, stop) = itemEnded(_state.value.mode)
-        _state.value = _state.value.copy(mode = next)
+        // On stop the mode stays until the page's stop path calls off(), so nothing starts the next item in between
+        if (!stop) _state.value = _state.value.copy(mode = next)
         return stop
     }
 

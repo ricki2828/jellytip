@@ -111,6 +111,8 @@ class JellytipSleepTimerTest {
     fun holderEndedFlow() {
         t.set(Choice.End(false), 0)
         assertTrue(t.onItemEnded())
+        assertTrue(t.suppressAutoNext()) // still suppressing until the page's stop path calls off()
+        t.off()
         assertEquals(Mode.Off, t.state.value.mode)
         assertFalse(t.onItemEnded())
     }

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -369,6 +370,7 @@ fun PlaybackPageContent(
                 Modifier
                     .fillMaxSize(playerSize)
                     .align(Alignment.TopCenter)
+                    .onPreviewKeyEvent { com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(it) }
                     .onKeyEvent(keyHandler::onKeyEvent)
                     .focusRequester(focusRequester)
                     .focusable(),
@@ -650,6 +652,13 @@ fun PlaybackPageContent(
             }
         }
 
+        // Sleep timer: T-60 notice (no focus) and the stop at expiry through the same exit as the Stop key
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(
+            onStop = {
+                player.stop()
+                viewModel.navigationManager.goBack()
+            },
+        )
         // Next up episode
         BackHandler(state.nextUp != null) {
             if (player.isPlaying) {
@@ -781,6 +790,7 @@ fun PlaybackPageContent(
                     // TODO Passing through audio prevents changing playback speed
                     // See https://github.com/damontecres/Wholphin/issues/164
                     playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.currentPlayback?.audioDecoder != null,
+                    sleepFilm = viewModel.jellytipSleepIsFilm(),
                 ),
             onDismissRequest = {
                 playbackDialog =
