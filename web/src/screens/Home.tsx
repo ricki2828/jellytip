@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { IptvLoginNote } from "../components/IptvLoginNote";
 import { getItems, nextUp, resumeItems, uid, type Item } from "../api/jellyfin";
 import { manifest, rowsBlocked, serverRows, specials as getSpecials, type Carousel, type LetterboxdRow, type ServerRow, type Special } from "../api/companion";
 import { SpecialBlock } from "../components/specials/Specials";
@@ -714,6 +715,7 @@ export function Home() {
           }}
         />
       )}
+      <IptvLoginNote />
     </div>
   );
 }
