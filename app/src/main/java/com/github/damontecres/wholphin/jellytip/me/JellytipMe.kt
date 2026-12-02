@@ -238,7 +238,8 @@ object JellytipMe {
                 api?.applyPlaybackPrefs(it.intro, it.trailerAutoplay, it.trailerSound)
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                JellytipTrace.log("me", "device settings not applied: ${e.message}")
             }
             JellytipTrace.log("me", "device settings from prefs: intro=${it.intro} trailers=${it.trailerAutoplay} sound=${it.trailerSound}")
         }

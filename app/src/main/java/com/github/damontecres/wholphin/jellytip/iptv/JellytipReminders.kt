@@ -166,7 +166,7 @@ class JellytipReminders
 
         private val keyGuard = NudgeKeyGuard()
 
-        /** While the banner shows: OK = Watch, Back = dismiss (both swallowed, down and up); other keys pass. */
+        /** While the banner shows: OK = Watch, Back = dismiss, for a press the banner saw start (swallowed down and up); anything else passes. */
         fun onKey(e: android.view.KeyEvent): Boolean {
             val n = _nudge.value ?: return false
             val isOk =
@@ -175,9 +175,12 @@ class JellytipReminders
             if (!isOk && e.keyCode != android.view.KeyEvent.KEYCODE_BACK) return false
             // Only a press the banner saw start is consumed; a stale UP / repeat (the press began before) goes on to its owner
             when (e.action) {
-                android.view.KeyEvent.ACTION_DOWN -> // A remote's duplicate repeat-0 DOWN of an OK held from before the banner is a repeat, not a new press
-                // (JellytipInputGuard.onKey ran first in dispatchKeyEvent and set the flag for this event)
-                return keyGuard.down(e.keyCode, if (isOk && JellytipInputGuard.duplicateDown) 1 else e.repeatCount)
+                android.view.KeyEvent.ACTION_DOWN -> {
+                    // A remote's duplicate repeat-0 DOWN of an OK held from before the banner is a repeat, not a new press
+                    // (JellytipInputGuard.onKey ran first in dispatchKeyEvent and set the flag for this event)
+                    return keyGuard.down(e.keyCode, if (isOk && JellytipInputGuard.duplicateDown) 1 else e.repeatCount)
+                }
+
                 android.view.KeyEvent.ACTION_UP -> {
                     if (!keyGuard.up(e.keyCode)) return false
                     _nudge.value = null
