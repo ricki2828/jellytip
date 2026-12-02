@@ -1,6 +1,22 @@
 package com.github.damontecres.wholphin.jellytip.recommend
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
+import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -128,6 +144,55 @@ fun rememberJellytipRecommend(
                     onDismissRequest = { noteOpen = false },
                 )
             }
+        }
+    }
+}
+
+/**
+ * One friend's recommendation in the Inbox: "From <name>", the title and year, their note, and whether it is available for
+ * the person. OK opens it; Right reaches Dismiss. Title and note are the sender's text: drawn as plain text, never parsed.
+ */
+@Composable
+fun JellytipRecommendRow(
+    rec: R.Rec,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    fun colors(read: Boolean) =
+        ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = if (read) 0.04f else 0.09f),
+            focusedContainerColor = JellytipSurfaceFocus.Pastel,
+            contentColor = JellytipPalette.Vanilla,
+            focusedContentColor = JellytipSurfaceFocus.Ink,
+            pressedContainerColor = JellytipSurfaceFocus.Pastel,
+            pressedContentColor = JellytipSurfaceFocus.Ink,
+        )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().focusGroup()) {
+        Surface(
+            onClick = onOpen,
+            shape = ClickableSurfaceDefaults.shape(shape),
+            border = JellytipSurfaceFocus.border(shape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+            colors = colors(rec.read),
+            modifier = modifier.weight(1f),
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text((if (!rec.read) "\u25CF " else "") + R.fromLine(rec.from.name), fontFamily = JellytipFontFamily, fontSize = 14.sp)
+                Text(R.titleLine(rec.title, rec.year), fontFamily = JellytipFontFamily, fontSize = 16.sp, maxLines = 2)
+                rec.note?.let { Text(it, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 3) }
+                R.availabilityText(rec.available)?.let { Text(it, fontFamily = JellytipFontFamily, fontSize = 12.sp) }
+            }
+        }
+        Surface(
+            onClick = onDismiss,
+            shape = ClickableSurfaceDefaults.shape(shape),
+            border = JellytipSurfaceFocus.border(shape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+            colors = colors(true),
+        ) {
+            Text(R.DISMISS, fontFamily = JellytipFontFamily, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
     }
 }
