@@ -316,7 +316,21 @@ class JellytipTrailerReelViewModel
         /** OK: the film's details page (navigate only; the reel never starts the film). */
         fun openDetails() {
             val item = current() ?: return
-            navigationManager.navigateToChecked(Destination.MediaItem(item), "trailer reel")
+            // Navigate first; then stop this clip's audio at once (no overlap with a details page's own trailer while this page leaves)
+            if (navigationManager.navigateToChecked(Destination.MediaItem(item), "trailer reel")) {
+                leftForDetails = true
+                _state.update { it.copy(url = null) }
+            }
+        }
+
+        private var leftForDetails = false
+
+        /** Back from the film's page: the same film plays again (from its start). */
+        fun onReturn() {
+            if (!leftForDetails) return
+            leftForDetails = false
+            val s = _state.value
+            if (s.queue.isNotEmpty() && !s.paused && !s.error) go(s.index, 0)
         }
 
         /** Long OK: add to My list (a favourite, as JellytipLibraryMenuHost.kt:48-52). */
@@ -377,6 +391,7 @@ fun JellytipTrailerReelPage(
         onPauseOrDispose { resumed = false }
     }
     val screensaverUp by viewModel.screensaverUp.collectAsState(false)
+    LaunchedEffect(resumed) { if (resumed) viewModel.onReturn() }
     val mine = allowed && state.owner == user
     val item = if (mine) state.queue.getOrNull(state.index) else null
     Box(
