@@ -18,6 +18,7 @@ import { isNative, nativeGetJson, nativePostJson, NativeDownloads, type NativeDo
 import { idbAll, idbDelete, idbGet, idbPut } from "./offlineStore";
 import { cardLayers, heroItemId, HERO_MAX_WIDTH } from "./art";
 import { DEFAULT_LIMIT, linePosition, nextPrepare, nextSeq, normaliseLimit, SLOT_STATES, waitingLine, type QState } from "./downloadQueue";
+import { partitionProgress, readableBy } from "./offlineProgress";
 
 export type Quality = "720" | "1080";
 export type Source = "original" | "prepared" | "transcode";
@@ -455,6 +456,8 @@ function ensurePolling() {
 // ---------- offline watch progress ----------
 
 interface PendingProgress {
+  /** Who watched: only that person's sign-in syncs or reads it (lib/offlineProgress). */
+  uid?: string;
   itemId: string;
   positionTicks: number;
   played: boolean;
@@ -464,14 +467,16 @@ interface PendingProgress {
 /** Remember a position watched offline (or on a local file) and push it to Jellyfin when possible. */
 export async function recordProgress(itemId: string, positionTicks: number, runtimeTicks?: number) {
   const played = !!runtimeTicks && positionTicks > runtimeTicks * 0.9;
-  await idbPut("progress", itemId, { itemId, positionTicks: played ? 0 : Math.round(positionTicks), played, at: new Date().toISOString() } satisfies PendingProgress);
+  const who = getSession()?.userId;
+  if (!who) return; // nobody signed in: a position without an owner would belong to the next person
+  await idbPut("progress", itemId, { uid: who, itemId, positionTicks: played ? 0 : Math.round(positionTicks), played, at: new Date().toISOString() } satisfies PendingProgress);
   syncProgress();
 }
 
 /** Position recorded offline and not yet synced (it's newer than what Jellyfin knows). */
 export async function localPosition(itemId: string): Promise<number | null> {
   const p = await idbGet<PendingProgress>("progress", itemId);
-  return p ? p.positionTicks : null;
+  return p && readableBy(p, getSession()?.userId) ? p.positionTicks : null;
 }
 
 let syncing = false;
@@ -479,7 +484,9 @@ export async function syncProgress() {
   if (syncing || !navigator.onLine || !getSession()) return;
   syncing = true;
   try {
-    for (const p of await idbAll<PendingProgress>("progress")) {
+    const { mine, drop } = partitionProgress(await idbAll<PendingProgress>("progress"), getSession()?.userId);
+    for (const d of drop) await idbDelete("progress", d.itemId).catch(() => undefined); // written before owners were recorded: belongs to nobody
+    for (const p of mine) {
       try {
         await jf(`/UserItems/${p.itemId}/UserData${qs({ userId: uid() })}`, {
           method: "POST",
