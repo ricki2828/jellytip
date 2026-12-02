@@ -176,9 +176,14 @@ class SeriesViewModel
 
 
         init {
+            addCloseable { themeSongPlayer.stop() }
+            loadSeries()
+        }
+
+        /** Fetch the series (also the failed-load screen's Try again). */
+        fun loadSeries() {
             viewModelScope.launchIO {
                 Timber.v("Start")
-                addCloseable { themeSongPlayer.stop() }
                 val series =
                     try {
                         api.userLibraryApi

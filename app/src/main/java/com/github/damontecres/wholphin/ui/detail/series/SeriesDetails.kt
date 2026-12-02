@@ -124,7 +124,6 @@ import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.components.DialogParams
-import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.GenreText
 import com.github.damontecres.wholphin.ui.components.HeaderUtils
 import com.github.damontecres.wholphin.ui.components.LoadingPage
@@ -236,7 +235,13 @@ fun SeriesDetails(
 
     when (val st = state.series) {
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFailed(
+                what = "this series",
+                error = st.exception,
+                retryKey = "series:${destination.itemId}",
+                onRetry = { viewModel.loadSeries() },
+                modifier = modifier,
+            )
         }
 
         DataLoadingState.Loading,

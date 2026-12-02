@@ -74,7 +74,6 @@ import com.github.damontecres.wholphin.ui.cards.SeasonCard
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
-import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.Optional
 import com.github.damontecres.wholphin.ui.components.PersonContextActions
@@ -161,7 +160,13 @@ fun MovieDetails(
 
     when (val s = state.loading) {
         is DataLoadingState.Error -> {
-            ErrorMessage(s, modifier)
+            com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFailed(
+                what = "this title",
+                error = s.exception,
+                retryKey = "movie:${destination.itemId}",
+                onRetry = { viewModel.init() },
+                modifier = modifier,
+            )
         }
 
         DataLoadingState.Loading,

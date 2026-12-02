@@ -113,6 +113,11 @@ class JellytipGameCentreViewModel
 
         private var polls = 0
 
+        /** Try again from the failed-load screen: one more fetch now. */
+        fun retry() {
+            viewModelScope.launch { refresh() }
+        }
+
         suspend fun refresh() {
             val r = service.fixtures()
             // After the fixtures (first paint isn't held up), and again every 4th poll so new recordings show up
@@ -257,6 +262,7 @@ fun JellytipGameCentrePage(
         degraded = state.base?.degraded == true,
         loaded = state.base != null,
         failed = state.failed,
+        onRetry = viewModel::retry,
         groups = groups,
         more = more,
         hero = hero,
@@ -398,6 +404,7 @@ internal fun JellytipGameCentreContent(
     onHeroCycle: (Int) -> Unit,
     onHeroShown: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    onRetry: () -> Unit = {},
 ) {
     // (audit3) rows draw through the page padding to both screen edges, like Home's: the same bleed (rail 64 + 8 + the page's 16 start
     // inset, and the page's 16 dp end) and the same scroll rule, so a focused tile rests on the 96 dp line, not under the rail
@@ -432,7 +439,7 @@ internal fun JellytipGameCentreContent(
             }
         }
         when {
-            !loaded && failed -> Text("Couldn't load games. Trying again…", color = JellytipPalette.Vanilla.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA), fontFamily = JellytipFontFamily, modifier = inset)
+            !loaded && failed -> com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFailed(what = "the games", error = null, retryKey = "gamecentre", onRetry = onRetry)
             !loaded -> com.github.damontecres.wholphin.jellytip.JellytipSkeleton(tileW = 320.dp, tileH = 140.dp, rows = 2, perRow = 2, modifier = inset)
             groups.isEmpty() && more.isEmpty() -> Text("No games in the next few days.", color = JellytipPalette.Vanilla.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA), fontFamily = JellytipFontFamily, modifier = inset)
             else ->
