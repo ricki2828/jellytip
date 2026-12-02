@@ -185,6 +185,8 @@ public class PlayerActivity extends AppCompatActivity {
     private int stallReloads;
     /** Bumped on every switch / cancel: a callback that captured an older value belongs to a stream that is gone. */
     private int generation;
+    /** Same-link retries used after busy_closing (the previous stream was still closing); reset when playing. */
+    private int busyRetries;
     /** The one scheduled reload of the current link (network drop); at most one exists, so at most one request. */
     private Runnable pendingReload;
     /** When the connection was last released: an error stamped before this came from the old stream and is ignored. */
@@ -643,6 +645,7 @@ public class PlayerActivity extends AppCompatActivity {
                 updateCenteredPlay();
                 if (state == Player.STATE_READY) {
                     reconnects = 0;
+                    busyRetries = 0;
                     if (toLiveEdge) {
                         toLiveEdge = false;
                         long d = player.getDuration();
@@ -747,6 +750,12 @@ public class PlayerActivity extends AppCompatActivity {
             player.prepare();
             return;
         }
+        IptvLinkRules.Action action = http == null ? IptvLinkRules.Action.FAILOVER : IptvLinkRules.classify(http.responseCode, iptvCode(http));
+        // The previous stream is still closing (provider allows one connection): wait and retry the SAME link, never fail over
+        if (action == IptvLinkRules.Action.RETRY_SAME && busyRetries < IptvLinkRules.BUSY_BACKOFF_MS.length) {
+            scheduleReload(IptvLinkRules.BUSY_BACKOFF_MS[busyRetries++]);
+            return;
+        }
         // A stall or dropped connection on a link that is still good: reconnect (live picks up at the edge)
         boolean network =
             http == null &&
@@ -765,7 +774,9 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         // Live: a fatal error moves to the event's next channel before giving up
-        if (live && !fromKickOff && failover("error " + error.getErrorCodeName())) return;
+        // (not for a busy answer that outlasted its retries, nor a full provider: another channel would not help)
+        boolean mayFailover = action == IptvLinkRules.Action.FAILOVER;
+        if (live && !fromKickOff && mayFailover && failover("error " + error.getErrorCodeName())) return;
         close("error", error);
     }
 
@@ -862,6 +873,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (type != null) b.setMimeType(type);
         item = b.build();
         reconnects = 0;
+        busyRetries = 0;
         stalledSince = 0;
         player.setMediaItem(item);
         player.prepare();
@@ -1116,6 +1128,11 @@ public class PlayerActivity extends AppCompatActivity {
         }
         o.put("live", live);
         return o;
+    }
+
+    /** The server's code for a refused link: X-Iptv-Error, else the JSON body's code. */
+    private static String iptvCode(HttpDataSource.InvalidResponseCodeException http) {
+        return IptvLinkRules.codeOf(header(http.headerFields, "X-Iptv-Error"), http.responseBody);
     }
 
     private static String header(Map<String, List<String>> headers, String name) {
