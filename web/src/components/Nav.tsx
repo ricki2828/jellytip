@@ -45,6 +45,13 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="m15 15 5.5 5.5" />
     </>
   ),
+  journeys: (
+    <>
+      <circle cx="6" cy="18" r="2.2" />
+      <circle cx="18" cy="6" r="2.2" />
+      <path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8" />
+    </>
+  ),
   live: (
     <>
       <circle cx="12" cy="12" r="2" fill="currentColor" />
@@ -53,7 +60,7 @@ const ICONS: Record<string, React.ReactNode> = {
   ),
 };
 
-/** The five fixed phone tabs, and the first four desktop links (Collections joins them when the hub exists). */
+/** The five fixed phone tabs (Journeys is the sixth, see JOURNEYS), and the first four desktop links (Collections joins them when the hub exists). */
 const TABS: [string, string][] = [
   ["home", "Home"],
   ["movies", "Movies"],
@@ -61,6 +68,10 @@ const TABS: [string, string][] = [
   ["live", "Live"],
   ["search", "Search"],
 ];
+
+/** Journeys: after Collections in the desktop links (TV order), always there (every profile, as on the TV); on the phone it is
+ *  the sixth tab, between Live and Search (Collections is not a phone tab). */
+const JOURNEYS: [string, string] = ["journeys", "Journeys"];
 
 const BELL = (
   <svg viewBox="0 0 24 24" aria-hidden>
@@ -89,7 +100,7 @@ export function Nav({ current }: { current: string }) {
     };
   }, []);
   const hasHub = (hubNow()?.length ?? 0) > 0;
-  const links: [string, string][] = [...TABS.filter(([k]) => k !== "search"), ...(hasHub ? ([["collections", "Collections"]] as [string, string][]) : [])];
+  const links: [string, string][] = [...TABS.filter(([k]) => k !== "search"), ...(hasHub ? ([["collections", "Collections"]] as [string, string][]) : []), JOURNEYS];
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 40);
@@ -138,9 +149,9 @@ export function Nav({ current }: { current: string }) {
         </a>
         <AvatarMenu active={active === "you"} />
       </div>
-      {/* Phone: exactly five fixed tabs as a bottom bar (shown by the phone media query only) */}
+      {/* Phone: six fixed tabs as a bottom bar (shown by the phone media query only) */}
       <div className="tabbar" role="tablist">
-        {TABS.map(([k, label]) => (
+        {[...TABS.filter(([k]) => k !== "search"), JOURNEYS, ...TABS.filter(([k]) => k === "search")].map(([k, label]) => (
           <a key={k} href={`#/${k}`} role="tab" aria-label={k === "live" && dot ? `Live, ${ready} recordings ready` : undefined} onClick={again(k)} aria-selected={active === k} className={active === k ? "active" : ""}>
             <svg viewBox="0 0 24 24" aria-hidden>
               {ICONS[k]}

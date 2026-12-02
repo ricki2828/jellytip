@@ -370,6 +370,14 @@ export function askText(a: JvAsk): string {
   }
 }
 
+/** A header / hero "Get <title>" button: its name until asked, then how the ask went (Asking… / On its way / Blocked / Try again). */
+export const getButtonLabel = (title: string, a: JvAsk | null | undefined): string => (a ? askLabel(a) : `Get ${title}`);
+
+/** The path header's facts line (TV PathPage:273: "n of m seen · k ready to play · up to R", with the web's films count). */
+export function pathInfo(s: Pick<JvSummary, "done" | "total" | "playable">, films: number, maxRating: string | null): string {
+  return [maxRating ? `Rated ${maxRating}` : null, `${films} films`, `${s.done}/${s.total} seen`, s.playable > 0 ? `${s.playable} ready to play` : null].filter(Boolean).join(" · ");
+}
+
 /** Get it can be tapped again only when it isn't asking or already on its way. */
 export const canAsk = (a: JvAsk | null | undefined): boolean => !a || a.state === "blocked" || a.state === "error";
 
@@ -462,6 +470,46 @@ export function withSkipped(steps: JvStep[], i: number): JvStep[] {
 // ---------- load policy: only a 404 is "missing" ----------
 
 export const isNotFound = (status: number | null | undefined): boolean => status === 404;
+
+/**
+ * The LIST route itself unknown (a server without Journeys v1): the framework's own 404 ({"detail": "Not Found"}, or no JSON),
+ * not the route's own `{"error": ...}` / `{"journeys": ...}`. TV JourneysV1.isRouteMissing. Only this one is remembered for the
+ * session; a 404 that carries the route's own body is a failure like any other (retry), and a 404 for one journey id is
+ * "that journey is gone", never the whole feature.
+ */
+export function isRouteMissing(status: number | null | undefined, data: unknown): boolean {
+  if (status !== 404) return false;
+  const o = obj(data);
+  if (!o) return true;
+  return !("journeys" in o) && !("error" in o);
+}
+
+/** What a list answer means: ok, the route is not there (remember), or a failure (retry with backoff, never remembered). */
+export function listOutcome(status: number | null | undefined, data: unknown): "ok" | "missing" | "retry" {
+  if (isRouteMissing(status, data)) return "missing";
+  return status === 200 ? "ok" : "retry";
+}
+
+/** The hero: the first candidate (of the first HERO_TRIES) that is not skipped. */
+export const pickHero = (cands: string[], skipped: string[]): string | null => cands.slice(0, HERO_TRIES).find((c) => !skipped.includes(c)) ?? null;
+
+/** Candidates already known to be gone when the hub opens (memo says 404): skipped at once, so the first paint has the right hero. */
+export const seedGone = (cands: string[], isGone: (id: string) => boolean): string[] => cands.slice(0, HERO_TRIES).filter(isGone);
+
+/** A load effect asks unless a fresh memo is there; a manual Retry asks regardless. */
+export const shouldFetch = (isFresh: boolean, forced: boolean): boolean => !isFresh || forced;
+
+/** A session memo entry (api/journeysV1.ts) is "fresh" (paints with no request) only for this person, not stale, not gone, within the window. */
+export const MEMO_TTL_MS = 10 * 60_000;
+export function memoFresh(m: { uid: string; at: number; stale: boolean; gone?: boolean } | null | undefined, uid: string, now: number): boolean {
+  return !!m && m.uid === uid && !m.stale && !m.gone && now - m.at < MEMO_TTL_MS;
+}
+
+/** Candidate heroes, in order: active, yours, start, finish (distinct). TV heroCandidates. */
+export const HERO_TRIES = 3;
+export function heroCandidates(h: JvHome): string[] {
+  return [...new Set([...(h.active ? [h.active] : []), ...h.yours, ...h.start, ...h.finish])];
+}
 
 /** One answer: 200 = ok; 404 = not there (kept for the session); anything else (0, 5xx, 503 lookup_failed, 429, 401…) = retry. */
 export function loadOutcome(status: number | null | undefined): "ok" | "missing" | "retry" {

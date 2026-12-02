@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
+  getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
   activeSummary, art, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
@@ -372,4 +373,73 @@ test("home hero: the journey slide arrives without moving the slide on screen", 
   assert.equal(removeJourneySlide(4, 5, 4), 4);
   assert.equal(removeJourneySlide(5, 5, 4), 4);
   assert.equal(removeJourneySlide(0, 5, 0), 0);
+});
+
+// ---------- parity5: hub hero candidates, route-missing 404, path header ----------
+
+test("hero candidates: active, yours, start, finish, distinct; tries 3", () => {
+  const h = home();
+  assert.deepEqual(heroCandidates(h), ["cur:road-to-heat", "l:sight-and-sound", "d:240", "cur:neo-noir-6", "cur:kurosawa-to-leone", "f:87359", "d:1223"]);
+  assert.equal(HERO_TRIES, 3);
+  assert.deepEqual(heroCandidates({ ...h, active: null }).slice(0, 2), ["cur:road-to-heat", "l:sight-and-sound"]);
+  assert.deepEqual(heroCandidates({ ...h, active: null, yours: [], start: [], finish: [] }), []);
+});
+
+test("only the list route's own 404 (no route's body) is route-missing; a 404 with the route's body or any other status is not", () => {
+  // TV JourneysV1Test: FastAPI's own 404 body, or no JSON at all, is a missing route
+  assert.equal(isRouteMissing(404, { detail: "Not Found" }), true);
+  assert.equal(isRouteMissing(404, null), true);
+  assert.equal(isRouteMissing(404, "<html>"), true);
+  assert.equal(isRouteMissing(404, [1]), true);
+  // the route answered: its own bodies
+  assert.equal(isRouteMissing(404, { error: "not_found" }), false);
+  assert.equal(isRouteMissing(404, { journeys: [] }), false);
+  for (const st of [200, 0, 401, 500, 503, null, undefined]) assert.equal(isRouteMissing(st, { detail: "Not Found" }), false, String(st));
+  assert.equal(listOutcome(404, { detail: "Not Found" }), "missing");
+  assert.equal(listOutcome(404, { error: "x" }), "retry"); // a failure like any other
+  assert.equal(listOutcome(200, {}), "ok");
+  for (const st of [0, 401, 403, 429, 500, 503]) assert.equal(listOutcome(st, null), "retry", String(st));
+});
+
+test("path header facts: n/m seen, k ready to play only when k > 0, max rating", () => {
+  assert.equal(pathInfo({ done: 2, total: 6, playable: 5 }, 6, "R"), "Rated R · 6 films · 2/6 seen · 5 ready to play");
+  assert.equal(pathInfo({ done: 0, total: 3, playable: 0 }, 3, null), "3 films · 0/3 seen");
+  assert.equal(pathInfo(journey().summary, journey().steps.length, journey().maxRating), "Rated R · 6 films · 2/6 seen · 5 ready to play");
+});
+
+test("Get button label: its name until asked, then the state", () => {
+  assert.equal(getButtonLabel("Manhunter", undefined), "Get Manhunter");
+  assert.equal(getButtonLabel("Manhunter", { state: "asking" }), "Asking…");
+  assert.equal(getButtonLabel("Manhunter", { state: "queued" }), "On its way");
+  assert.equal(getButtonLabel("Manhunter", { state: "error", reason: "x" }), "Try again");
+  assert.equal(getIndex(journey().steps), 3); // the next gettable step, Manhunter
+});
+
+test("a gone journey (404 for its id) is never fresh: every visit asks again; a normal memo is fresh for the window, per person", () => {
+  const m = { uid: "u1", at: 1000, stale: false };
+  assert.equal(memoFresh(m, "u1", 1000 + MEMO_TTL_MS - 1), true);
+  assert.equal(memoFresh(m, "u1", 1000 + MEMO_TTL_MS), false);
+  assert.equal(memoFresh(m, "u2", 1001), false);
+  assert.equal(memoFresh({ ...m, stale: true }, "u1", 1001), false);
+  assert.equal(memoFresh({ ...m, gone: true }, "u1", 1001), false);
+  assert.equal(memoFresh(null, "u1", 1001), false);
+  // a remembered list-route 404 stays fresh for the window (the route is not there for this server)
+  assert.equal(memoFresh({ ...m }, "u1", 5000), true);
+});
+
+test("hero pick: first of the first 3 not skipped; a memo-gone candidate is skipped from the first paint; none left = no hero", () => {
+  const c = ["a", "b", "c", "d"];
+  assert.equal(pickHero(c, []), "a");
+  assert.equal(pickHero(c, ["a"]), "b");
+  assert.equal(pickHero(c, ["a", "b"]), "c");
+  assert.equal(pickHero(c, ["a", "b", "c"]), null); // only 3 tries, d is never reached
+  assert.equal(pickHero([], []), null);
+  assert.deepEqual(seedGone(c, (id) => id === "a" || id === "d"), ["a"]); // d is beyond the tries
+  assert.equal(pickHero(c, seedGone(c, (id) => id === "a")), "b");
+});
+
+test("Retry forces a fetch even over a fresh memo; a stale / missing memo fetches without it", () => {
+  assert.equal(shouldFetch(true, false), false);
+  assert.equal(shouldFetch(true, true), true);
+  assert.equal(shouldFetch(false, false), true);
 });

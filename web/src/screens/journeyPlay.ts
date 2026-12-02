@@ -96,7 +96,7 @@ export function playStep(j: JvJourney, index: number): boolean {
 
 /**
  * Home / the list hero: tonight's step of a journey. A fresh memo plays at once; otherwise a short fetch (3 s) for where it has
- * moved to, falling back to what the memo had; with neither, a note says so (the path page is one tap away). Own gate.
+ * moved to, falling back to what the memo had; with neither (or no step to play), the path page opens, which has its own Retry. Own gate.
  */
 export function playTonight(id: string): void {
   tonightGate.run(async () => {
@@ -108,7 +108,7 @@ export function playTonight(id: string): void {
       if (r.kind === "missing") return go(journeyPath(id));
       j = r.kind === "ok" ? r.value : peekJourney(id)?.value ?? null;
     }
-    if (!j) return flashNote("Couldn't load tonight's film. Check the connection and try again.");
+    if (!j) return go(journeyPath(id)); // as the TV (Slide:134-135): the path page has its own Retry; no flash note over Home
     const now = nowIndex(j.steps);
     if (now == null) return go(journeyPath(id));
     const found = j;

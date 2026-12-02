@@ -8,20 +8,22 @@ export const LIVE_ROUTES: readonly string[] = ["live", "livetv", "channels", "up
 /** Routes reached from the avatar menu (the avatar shows as current). */
 const YOU_ROUTES = new Set(["settings", "taste", "iptv", "downloads", "discover", "manage"]);
 
-export type NavItem = "home" | "movies" | "shows" | "live" | "collections" | "search" | "inbox" | "you";
+export type NavItem = "home" | "movies" | "shows" | "live" | "collections" | "journeys" | "search" | "inbox" | "you";
 
 /** Route name → the nav item that is current (null: nothing, e.g. a detail page). */
 export function navActive(route: string): NavItem | null {
   if (LIVE_ROUTES.includes(route)) return "live";
   if (route === "moviesall" || route === "mylistmovies") return "movies";
   if (route === "showsall" || route === "mylistshows") return "shows";
-  if (route === "collectionrow" || route === "journeys" || route === "journey") return "collections";
+  if (route === "collectionrow") return "collections";
+  if (route === "journey") return "journeys";
   if (YOU_ROUTES.has(route)) return "you";
   switch (route) {
     case "home":
     case "movies":
     case "shows":
     case "collections":
+    case "journeys":
     case "search":
     case "inbox":
       return route;
