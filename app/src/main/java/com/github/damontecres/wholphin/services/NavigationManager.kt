@@ -9,7 +9,7 @@ import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import javax.inject.Singleton
 
-private val BROWSE_KINDS =
+internal val BROWSE_KINDS =
     setOf(
         org.jellyfin.sdk.model.api.BaseItemKind.COLLECTION_FOLDER,
         org.jellyfin.sdk.model.api.BaseItemKind.USER_VIEW,

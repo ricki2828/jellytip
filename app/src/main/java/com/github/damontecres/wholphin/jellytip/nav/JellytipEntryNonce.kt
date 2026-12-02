@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.nav
 
+import com.github.damontecres.wholphin.services.BROWSE_KINDS
 import com.github.damontecres.wholphin.ui.nav.Destination
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -14,7 +15,8 @@ object JellytipEntryNonce {
 
     fun stamp(d: Destination): Destination =
         when (d) {
-            is Destination.MediaItem -> if (d.entry == 0) d.copy(entry = nextNonce()) else d
+            // Library/browse pages stay as they are: the nav drawer finds its highlight by destination equality
+            is Destination.MediaItem -> if (d.entry == 0 && d.type !in BROWSE_KINDS) d.copy(entry = nextNonce()) else d
             is Destination.SeriesOverview -> if (d.entry == 0) d.copy(entry = nextNonce()) else d
             else -> d
         }

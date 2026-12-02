@@ -33,4 +33,17 @@ class JellytipEntryNonceTest {
         val s = JellytipEntryNonce.stamp(Destination.SeriesOverview(id, BaseItemKind.SERIES))
         assertEquals(true, (s as Destination.SeriesOverview).entry != 0)
     }
+
+    @Test
+    fun libraryPagesStayUnstampedForTheDrawerHighlight() {
+        val lib = Destination.MediaItem(id, BaseItemKind.COLLECTION_FOLDER)
+        assertSame(lib, JellytipEntryNonce.stamp(lib))
+    }
+
+    @Test
+    fun stampedSeriesOverviewsHaveDifferentKeys() {
+        val a = JellytipEntryNonce.stamp(Destination.SeriesOverview(id, BaseItemKind.SERIES))
+        val b = JellytipEntryNonce.stamp(Destination.SeriesOverview(id, BaseItemKind.SERIES))
+        assertNotEquals(a.toString(), b.toString())
+    }
 }
