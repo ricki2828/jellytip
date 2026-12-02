@@ -130,6 +130,7 @@ import com.github.damontecres.wholphin.ui.util.ScrollToTopBringIntoViewSpec
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
@@ -674,15 +675,21 @@ fun HomePageContent(
         delay(com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.SLIDE_MS)
         // A hero trailer playing for this slide holds the turn for 20 s from its start (owner 2-Dec), then rotation goes on
         val slideItemId = (slide as? com.github.damontecres.wholphin.jellytip.home.HeroSlide.Title)?.item?.id
-        while (true) {
+        val playingForSlide = {
+            JellytipTrailerControl.isHeroPlaying && slideItemId != null && JellytipTrailerControl.itemId == slideItemId
+        }
+        while (playingForSlide()) {
             val left =
                 com.github.damontecres.wholphin.jellytip.home.JellytipHeroRest.holdLeftMs(
-                    JellytipTrailerControl.isHeroPlaying && slideItemId != null && JellytipTrailerControl.itemId == slideItemId,
+                    true,
                     JellytipTrailerControl.startedAt,
                     android.os.SystemClock.uptimeMillis(),
                 )
             if (left <= 0L) break
-            delay(left)
+            // The hold ends early when the trailer does (ended, stopped, another item): rotation goes on at once
+            kotlinx.coroutines.withTimeoutOrNull(left) {
+                androidx.compose.runtime.snapshotFlow { playingForSlide() }.first { !it }
+            }
         }
         latestGoSlide(com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.step(slideIndex, latestSlides.size, 1), "auto")
     }
