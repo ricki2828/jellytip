@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { companionCall } from "./companionCall";
 import { getSession } from "./jellyfin";
+import { backoffMs, classifyStatus } from "../lib/retry";
 import { parseProfile, type TasteProfile } from "../lib/tasteProfile";
 
 const TTL_MS = 30 * 60 * 1000;
@@ -21,8 +22,9 @@ let inflight: { u: string; p: Promise<ProfileAnswer> } | null = null;
 async function fetchProfile(): Promise<ProfileAnswer> {
   const a = await companionCall("GET", "v1/me/taste");
   if (a.status === 200) return { profile: parseProfile((a.data as { profile?: unknown } | null)?.profile ?? a.data), settled: true };
-  if (a.status === 0) return { profile: null, settled: false };
-  return { profile: null, settled: true }; // 404/501: no taste on this server; 401: signed out
+  if (classifyStatus(a.status) === "missing") return { profile: null, settled: true }; // 404/501: no taste on this server
+  if (a.status === 401 && !getSession()?.token) return { profile: null, settled: true }; // signed out
+  return { profile: null, settled: false }; // 503, 401 with a session, unreachable...: not an answer, never cached, asked again
 }
 
 /** The profile, from memory when fresh. Never rejects. */
@@ -58,18 +60,28 @@ export function useTasteProfileAnswer(): ProfileAnswer | undefined {
   useEffect(() => {
     let alive = true;
     let retry: number | undefined;
-    const run = () =>
+    let failures = 0;
+    let runId = 0;
+    const run = () => {
+      window.clearTimeout(retry);
+      const id = ++runId; // an earlier user's late answer must not land on the next one
       void tasteProfileSoon().then((a) => {
-        if (!alive) return;
+        if (!alive || id !== runId) return;
         setP(a);
-        if (!a.settled) retry = window.setTimeout(run, 15_000); // slow or unreachable: ask again shortly
+        if (a.settled) failures = 0;
+        else retry = window.setTimeout(run, backoffMs(++failures)); // not an answer: ask again, 5 s doubling to 5 min
       });
+    };
+    const onSession = () => {
+      failures = 0;
+      run();
+    };
     run();
-    window.addEventListener("jellytip-session", run);
+    window.addEventListener("jellytip-session", onSession);
     return () => {
       alive = false;
       window.clearTimeout(retry);
-      window.removeEventListener("jellytip-session", run);
+      window.removeEventListener("jellytip-session", onSession);
     };
   }, []);
   return p;

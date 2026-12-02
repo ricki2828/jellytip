@@ -26,6 +26,7 @@ import { flashNote } from "../../components/TasteButtons";
 import { skippedNote } from "../../lib/streamFail";
 import "./iptv.css";
 import "./gameCentre.css";
+import { startVisiblePoll } from "../../lib/visiblePoll";
 
 
 /** Crest hosts the page's CSP allows (public CDNs); anything else must be a companion-proxied path. */
@@ -319,7 +320,7 @@ function FixtureGameCentre({ items, degraded, more, expanded, focusFid }: { item
 
   useEffect(() => {
     void refreshRecs(true);
-    const t = setInterval(() => {
+    const stopPoll = startVisiblePoll(() => {
       setNow(Date.now() / 1000);
       void refreshFixtures();
     }, 30_000);
@@ -332,7 +333,7 @@ function FixtureGameCentre({ items, degraded, more, expanded, focusFid }: { item
     };
     window.addEventListener("jellytip-session", reset);
     return () => {
-      clearInterval(t);
+      stopPoll();
       window.clearTimeout(lapse.current);
       window.removeEventListener("jellytip-session", reset);
     };

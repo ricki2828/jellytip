@@ -9,6 +9,7 @@ import { parseTeams, type TeamHit } from "../lib/teams";
 import { parsePrune, type Policy, type PruneList } from "../lib/channelPrune";
 import { parseCredits, parseVodDetail, type VodDetail, type VodItem } from "../lib/iptvVod";
 import { parseContinue, type ContinueEntry } from "../lib/continue";
+import { classifyStatus } from "../lib/retry";
 import { dashless, parseSeriesNext, type SeriesNextClaim } from "../lib/splitNext";
 import { parseOnNow, type OnNow } from "../lib/onNow";
 import { parseQualitySummary, parseSuggest, type Quality, type QualitySummary, type Suggestion } from "../lib/sport";
@@ -364,16 +365,26 @@ export async function recordingById(id: string): Promise<Recording | null> {
 
 /** IPTV titles in progress / up next for Home (empty on 404, errors or a server without the routes). */
 export async function iptvContinue(): Promise<ContinueEntry[]> {
+  return (await iptvContinueChecked()).items;
+}
+/** Like iptvContinue, and says whether the answer is real: ok = 200, or 404/501 (no such route: really nothing). Anything else is a failure to retry. */
+export async function iptvContinueChecked(): Promise<{ ok: boolean; items: ContinueEntry[] }> {
   const a = await companionCall("GET", "v1/me/continue?limit=20");
-  return a.status === 200 ? parseContinue(a.data) : [];
+  return { ok: classifyStatus(a.status) !== "retry", items: a.status === 200 ? parseContinue(a.data) : [] };
 }
 export async function iptvNext(): Promise<ContinueEntry[]> {
   return (await iptvNextAll()).items;
 }
 /** GET v1/me/next with the server's merged next per split series (`seriesNext`, lib/splitNext). */
 export async function iptvNextAll(): Promise<{ items: ContinueEntry[]; claims: Map<string, SeriesNextClaim> }> {
+  const { items, claims } = await iptvNextAllChecked();
+  return { items, claims };
+}
+/** Like iptvNextAll, and says whether the answer is real (200, or 404/501); anything else is a failure to retry. */
+export async function iptvNextAllChecked(): Promise<{ ok: boolean; items: ContinueEntry[]; claims: Map<string, SeriesNextClaim> }> {
   const a = await companionCall("GET", "v1/me/next");
-  return a.status === 200 ? { items: parseContinue(a.data), claims: parseSeriesNext(a.data) } : { items: [], claims: new Map() };
+  const ok = classifyStatus(a.status) !== "retry";
+  return a.status === 200 ? { ok, items: parseContinue(a.data), claims: parseSeriesNext(a.data) } : { ok, items: [], claims: new Map() };
 }
 /**
  * The server's merged next for one series (GET v1/me/next?seriesId=, asked on every series page). Null = no claim: the server

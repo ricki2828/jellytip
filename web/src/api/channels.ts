@@ -9,6 +9,7 @@ import { tasteProfileSoon } from "./tasteProfile";
 import { affinity, type TasteProfile } from "../lib/tasteProfile";
 import { personalItems } from "../lib/personalChannels";
 import { commitOrder } from "../lib/channelsRow";
+import { classifyStatus, shortLived } from "../lib/retry";
 
 const TTL_MS = 6 * 3600 * 1000;
 /** While the server is still fetching runtimes for IPTV films, look again sooner. */
@@ -63,13 +64,14 @@ const common = { Recursive: true, EnableUserData: false, EnableImages: false, Fi
 // IPTV films (Movie channel) or episodes (Episode channel): ONE catalogue call (metadata only: the server never opens a stream or calls /play to answer it).
 // A server without the route, or a person without IPTV, just means no IPTV films. Playing one is the normal IPTV player's job.
 const noIptv = new Set<string>();
-async function iptvPool(def: ChannelDef, u: string, prof: TasteProfile | null): Promise<{ items: ChanItem[]; pending: number }> {
+async function iptvPool(def: ChannelDef, u: string, prof: TasteProfile | null): Promise<{ items: ChanItem[]; pending: number; failed?: boolean }> {
   const r = await iptvPoolRaw(def, u);
   const kind = def.type === "Episode" ? "series" : "movie";
   // The channel's own genres stand in for the title's (that is what the query matched); the server's per-title affinity wins when it sends one
   return { ...r, items: r.items.map((i) => ({ ...i, G: def.genres, ...(prof && i.Aff == null ? { Aff: affinity(prof, { genres: def.genres, year: i.ProductionYear, kind }) } : {}) })) };
 }
-async function iptvPoolRaw(def: ChannelDef, u: string): Promise<{ items: ChanItem[]; pending: number }> {
+/** `failed`: the pool was not really answered (401/403/5xx/unreachable), so the result is the library alone and must not be kept for hours. */
+async function iptvPoolRaw(def: ChannelDef, u: string): Promise<{ items: ChanItem[]; pending: number; failed?: boolean }> {
   if (!def.tmdbGenres?.length || noIptv.has(u)) return { items: [], pending: 0 };
   const episodes = def.type === "Episode";
   const q = new URLSearchParams({ genres: def.tmdbGenres.join(","), limit: "200" });
@@ -83,11 +85,11 @@ async function iptvPoolRaw(def: ChannelDef, u: string): Promise<{ items: ChanIte
   }
   try {
     const a = await iptvGet<unknown>(`v1/iptv/channel-pool?${q}`, 20_000);
-    if (a.status === 404 || a.status === 501 || a.status === 401 || a.status === 403) noIptv.add(u);
+    if (classifyStatus(a.status) === "missing") noIptv.add(u); // only "no such route" is final; 401/403/5xx are asked again next time
     if (a.status === 200 && episodes) { const r = iptvEpisodeItems(a.data); return { items: withinYearTo(r.items, def), pending: r.pending }; }
-    return a.status === 200 ? iptvPoolItems(a.data) : { items: [], pending: 0 };
+    return a.status === 200 ? iptvPoolItems(a.data) : { items: [], pending: 0, failed: classifyStatus(a.status) === "retry" };
   } catch {
-    return { items: [], pending: 0 };
+    return { items: [], pending: 0, failed: true };
   }
 }
 window.addEventListener("jellytip-session", () => noIptv.clear());
@@ -95,6 +97,7 @@ window.addEventListener("jellytip-session", () => noIptv.clear());
 interface Fetched {
   items: ChanItem[];
   pending: number;
+  failed?: boolean;
 }
 
 async function fetchItems(def: ChannelDef, u: string, prof: TasteProfile | null): Promise<Fetched> {
@@ -110,7 +113,7 @@ async function fetchItems(def: ChannelDef, u: string, prof: TasteProfile | null)
       CAP,
       def.id,
     );
-    return { items: mixItems(lib, v.items), pending: v.pending };
+    return { items: mixItems(lib, v.items), pending: v.pending, failed: v.failed };
   }
   // Genres sit on the series, and this server ignores AncestorIds: find the matching series, take the episodes (they carry
   // their SeriesId) and keep those of that set, a few per series. ProviderIds on the series lets an IPTV copy of the same show defer to it.
@@ -125,7 +128,7 @@ async function fetchItems(def: ChannelDef, u: string, prof: TasteProfile | null)
     const mine = playable(r.Items.map(slim), def).filter((e) => e.SeriesId && tmdb.has(e.SeriesId));
     lib = sampleByGroup(mine, (e) => e.SeriesId, PER_SERIES, EPISODE_CAP, def.id).map((e) => ({ ...e, SeriesTmdb: tmdb.get(e.SeriesId!), ...taste.get(e.SeriesId!) }));
   }
-  return { items: mixEpisodes(lib, v.items), pending: v.pending };
+  return { items: mixEpisodes(lib, v.items), pending: v.pending, failed: v.failed };
 }
 
 /** The channel's candidate items (cached ~6 h per person). Rejects when Jellyfin can't be reached. */
@@ -141,10 +144,10 @@ export async function channelItems(def: ChannelDef, fresh = false): Promise<Chan
   const running = inflight.get(key);
   if (running) return running;
   const p = fetchItems(def, u, pa.profile)
-    .then(({ items, pending }) => {
+    .then(({ items, pending, failed }) => {
       if (uid() !== u) throw new Error("account changed");
       // a slow companion (profile not known yet) or a still-filling pool: look again sooner
-      write(key, items, pending > 0 || !pa.settled ? PENDING_TTL_MS : undefined);
+      write(key, items, shortLived({ pending, settled: pa.settled, failed }) ? PENDING_TTL_MS : undefined);
       return items;
     })
     .finally(() => inflight.delete(key));

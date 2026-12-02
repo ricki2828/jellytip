@@ -3,6 +3,10 @@
 // leaves `available` false and every personalisation control stays hidden.
 import { useEffect, useState } from "react";
 import { companionCall } from "./companionCall";
+import { getSession } from "./jellyfin";
+import { backoffMs, classifyStatus } from "../lib/retry";
+import { createLoader } from "../lib/prefsLoader";
+import { dropLegacySignals, readSignals, writeSignals, type Signal as SignalT } from "../lib/signalsStore";
 import { afterStartup } from "../lib/startup";
 import { parseFollows, parsePrefs, parseReactions, parseTaste, type Prefs, type Taste } from "../lib/prefs";
 
@@ -13,7 +17,6 @@ export interface PrefsState {
 }
 
 let state: PrefsState = { available: undefined, prefs: null };
-let loading: Promise<void> | null = null;
 const EVENT = "jellytip-prefs";
 
 function set(s: PrefsState) {
@@ -21,19 +24,42 @@ function set(s: PrefsState) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-function load(): Promise<void> {
-  return (loading ??= companionCall("GET", "v1/me/prefs").then((a) => {
-    if (a.status === 200) {
-      set({ available: true, prefs: parsePrefs(a.data) });
-      void loadReactions();
-    }
-    else set({ available: a.status === 0 ? undefined : false, prefs: null });
-    if (a.status === 0) loading = null; // offline: ask again next time
-  }));
-}
+// One transient failure (503, 401 with a session, unreachable) must not turn personalisation off for the session: only
+// 404/501 is final (lib/prefsLoader: one request in flight, failures never cached, one backoff retry 5 s to 5 min, an old
+// user's answer dropped on sign-in/out).
+const loader = createLoader({
+  ask: () => companionCall("GET", "v1/me/prefs"),
+  classify: classifyStatus,
+  onOk: (data) => {
+    set({ available: true, prefs: parsePrefs(data) });
+    void loadReactions();
+  },
+  onMissing: () => set({ available: false, prefs: null }),
+  onRetry: () => {
+    if (!state.prefs) set({ available: undefined, prefs: null }); // prefs already loaded stay (a failed reload after a 409)
+  },
+  signedIn: () => !!getSession()?.token,
+  backoff: backoffMs,
+  env: {
+    now: () => Date.now(),
+    setTimer: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimer: (t) => window.clearTimeout(t as number),
+    hidden: () => document.hidden,
+    onVisible: (cb) => {
+      const on = () => {
+        if (document.hidden) return;
+        document.removeEventListener("visibilitychange", on);
+        cb();
+      };
+      document.addEventListener("visibilitychange", on);
+      return () => document.removeEventListener("visibilitychange", on);
+    },
+  },
+});
+const load = () => loader.load();
 
 window.addEventListener("jellytip-session", () => {
-  loading = null;
+  loader.reset();
   follows = null;
   set({ available: undefined, prefs: null });
 });
@@ -82,8 +108,7 @@ export async function savePrefs(patch: Record<string, unknown>): Promise<string 
     const cur = a.data && typeof a.data === "object" ? (a.data as { prefs?: unknown }).prefs : undefined;
     if (cur) set({ available: true, prefs: parsePrefs(cur) });
     else {
-      loading = null;
-      await load();
+      await loader.reload();
     }
     return "These settings changed on another device: they're reloaded, try again.";
   }
@@ -104,19 +129,19 @@ function errText(status: number, data: unknown): string {
 // ---------- signals on titles ----------
 
 /** Thumbs and "not interested" have no read route: what this browser said is remembered locally for the buttons. */
-const SIGNALS_KEY = "jellytip.signals";
-type Signal = { thumb?: 1 | -1; notInterested?: boolean };
-const signals: Record<string, Signal> = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(SIGNALS_KEY) ?? "{}") as Record<string, Signal>;
-  } catch {
-    return {};
-  }
-})();
+type Signal = SignalT;
+// Kept per person (lib/signalsStore): the reactions of whoever signed in before are never shown to the next person on this
+// browser. The in-memory map is rebuilt from the new person's own key on every sign-in / sign-out.
+dropLegacySignals(localStorage);
+const signals: Record<string, Signal> = readSignals(localStorage, getSession()?.userId);
+const signalsUid = () => getSession()?.userId ?? "";
+window.addEventListener("jellytip-session", () => {
+  for (const k of Object.keys(signals)) delete signals[k];
+  Object.assign(signals, readSignals(localStorage, signalsUid()));
+  window.dispatchEvent(new Event("jellytip-signals"));
+});
 const keepSignals = () => {
-  const keys = Object.keys(signals);
-  for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete signals[k]; // bounded
-  localStorage.setItem(SIGNALS_KEY, JSON.stringify(signals));
+  writeSignals(localStorage, signalsUid(), signals);
   window.dispatchEvent(new Event("jellytip-signals"));
 };
 /** Remember a signal under a non-library key (IPTV titles: see api/iptvTaste.ts) so the buttons show it at once. */
@@ -129,8 +154,9 @@ export const signalOf = (itemId: string): Signal => signals[itemId] ?? {};
 
 /** The person's reactions from the server (they follow the person); this device's cache stays as the fallback. */
 async function loadReactions() {
+  const uid = signalsUid();
   const a = await companionCall("GET", "v1/me/reactions");
-  if (a.status !== 200) return;
+  if (a.status !== 200 || uid !== signalsUid()) return; // another person signed in meanwhile: this answer is not theirs
   const r = parseReactions(a.data);
   for (const k of Object.keys(signals)) delete signals[k];
   for (const [id, v] of Object.entries(r.thumbs)) signals[id] = { thumb: v };
@@ -149,16 +175,20 @@ export function useSignal(itemId: string): Signal {
 }
 
 export async function setThumb(itemId: string, value: 1 | -1 | 0): Promise<string | null> {
+  const uid = signalsUid();
   const a = await companionCall("POST", "v1/me/thumbs", { itemId, value });
   if (a.status !== 200 && a.status !== 201 && a.status !== 204) return errText(a.status, a.data);
+  if (uid !== signalsUid()) return null; // signed out / switched while it was in flight: don't write into the next person's map
   signals[itemId] = { ...signals[itemId], thumb: value === 0 ? undefined : value };
   keepSignals();
   return null;
 }
 
 export async function setNotInterested(itemId: string, on: boolean): Promise<string | null> {
+  const uid = signalsUid();
   const a = await companionCall(on ? "POST" : "DELETE", "v1/me/not-interested", { itemId });
   if (a.status !== 200 && a.status !== 201 && a.status !== 204) return errText(a.status, a.data);
+  if (uid !== signalsUid()) return null;
   signals[itemId] = { ...signals[itemId], notInterested: on || undefined };
   keepSignals();
   return null;
@@ -168,7 +198,14 @@ export async function setNotInterested(itemId: string, on: boolean): Promise<str
 
 let follows: Promise<Set<string> | null> | null = null;
 export function followed(): Promise<Set<string> | null> {
-  return (follows ??= companionCall("GET", "v1/me/follows").then((a) => (a.status === 200 ? new Set(parseFollows(a.data)) : null)));
+  if (follows) return follows;
+  const p: Promise<Set<string> | null> = companionCall("GET", "v1/me/follows").then((a) => {
+    if (a.status === 200) return new Set(parseFollows(a.data));
+    if (follows === p && classifyStatus(a.status) !== "missing") follows = null; // not an answer: don't remember it, ask again next time
+    return null;
+  });
+  follows = p;
+  return p;
 }
 
 export async function setFollow(personId: string, on: boolean): Promise<string | null> {

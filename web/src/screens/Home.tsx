@@ -16,7 +16,9 @@ import { RecordingsRow } from "../components/RecordingsRow";
 import { ChannelsRow } from "../components/ChannelsRow";
 import { homeLeadRows } from "../lib/channelsRow";
 import { useHubTick } from "../api/collections";
-import { iptvContinue, iptvNextAll } from "../api/iptv";
+import { iptvContinueChecked, iptvNextAllChecked } from "../api/iptv";
+import { backoffMs } from "../lib/retry";
+import { continueRemembered } from "../lib/continueRow";
 import { keepLibraryNext, type SeriesNextClaim } from "../lib/splitNext";
 import type { ContinueEntry } from "../lib/continue";
 import { actionsFor, buildContinue, optimisticHide, pruneHidden, readDismissed, writeDismissed, type ActionId, type RowEntry } from "../lib/continueRow";
@@ -255,11 +257,13 @@ export function Home() {
       if (!alive || uid() !== me || seq.current !== mine) return; // late: someone else signed in, or a newer fetch landed
       setSrc(v);
     };
+    let libFailed = false; // a failed fetch is shown as empty for now, never remembered, and asked again (see retry below)
+    let retryTimer: number | undefined;
     const memo = reload === 0 && continueMemo && continueMemo.uid === me && Date.now() - continueMemo.at < CONTINUE_TTL_MS ? continueMemo.v : null;
     if (memo) apply(memo);
     const libP = memo
       ? Promise.resolve(null)
-      : Promise.all([resumeItems().catch(() => [] as Item[]), nextUp().catch(() => [] as Item[])]).then(([resume, next]) => {
+      : Promise.all([resumeItems().catch(() => (libFailed = true, [] as Item[])), nextUp().catch(() => (libFailed = true, [] as Item[]))]).then(([resume, next]) => {
           apply({ resume, next, ic: [], inx: [] });
           return { resume, next };
         });
@@ -289,18 +293,35 @@ export function Home() {
     void Promise.all([libP, rowsP.catch(() => undefined)]).then(async ([lib]) => {
       if (!lib) return; // from the memo: the IPTV part is in it
       const { resume, next } = lib;
-      const [ic, nx] = await Promise.all([iptvContinue().catch(() => [] as ContinueEntry[]), iptvNextAll().catch(() => ({ items: [] as ContinueEntry[], claims: NO_CLAIMS }))]);
+      const [icA, nx] = await Promise.all([iptvContinueChecked().catch(() => ({ ok: false, items: [] as ContinueEntry[] })), iptvNextAllChecked().catch(() => ({ ok: false, items: [] as ContinueEntry[], claims: NO_CLAIMS }))]);
+      const ic = icA.items;
       const inx = nx.items;
       const claims = nx.claims;
       if (ic.length || inx.length || claims.size) apply({ resume, next, ic, inx, claims });
-      if (alive && uid() === me && seq.current === mine) continueMemo = { uid: me, at: Date.now(), v: { resume, next, ic, inx, claims } };
+      if (!alive || uid() !== me || seq.current !== mine) return;
+      if (continueRemembered([!libFailed, icA.ok, nx.ok])) continueMemo = { uid: me, at: Date.now(), v: { resume, next, ic, inx, claims } };
+      else scheduleRetry(1);
     });
+    // Not remembered, asked again with the shared backoff (5 s doubling to 5 min) while Home is up; Back lands on what is there
+    const scheduleRetry = (n: number) => {
+      retryTimer = window.setTimeout(() => {
+        if (!alive || uid() !== me || seq.current !== mine) return;
+        void Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinueChecked().catch(() => null), iptvNextAllChecked().catch(() => null)]).then(([resume, next, ic, nx]) => {
+          if (!alive || uid() !== me || seq.current !== mine) return;
+          if (!resume || !next || !ic?.ok || !nx?.ok) return scheduleRetry(n + 1);
+          const v: ContinueSrc = { resume, next, ic: ic.items, inx: nx.items, claims: nx.claims };
+          setSrc(v);
+          continueMemo = { uid: me, at: Date.now(), v };
+        });
+      }, backoffMs(n));
+    };
     getSpecials("home")
       .then((s) => alive && setSpecials(s))
       .catch(() => undefined)
       .finally(() => alive && setSpecialsReady(true));
     return () => {
       alive = false;
+      window.clearTimeout(retryTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
@@ -333,11 +354,11 @@ export function Home() {
         });
       const refresh = () => {
         const mine = ++seq.current;
-        return Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinue().catch(() => null), iptvNextAll().catch(() => null)]).then(([resume, next, ic, nx]) => {
+        return Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinueChecked().catch(() => null), iptvNextAllChecked().catch(() => null)]).then(([resume, next, ic, nx]) => {
           if (uid() !== me || seq.current !== mine || !resume || !next) return;
-          const v: ContinueSrc = { resume, next, ic: ic ?? [], inx: nx?.items ?? [], claims: nx?.claims ?? NO_CLAIMS };
+          const v: ContinueSrc = { resume, next, ic: ic?.items ?? [], inx: nx?.items ?? [], claims: nx?.claims ?? NO_CLAIMS };
           setSrc(v);
-          continueMemo = { uid: me, at: Date.now(), v };
+          if (continueRemembered([!!ic?.ok, !!nx?.ok])) continueMemo = { uid: me, at: Date.now(), v }; // a failed part is never remembered
           // Hides for items the server no longer returns, or has since seen played again, are done with
           const present = buildContinue(resume, libraryNext(v), v.ic, v.inx);
           setHidden((h) => pruneHidden(h, present));

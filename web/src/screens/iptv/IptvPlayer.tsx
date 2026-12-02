@@ -1460,12 +1460,12 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
             </ul>
           ) : null}
           <div className="buttons">
-            {state.kind === "full" && (
+            {(state.kind === "full" || state.kind === "error") && (
               <button className="btn primary" data-nav data-autofocus onClick={() => void start()}>
                 Try again
               </button>
             )}
-            <button className="btn" data-nav data-autofocus={state.kind === "error" || undefined} onClick={exit}>
+            <button className="btn" data-nav onClick={exit}>
               Back
             </button>
           </div>

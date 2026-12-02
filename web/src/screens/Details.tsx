@@ -21,7 +21,8 @@ import { trailerStreamUrl } from "../api/playback";
 import { emitSignal, useDetailDwell, useTrailerWatch } from "../api/signals";
 import { libraryTarget } from "../lib/signals";
 import { heroItemId, heroPick, type ImagePick } from "../lib/art";
-import { go } from "../lib/router";
+import { back, go } from "../lib/router";
+import { backoffMs } from "../lib/retry";
 import { focusFirst } from "../lib/spatial";
 import { useIsPhone } from "../lib/device";
 import { jfTarget } from "../lib/trailerPreview";
@@ -34,7 +35,7 @@ import { DownloadButton, SeasonDownloadButton } from "../components/DownloadButt
 import { fileBadges, infoLine, TitleLogo } from "../components/TitleBlock";
 import { DetailsQuote, ReviewsRow } from "../components/Reviews";
 import { TasteButtons } from "../components/TasteButtons";
-import { runtimeText } from "../api/jellyfin";
+import { HttpError, runtimeText } from "../api/jellyfin";
 import { detailBadges, hasVideoTech, techOf } from "../lib/techBadges";
 import { companionCall } from "../api/companionCall";
 import { usePrefs } from "../api/me";
@@ -83,12 +84,18 @@ function libraryOnlyPrimary(all: Item[]): Primary | null {
   return { ep, resume: ep.inProgress, next: false };
 }
 
+const NOT_FOUND = "This title isn't on the server any more.";
+const LOAD_FAILED = "Couldn't load this title. Trying again...";
+
 /** How long the series page's primary button waits for the episodes, the IPTV lookup and the server's next */
 const SPLIT_WAIT_MS = 6000;
 
 export function Details({ id }: { id: string }) {
   const [item, setItem] = useState<Item | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A failed load asks again by itself (5 s doubling to 5 min while mounted); only a 404 is "not found"
+  const [attempt, setAttempt] = useState(0);
+  const loadFails = useRef({ id, n: 0 });
   const [pick, setPick] = useState<ImagePick>({ url: null, focal: null });
   const [ext, setExt] = useState<Extras | null>(null);
   const [trailerId, setTrailerId] = useState<string | null>(null);
@@ -130,8 +137,12 @@ export function Details({ id }: { id: string }) {
 
   useEffect(() => {
     let alive = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    if (loadFails.current.id !== id) {
+      loadFails.current = { id, n: 0 };
+      setError(null);
+    }
     setItem(null);
-    setError(null);
     setExt(null);
     setTrailerId(null);
     setShowTrailer(false);
@@ -148,13 +159,15 @@ export function Details({ id }: { id: string }) {
     setClaim(null);
     setSeasonsDone(false);
     seasonPicked.current = false;
-    getItem(id)
-      .then((it) => {
+    getItem(id).then(
+      (it) => {
         if (!alive) return;
         if (it.Type === "Season" && it.SeriesId) {
           go(`/item/${it.SeriesId}?season=${it.Id}`, true);
           return;
         }
+        setError(null);
+        loadFails.current.n = 0;
         setItem(it);
         // One backdrop, never swapped: the ranking already cached by the hero / tiles is used at once; otherwise the
         // page stays dark until it arrives (at most RANK_WAIT_MS), and an answer after that is not applied
@@ -229,12 +242,20 @@ export function Details({ id }: { id: string }) {
           getEpisodes(it.SeriesId).then((all) => alive && setSiblings(presentEpisodes(all)));
         }
         setTimeout(() => focusFirst(document.querySelector(".details") ?? document), 0);
-      })
-      .catch((e) => alive && setError(String(e.message ?? e)));
+      },
+      // the fetch only: a throw in the success handler above is a bug to see, not a "load failed" to retry
+      (e) => {
+        if (!alive) return;
+        if (e instanceof HttpError && (e.status === 404 || e.status === 400)) return setError(NOT_FOUND); // missing / malformed id: final
+        setError(LOAD_FAILED);
+        retryTimer = setTimeout(() => setAttempt((n) => n + 1), backoffMs(++loadFails.current.n));
+      },
+    );
     return () => {
       alive = false;
+      clearTimeout(retryTimer);
     };
-  }, [id]);
+  }, [id, attempt]);
 
   useEffect(() => {
     if (!item || item.Type !== "Series" || !season) return;
@@ -352,7 +373,24 @@ export function Details({ id }: { id: string }) {
   useDetailDwell(sigTarget);
   const onTrailerTime = useTrailerWatch(showTrailer, sigTarget);
 
-  if (error) return <div className="empty">Couldn't load this title. {error}</div>;
+  if (error)
+    return (
+      <div className="details">
+        <p className="empty" style={{ paddingTop: 120 }}>
+          {error}
+        </p>
+        <p className="empty">
+          {error !== NOT_FOUND && (
+            <button className="btn" data-nav data-autofocus onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </button>
+          )}{" "}
+          <button className="btn ghost" data-nav data-autofocus={error === NOT_FOUND ? true : undefined} onClick={() => back()}>
+            Back
+          </button>
+        </p>
+      </div>
+    );
   if (!item) return <div className="details loading" />;
 
   const ud = item.UserData;

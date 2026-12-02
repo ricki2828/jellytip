@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { recordings } from "./iptv";
 import { afterStartup } from "../lib/startup";
 import { hasPending, type Rec } from "../lib/recs";
+import { startVisiblePoll } from "../lib/visiblePoll";
 
 const EVENT = "jellytip-recs";
 const FRESH_MS = 20_000;
@@ -51,8 +52,7 @@ export function useRecs(soon = true): Rec[] | null {
   const pending = !!recs && hasPending(recs);
   useEffect(() => {
     if (!pending) return;
-    const t = setInterval(() => void refreshRecs(true), PENDING_REFRESH_MS);
-    return () => clearInterval(t);
+    return startVisiblePoll(() => void refreshRecs(true), PENDING_REFRESH_MS);
   }, [pending]);
   return recs;
 }
