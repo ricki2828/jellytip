@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.github.damontecres.wholphin.jellytip.JellytipBackoff
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.services.NavigationManager
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -89,19 +91,22 @@ class JellytipKickoff
             loop =
                 scope.launch {
                     var primed = false
+                    var refused = 0
                     while (true) {
+                        // The person this answer is for: read BEFORE asking, so a late 403 for the previous person cannot idle the new one
+                        val who = service.user.value
                         val r = service.fixtures(maxAgeMs = 55_000)
                         if (r?.first == 404) {
                             JellytipTrace.log("iptv", "kick-off takeover off (fixtures ${r.first})")
                             return@launch
                         }
                         if (r?.first == 403) {
-                            // No IPTV for THIS person: idle (no polling) until the signed-in person changes, then ask again
-                            JellytipTrace.log("iptv", "kick-off takeover idle (fixtures 403) until the person changes")
-                            val who = service.user.value
-                            service.user.first { it != who }
+                            // No IPTV for THIS person: wait for a person change, or the backoff (5 s doubling to 5 min), then ask again
+                            JellytipTrace.log("iptv", "kick-off takeover idle (fixtures 403), asking again in a while or when the person changes")
+                            withTimeoutOrNull(JellytipBackoff.delayMs(refused++)) { service.user.first { it != who } }
                             continue
                         }
+                        if (r?.first == 200) refused = 0
                         val items = r?.second?.items
                         if (items != null) {
                             val now = nowSec()
