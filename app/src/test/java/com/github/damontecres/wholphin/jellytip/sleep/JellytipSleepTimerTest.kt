@@ -196,6 +196,18 @@ class JellytipSleepTimerTest {
     }
 
     @Test
+    fun afterAKeyClearsTheHoldNothingIsQueuedOrReplayed() {
+        t.stoppedBySleep()
+        t.userKey()
+        assertFalse(t.streamsHeld)
+        // A later key (volume, CEC, the remote picked up) finds nothing to release and nothing to replay
+        t.userKey()
+        t.userLaunched()
+        assertFalse(t.streamsHeld)
+        assertFalse(t.held.value)
+    }
+
+    @Test
     fun holderStopThenKey() {
         t.stoppedBySleep()
         assertTrue(t.streamsHeld)

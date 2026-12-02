@@ -178,6 +178,8 @@ class MainActivity : AppCompatActivity() {
 
     @OptIn(ExperimentalTvMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A fresh start by the person (launcher, deep link) ends a sleep hold; a configuration-change recreate (saved state) does not
+        if (savedInstanceState == null) com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userLaunched()
         super.onCreate(savedInstanceState)
         instance = this
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.init(applicationContext)
