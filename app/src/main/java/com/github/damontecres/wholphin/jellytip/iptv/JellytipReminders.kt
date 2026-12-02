@@ -156,18 +156,23 @@ class JellytipReminders
                     if (playing is IptvPlayState.Playing && playing.target.channelId in ids) continue
                     if (phase == "live") nudged += "$id:soon"
                     JellytipTrace.log("iptv", "reminder nudge $phase ${u.key}")
+                    keyGuard.reset()
                     _nudge.value = ReminderNudge(u, phase == "live")
                     return
                 }
             }
         }
 
+        private val keyGuard = NudgeKeyGuard()
+
         /** While the banner shows: OK = Watch, Back = dismiss (both swallowed, down and up); other keys pass. */
         fun onKey(e: android.view.KeyEvent): Boolean {
             val n = _nudge.value ?: return false
             when (e.keyCode) {
                 android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (e.action == android.view.KeyEvent.ACTION_UP) {
+                    if (e.action == android.view.KeyEvent.ACTION_DOWN) {
+                        keyGuard.down(e.keyCode, e.repeatCount)
+                    } else if (e.action == android.view.KeyEvent.ACTION_UP && keyGuard.up(e.keyCode)) {
                         _nudge.value = null
                         watch(n.item)
                     }
@@ -175,7 +180,11 @@ class JellytipReminders
                 }
 
                 android.view.KeyEvent.KEYCODE_BACK -> {
-                    if (e.action == android.view.KeyEvent.ACTION_UP) _nudge.value = null
+                    if (e.action == android.view.KeyEvent.ACTION_DOWN) {
+                        keyGuard.down(e.keyCode, e.repeatCount)
+                    } else if (e.action == android.view.KeyEvent.ACTION_UP && keyGuard.up(e.keyCode)) {
+                        _nudge.value = null
+                    }
                     return true
                 }
             }
@@ -183,7 +192,10 @@ class JellytipReminders
         }
 
         fun dismissNudge(n: ReminderNudge) {
-            if (_nudge.value == n) _nudge.value = null
+            if (_nudge.value == n) {
+                keyGuard.reset()
+                _nudge.value = null
+            }
         }
 
         /** The reminder id for [u]: the loaded list wins (it reflects adds and removes), else the item's own. */
@@ -262,3 +274,31 @@ class JellytipReminderBannerViewModel
     constructor(
         val reminders: JellytipReminders,
     ) : androidx.lifecycle.ViewModel()
+
+/**
+ * Press tracking for the reminder banner: a key only counts when its DOWN (first press, not a held-key repeat) was
+ * seen while the banner was up. An UP with no matching DOWN, or a repeat of a key that began earlier, never acts.
+ */
+class NudgeKeyGuard {
+    private var pressed: Int? = null
+
+    /** Banner appeared or went away: forget any press. */
+    fun reset() {
+        pressed = null
+    }
+
+    /** A DOWN of [keyCode]; [repeat] is the event's repeatCount. Only a first press (repeat 0) is remembered. */
+    fun down(
+        keyCode: Int,
+        repeat: Int,
+    ) {
+        if (repeat == 0) pressed = keyCode
+    }
+
+    /** An UP of [keyCode]: true when its DOWN was seen (and consumes it). */
+    fun up(keyCode: Int): Boolean {
+        val ok = pressed == keyCode
+        pressed = null
+        return ok
+    }
+}
