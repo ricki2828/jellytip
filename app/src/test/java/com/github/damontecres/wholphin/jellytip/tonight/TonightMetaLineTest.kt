@@ -29,4 +29,9 @@ class TonightMetaLineTest {
         assertEquals("on your list", tonightMetaLine(null, false, "on your list", now, ZoneOffset.UTC))
         assertEquals("", tonightMetaLine(0, false, "", now, ZoneOffset.UTC))
     }
+
+    @Test
+    fun subLineLeadsSoASeriesPickSaysWhatItPlays() {
+        assertEquals("S1 E3  ·  52m  ·  ends 8:52 pm  ·  next up", tonightMetaLine(52, false, "next up", now, ZoneOffset.UTC, sub = "S1 E3"))
+    }
 }
