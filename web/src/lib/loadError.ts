@@ -28,3 +28,12 @@ export function retryLine(seconds: number | null): string | null {
   if (seconds >= 120) return `Trying again in ${Math.round(seconds / 60)} min...`;
   return `Trying again in ${seconds} s...`;
 }
+
+/** Plain words for a thrown error: an HTTP status says what the server did; a failed fetch (TypeError) is "can't be reached";
+ *  anything our own code threw is a generic sentence, never "can't be reached". */
+export function describeError(e: unknown): string {
+  const s = e && typeof e === "object" ? (e as { status?: unknown }).status : undefined;
+  if (typeof s === "number" && isFinite(s)) return failureMessage(s);
+  if (e instanceof TypeError) return failureMessage(0);
+  return "Something went wrong.";
+}

@@ -74,7 +74,7 @@ export function refreshFixtures(force = false): Promise<void> {
           scheduleRetry(gen); // an unreadable answer is a failure too, not "missing"
         }
       } else if (outcome === "missing") unavailable = true;
-      else scheduleRetry(gen); // what we had (if anything) stays on screen meanwhile
+      else (lastStatus = a.status, scheduleRetry(gen)); // what we had (if anything) stays on screen meanwhile
       window.dispatchEvent(new Event(EVENT));
     })
     .finally(() => {
@@ -83,6 +83,7 @@ export function refreshFixtures(force = false): Promise<void> {
   return inflight;
 }
 
+let lastStatus = 0;
 const WAIT_VISIBLE = -1;
 /** One pending retry at a time, doubling from 5 s to 5 min while answers keep failing; dropped by a session switch. */
 function scheduleRetry(gen: number) {
@@ -134,7 +135,7 @@ export const fixturesNow = (): FixtureState | null => state;
 
 /** Fixtures: `data` null while loading; `unavailable` when the route is missing (404: use the legacy path); `failing` while
  *  the last answers failed and a retry is on its way (data, if any, is the last good list). */
-export function useFixtures(enabled = true): { data: FixtureState | null; unavailable: boolean; failing: boolean } {
+export function useFixtures(enabled = true): { data: FixtureState | null; unavailable: boolean; failing: boolean; status: number } {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!enabled) return;
@@ -148,5 +149,5 @@ export function useFixtures(enabled = true): { data: FixtureState | null; unavai
     };
   }, [enabled]);
   // No usable data at all (degraded and empty): the legacy feed is the better screen
-  return { data: state, unavailable: unavailable || (!!state && state.degraded && state.items.length === 0), failing: failures > 0 };
+  return { data: state, unavailable: unavailable || (!!state && state.degraded && state.items.length === 0), failing: failures > 0, status: lastStatus };
 }

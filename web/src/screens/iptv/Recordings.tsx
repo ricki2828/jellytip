@@ -50,10 +50,10 @@ export function Recordings() {
     else setLoadFail({ status: a.status, retryAt: Date.now() + backoffMs(++loadFails.current) });
   }, []);
   useEffect(() => {
-    if (!loadFail || data) return;
+    if (!loadFail) return;
     const t = window.setTimeout(() => void load(), Math.max(0, loadFail.retryAt - Date.now()));
     return () => window.clearTimeout(t);
-  }, [loadFail, data, load]);
+  }, [loadFail, load]);
   useEffect(() => {
     load();
   }, [load]);
@@ -91,6 +91,14 @@ export function Recordings() {
         </div>
       )}
       {pause && <RecPauseNote pause={pause} />}
+      {loadFail && data && (
+        <p className="iptv-hint warn">
+          {failureMessage(loadFail.status)} Showing the last list.{" "}
+          <button className="btn small" data-nav onClick={() => void load()}>
+            Try again
+          </button>
+        </p>
+      )}
       {err && <p className="iptv-err">{err}</p>}
       {data && data.recordings.length === 0 && <p className="iptv-hint">Nothing recorded yet. Record a programme from the guide.</p>}
       <ul className="iptv-recs">

@@ -29,7 +29,7 @@ export function Journey({ id }: { id: string }) {
         {L.missing ? (
           <p className="empty">This journey isn't available.</p>
         ) : L.failures > 0 ? (
-          <LoadError title="Couldn't load this journey" message={failureMessage(0)} onRetry={L.retryNow} onBack={() => back()} />
+          <LoadError title="Couldn't load this journey" message={failureMessage(L.status)} onRetry={L.retryNow} onBack={() => back()} />
         ) : (
           <p className="empty">Loading…</p>
         )}

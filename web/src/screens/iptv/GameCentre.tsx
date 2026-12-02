@@ -1,7 +1,7 @@
 // #/games: Game Centre. Followed teams' games from today and recent days, each with its ways to watch. Spoiler-safe by
 // default: no scores, results, art or programme descriptions; scores only behind a two-press reveal (or when "Show scores
 // (spoilers)" is on in Settings). Logic in lib/gameCentre.ts.
-import { recPause } from "../../lib/recPause";
+import { recPause, type RecPause } from "../../lib/recPause";
 import { failureMessage } from "../../lib/loadError";
 import { RecPauseNote } from "../../components/RecPauseNote";
 import { LoadError } from "../../components/LoadError";
@@ -246,11 +246,11 @@ function LegacyGameCentre() {
 const fxSides = (f: FxItem): TeamSide[] =>
   f.away ? [{ teamId: f.homeId, name: f.home, short: f.homeShort, sport: f.sport, league: f.league }, { teamId: f.awayId, name: f.away, short: f.awayShort, sport: f.sport, league: f.league }] : [];
 
-function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress, onRecord: recordIt, msg, busy, recorded, remId, remBusy, remMsg, onRemind: remindIt, paused }: { paused: boolean; f: FxItem; place: SportPlace; rec: Rec | null; now: number; pref: boolean; shown: boolean; scoreLine: string | null | undefined; gate: Gate; onPress: () => void; onRecord: () => void; msg: string | undefined; busy: boolean; recorded: boolean; remId: string | number | null; remBusy: boolean; remMsg: string | undefined; onRemind: () => void }) {
+function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress, onRecord: recordIt, msg, busy, recorded, remId, remBusy, remMsg, onRemind: remindIt, pause }: { pause: RecPause | null; f: FxItem; place: SportPlace; rec: Rec | null; now: number; pref: boolean; shown: boolean; scoreLine: string | null | undefined; gate: Gate; onPress: () => void; onRecord: () => void; msg: string | undefined; busy: boolean; recorded: boolean; remId: string | number | null; remBusy: boolean; remMsg: string | undefined; onRemind: () => void }) {
   const w = waysForFixture(f, rec, now);
   const armed = gateArmed(gate, Date.now());
   const title = fxTitle(f);
-  const canRec = !!w.recordOn && !recorded && !busy && !paused;
+  const canRec = !!w.recordOn && !recorded && !busy && !pause;
   // Sport events for the ranker (fire-and-forget): every way to watch is 'watch'; only setting a reminder counts, not clearing one
   const press = (path: string) => { logSportAt("watch", place); if (w.skipped) flashNote(skippedNote(w.skipped)); go(path); }; // a channel that failed earlier is passed over, and we say so
   const onRecord = () => { logSportAt("record", place); recordIt(); };
@@ -285,12 +285,12 @@ function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress
             {x.label}
           </button>
         ))}
-        {w.recordOn && !recorded && paused && (
-          <button className="btn small" data-nav aria-disabled="true" title="Recording is paused: the server is low on space" onClick={() => flashNote("Recording is paused: the server is low on space.")}>
+        {w.recordOn && !recorded && pause && (
+          <button className="btn small" data-nav aria-disabled="true" title={pause.line} onClick={() => flashNote(pause.line)}>
             Record (paused)
           </button>
         )}
-        {w.recordOn && !recorded && !paused && (
+        {w.recordOn && !recorded && !pause && (
           <button className="btn small" data-nav aria-disabled={busy || undefined} onClick={busy ? undefined : onRecord}>
             {busy ? "Recording…" : `Record on ${w.recordOn.name}${w.recordOn.maybe ? " (may carry it)" : ""}`}
           </button>
@@ -432,7 +432,7 @@ function FixtureGameCentre({ items, degraded, more, expanded, focusFid }: { item
           <ul className="gc-list">
             {g.items.map((f, i) => (
               <FixtureCard
-                paused={!!pause}
+                pause={pause}
                 key={f.fid}
                 f={f}
                 place={{ fid: f.fid, surface: "gamecentre", section: g.id, pos: i + 1, listId: f.listId }}
@@ -479,7 +479,7 @@ export function GameCentre() {
       return null;
     }
   });
-  const { data, unavailable, failing } = useFixtures(!legacy);
+  const { data, unavailable, failing, status } = useFixtures(!legacy);
   const focusFid = useRoute().query.get("fid");
   useEffect(() => {
     if (legacy) return;
@@ -497,7 +497,7 @@ export function GameCentre() {
         <h1 className="page-title">Game Centre</h1>
       </div>
       {data === null && failing ? (
-        <LoadError title="Couldn't load the games" message={failureMessage(0)} onRetry={() => void refreshFixtures(true)} />
+        <LoadError title="Couldn't load the games" message={failureMessage(status)} onRetry={() => void refreshFixtures(true)} />
       ) : data === null ? <p className="iptv-hint">Loading…</p> : <FixtureGameCentre items={data.items} degraded={data.degraded} more={data.more} expanded={data.expanded} focusFid={focusFid} />}
     </div>
   );

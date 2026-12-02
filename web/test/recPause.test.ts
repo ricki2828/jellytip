@@ -13,7 +13,7 @@ test("nothing to say while recording works or nothing is known", () => {
 test("low disk: plain words with the numbers, never the server's reason text", () => {
   const p = recPause({ ...ok, freeGb: 32, canRecord: false, reason: "seedbox has 32 GB free (< 40 GB floor)" });
   assert.ok(p);
-  assert.equal(p.line, "Recording is paused: the server is low on space. It has 32 GB free and needs 40 GB.");
+  assert.equal(p.line, "Recording is paused: the server is low on space. It has about 32 GB free and needs 40 GB.");
   assert.ok(!/seedbox|floor/.test(p.line));
   assert.equal(p.button, "Record (paused)");
   assert.equal(p.skipped, null); // the field is absent today: nothing shown

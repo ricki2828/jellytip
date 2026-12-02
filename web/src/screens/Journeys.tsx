@@ -28,7 +28,7 @@ export function Journeys() {
         {L.missing ? (
           <p className="empty">Journeys aren't available.</p>
         ) : L.failures > 0 ? (
-          <LoadError title="Couldn't load your journeys" message={failureMessage(0)} onRetry={L.retryNow} />
+          <LoadError title="Couldn't load your journeys" message={failureMessage(L.status)} onRetry={L.retryNow} />
         ) : (
           <p className="empty">Loading…</p>
         )}

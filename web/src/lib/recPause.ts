@@ -24,7 +24,7 @@ export function recPause(space: Space | null | undefined): RecPause | null {
     line = "Recording is paused: your recordings are at their size limit.";
     advice = "Delete some recordings to record again.";
   } else if (space.freeGb != null && space.minFreeGb != null && space.freeGb < space.minFreeGb) {
-    line = `Recording is paused: the server is low on space. It has ${gb(space.freeGb)} free and needs ${gb(space.minFreeGb)}.`;
+    line = `Recording is paused: the server is low on space. It has about ${gb(space.freeGb)} free and needs ${gb(space.minFreeGb)}.`;
   } else {
     line = "Recording is paused: the server can't check its free space right now.";
     advice = "It will start again by itself when it can.";
