@@ -147,8 +147,8 @@ fun SwitchUserContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = stringResource(R.string.select_user),
-                            style = MaterialTheme.typography.displaySmall,
+                            text = stringResource(R.string.jellytip_whos_watching),
+                            style = MaterialTheme.typography.displaySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
