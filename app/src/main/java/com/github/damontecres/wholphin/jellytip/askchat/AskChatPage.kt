@@ -289,6 +289,8 @@ class JellytipAskChatViewModel
                                         limit = uuids.size,
                                     ),
                                 ).content.items
+                                // Jellytip Home Movies: never a home video / photo / folder among the picks
+                                .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.askChatKeeps(it.type) }
                                 .map { BaseItem(it, false) }
                         } catch (e: CancellationException) {
                             throw e

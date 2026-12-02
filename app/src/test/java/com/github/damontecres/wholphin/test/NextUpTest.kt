@@ -45,6 +45,7 @@ class NextUpTest {
             mockDatePlayedService,
             mockDisplayPreferencesService,
             mockFavoriteWatchManager,
+            javax.inject.Provider<com.github.damontecres.wholphin.services.NavDrawerService> { error("no drawer in this test") },
         )
 
     @Before

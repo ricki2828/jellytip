@@ -148,6 +148,8 @@ sealed class Destination(
         val sortAndDirection: SortAndDirection,
         val recursive: Boolean,
         val startSlideshow: Boolean,
+        /** Jellytip Home Movies: open on this photo (found by id in the slideshow's list); null = [index] as given. */
+        val startItemId: UUID? = null,
     ) : Destination(true)
 
     @Serializable
