@@ -8,7 +8,7 @@
 //                                                   (also: no id back / list unknown: time only)
 //   SEEN       id was in a list                     one fresh look first, then held  a later list lacks it, or it is failed/cancelled -> gone
 //   gone       entry removed                        POSTs again
-//   Every entry also goes at (start or now) + 6 h. A list in flight from BEFORE the POST can lack the id: that is UNSEEN, not
+//   Without a live row in the list, an entry also goes at (start or now) + 6 h. A list in flight from BEFORE the POST can lack the id: that is UNSEEN, not
 //   "cancelled" (the id must have been seen once before a missing id drops the hold). A pause cached from an earlier look is
 //   re-checked with the server first; if that look fails, the server decides (we POST anyway).
 import type { Space } from "../api/iptv";
@@ -16,6 +16,7 @@ import { recPause } from "./recPause.ts";
 import { answerText } from "./iptvPlay.ts";
 
 export const HOLD_MS = 60_000;
+// `start` is epoch SECONDS (addRecording sends it as such), the clock is ms
 const CAP_MS = 6 * 3600_000;
 const LIVE = ["scheduled", "recording", "done"];
 
@@ -44,17 +45,17 @@ export function createScheduler(d: SchedDeps) {
   const holds = (f: Entry): boolean => {
     const x = f.done;
     if (!x) return true;
-    if (d.now() > x.cap) return false;
     const list = d.recs();
     if (x.rid != null && list) {
       const r = list.find((q) => String(q.id) === x.rid);
       if (r) {
         if (r.state != null && !LIVE.includes(r.state)) return false; // failed or cancelled: record again
         x.seen = true;
-        return true;
+        return true; // live in the list: held however long ahead it is (the cap never applies here)
       }
       if (x.seen) return false; // it was there and a later list lacks it (cancelled/deleted elsewhere)
     }
+    if (d.now() > x.cap) return false;
     // Not seen yet (the list may predate the POST), no id back, or the list is unknown: time only. A duplicate POST would be a
     // second provider stream at start time; a held tap only means "already scheduled", which the person can see in the list.
     return d.now() < x.until;
@@ -84,7 +85,7 @@ export function createScheduler(d: SchedDeps) {
     const entry: Entry = { p: Promise.resolve({ ok: false, message: "" }), done: null };
     entry.p = run(channel, start).then(
       (r) => {
-        if (r.ok) entry.done = { rid: r.rid ?? null, seen: !!r.rid && !!d.recs()?.some((q) => String(q.id) === r.rid && (q.state == null || LIVE.includes(q.state))), until: d.now() + HOLD_MS, cap: Math.max(start, d.now()) + CAP_MS };
+        if (r.ok) entry.done = { rid: r.rid ?? null, seen: !!r.rid && !!d.recs()?.some((q) => String(q.id) === r.rid && (q.state == null || LIVE.includes(q.state))), until: d.now() + HOLD_MS, cap: Math.max(start * 1000, d.now()) + CAP_MS };
         else flights.delete(key);
         return { ok: r.ok, message: r.message };
       },
@@ -108,6 +109,7 @@ export function createScheduler(d: SchedDeps) {
       } catch {
         /* keep the hold */
       }
+      if (d.person() !== key.split("|")[0]) return f.p; // signed in as someone else during the look: never post under the new person's token for the old key
       const now = flights.get(key);
       if (now !== f) return now ? now.p : begin(key, channel, start); // reset or another tap got there first
       if (!holds(f)) {
