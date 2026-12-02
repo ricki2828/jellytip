@@ -1,7 +1,7 @@
 // Home Next Up over a split series: the tile comes from the server's claimed next episode (F3, 2-Dec-2026).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claimedLibraryIds, settleNext, type NextItem } from "../src/lib/nextTile.ts";
+import { claimedLibraryIds, failedSettle, settleNext, type NextItem } from "../src/lib/nextTile.ts";
 import { parseContinue, type ContinueEntry } from "../src/lib/continue.ts";
 import type { SeriesNextClaim } from "../src/lib/splitNext.ts";
 
@@ -117,4 +117,14 @@ test("claimedLibraryIds: only library claims not already Jellyfin's pick", () =>
     ["cccccccccccccccccccccccccccccccc", claim(null, null)],
   ]);
   assert.deepEqual(claimedLibraryIds([ep("lib3")], m), ["lib4"]);
+});
+
+test("failedSettle (the fallback when settling throws): still settled against the claims, with nothing resolved; never Jellyfin's raw list", () => {
+  // Jellyfin's pick lib3 is the one watched on IPTV; the claim names lib4, which could not be fetched
+  const r = failedSettle([ep("lib3")], [iptv("tv:e:2")], claims(claim("library", "lib4")));
+  assert.deepEqual(ids(r), []);
+  assert.deepEqual(r.inx, []);
+  assert.equal(r.ok, false);
+  // no claims: the library answer as it was
+  assert.deepEqual(ids(failedSettle([ep("lib3")], [], new Map())), ["lib3"]);
 });

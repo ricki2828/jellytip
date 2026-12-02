@@ -81,3 +81,9 @@ export function settleNext<I extends NextItem>(next: readonly I[], inx: readonly
   });
   return { next: out, inx: tv };
 }
+
+/** The fallback when settling throws: still settled against the claims with nothing resolved (Jellyfin's pick, which may be
+ *  watched on IPTV, stays out), never the raw Jellyfin list. ok = false so the answer is not remembered and is asked again. */
+export function failedSettle<I extends NextItem>(next: readonly I[], inx: readonly ContinueEntry[], claims: ReadonlyMap<string, SeriesNextClaim>): { next: I[]; inx: ContinueEntry[]; ok: false } {
+  return { ...settleNext(next, inx, claims), ok: false };
+}

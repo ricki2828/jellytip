@@ -24,6 +24,7 @@ import { backoffMs } from "../lib/retry";
 import { continueRemembered } from "../lib/continueRow";
 import type { SeriesNextClaim } from "../lib/splitNext";
 import { settleNextTiles } from "../api/nextTiles";
+import { failedSettle } from "../lib/nextTile";
 import type { ContinueEntry } from "../lib/continue";
 import { actionsFor, buildContinue, optimisticHide, pruneHidden, readDismissed, writeDismissed, type ActionId, type RowEntry } from "../lib/continueRow";
 import { markWatched } from "../api/continueActions";
@@ -339,7 +340,7 @@ export function Home() {
       const ic = icA.items;
       const inx = nx.items;
       const claims = nx.claims;
-      const st = await settleNextTiles(next, inx, claims).catch(() => ({ next, inx, ok: false }));
+      const st = await settleNextTiles(next, inx, claims).catch(() => failedSettle(next, inx, claims));
       if (ic.length || inx.length || claims.size) apply({ resume, next: st.next, ic, inx: st.inx, claims });
       if (!alive || uid() !== me || seq.current !== mine) return;
       if (continueRemembered([!libFailed, icA.ok, nx.ok, st.ok])) continueMemo = { uid: me, at: Date.now(), v: { resume, next: st.next, ic, inx: st.inx, claims } };
@@ -408,7 +409,7 @@ export function Home() {
         const mine = ++seq.current;
         return Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinueChecked().catch(() => null), iptvNextAllChecked().catch(() => null)]).then(async ([resume, next, ic, nx]) => {
           if (uid() !== me || seq.current !== mine || !resume || !next) return;
-          const st = await settleNextTiles(next, nx?.items ?? [], nx?.claims ?? NO_CLAIMS).catch(() => ({ next, inx: nx?.items ?? [], ok: false }));
+          const st = await settleNextTiles(next, nx?.items ?? [], nx?.claims ?? NO_CLAIMS).catch(() => failedSettle(next, nx?.items ?? [], nx?.claims ?? NO_CLAIMS));
           if (uid() !== me || seq.current !== mine) return;
           const v: ContinueSrc = { resume, next: st.next, ic: ic?.items ?? [], inx: st.inx, claims: nx?.claims ?? NO_CLAIMS };
           setSrc(v);

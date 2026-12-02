@@ -5,6 +5,7 @@ import { getItems, imageUrl, LIST_FIELDS, nextUp, resumeItems, uid, type Item } 
 import { manifest, serverRows } from "../api/companion";
 import { iptvContinue, iptvNextAll } from "../api/iptv";
 import { settleNextTiles } from "../api/nextTiles";
+import { failedSettle } from "../lib/nextTile";
 import { signalOf } from "../api/me";
 import { buildContinue, readDismissed } from "../lib/continueRow";
 import type { ContinueEntry } from "../lib/continue";
@@ -52,7 +53,7 @@ export async function load(): Promise<Raw> {
     manifest().catch(() => null),
   ]);
   // Split series: Jellyfin's next-up episode the server's merged next disagrees with is left out (TV eeba1b39)
-  const st = await settleNextTiles(nextAll, nx.items, nx.claims).catch(() => ({ next: nextAll, inx: nx.items, ok: false }));
+  const st = await settleNextTiles(nextAll, nx.items, nx.claims).catch(() => failedSettle(nextAll, nx.items, nx.claims));
   const next = st.next;
   const inx = st.inx;
   const from = new Map<string, { title: string; list?: string | null }>();
