@@ -791,6 +791,10 @@ object IptvParse {
                 holders,
             )
         }
-        return IptvPlayResult.Failed(errCode, IptvRules.failureText(errCode, text ?: "Server said $code"), code)
+        return IptvPlayResult.Failed(
+            errCode,
+            JellytipLoginHealth.playerFailure(errCode, JellytipLoginHealthStore.forUser(com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty())) ?: IptvRules.failureText(errCode, text ?: "Server said $code"),
+            code,
+        )
     }
 }

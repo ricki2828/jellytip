@@ -225,6 +225,15 @@ fun JellytipMePage(
                     }
                 }
                 item {
+                    // IPTV login health (read from the providers answer the Direct rows already load; absent = no line)
+                    val loginHealth by com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.health.collectAsState()
+                    val me = com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty()
+                    val line =
+                        loginHealth?.takeIf { com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.forUser(me) != null }
+                            ?.let { com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealth.settingsLine(it) }
+                    if (line != null) SettingRow("IPTV login", line) {} // informational: OK does nothing, no request
+                }
+                item {
                     // Direct from provider (gap row 8): own providers only; hidden when there are none
                     val direct by directVm.prefs.collectAsState()
                     val directMsg by directVm.message.collectAsState()

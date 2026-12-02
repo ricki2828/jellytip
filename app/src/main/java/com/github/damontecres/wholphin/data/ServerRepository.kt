@@ -88,6 +88,7 @@ class ServerRepository
             apiClient.update(baseUrl = server.url, accessToken = null)
             _current.value = null
             _currentUserDto.value = null
+            com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
             mostRecentServerProvider.clearUser()
         }
@@ -126,6 +127,7 @@ class ServerRepository
                 mostRecentServerProvider.save(currentUser)
                 // Jellytip Kids: decided from the policy BEFORE the user is published, so a kid never sees one adult frame
                 com.github.damontecres.wholphin.jellytip.kids.JellytipKids.set(userDto.policy, userId = userDto.id.toString())
+                com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = userDto.id.toString()
                 _current.value = currentUser
                 _currentUserDto.value = ServerUserConfig(userDto)
                 JellytipAdmin.set(userDto.policy?.isAdministrator == true)
@@ -208,6 +210,7 @@ class ServerRepository
                     _current.value = null
                     _currentUserDto.value = null
                     JellytipAdmin.set(false)
+                    com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
                     com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
                     com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
                     null
@@ -291,6 +294,7 @@ class ServerRepository
                 apiClient.update(accessToken = null)
                 HomeSnapshotStore.clear(context)
                 JellytipAdmin.set(false)
+                com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
                 com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
                 com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
             }
@@ -309,6 +313,7 @@ class ServerRepository
                 apiClient.update(baseUrl = null, accessToken = null)
                 HomeSnapshotStore.clear(context)
                 JellytipAdmin.set(false)
+                com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
                 com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
                 com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
             }
@@ -320,6 +325,7 @@ class ServerRepository
         suspend fun switchServerOrUser() {
             HomeSnapshotStore.clear(context)
             JellytipAdmin.set(false)
+            com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
             com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
             mostRecentServerProvider.clear()
