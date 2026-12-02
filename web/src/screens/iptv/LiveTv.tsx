@@ -16,6 +16,7 @@ import { refreshRecs } from "../../api/recStore";
 import { useUpcoming } from "../../api/upcomingStore";
 import { SportBadges } from "../../components/SportBadges";
 import { go } from "../../lib/router";
+import { backoffMs } from "../../lib/retry";
 import "./iptv.css";
 
 const ROW_H = 56;
@@ -72,6 +73,7 @@ export function LiveTv() {
   groupRef.current = group;
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
+  const shownGroup = useRef<string | null>(null);
   const hideBusy = useRef(false);
   const afterHide = useRef<string | null>(null);
   const sheetFrom = useRef<HTMLElement | null>(null);
@@ -93,41 +95,74 @@ export function LiveTv() {
   }, [loadOwned]);
 
   // ---- data ----
+  // A failed load keeps whatever guide is on screen and asks again by itself (5 s doubling to 5 min while mounted)
+  const [tick, setTick] = useState(0);
+  const fails = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const bad = useRef({ groups: false, channels: false });
+  const failed = useCallback((what: "groups" | "channels", text: string) => {
+    bad.current[what] = true;
+    setErr(text);
+    clearTimeout(retryTimer.current);
+    retryTimer.current = setTimeout(() => setTick((n) => n + 1), backoffMs(++fails.current));
+  }, []);
+  const loaded = useCallback((what: "groups" | "channels") => {
+    bad.current[what] = false;
+    if (bad.current.groups || bad.current.channels) return; // the other one is still failing: keep the message and the backoff
+    fails.current = 0;
+    setErr(null);
+  }, []);
+  useEffect(() => () => clearTimeout(retryTimer.current), []);
+  const tryAgain = () => {
+    clearTimeout(retryTimer.current);
+    setTick((n) => n + 1);
+  };
   useEffect(() => {
+    let live = true;
     liveGroups().then((a) => {
-      if (a.status !== 200 || !a.data) return setErr(errorText(a));
+      if (!live) return;
+      if (a.status !== 200 || !a.data) return failed("groups", errorText(a));
+      loaded("groups");
       // "Guide" (the server's default view) always stays; other groups only with channels in them
       const gs = a.data.groups.filter((g) => g.default || g.hidden || (g.count ?? 0) > 0);
       setGroups(gs.some((g) => !g.default) ? gs : []);
       const def = a.data.defaultGroup ?? gs.find((g) => g.default)?.id;
       setGroup((cur) => (cur && gs.some((g) => g.id === cur) ? cur : def ?? gs[0]?.id ?? null));
     });
-  }, []);
+    return () => {
+      live = false;
+    };
+  }, [tick, failed, loaded]);
 
   useEffect(() => {
     if (!group) return;
     setHidden((h) => (h && h.group !== group ? null : h));
     localStorage.setItem(GROUP_KEY, group);
     let alive = true;
-    setChannels(null);
-    setGuide({});
-    asked.current = new Set();
-    scroller.current?.scrollTo(0, 0);
+    if (shownGroup.current !== group) {
+      // a different group starts clean; a retry of the same one keeps the guide that is already showing
+      shownGroup.current = group;
+      setChannels(null);
+      setGuide({});
+      asked.current = new Set();
+      scroller.current?.scrollTo(0, 0);
+    }
     (async () => {
       const all: Channel[] = [];
       for (let off = 0; off < MAX_CHANNELS; off += 500) {
         const a = await liveChannels(group, off, 500);
         if (!alive) return;
-        if (a.status !== 200 || !a.data) return setErr(errorText(a));
+        if (a.status !== 200 || !a.data) return failed("channels", errorText(a));
         all.push(...a.data.channels);
         if (all.length >= a.data.total || a.data.channels.length === 0) break;
       }
+      loaded("channels");
       setChannels(all);
     })();
     return () => {
       alive = false;
     };
-  }, [group]);
+  }, [group, tick, failed, loaded]);
 
   // A new window needs new guide data
   useEffect(() => {
@@ -396,13 +431,20 @@ export function LiveTv() {
           ))}
         </div>
       )}
-      {err && <p className="iptv-err iptv-pad">{err}</p>}
+      {err && (
+        <p className="iptv-err iptv-pad">
+          {err}{" "}
+          <button className="btn small" data-nav onClick={tryAgain}>
+            Try again
+          </button>
+        </p>
+      )}
       {empty && (
         <p className="iptv-hint iptv-pad">
           No channels picked yet. <a href="#/iptv">Pick channel groups in Settings → Live TV / IPTV</a>.
         </p>
       )}
-      {!err && !empty && (
+      {(!err || channels) && !empty && (
         <div className="livetv-grid" ref={scroller} onScroll={onScroll} style={{ ["--chan-w" as string]: `${chanW}px`, ["--row-h" as string]: `${ROW_H}px` }}>
           <div className="livetv-ruler" style={{ width: chanW + trackW }}>
             <div className="livetv-corner">{new Date(from * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</div>
