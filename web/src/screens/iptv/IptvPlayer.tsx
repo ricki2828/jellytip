@@ -22,6 +22,7 @@ import { FlipAlerts } from "../../components/FlipAlerts";
 import { DelayChip } from "../../components/DelayChip";
 import { PlayerNote } from "../../components/PlayerNote";
 import { Scorebug } from "../../components/Companion/Scorebug";
+import { useSportSheetOpen } from "../../components/SportSheet";
 import { Panel, useDropWatch, usePhonePortrait } from "../../components/Companion/Panel";
 import { useLiveFeed } from "../../components/Companion/useLiveFeed";
 import { calibrateMessage, clampDelay, useRevealClock } from "../../lib/delay";
@@ -947,11 +948,12 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const fullTimeRef = useRef(false);
   fullTimeRef.current = !!fullTime;
   const ftShown = useRef(new Set<string>());
+  const sportSheetOpen = useSportSheetOpen(); // the full-time card waits for an open scorecard / box score sheet
   const { data: fxData } = useFixtures(panelAvail && liveNow);
   const { prefs: ftPrefs } = usePrefs({ defer: true });
   useEffect(() => {
     const id = extras?.matchId;
-    if (!id || feed.kind !== "final" || !panelAvail || !liveNow || revealClock.replay || catchHoldRef.current || ftShown.current.has(id)) return;
+    if (!id || feed.kind !== "final" || !panelAvail || !liveNow || revealClock.replay || sportSheetOpen || catchHoldRef.current || ftShown.current.has(id)) return;
     ftShown.current.add(id);
     const muted = ftPrefs?.sport.muted;
     const score = feed.score;
@@ -964,7 +966,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       setFullTime({ score, next: nextGame(items, new Set([id]), Date.now() / 1000, ftPrefs?.sport.teamRefs ?? [], (f) => isMuted(f, muted)) });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feed.kind, extras?.matchId, panelAvail, liveNow, revealClock.replay, catchPhase]);
+  }, [feed.kind, extras?.matchId, panelAvail, liveNow, revealClock.replay, catchPhase, sportSheetOpen]);
   const catchHold = catchPhase !== "done";
   const catchHoldRef = useRef(catchHold);
   catchHoldRef.current = catchHold;
@@ -1404,7 +1406,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       {panelAvail && liveNow && !revealClock.replay && !catchHold && <Scorebug view={feed} panelOpen={drawer} />}
       </div>
       {panelAvail && extras?.matchId && (
-        <Panel open={drawer && !catchHold} mode={panelMode} matchId={extras.matchId} liveNow={liveNow} spoilers={spoilers} reveal={revealClock.reveal} source={liveNow ? feedSource : undefined} onClose={closeDrawer} onTouch={touchPanel} hint={guessedMatch ? "Match detected from the guide" : undefined} />
+        <Panel open={drawer && !catchHold} mode={panelMode} matchId={extras.matchId} liveNow={liveNow} spoilers={spoilers} reveal={revealClock.reveal} source={liveNow ? feedSource : undefined} replay={revealClock.replay} onClose={closeDrawer} onTouch={touchPanel} hint={guessedMatch ? "Match detected from the guide" : undefined} />
       )}
       </div>
       {/* not tied to "playing": a format switch or reconnect must not drop the card while the score is still held */}

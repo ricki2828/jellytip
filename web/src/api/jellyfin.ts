@@ -4,6 +4,7 @@
 import { SERVER_ORIGIN } from "../lib/native";
 import { versionString } from "../lib/buildInfo";
 import { applySessionPatch, SESSION_META_EVENT } from "../lib/sessionPatch";
+import { HOME_RESUME_CAP, homeVideoLibraryIds, idSet, withoutHomeVideos } from "../lib/homeVideos";
 export { SESSION_META_EVENT };
 
 export const JF_BASE = `${SERVER_ORIGIN}/jellyfin`;
@@ -268,9 +269,40 @@ export function getItems(params: Record<string, string | number | boolean | unde
   return jf<ItemsResult>(`/Users/${uid()}/Items${qs({ Fields: LIST_FIELDS, EnableUserData: true, ...params })}`);
 }
 
+// The user's home-videos libraries, asked once per person (concurrent callers share the one in-flight request). Only a successful
+// answer is kept: a failed views lookup is dropped at once (retried on the next resume fetch), so it never empties the row or sticks.
+let homeLibs: { user: string; p: Promise<string[]> } | null = null;
+if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => (homeLibs = null));
+
+function homeVideoLibraries(user: string): Promise<string[]> {
+  if (homeLibs && homeLibs.user === user) return homeLibs.p;
+  const entry = { user, p: jf<ItemsResult>(`/Users/${user}/Views`).then((v) => homeVideoLibraryIds(v.Items)) };
+  homeLibs = entry;
+  entry.p.catch(() => {
+    if (homeLibs === entry) homeLibs = null;
+  });
+  return entry.p;
+}
+
+async function homeVideoResumeIds(): Promise<Set<string>> {
+  try {
+    const user = uid();
+    const libs = await homeVideoLibraries(user);
+    if (!libs.length) return new Set(); // no home-videos library: no further request
+    const lists = await Promise.all(
+      libs.map((lib) => jf<ItemsResult>(`/Users/${user}/Items/Resume${qs({ ParentId: lib, Limit: HOME_RESUME_CAP, EnableImages: false, EnableUserData: false, EnableTotalRecordCount: false })}`)),
+    );
+    return idSet(lists.flatMap((r) => r.Items.map((i) => i.Id)));
+  } catch {
+    return new Set(); // lookup failed: unfiltered, retried next time
+  }
+}
+
 export async function resumeItems(): Promise<Item[]> {
-  const r = await jf<ItemsResult>(`/Users/${uid()}/Items/Resume${qs({ Limit: 20, MediaTypes: "Video", Fields: LIST_FIELDS, EnableUserData: true })}`);
-  return r.Items;
+  const LIMIT = 20;
+  const homeIds = await homeVideoResumeIds();
+  const r = await jf<ItemsResult>(`/Users/${uid()}/Items/Resume${qs({ Limit: LIMIT + homeIds.size, MediaTypes: "Video", Fields: LIST_FIELDS, EnableUserData: true })}`);
+  return withoutHomeVideos(r.Items, homeIds, LIMIT);
 }
 
 export async function nextUp(): Promise<Item[]> {

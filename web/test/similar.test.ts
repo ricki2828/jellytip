@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseSimilar, similarPath } from "../src/lib/similar.ts";
+import { isDefiniteSimilarReply, parseSimilar, similarPath } from "../src/lib/similar.ts";
 
 const vod = { id: "p1:m:42", title: "Heat", kind: "movie", tmdbId: 949 };
 
@@ -41,4 +41,10 @@ test("server shape: library {source,id} and iptv VodItem", () => {
   assert.ok(row);
   assert.deepEqual(row!.itemIds, ["0123456789abcdef0123456789abcdef"]);
   assert.equal(row!.iptvItems?.length, 1);
+});
+
+test("only a 200 or a 404 is a cacheable similar answer; 5xx, 401, 429 and network errors are retried", () => {
+  assert.equal(isDefiniteSimilarReply(200), true);
+  assert.equal(isDefiniteSimilarReply(404), true);
+  for (const s of [0, 401, 403, 429, 500, 502, 503, 204]) assert.equal(isDefiniteSimilarReply(s), false, String(s));
 });
