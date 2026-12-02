@@ -1,0 +1,217 @@
+package com.github.damontecres.wholphin.jellytip.sleep
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Sleep timer / "stop after this episode". Pure rules (clock passed in, unit tested) plus one process-wide holder.
+ * The timer only ever STOPS playback: it never opens, reopens or retries a stream. Not persisted: a new process is Off.
+ */
+object JellytipSleepTimer {
+    sealed interface Mode {
+        data object Off : Mode
+
+        /** Stop [minutes] after it was set (or last extended). Live and library. */
+        data class Minutes(
+            val minutes: Int,
+            val deadlineMs: Long,
+        ) : Mode
+
+        /** Stop when this episode / film ends. Library and IPTV VOD, never live. */
+        data object EndOfItem : Mode
+
+        /** Kids: play [left] more episodes after the current one, then stop. */
+        data class Episodes(
+            val left: Int,
+        ) : Mode
+    }
+
+    /** A choice in the menu (what the person picks); [Mode] is what is armed. */
+    sealed interface Choice {
+        val label: String
+
+        data object Off : Choice {
+            override val label = "Off"
+        }
+
+        data class Min(
+            val minutes: Int,
+        ) : Choice {
+            override val label get() = "$minutes minutes"
+        }
+
+        data class End(
+            val film: Boolean,
+        ) : Choice {
+            override val label get() = if (film) "End of this film" else "End of this episode"
+        }
+
+        data class MoreEpisodes(
+            val n: Int = KIDS_EPISODES,
+        ) : Choice {
+            override val label get() = "$n more episodes"
+        }
+    }
+
+    const val KIDS_EPISODES = 2
+    const val NOTICE_MS = 60_000L
+
+    /** Leaving the player cancels the timer, but an episode hand-over (one page replaced by the next) must not. */
+    const val GRACE_MS = 4_000L
+
+    /** What the menu offers. Live: minutes only. Kids (or unknown rules): kids options only. Off is always there so a parent can undo. */
+    fun choices(
+        kids: Boolean,
+        live: Boolean,
+        film: Boolean,
+    ): List<Choice> =
+        buildList {
+            add(Choice.Off)
+            if (kids) {
+                if (!film && !live) add(Choice.MoreEpisodes())
+                if (!live) add(Choice.End(film))
+            } else {
+                add(Choice.Min(30))
+                add(Choice.Min(60))
+                add(Choice.Min(90))
+                if (!live) add(Choice.End(film))
+            }
+        }
+
+    data class State(
+        val mode: Mode = Mode.Off,
+        /** When the last player page went away (null while one is attached). */
+        val detachedAtMs: Long? = null,
+    )
+
+    sealed interface Tick {
+        data object None : Tick
+
+        /** [secs] seconds to go: show the quiet notice. */
+        data class Notice(
+            val secs: Int,
+        ) : Tick
+
+        data object Stop : Tick
+    }
+
+    fun arm(
+        c: Choice,
+        now: Long,
+    ): Mode =
+        when (c) {
+            Choice.Off -> Mode.Off
+            is Choice.Min -> Mode.Minutes(c.minutes, now + c.minutes * 60_000L)
+            is Choice.End -> Mode.EndOfItem
+            is Choice.MoreEpisodes -> Mode.Episodes(c.n)
+        }
+
+    /** Whole milliseconds left on a minutes timer, else null. */
+    fun remainingMs(
+        m: Mode,
+        now: Long,
+    ): Long? = (m as? Mode.Minutes)?.let { (it.deadlineMs - now).coerceAtLeast(0) }
+
+    /** The menu's line while armed. */
+    fun status(
+        m: Mode,
+        now: Long,
+        film: Boolean,
+    ): String =
+        when (m) {
+            Mode.Off -> "Off"
+            is Mode.Minutes -> {
+                val mins = ((m.deadlineMs - now).coerceAtLeast(0) + 59_999) / 60_000
+                if (mins <= 1) "Less than a minute left" else "$mins min left"
+            }
+            Mode.EndOfItem -> if (film) "End of this film" else "End of this episode"
+            is Mode.Episodes -> if (m.left == 1) "1 more episode" else "${m.left} more episodes"
+        }
+
+    /** The once-a-second look: nothing, the T-60 notice, or stop now. */
+    fun tick(
+        m: Mode,
+        now: Long,
+    ): Tick {
+        val left = remainingMs(m, now) ?: return Tick.None
+        return when {
+            left <= 0 -> Tick.Stop
+            left <= NOTICE_MS -> Tick.Notice(((left + 999) / 1000).toInt())
+            else -> Tick.None
+        }
+    }
+
+    /** The notice's sentence. */
+    fun noticeText(secs: Int): String = (if (secs >= 45) "Stopping in 1 minute." else "Stopping in $secs seconds.") + " Press OK to keep watching."
+
+    /** OK on the notice: the same amount again from now. */
+    fun extend(
+        m: Mode,
+        now: Long,
+    ): Mode = if (m is Mode.Minutes) m.copy(deadlineMs = now + m.minutes * 60_000L) else m
+
+    /** True while the next episode must not start by itself (no up-next countdown, no auto-play). */
+    fun suppressAutoNext(m: Mode): Boolean = m == Mode.EndOfItem || (m is Mode.Episodes && m.left <= 0)
+
+    /** An episode / film ended: stop now, or carry on (a kids count goes down by one). */
+    fun itemEnded(m: Mode): Pair<Mode, Boolean> =
+        when {
+            m == Mode.EndOfItem -> Mode.Off to true
+            m is Mode.Episodes && m.left <= 0 -> Mode.Off to true
+            m is Mode.Episodes -> Mode.Episodes(m.left - 1) to false
+            else -> m to false
+        }
+
+    /** True once the timer has been without a player page for longer than the grace (the person left the player). */
+    fun abandoned(
+        s: State,
+        now: Long,
+    ): Boolean = s.mode != Mode.Off && s.detachedAtMs != null && now - s.detachedAtMs > GRACE_MS
+
+    // ---- the process-wide holder (one timer for the person at the TV) ----
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> get() = _state
+
+    fun set(
+        c: Choice,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        _state.value = _state.value.copy(mode = arm(c, now))
+    }
+
+    fun off() {
+        _state.value = State(detachedAtMs = _state.value.detachedAtMs)
+    }
+
+    fun attach() {
+        _state.value = _state.value.copy(detachedAtMs = null)
+    }
+
+    fun detach(now: Long = System.currentTimeMillis()) {
+        _state.value = _state.value.copy(detachedAtMs = now)
+    }
+
+    /** Cancel when no player page came back within the grace. */
+    fun dropIfAbandoned(now: Long = System.currentTimeMillis()) {
+        if (abandoned(_state.value, now)) _state.value = State(detachedAtMs = _state.value.detachedAtMs)
+    }
+
+    fun extendNow(now: Long = System.currentTimeMillis()) {
+        _state.value = _state.value.copy(mode = extend(_state.value.mode, now))
+    }
+
+    /** Library / IPTV player: the item ended. True = stop (go back) now. */
+    fun onItemEnded(): Boolean {
+        val (next, stop) = itemEnded(_state.value.mode)
+        _state.value = _state.value.copy(mode = next)
+        return stop
+    }
+
+    fun suppressAutoNext(): Boolean = suppressAutoNext(_state.value.mode)
+
+    /** Test hook. */
+    internal fun reset() {
+        _state.value = State()
+    }
+}

@@ -1,0 +1,117 @@
+package com.github.damontecres.wholphin.jellytip.sleep
+
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.Choice
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.Mode
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.Tick
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class JellytipSleepTimerTest {
+    private val t = JellytipSleepTimer
+
+    @Before
+    fun clean() = t.reset()
+
+    @Test
+    fun choicesPerAudience() {
+        assertEquals(listOf("Off", "30 minutes", "60 minutes", "90 minutes", "End of this episode"), t.choices(false, false, false).map { it.label })
+        assertEquals(listOf("Off", "30 minutes", "60 minutes", "90 minutes", "End of this film"), t.choices(false, false, true).map { it.label })
+        assertEquals(listOf("Off", "30 minutes", "60 minutes", "90 minutes"), t.choices(false, true, false).map { it.label })
+        assertEquals(listOf("Off", "2 more episodes", "End of this episode"), t.choices(true, false, false).map { it.label })
+        assertEquals(listOf("Off", "End of this film"), t.choices(true, false, true).map { it.label })
+        assertEquals(listOf("Off"), t.choices(true, true, false).map { it.label })
+    }
+
+    @Test
+    fun minutesCountDownAndNoticeAtSixtySeconds() {
+        val m = t.arm(Choice.Min(30), 1_000)
+        assertEquals(Tick.None, t.tick(m, 1_000 + 29 * 60_000))
+        assertEquals(Tick.Notice(60), t.tick(m, 1_000 + 30 * 60_000 - 60_000))
+        assertEquals(Tick.Notice(1), t.tick(m, 1_000 + 30 * 60_000 - 1))
+        assertEquals(Tick.Stop, t.tick(m, 1_000 + 30 * 60_000))
+        assertEquals(Tick.None, t.tick(Mode.Off, 5))
+        assertEquals(Tick.None, t.tick(Mode.EndOfItem, 5))
+    }
+
+    @Test
+    fun okExtendsBySameAmount() {
+        val m = t.arm(Choice.Min(60), 0)
+        val at = 60 * 60_000L - 30_000
+        val e = t.extend(m, at) as Mode.Minutes
+        assertEquals(at + 60 * 60_000L, e.deadlineMs)
+        assertEquals(Tick.None, t.tick(e, at + 1))
+        assertEquals(Mode.EndOfItem, t.extend(Mode.EndOfItem, 0))
+    }
+
+    @Test
+    fun statusLines() {
+        assertEquals("Off", t.status(Mode.Off, 0, false))
+        assertEquals("30 min left", t.status(t.arm(Choice.Min(30), 0), 0, false))
+        assertEquals("Less than a minute left", t.status(t.arm(Choice.Min(30), 0), 30 * 60_000L - 30_000, false))
+        assertEquals("End of this film", t.status(Mode.EndOfItem, 0, true))
+        assertEquals("2 more episodes", t.status(Mode.Episodes(2), 0, false))
+        assertEquals("1 more episode", t.status(Mode.Episodes(1), 0, false))
+    }
+
+    @Test
+    fun noticeWording() {
+        assertEquals("Stopping in 1 minute. Press OK to keep watching.", t.noticeText(60))
+        assertEquals("Stopping in 20 seconds. Press OK to keep watching.", t.noticeText(20))
+    }
+
+    @Test
+    fun endOfItemStopsAndSuppressesAutoNext() {
+        assertTrue(t.suppressAutoNext(Mode.EndOfItem))
+        assertFalse(t.suppressAutoNext(Mode.Off))
+        assertFalse(t.suppressAutoNext(t.arm(Choice.Min(30), 0)))
+        assertEquals(Mode.Off to true, t.itemEnded(Mode.EndOfItem))
+    }
+
+    @Test
+    fun kidsEpisodesCountSurvivesAutoAdvanceThenStops() {
+        var m: Mode = t.arm(Choice.MoreEpisodes(), 0)
+        assertFalse(t.suppressAutoNext(m))
+        var r = t.itemEnded(m); m = r.first; assertFalse(r.second); assertEquals(Mode.Episodes(1), m)
+        r = t.itemEnded(m); m = r.first; assertFalse(r.second); assertEquals(Mode.Episodes(0), m)
+        assertTrue(t.suppressAutoNext(m))
+        r = t.itemEnded(m); assertTrue(r.second); assertEquals(Mode.Off, r.first)
+    }
+
+    @Test
+    fun minutesTimerContinuesAcrossAutoAdvance() {
+        val m = t.arm(Choice.Min(60), 0)
+        assertEquals(m to false, t.itemEnded(m))
+    }
+
+    @Test
+    fun leavingThePlayerCancelsButAHandOverDoesNot() {
+        t.set(Choice.Min(30), 0)
+        t.detach(1_000)
+        t.dropIfAbandoned(1_000 + JellytipSleepTimer.GRACE_MS) // not past the grace
+        assertTrue(t.state.value.mode is Mode.Minutes)
+        t.attach() // the next episode's page
+        t.dropIfAbandoned(1_000 + 60_000)
+        assertTrue(t.state.value.mode is Mode.Minutes)
+        t.detach(10_000)
+        t.dropIfAbandoned(10_000 + JellytipSleepTimer.GRACE_MS + 1)
+        assertEquals(Mode.Off, t.state.value.mode)
+    }
+
+    @Test
+    fun offIsAlwaysPossible() {
+        t.set(Choice.End(false), 0)
+        t.set(Choice.Off, 0)
+        assertEquals(Mode.Off, t.state.value.mode)
+    }
+
+    @Test
+    fun holderEndedFlow() {
+        t.set(Choice.End(false), 0)
+        assertTrue(t.onItemEnded())
+        assertEquals(Mode.Off, t.state.value.mode)
+        assertFalse(t.onItemEnded())
+    }
+}
