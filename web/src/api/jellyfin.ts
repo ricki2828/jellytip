@@ -4,6 +4,7 @@
 import { SERVER_ORIGIN } from "../lib/native";
 import { versionString } from "../lib/buildInfo";
 import { applySessionPatch, SESSION_META_EVENT } from "../lib/sessionPatch";
+import { HOME_RESUME_CAP, homeVideoLibraryIds, idSet, withoutHomeVideos } from "../lib/homeVideos";
 export { SESSION_META_EVENT };
 
 export const JF_BASE = `${SERVER_ORIGIN}/jellyfin`;
@@ -268,9 +269,35 @@ export function getItems(params: Record<string, string | number | boolean | unde
   return jf<ItemsResult>(`/Users/${uid()}/Items${qs({ Fields: LIST_FIELDS, EnableUserData: true, ...params })}`);
 }
 
+// The user's home-videos libraries, asked once per person and remembered. Only a successful answer is kept: a failed views
+// lookup is never remembered (retried on the next resume fetch), so the row is never emptied or stuck unfiltered by it.
+let homeLibs: { user: string; ids: string[] } | null = null;
+if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => (homeLibs = null));
+
+async function homeVideoResumeIds(): Promise<Set<string>> {
+  try {
+    const user = uid();
+    if (!homeLibs || homeLibs.user !== user) {
+      const v = await jf<ItemsResult>(`/Users/${user}/Views`);
+      homeLibs = { user, ids: homeVideoLibraryIds(v.Items) };
+    }
+    if (!homeLibs.ids.length) return new Set(); // no home-videos library: no further request
+    const lists = await Promise.all(
+      homeLibs.ids.map((lib) =>
+        jf<ItemsResult>(`/Users/${user}/Items/Resume${qs({ ParentId: lib, Limit: HOME_RESUME_CAP, Fields: "", EnableImages: false, EnableUserData: false, EnableTotalRecordCount: false })}`),
+      ),
+    );
+    return idSet(lists.flatMap((r) => r.Items.map((i) => i.Id)));
+  } catch {
+    return new Set(); // lookup failed: unfiltered, retried next time (views are only kept on success)
+  }
+}
+
 export async function resumeItems(): Promise<Item[]> {
-  const r = await jf<ItemsResult>(`/Users/${uid()}/Items/Resume${qs({ Limit: 20, MediaTypes: "Video", Fields: LIST_FIELDS, EnableUserData: true })}`);
-  return r.Items;
+  const LIMIT = 20;
+  const homeIds = await homeVideoResumeIds();
+  const r = await jf<ItemsResult>(`/Users/${uid()}/Items/Resume${qs({ Limit: LIMIT + homeIds.size, MediaTypes: "Video", Fields: LIST_FIELDS, EnableUserData: true })}`);
+  return withoutHomeVideos(r.Items, homeIds, LIMIT);
 }
 
 export async function nextUp(): Promise<Item[]> {
