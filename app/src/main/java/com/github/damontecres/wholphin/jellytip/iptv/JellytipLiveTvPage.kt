@@ -1200,8 +1200,7 @@ private fun RecordingsList(
             Text(
                 text =
                     "Recordings use ${sp.usedGb.toInt()} of ${sp.capGb.toInt()} GB" +
-                        (sp.freeGb?.let { " · ${it.toInt()} GB free on the server" } ?: "") +
-                        "",
+                        (sp.freeGb?.let { " · ${it.toInt()} GB free on the server" } ?: ""),
                 color = JellytipPalette.Vanilla.copy(alpha = 0.6f),
                 fontFamily = JellytipFontFamily,
                 fontSize = 12.sp,

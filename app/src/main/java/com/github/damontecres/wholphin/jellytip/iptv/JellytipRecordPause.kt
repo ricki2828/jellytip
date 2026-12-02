@@ -18,6 +18,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import kotlin.math.roundToInt
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 
@@ -44,7 +45,7 @@ object JellytipRecordPause {
         val free = s.freeGb ?: return null
         val need = s.minFreeGb ?: return null
         if (s.capGb > 0 && s.usedGb >= s.capGb) return null
-        return "It has ${free.toInt()} GB free and needs ${need.toInt()} GB. Free up space to record again."
+        return "It has about ${free.roundToInt()} GB free and needs about ${need.roundToInt()} GB. Free up space to record again."
     }
 
     /** "9 auto-recordings skipped for space since 1 Nov" only when the server sends the optional count. */

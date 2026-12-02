@@ -34,7 +34,7 @@ class JellytipRecordPauseTest {
         val s = space(false)
         assertTrue(JellytipRecordPause.paused(s))
         assertEquals("Recording is paused. The server is low on space.", JellytipRecordPause.headline(s))
-        assertEquals("It has 32 GB free and needs 40 GB. Free up space to record again.", JellytipRecordPause.detail(s))
+        assertEquals("It has about 32 GB free and needs about 40 GB. Free up space to record again.", JellytipRecordPause.detail(s))
     }
 
     @Test

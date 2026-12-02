@@ -93,10 +93,16 @@ fun UserList(
             // Focus starts on the current (last) user, not the first in the list
             val startIndex = remember(users, currentUser?.id) { JellytipProfileNames.initialIndex(users.map { it.user.id.toString() }, currentUser?.id?.toString()) }
             val firstFocusRequester = remember { FocusRequester() }
+            val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
             if (users.isNotEmpty()) {
-                LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
+                // The current user may be off the first screenful: bring it into the row before asking for focus
+                LaunchedEffect(Unit) {
+                    rowState.scrollToItem(startIndex)
+                    focusRequester.tryRequestFocus()
+                }
             }
             LazyRow(
+                state = rowState,
                 horizontalArrangement = Arrangement.spacedBy(24.dp), // Spacing to accommodate 20% scale
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp), // Increased padding to accommodate 20% scale
                 modifier =
@@ -246,7 +252,7 @@ private fun UserIconCard(
                 if (user.imageUrl.isNotNullOrBlank() && !imageError) {
                     AsyncImage(
                         model = user.imageUrl,
-                        contentDescription = user.user.name,
+                        contentDescription = JellytipProfileNames.display(user.user.name),
                         contentScale = ContentScale.Crop,
                         onError = { imageError = true },
                         modifier =
