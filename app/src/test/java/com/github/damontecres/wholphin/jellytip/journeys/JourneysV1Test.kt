@@ -310,4 +310,12 @@ class JourneysV1Test {
         assertFalse(JourneysV1.canAsk(JvAsk(JvAskState.ASKING)))
         assertFalse("already queued: no re-ask", JourneysV1.canAsk(JvAsk(JvAskState.QUEUED)))
     }
+
+    @Test
+    fun statusAfterAnAction() {
+        assertEquals("active", JourneysV1.statusAfter("start"))
+        assertEquals("paused", JourneysV1.statusAfter("pause"))
+        assertEquals("dropped", JourneysV1.statusAfter("drop"))
+        assertEquals("Couldn't save that. Try again.", JourneysV1.TOAST_NOT_SAVED)
+    }
 }

@@ -113,13 +113,14 @@ class JellytipJourneysV1Service
             }
         }
 
-        /** start | pause | drop: fire and forget (the server records the journey event and its taste signal). */
-        fun action(
+        /** start | pause | drop: true when the server took it (2xx). The caller rolls back and says so on false (web api:243-256). */
+        suspend fun act(
             id: String,
             what: String,
-        ) {
+        ): Boolean {
             JellytipTrace.log("journeys", "$what $id")
-            scope.launch { runCatching { api.userCall("v1/journeys/${enc(id)}/$what", body = "{}") } }
+            val r = runCatching { api.userCall("v1/journeys/${enc(id)}/$what", body = "{}") }.getOrNull()
+            return r != null && r.first in 200..299
         }
 
         /** play | skip of a step (server: journey event + taste signal). */

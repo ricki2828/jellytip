@@ -290,9 +290,18 @@ object JourneysV1 {
         return if (now == null) "Your journey: $title · every step seen" else "Your journey: $title · step ${now + 1} of $size"
     }
 
+    /** The status a start / pause / drop leaves the journey in (painted at once; rolled back if the server refuses). */
+    fun statusAfter(what: String): String =
+        when (what) {
+            "start" -> "active"
+            "pause" -> "paused"
+            else -> "dropped"
+        }
+
     const val TOAST_ADDED = "Added to your journeys"
     const val TOAST_REMOVED = "Removed from your journeys. Your progress is kept."
     const val TOAST_DROPPED = "Dropped"
+    const val TOAST_NOT_SAVED = "Couldn't save that. Try again."
 
     // ---------- Get it for any step (Ricki 23-Nov: "select one not available and get it") ----------
 

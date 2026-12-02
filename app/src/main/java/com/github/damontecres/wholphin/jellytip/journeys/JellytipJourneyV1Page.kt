@@ -161,20 +161,31 @@ class JellytipJourneyV1ViewModel
             j: JvJourney,
             what: String,
         ) {
-            service.action(j.summary.id, what)
-            val status =
-                when (what) {
-                    "start" -> "active"
-                    "pause" -> "paused"
-                    else -> "dropped"
+            val before = j.summary.status
+            setStatus(JourneysV1.statusAfter(what))
+            viewModelScope.launch {
+                val ok = service.act(j.summary.id, what)
+                if (id != j.summary.id) return@launch // another journey opened meanwhile
+                if (ok) {
+                    service.toast(
+                        when (what) {
+                            "start" -> JourneysV1.TOAST_ADDED
+                            "pause" -> JourneysV1.TOAST_REMOVED
+                            else -> JourneysV1.TOAST_DROPPED
+                        },
+                    )
+                } else {
+                    setStatus(before)
+                    service.toast(JourneysV1.TOAST_NOT_SAVED)
                 }
-            service.toast(
-                when (what) {
-                    "start" -> JourneysV1.TOAST_ADDED
-                    "pause" -> JourneysV1.TOAST_REMOVED
-                    else -> JourneysV1.TOAST_DROPPED
-                },
-            )
+                // Refetch either way: done / skips / tonight come from the server (a rollback also shows what really is)
+                job?.cancel()
+                job = null
+                load(j.summary.id)
+            }
+        }
+
+        private fun setStatus(status: String) {
             _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(it.value.copy(summary = it.value.summary.copy(status = status)))) } ?: s }
         }
     }
