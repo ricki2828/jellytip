@@ -110,6 +110,26 @@ object JellytipSleepTimer {
         fun cancelAfterGrace(): Boolean = count == 0
     }
 
+    /**
+     * After a sleep stop NOTHING may open a stream until the person presses a key (guide preview, zap settle, alternates, retune):
+     * one-connection rule, nobody is watching. Armed by the stop, cleared by the first real key (MainActivity.dispatchKeyEvent).
+     */
+    class StreamHold {
+        var held = false
+            private set
+
+        fun arm() {
+            held = true
+        }
+
+        /** Any key press: the person is back. Returns true when it released a hold. */
+        fun onKey(): Boolean {
+            val was = held
+            held = false
+            return was
+        }
+    }
+
     /** A minutes deadline already in the past when a player opens: it is stale (left armed earlier), drop it without stopping anything. */
     fun stale(
         m: Mode,
@@ -226,6 +246,7 @@ object JellytipSleepTimer {
         _state.value = _state.value.copy(mode = arm(c, now))
     }
 
+    @Synchronized
     fun off() {
         graceJob?.cancel()
         graceJob = null
@@ -233,6 +254,21 @@ object JellytipSleepTimer {
     }
 
     private val hosts = HostCount()
+    private val hold = StreamHold()
+
+    /** A sleep timer just stopped the player: no stream may open until a key is pressed. */
+    @Synchronized
+    fun stoppedBySleep() = hold.arm()
+
+    /** True while a sleep stop is waiting for the person's first key. */
+    val streamsHeld: Boolean @Synchronized get() = hold.held
+
+    /** Every key press (Activity level): releases the hold. */
+    @Synchronized
+    fun userKey() {
+        hold.onKey()
+    }
+
     private var graceJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -284,5 +320,7 @@ object JellytipSleepTimer {
         graceJob?.cancel()
         graceJob = null
         _state.value = State()
+        hold.onKey()
+        while (hosts.count > 0) hosts.detach()
     }
 }

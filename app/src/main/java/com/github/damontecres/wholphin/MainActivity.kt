@@ -345,6 +345,8 @@ class MainActivity : AppCompatActivity() {
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.key(event)
         com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate.onKey(event)
         JellytipInputGuard.onKey(event)
+        // A sleep stop holds every stream shut until the first key press
+        if (event.action == KeyEvent.ACTION_DOWN) com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userKey()
         // Never split a Back press: an interceptor that turns on between key-down and key-up (trailer sound, overlay,
         // screensaver) must not eat the key-up of a press the system already started handling, or predictive back is
         // left half done and the screen stops following the back stack (29-Oct P0)

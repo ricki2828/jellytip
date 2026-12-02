@@ -265,6 +265,7 @@ fun PlaybackPageContent(
     val sleepNext: (() -> Unit) -> Unit = { go ->
         if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
             com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
             player.stop()
             viewModel.navigationManager.goBack()
         } else {

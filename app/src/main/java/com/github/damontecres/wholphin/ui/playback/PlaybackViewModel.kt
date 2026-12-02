@@ -1212,6 +1212,7 @@ class PlaybackViewModel
                     // Sleep timer: "end of this episode" / the kids count stops here, through the normal exit (progress already ended above)
                     if (currentItem !is PlaylistItem.Intro && com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onItemEnded()) {
                         com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
+                        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
                         navigationManager.goBack()
                         return@launchDefault
                     }

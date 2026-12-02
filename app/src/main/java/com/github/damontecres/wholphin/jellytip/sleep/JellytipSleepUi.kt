@@ -58,6 +58,11 @@ object JellytipSleepKeys {
         return false
     }
 
+    /** A new player page: a swallow left from another page's OK must not eat this page's first key. */
+    fun reset() {
+        swallowUp = false
+    }
+
     fun noticeUp(now: Long = System.currentTimeMillis()): Boolean = JellytipSleepTimer.tick(JellytipSleepTimer.state.value.mode, now) is JellytipSleepTimer.Tick.Notice
 }
 
@@ -75,6 +80,7 @@ fun JellytipSleepHost(
     val s by JellytipSleepTimer.state.collectAsState()
     DisposableEffect(Unit) {
         JellytipSleepTimer.attach()
+        JellytipSleepKeys.reset()
         onDispose { JellytipSleepTimer.detach() }
     }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -85,6 +91,7 @@ fun JellytipSleepHost(
             val m = JellytipSleepTimer.state.value.mode
             if (JellytipSleepTimer.tick(m, now) is JellytipSleepTimer.Tick.Stop) {
                 JellytipSleepTimer.off()
+                JellytipSleepTimer.stoppedBySleep()
                 stop()
             }
         }

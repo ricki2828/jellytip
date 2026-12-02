@@ -311,6 +311,7 @@ fun JellytipIptvPlayPage(
     // Sleep timer expiry: only ever STOPS this page's own stream, through the same stop + leave as the Back key (progress saved
     // once, stream closed and lease released by stop / dispose), then back to the page before. Never opens or retries anything.
     val sleepStop: () -> Unit = {
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
         if (playback.state.value.target == target) {
             playback.saveProgress(target)
             playback.stop("sleep timer")

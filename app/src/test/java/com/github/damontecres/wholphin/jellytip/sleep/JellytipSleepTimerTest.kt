@@ -161,4 +161,35 @@ class JellytipSleepTimerTest {
         }
         assertEquals(listOf("30 minutes", "60 minutes", "90 minutes", "Off"), seen)
     }
+
+    @Test
+    fun streamHoldBlocksUntilTheFirstKey() {
+        val h = JellytipSleepTimer.StreamHold()
+        assertFalse(h.held)
+        assertFalse(h.onKey()) // a key with nothing held releases nothing
+        h.arm()
+        assertTrue(h.held)
+        assertTrue(h.onKey())
+        assertFalse(h.held)
+        assertFalse(h.onKey())
+    }
+
+    @Test
+    fun holderStopThenKey() {
+        t.stoppedBySleep()
+        assertTrue(t.streamsHeld)
+        t.userKey()
+        assertFalse(t.streamsHeld)
+    }
+
+    @Test
+    fun resetZeroesTheHostCount() {
+        t.attach(0)
+        t.attach(0)
+        t.reset()
+        t.set(Choice.Min(30), 0)
+        t.attach(0)
+        t.detach() // the only host: grace starts (a leaked count would not)
+        assertTrue(t.state.value.mode is Mode.Minutes)
+    }
 }

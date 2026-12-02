@@ -453,6 +453,11 @@ class JellytipIptvPlayback
             target: IptvTarget,
             reason: String,
         ) {
+            // A sleep timer stopped the player: nothing opens a stream until the person presses a key
+            if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.streamsHeld) {
+                JellytipTrace.player("iptv", "play ${target.channelId} refused: held after sleep stop ($reason)")
+                return
+            }
             val s = _state.value
             if (s.target == target && (s is IptvPlayState.Opening || s is IptvPlayState.Playing)) {
                 JellytipTrace.player("iptv", "play ${target.channelId} skipped: already ${describe(s)} ($reason)")
