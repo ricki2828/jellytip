@@ -11,27 +11,14 @@ import { registerLogoStyles } from "../lib/logoStyle";
 import { registerTechs } from "../lib/techBadges";
 import { parseGenres, parseTitles, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
 import { isNotFound } from "../lib/journeysV1";
+import { makeCached, type Job, type RequestOptions } from "../lib/cachedLookup";
 export type { Collection, CollectionPart, RowLayout, ServerRow } from "../lib/rows";
 
 export const COMPANION_BASE = `${SERVER_ORIGIN}/jellytip-api`;
 const BASE = COMPANION_BASE;
-const FAILURE_TTL_MS = 60_000;
 // Server allows 15 req/s per IP with a burst of 60; stay well under it so a screen full of cards never trips 429.
 const MAX_CONCURRENT = 4;
 const MIN_GAP_MS = 90;
-
-/** One queued companion request. Higher priority starts first; a cancelled job that hasn't started is dropped. */
-interface Job {
-  priority: number;
-  cancelled: boolean;
-}
-
-export interface RequestOptions {
-  /** Details / hero lookups jump ahead of the tile rankings queued for a screen full of cards. */
-  priority?: "high";
-  /** Abort when the caller goes away (an unmounted card); the request is dropped once no caller still wants it. */
-  signal?: AbortSignal;
-}
 
 const CANCELLED = Symbol("cancelled");
 const PRIORITY_HIGH = 1;
@@ -75,6 +62,7 @@ async function throttled<T>(job: Job, fn: () => Promise<T>): Promise<T | typeof 
 const lastStatus = new Map<string, number>();
 
 async function getJson<T>(path: string, job: Job = { priority: PRIORITY_HIGH, cancelled: false }, timeoutMs = 8000): Promise<T | null | typeof CANCELLED> {
+  lastStatus.delete(path); // first, so a signed-out call can never leave an old 404 to be filed as "not found"
   const token = getSession()?.token;
   if (!token) return null;
   return throttled(job, async () => {
@@ -112,75 +100,15 @@ window.addEventListener("jellytip-session", () => {
   resetters.forEach((r) => r());
 });
 
-interface Entry<T> {
-  job: Job;
-  refs: number;
-  pinned: boolean;
-  promise: Promise<T | null>;
-}
-
-/**
- * Per-key cache: values kept for the session, failures retried after a minute, one request in flight per key
- * (shared by every caller; dropped from the queue only when all callers that passed a signal have aborted).
- */
-function cached<T>(fetcher: (key: string, job: Job) => Promise<T | null | typeof CANCELLED>) {
-  const values = new Map<string, T>();
-  const failedAt = new Map<string, number>();
-  const inFlight = new Map<string, Entry<T>>();
-  resetters.push(() => {
-    values.clear();
-    failedAt.clear();
-    inFlight.forEach((e) => (e.job.cancelled = true));
-    inFlight.clear();
-  });
-  return {
-    /** Forget answers (in-flight ones still land): the next get asks the server again. */
-    clear: () => {
-      values.clear();
-      failedAt.clear();
-    },
-    peek: (key: string): T | undefined => values.get(key),
-    /** Drop the remembered failure for one key so the next get asks the server again. */
-    forget: (key: string) => void failedAt.delete(key),
-    get(key: string, opts: RequestOptions = {}): Promise<T | null> {
-      if (values.has(key)) return Promise.resolve(values.get(key)!);
-      const f = failedAt.get(key);
-      if (f && Date.now() - f < FAILURE_TTL_MS) return Promise.resolve(null);
-      if (opts.signal?.aborted) return Promise.resolve(null);
-      let e = inFlight.get(key);
-      if (!e) {
-        const job: Job = { priority: 0, cancelled: false };
-        const gen = generation;
-        const entry: Entry<T> = { job, refs: 0, pinned: false, promise: Promise.resolve(null) };
-        entry.promise = fetcher(key, job).then((v) => {
-          if (inFlight.get(key) === entry) inFlight.delete(key);
-          if (v === CANCELLED || gen !== generation) return null; // dropped, or answered for a previous session
-          if (v == null) failedAt.set(key, Date.now());
-          else values.set(key, v);
-          return v;
-        });
-        inFlight.set(key, entry);
-        e = entry;
-      }
-      const entry = e;
-      if (opts.priority === "high") entry.job.priority = PRIORITY_HIGH;
-      if (opts.signal) {
-        entry.refs++;
-        opts.signal.addEventListener(
-          "abort",
-          () => {
-            if (--entry.refs > 0 || entry.pinned) return;
-            entry.job.cancelled = true;
-            if (inFlight.get(key) === entry) inFlight.delete(key);
-            pump();
-          },
-          { once: true },
-        );
-      } else entry.pinned = true; // a caller without a signal always wants the answer
-      return entry.promise;
-    },
-  };
-}
+const cached = makeCached({
+  generation: () => generation,
+  onReset: (fn) => resetters.push(fn),
+  pump: () => pump(),
+  cancelled: CANCELLED,
+  priorityHigh: PRIORITY_HIGH,
+  now: () => Date.now(),
+  statusOf: (path) => lastStatus.get(path),
+});
 
 // ---------- types ----------
 
@@ -281,7 +209,7 @@ const backdrops = cached<BackdropInfo>(async (id, job) => {
     focal,
     tags,
   };
-});
+}, (id) => `/v1/items/${id}/backdrops`);
 
 export const backdropInfo = (id: string, opts?: RequestOptions) => backdrops.get(id, opts);
 export const peekBackdropInfo = (id: string) => backdrops.peek(id);
@@ -291,6 +219,9 @@ const extrasCache = cached<Extras>(async (key, job) => {
   const raw = await getJson<{ scores?: Score[]; letterboxd?: LetterboxdMine | null }>(`/v1/items/${id}/extras?type=${type}`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return { scores: (raw.scores ?? []).filter((s) => s.value != null), letterboxd: raw.letterboxd ?? null };
+}, (key) => {
+  const [id, type] = key.split("|");
+  return `/v1/items/${id}/extras?type=${type}`;
 });
 
 /** Scores + Letterboxd for a movie or series (the server resolves provider ids from the item). */
@@ -302,7 +233,7 @@ const episodeArt = cached<Map<string, boolean>>(async (parentId, job) => {
   const raw = await getJson<{ episodeId: string; usable?: boolean }[]>(`/v1/items/${parentId}/episodes-art`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return new Map(raw.map((e) => [e.episodeId.replace(/-/g, ""), e.usable !== false]));
-});
+}, (id) => `/v1/items/${id}/episodes-art`);
 
 /** Usable-still flags for every episode of a series (unknown counts as usable). */
 export const episodeArtFor = (seriesId: string, opts?: RequestOptions) => episodeArt.get(seriesId, opts);
@@ -380,7 +311,7 @@ const reviewsCache = cached<Reviews>(async (id, job) => {
   const raw = await getJson<Partial<Reviews>>(`/v1/items/${id}/reviews`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return { source: raw.source ?? "none", quote: raw.quote?.text ? raw.quote : null, reviews: raw.reviews ?? [] };
-});
+}, (id) => `/v1/items/${id}/reviews`);
 
 /** Reviews for a movie or series: Ricki's own first, then the most-liked (the server filters spoilers and profanity). */
 export const reviews = (id: string, opts?: RequestOptions) => reviewsCache.get(id, opts);
@@ -391,7 +322,7 @@ const quoteCache = cached<{ quote: Quote | null }>(async (id, job) => {
   const raw = await getJson<{ quote?: Quote | null }>(`/v1/items/${id}/reviews?fields=quote`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return { quote: raw.quote?.text ? raw.quote : null };
-});
+}, (id) => `/v1/items/${id}/reviews?fields=quote`);
 
 /** Short Letterboxd pull-quote for the home hero (never triggers a TMDB lookup); null when there is none. */
 export const reviewQuote = (id: string, opts?: RequestOptions) => quoteCache.get(id, opts).then((q) => q?.quote ?? null);
@@ -506,7 +437,7 @@ const specialsCache = cached<Special[]>(async (key, job) => {
       untitled: Array.isArray(s.untitled) ? s.untitled.filter((x) => typeof x === "string") : undefined,
       ...specialExtras(s),
     }) as Special);
-});
+}, (key) => `/v1/home/specials?page=${key.split("|")[0]}`);
 
 /** Layout-specific fields that need parsing (IPTV titles in specials). */
 function specialExtras(s: Partial<Special>): Record<string, unknown> {
@@ -591,7 +522,7 @@ const rowsCache = cached<ServerRow[]>(async (key, job) => {
   registerTechs(raw.techs);
   if (Array.isArray(raw.rows)) raw.rows.forEach((r) => registerTechs((r as { techs?: unknown } | null)?.techs));
   return parseRows(raw.rows);
-});
+}, (key) => `/v1/home/carousels?rows=1&page=${key.split("|")[0]}`);
 
 export function serverRows(page: SpecialsPage): Promise<ServerRow[] | null> {
   return rowsCache.get(`${page}|${today()}`, { priority: "high" });
@@ -618,7 +549,7 @@ const collections = cached<CollectionPage>(async (id, job) => {
     canRequest: raw.canRequest === true,
     art: Array.isArray(raw.art) ? raw.art.filter((a) => a && typeof a.itemId === "string") : [],
   };
-});
+}, (id) => `/v1/collections/${id}`);
 
 /** Franchise page data; null when the server has no such collection (404: fewer than 2 parts in the library). */
 export const collectionPage = (tmdbId: number) => collections.get(String(tmdbId), { priority: "high" });
@@ -640,7 +571,7 @@ export async function collectionPageOrThrow(tmdbId: number): Promise<CollectionP
 const genresCache = cached<unknown>(async (path, job) => {
   const raw = await getJson<unknown>(path, job, 12000);
   return raw === CANCELLED ? CANCELLED : raw ?? null;
-});
+}, (path) => path);
 
 export const DISCOVER_PATHS = {
   section: (section: DiscoverSection, media: MediaType, genre?: number | null, page = 1) =>
