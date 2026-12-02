@@ -7,21 +7,22 @@ import { afterStartup } from "../lib/startup";
 import { hasStream, parseReminders, sameGame, type Reminder } from "../lib/reminders";
 import { isNative, NativeReminders } from "../lib/native";
 import type { UpEvent } from "../lib/upcoming";
+import { startVisiblePoll } from "../lib/visiblePoll";
 
 const EVENT = "jellytip-reminders";
 const POLL_MS = 60_000;
 let state: Reminder[] | null = null;
 let unavailable = false;
 let inflight: Promise<void> | null = null;
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: (() => void) | null = null; // stops the visible-only poll
 
 const emit = () => window.dispatchEvent(new Event(EVENT));
 
 function schedule() {
   const want = !!state?.length;
-  if (want && !timer) timer = setInterval(() => void refreshReminders(true), POLL_MS);
+  if (want && !timer) timer = startVisiblePoll(() => void refreshReminders(true), POLL_MS);
   else if (!want && timer) {
-    clearInterval(timer);
+    timer();
     timer = null;
   }
 }

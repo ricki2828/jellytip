@@ -18,6 +18,7 @@ import { HeroArt, LeagueBadge, useArt } from "./FixtureArt";
 import { logSportAt, useSportShown, type SportPlace } from "../api/sportEvents";
 import type { SportSurface } from "../lib/sportEvents";
 import "./LiveMatchHero.css";
+import { startVisiblePoll } from "../lib/visiblePoll";
 
 const NEUTRAL: TeamColors = teamColors(null);
 
@@ -247,11 +248,10 @@ export function useHomeLivePicks(): { picks: FxItem[]; nowSec: number; mine: boo
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
     if (live !== true) return;
-    const t = window.setInterval(() => {
+    return startVisiblePoll(() => {
       setNow(Date.now() / 1000);
       void refreshFixtures();
     }, 60_000);
-    return () => window.clearInterval(t);
   }, [live]);
   const refs = prefs?.sport.teamRefs;
   const muted = prefs?.sport.muted;

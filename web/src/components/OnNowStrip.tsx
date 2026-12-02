@@ -16,6 +16,7 @@ import { MuteButton } from "./SportMute";
 import { MUTED_EVENT } from "../api/sportTaste";
 import { SportBadges } from "./SportBadges";
 import { artClass, SportArt } from "./SportArt";
+import { startVisiblePoll } from "../lib/visiblePoll";
 
 const REFRESH_MS = 60_000;
 
@@ -36,13 +37,13 @@ export function OnNowStrip({ title, sportOnly = false, min = 1, checkProvider = 
   }, []);
   useEffect(() => {
     let alive = true;
-    let t: number | undefined;
+    let stopPoll: () => void = () => undefined;
     const load = async () => {
       // Home: after the page's own rows and art have started
       if (checkProvider) await afterStartup();
       if (!alive) return;
       if (checkProvider && !(await hasLiveTv())) {
-        clearInterval(t);
+        stopPoll();
         return alive && setItems([]);
       }
       const list = await onNow(sportOnly ? 20 : 30, sportOnly);
@@ -51,7 +52,7 @@ export function OnNowStrip({ title, sportOnly = false, min = 1, checkProvider = 
       setNow(Date.now() / 1000);
     };
     // No provider (no Live TV): stop asking
-    t = window.setInterval(load, REFRESH_MS);
+    stopPoll = startVisiblePoll(load, REFRESH_MS);
     void load();
     // Something was muted or unmuted: look again now
     const onMuted = () => void load();
@@ -59,7 +60,7 @@ export function OnNowStrip({ title, sportOnly = false, min = 1, checkProvider = 
     return () => {
       window.removeEventListener(MUTED_EVENT, onMuted);
       alive = false;
-      clearInterval(t);
+      stopPoll();
     };
   }, [sportOnly, checkProvider]);
 
