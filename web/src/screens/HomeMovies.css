@@ -1,0 +1,161 @@
+/* Home Movies: a grid of folders / videos / photos, and the full-screen slideshow. Touch targets are whole tiles (>= 44 px). */
+.hv-page {
+  padding: 84px var(--pad) 48px;
+}
+.hv-page .page-title {
+  margin: 0 0 16px;
+}
+.hv-page .empty {
+  padding: 40px 0;
+}
+.hv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.hv-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vanilla);
+  text-align: left;
+  cursor: pointer;
+}
+.hv-art {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #1a1a1a;
+}
+.hv-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hv-noart {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 40px;
+  color: var(--dim);
+  background: linear-gradient(135deg, #1c1820, #2a2028);
+}
+.hv-tile.folder .hv-noart {
+  color: #d9a86c;
+}
+.hv-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(10, 10, 10, 0.7);
+  font-size: 12px;
+}
+.hv-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.25);
+}
+.hv-bar span {
+  display: block;
+  height: 100%;
+  background: var(--jelly);
+}
+.hv-name {
+  font-weight: 600;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hv-sub {
+  font-size: 12px;
+  color: var(--dim);
+}
+.hv-tile:focus-visible .hv-art,
+.hv-tile:focus .hv-art {
+  outline: 3px solid var(--vanilla);
+  outline-offset: 2px;
+}
+
+/* slideshow */
+.hv-show {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #000;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y;
+}
+.hv-photo {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+.hv-show-note {
+  position: absolute;
+  color: var(--dim);
+}
+.hv-show-btn {
+  position: absolute;
+  min-width: 48px;
+  min-height: 48px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(30, 30, 30, 0.7);
+  color: var(--vanilla);
+  font-size: 26px;
+  cursor: pointer;
+}
+.hv-show-btn:focus-visible,
+.hv-show-btn:focus {
+  outline: 3px solid var(--vanilla);
+}
+.hv-close {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: 12px;
+  font-size: 20px;
+}
+.hv-prev,
+.hv-next {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.hv-prev {
+  left: 12px;
+}
+.hv-next {
+  right: 12px;
+}
+.hv-count {
+  position: absolute;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(30, 30, 30, 0.7);
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .hv-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+}

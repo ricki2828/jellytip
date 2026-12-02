@@ -43,6 +43,18 @@ export function parseHash(hash: string): Route {
         if (!/^[^\s/?#%]{1,160}$/.test(id)) return { name: "collections", params: {}, query };
         return { name: "collectionrow", params: { id }, query };
       }
+    case "homevideos": {
+      // #/homevideos/<library id>[/<folder id>][?photo=<photo id>]: Home Movies (Jellyfin ids only; they go into API paths)
+      if (!ID_RE.test(seg[1] ?? "")) return { name: "home", params: {}, query };
+      const params: Record<string, string> = { lib: seg[1].toLowerCase() };
+      if (seg[2] != null) {
+        if (!ID_RE.test(seg[2])) return { name: "home", params: {}, query };
+        params.folder = seg[2].toLowerCase();
+      }
+      const photo = query.get("photo");
+      if (photo != null && !ID_RE.test(photo)) query.delete("photo");
+      return { name: "homevideos", params, query };
+    }
     case "journeys": {
       // #/journeys = all journeys; #/journeys/<id> = one (v1 ids: "cur:<slug>", "l:<list slug>", "d:<TMDB person id>",
       // "f:<TMDB collection id>"; lib/journeysV1.ts isJourneyId is the same rule)
