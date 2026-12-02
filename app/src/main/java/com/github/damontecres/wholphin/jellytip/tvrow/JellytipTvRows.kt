@@ -1,0 +1,107 @@
+package com.github.damontecres.wholphin.jellytip.tvrow
+
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.tvprovider.media.tv.Channel
+import androidx.tvprovider.media.tv.PreviewProgram
+import androidx.tvprovider.media.tv.TvContractCompat
+import androidx.tvprovider.media.tv.TvContractCompat.Channels
+import androidx.tvprovider.media.tv.TvContractCompat.PreviewPrograms
+import androidx.tvprovider.media.tv.TvContractCompat.WatchNextPrograms
+import com.github.damontecres.wholphin.MainActivity
+import com.github.damontecres.wholphin.R
+import timber.log.Timber
+
+/**
+ * The Android side of the home screen rows: clearing, and the one "Tonight" card. Reads and writes the TV provider only (and
+ * the app's own prefs): no network request, never a stream.
+ */
+object JellytipTvRows {
+    private const val PREFS = "channels"
+    private const val KEY_LATEST = "latest"
+    private const val KEY_TONIGHT = "tonight"
+    const val ACTION_TONIGHT = "com.github.damontecres.wholphin.jellytip.TVROW_TONIGHT"
+    const val EXTRA_USER = "jellytip_tvrow_user"
+    const val EXTRA_POSITION_MS = "jellytip_tvrow_position_ms"
+
+    /** Delete every card this app published (Watch Next and our preview channels' programs); the channels stay. Never throws. */
+    fun clearAll(context: Context) {
+        runCatching {
+            context.contentResolver.delete(WatchNextPrograms.CONTENT_URI, null, null)
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            listOf(KEY_LATEST, KEY_TONIGHT).forEach { k ->
+                prefs.getString(k, null)?.toUri()?.let { ch ->
+                    context.contentResolver.delete(TvContractCompat.buildPreviewProgramsUriForChannel(ContentUris.parseId(ch)), null, null)
+                }
+            }
+        }.onFailure { Timber.w(it, "TV rows: clear failed") }
+    }
+
+    /** The Tonight channel id, created (and offered to the launcher) on first use. */
+    private fun tonightChannel(context: Context): Long? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.getString(KEY_TONIGHT, null)?.toUri()?.let { return ContentUris.parseId(it) }
+        val channel =
+            Channel
+                .Builder()
+                .setType(Channels.TYPE_PREVIEW)
+                .setDisplayName("Tonight")
+                .setAppLinkIntent(Intent(context, MainActivity::class.java))
+                .build()
+        val uri = context.contentResolver.insert(Channels.CONTENT_URI, channel.toContentValues()) ?: return null
+        prefs.edit(true) { putString(KEY_TONIGHT, uri.toString()) }
+        val id = ContentUris.parseId(uri)
+        TvContractCompat.requestChannelBrowsable(context, id)
+        return id
+    }
+
+    private fun currentTonightId(
+        context: Context,
+        channelId: Long,
+    ): String? =
+        context.contentResolver
+            .query(TvContractCompat.buildPreviewProgramsUriForChannel(channelId), PreviewProgram.PROJECTION, null, null, null)
+            ?.use { c -> if (c.moveToFirst()) PreviewProgram.fromCursor(c).internalProviderId else null }
+
+    /** Apply [JellytipTvRowRules.plan] to the one Tonight card. [game] null = no fresh fixtures known (keeps a live card). */
+    fun updateTonight(
+        context: Context,
+        game: JellytipTvRowRules.Game?,
+        nowS: Long,
+        userId: String,
+    ) {
+        runCatching {
+            val channelId = tonightChannel(context) ?: return
+            val uri = TvContractCompat.buildPreviewProgramsUriForChannel(channelId)
+            when (val plan = JellytipTvRowRules.plan(currentTonightId(context, channelId), game, nowS)) {
+                JellytipTvRowRules.Plan.Keep -> Unit
+                JellytipTvRowRules.Plan.Remove -> context.contentResolver.delete(uri, null, null)
+                is JellytipTvRowRules.Plan.Replace -> {
+                    context.contentResolver.delete(uri, null, null)
+                    val g = plan.game
+                    val program =
+                        PreviewProgram
+                            .Builder()
+                            .setChannelId(channelId)
+                            .setType(PreviewPrograms.TYPE_CLIP)
+                            .setInternalProviderId(JellytipTvRowRules.cardId(g))
+                            .setTitle(g.title)
+                            .setDescription(g.league)
+                            .setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)
+                            .setPosterArtUri(Uri.parse("android.resource://${context.packageName}/${R.mipmap.ic_banner}"))
+                            // Opens Game Centre (never a stream)
+                            .setIntent(
+                                Intent(context, MainActivity::class.java)
+                                    .setAction(ACTION_TONIGHT)
+                                    .putExtra(EXTRA_USER, userId),
+                            ).build()
+                    context.contentResolver.insert(PreviewPrograms.CONTENT_URI, program.toContentValues())
+                }
+            }
+        }.onFailure { Timber.w(it, "TV rows: tonight failed") }
+    }
+}

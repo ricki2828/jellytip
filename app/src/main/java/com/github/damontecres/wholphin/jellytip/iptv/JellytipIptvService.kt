@@ -386,6 +386,9 @@ class JellytipIptvService
         @Volatile
         private var fixturesCache: Pair<Long, FxList>? = null
 
+        /** The fixtures this process already fetched for the signed-in person, if younger than [maxAgeMs]; NEVER makes a request. */
+        fun cachedFixtures(maxAgeMs: Long): FxList? = fixturesCache?.takeIf { System.currentTimeMillis() - it.first < maxAgeMs }?.second
+
         /** Remind me for a fixture: `{fid}` first (no channel needed), then `{matchId}` on an older server. New id or null. */
         suspend fun addFixtureReminder(
             fid: String?,

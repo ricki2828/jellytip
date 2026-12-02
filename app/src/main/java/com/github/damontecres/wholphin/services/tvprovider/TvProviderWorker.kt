@@ -61,6 +61,7 @@ class TvProviderWorker
         private val api: ApiClient,
         private val latestNextUpService: LatestNextUpService,
         private val imageUrlService: ImageUrlService,
+        private val iptvService: com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvService,
     ) : CoroutineWorker(context, workerParams) {
         override suspend fun doWork(): Result {
             Timber.d("Start")
@@ -76,6 +77,18 @@ class TvProviderWorker
                     Timber.w("No user found during run")
                     return Result.failure()
                 }
+            }
+            // Jellytip: the launcher is seen by everyone at the TV. Only a signed-in adult publishes; a kids profile or nobody
+            // clears every row now; unknown rules publish nothing and delete nothing (retry later)
+            val me = serverRepository.current.value?.user?.id?.toString()
+            if (me != userId.toString()) return Result.success() // work scheduled for a previous profile
+            when (com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.gate(com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value, me)) {
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Hold -> return Result.retry()
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Clear -> {
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
+                    return Result.success()
+                }
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Publish -> {}
             }
             try {
                 val prefs = preferences.data.firstOrNull() ?: AppPreferences.getDefaultInstance()
@@ -134,6 +147,7 @@ class TvProviderWorker
                 Timber.v("Added %s", addedCount)
 
                 addOtherChannels()
+                addTonight(userId.toString())
 
                 Timber.d("Completed successfully")
             } catch (_: ApiClientException) {
@@ -155,7 +169,10 @@ class TvProviderWorker
                 latestNextUpService
                     .getNextUp(userId, 10, enableRewatching, false, maxDaysNextUp)
                     .filter { it.data.seriesId != null && it.data.seriesId !in seriesIds }
-            return latestNextUpService.buildCombined(resumeItems, nextUpItems)
+            // Films and episodes of the library only (home videos / photos never go on the launcher)
+            return latestNextUpService
+                .buildCombined(resumeItems, nextUpItems)
+                .filter { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(it.type.serialName) }
         }
 
         private suspend fun getCurrentTvChannelNextUp(): List<WatchNextProgram> =
@@ -226,7 +243,12 @@ class TvProviderWorker
                         Intent(context, MainActivity::class.java)
                             .putExtra(IntentService.INTENT_ITEM_ID, item.id.toString())
                             .putExtra(IntentService.INTENT_ITEM_TYPE, item.type.serialName)
+                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, serverRepository.current.value?.user?.id?.toString())
                             .apply {
+                                // A continue card resumes (library file: no provider); a next card opens the page
+                                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules
+                                    .resumeMs(dto.userData?.playbackPositionTicks?.ticks?.inWholeMilliseconds)
+                                    ?.let { putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, it) }
                                 if (item.type == BaseItemKind.EPISODE) {
                                     putExtra(
                                         IntentService.INTENT_SERIES_ID,
@@ -305,8 +327,8 @@ class TvProviderWorker
             }
             val programs = latest.map { convert(channelId, it).toContentValues() }.toTypedArray()
 
-            // Delete & replace
-            context.contentResolver.delete(TvContractCompat.PreviewPrograms.CONTENT_URI, null, null)
+            // Delete & replace: this channel's programs only (the Tonight channel keeps its card)
+            context.contentResolver.delete(TvContractCompat.buildPreviewProgramsUriForChannel(ContentUris.parseId(channelId)), null, null)
             val count =
                 context.contentResolver.bulkInsert(
                     TvContractCompat.PreviewPrograms.CONTENT_URI,
@@ -363,6 +385,7 @@ class TvProviderWorker
                         Intent(context, MainActivity::class.java)
                             .putExtra(IntentService.INTENT_ITEM_ID, item.id.toString())
                             .putExtra(IntentService.INTENT_ITEM_TYPE, item.type.serialName)
+                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, serverRepository.current.value?.user?.id?.toString())
                             .apply {
                                 if (item.type == BaseItemKind.EPISODE) {
                                     putExtra(
@@ -390,7 +413,29 @@ class TvProviderWorker
                     )
                 }.build()
 
+        /** The one Tonight card, from fixtures this process already fetched (no request made here); none = keep what is there. */
+        private suspend fun addTonight(userId: String) {
+            val now = System.currentTimeMillis() / 1000
+            val list = iptvService.cachedFixtures(TONIGHT_MAX_AGE_MS)
+            val games =
+                list?.items?.map {
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Game(
+                        fid = it.fid,
+                        title = it.title,
+                        league = it.league,
+                        kickoffS = it.kickoff,
+                        status = it.status,
+                        favourite = it.favourite,
+                        significance = it.significance,
+                    )
+                }
+            val offset = java.util.TimeZone.getDefault().getOffset(now * 1000) / 1000
+            val game = games?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.tonight(it, now, offset) }
+            com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.updateTonight(context, game, now, userId)
+        }
+
         companion object {
+            private const val TONIGHT_MAX_AGE_MS = 12 * 3600_000L
             const val WORK_NAME = "com.github.damontecres.wholphin.services.tvprovider.TvProviderWorker"
             const val PARAM_USER_ID = "userId"
             const val PARAM_SERVER_ID = "serverId"

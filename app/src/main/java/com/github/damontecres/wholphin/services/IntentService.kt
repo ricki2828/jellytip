@@ -36,6 +36,8 @@ class IntentService
                 // Kids mode: a sport takeover never opens a live channel for a kid
                 return if (ch.isNullOrBlank() || com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) IntentResult.NoOp else IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match)))
             }
+            // Jellytip: a card from our launcher rows (Watch Next / Recently added / Tonight)
+            if (intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) != null) return parseTvRowCard(intent)
             val action = intent.action ?: intent.data?.host
             if (
                 intent.getStringParam(INTENT_ITEM_TYPE) == null &&
@@ -121,6 +123,37 @@ class IntentService
                 }
 
             return IntentResult.Target(destinations, true)
+        }
+
+        /**
+         * A launcher card. Never bypasses the picker / PIN: if nobody is signed in and auto sign-in is off, the user is
+         * protected, another profile is signed in, or the rules are not "Adult", the app just starts normally (NoOp). Tonight
+         * opens Game Centre; an item opens its page, and a continue card also resumes (library file: no provider stream).
+         */
+        private suspend fun parseTvRowCard(intent: Intent): IntentResult {
+            val cardUser = intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER)
+            if (serverRepository.current.value == null && prepare(intent) != null) return IntentResult.NoOp
+            val current = serverRepository.current.value?.user?.id?.toString()
+            if (!com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.mayOpenCard(
+                    com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value,
+                    cardUser,
+                    current,
+                )
+            ) {
+                return IntentResult.NoOp
+            }
+            if (intent.action == com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.ACTION_TONIGHT) {
+                return IntentResult.Target(listOf(Destination.JellytipUpcomingSport), addHomeToBackStack = true)
+            }
+            val dest = getDestinationFromChannel(intent) ?: return IntentResult.NoOp
+            val itemId = intent.getStringExtra(INTENT_ITEM_ID)?.toUUIDOrNull()
+            val pos = intent.getLongExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, -1L)
+            val kind = intent.getStringExtra(INTENT_ITEM_TYPE)
+            return if (itemId != null && pos > 0 && com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(kind)) {
+                IntentResult.Target(listOf(dest, Destination.Playback(itemId = itemId, positionMs = pos)), addHomeToBackStack = false)
+            } else {
+                IntentResult.Target(listOf(dest), addHomeToBackStack = false)
+            }
         }
 
         @VisibleForTesting
