@@ -309,11 +309,10 @@ internal fun jvPlay(
         JellytipTrace.log("journeys", "play ${j.summary.id} step ${index + 1}/${j.steps.size} ${step.source}")
         if (JourneysV1.startsOnPlay(j.summary.status)) {
             // Play is the way in: it starts the journey, and says so
-            service.action(j.summary.id, "start")
             service.toast(JourneysV1.TOAST_ADDED)
         }
-        JourneysV1.skipFor(j.steps, index)?.let { service.event(j.summary.id, "skip", it.tmdbId) }
-        service.event(j.summary.id, "play", step.tmdbId)
+        // start, skip, play in that order on one coroutine (they used to be three unordered launches)
+        service.signals(j.summary.id, JourneysV1.playSignals(j.summary.status, j.steps, index))
       } finally {
         jvPlayBusy.set(false)
       }

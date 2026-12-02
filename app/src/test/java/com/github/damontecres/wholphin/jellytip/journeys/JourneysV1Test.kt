@@ -282,4 +282,19 @@ class JourneysV1Test {
         assertFalse(JourneysV1.startsOnPlay("active"))
         assertFalse("replaying a finished journey must not send start", JourneysV1.startsOnPlay("done"))
     }
+
+    @Test
+    fun playSignalsAreOrderedStartSkipPlay() {
+        val steps = journey().steps
+        val now = JourneysV1.nowIndex(steps)!!
+        val later = steps.indices.first { it > now && steps[it].tmdbId != null && steps[it].source.playable }
+        val skipId = steps[now].tmdbId!!
+        val playId = steps[later].tmdbId!!
+        assertEquals(
+            listOf(JourneysV1.Signal.Start, JourneysV1.Signal.Skip(skipId), JourneysV1.Signal.Play(playId)),
+            JourneysV1.playSignals("none", steps, later),
+        )
+        assertEquals(listOf(JourneysV1.Signal.Skip(skipId), JourneysV1.Signal.Play(playId)), JourneysV1.playSignals("active", steps, later))
+        assertEquals("finished: no start", listOf(JourneysV1.Signal.Play(steps[now].tmdbId!!)), JourneysV1.playSignals("done", steps, now))
+    }
 }

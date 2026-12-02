@@ -129,6 +129,31 @@ class JellytipJourneysV1Service
             scope.launch { runCatching { api.userCall("v1/journeys/${enc(id)}/event", body = body) } }
         }
 
+        /** start / skip / play of one play, strictly in order (the server clears skips on start, so a late start would undo a skip). */
+        fun signals(
+            id: String,
+            list: List<JourneysV1.Signal>,
+        ) {
+            if (list.isEmpty()) return
+            JellytipTrace.log("journeys", "signals $id ${list.size}")
+            scope.launch {
+                for (sig in list) {
+                    runCatching {
+                        when (sig) {
+                            JourneysV1.Signal.Start -> api.userCall("v1/journeys/${enc(id)}/start", body = "{}")
+                            is JourneysV1.Signal.Skip -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("skip", sig.tmdbId))
+                            is JourneysV1.Signal.Play -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("play", sig.tmdbId))
+                        }
+                    }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                }
+            }
+        }
+
+        private fun eventBody(
+            type: String,
+            tmdbId: Int,
+        ) = JSONObject().put("type", type).put("tmdbId", tmdbId).toString()
+
         /** Get it: [body] {} = the next missing step; {"index", "tmdbId"} = that step ([JourneysV1.getBody]). */
         suspend fun get(
             id: String,

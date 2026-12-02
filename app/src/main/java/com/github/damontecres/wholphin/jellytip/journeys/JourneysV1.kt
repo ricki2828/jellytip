@@ -468,6 +468,31 @@ object JourneysV1 {
         now: Int? = nowIndex(steps),
     ): JvStep? = if (now != null && i > now) steps[now] else null
 
+    /** One server signal of a play, sent in this order (web journeyPlay.ts:80-84: start first, it clears skips). */
+    sealed interface Signal {
+        data object Start : Signal
+
+        data class Skip(
+            val tmdbId: Int,
+        ) : Signal
+
+        data class Play(
+            val tmdbId: Int,
+        ) : Signal
+    }
+
+    /** The signals for playing step [i]: start (if it starts the journey), then the passed-over skip, then the play. */
+    fun playSignals(
+        status: String,
+        steps: List<JvStep>,
+        i: Int,
+    ): List<Signal> =
+        buildList {
+            if (startsOnPlay(status)) add(Signal.Start)
+            skipFor(steps, i)?.tmdbId?.let { add(Signal.Skip(it)) }
+            steps.getOrNull(i)?.tmdbId?.let { add(Signal.Play(it)) }
+        }
+
     /** Play starts a journey that is not yours yet; never a finished one (web journeyPlay.ts:76: a "done" journey is only replayed). */
     fun startsOnPlay(status: String): Boolean = status != "active" && status != "done"
 
