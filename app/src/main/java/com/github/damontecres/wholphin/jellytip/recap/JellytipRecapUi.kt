@@ -21,9 +21,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -144,10 +146,14 @@ fun JellytipRecapHomeCard(
 }
 
 data class RecapPageState(
+    /** The month asked for (what the buttons and the "Loading" line show). */
     val month: YearMonth,
-    /** null = loading. */
+    /** The answer, with the month it is FOR: label and facts are drawn from these two only. null = none yet / cleared on a month change. */
     val load: R.Load? = null,
-    val loading: Boolean = true,
+    val loadedMonth: YearMonth? = null,
+    val loading: Boolean = false,
+    /** The person this state belongs to (currentUserKey); another person's state is never drawn. */
+    val owner: String = "",
 )
 
 @HiltViewModel
@@ -162,24 +168,39 @@ class JellytipRecapViewModel
         val state: StateFlow<RecapPageState> = _state
         private var job: Job? = null
 
-        /** One request per open of a month (and per Try again / Earlier / Later). The last answer stays on screen until the new one is here. */
+        /**
+         * Page open: another person's state is dropped; a request is made only when this person has no answer (Back from a title
+         * shows the state as it was, with no new GET).
+         */
+        fun open(user: String) {
+            if (_state.value.owner != user) {
+                job?.cancel()
+                _state.value = RecapPageState(R.lastCompleteMonth(today), owner = user)
+            }
+            val s = _state.value
+            if (user.isNotEmpty() && s.load == null && !s.loading) load(s.month)
+        }
+
+        /** One request per asked month (and per Try again). A month change clears the old answer at once: label and numbers never disagree. */
         fun load(month: YearMonth = _state.value.month) {
+            // Kids: no request at all; unknown rules fail closed
+            if (JellytipKids.rulesFlow.value != KidsRules.Adult) return
+            val owner = _state.value.owner
             job?.cancel()
-            _state.update { it.copy(month = month, loading = true) }
+            _state.update { it.copy(month = month, load = null, loadedMonth = null, loading = true) }
             job =
                 viewModelScope.launch {
-                    val r = try {
-                        service.fetch(month)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        R.Load.Error
-                    }
-                    if (r == null) {
-                        _state.update { it.copy(loading = false) } // the person changed: nothing to show
-                        return@launch
-                    }
-                    _state.update { it.copy(load = r, loading = false) }
+                    val answer: R.Load? =
+                        try {
+                            service.fetch(month)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            R.Load.Error
+                        }
+                    // no answer / the person changed: "Try again", never a stuck "Loading"
+                    val r: R.Load = answer ?: R.Load.Error
+                    _state.update { if (it.owner == owner && it.month == month) it.copy(load = r, loadedMonth = month, loading = false) else it }
                 }
         }
 
@@ -192,15 +213,10 @@ class JellytipRecapViewModel
         fun canLater() = R.later(_state.value.month, today) != null
 
         /** OK on a library title line: its details page (navigate only; nothing plays, no provider request). A title only the IPTV catalogue has is plain text. */
-        fun open(o: R.OpenRef) {
-            viewModelScope.launch {
-                val id = o.itemId?.let { runCatching { it.toUUID() }.getOrNull() }
-                if (id != null) {
-                    val type = if (o.media == "series") BaseItemKind.SERIES else BaseItemKind.MOVIE
-                    navigationManager.navigateToChecked(Destination.MediaItem(itemId = id, type = type), "recap title")
-                    return@launch
-                }
-            }
+        fun openTitle(o: R.OpenRef) {
+            val id = o.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return
+            val type = if (o.media == "series") BaseItemKind.SERIES else BaseItemKind.MOVIE
+            navigationManager.navigateToChecked(Destination.MediaItem(itemId = id, type = type), "recap title")
         }
     }
 
@@ -210,24 +226,46 @@ fun JellytipRecapPage(
     modifier: Modifier = Modifier,
     viewModel: JellytipRecapViewModel = hiltViewModel(),
 ) {
+    val rules by JellytipKids.rulesFlow.collectAsState()
+    val user = JellytipApi.shared?.currentUserKey().orEmpty()
+    val adult = rules == KidsRules.Adult
     val state by viewModel.state.collectAsState()
     val today = remember { LocalDate.now() }
-    LaunchedEffect(Unit) { viewModel.load() }
-    val first = remember { FocusRequester() }
-    val load = state.load
-    LaunchedEffect(load, state.loading) {
-        if (!state.loading) {
-            withFrameNanos { }
-            first.tryRequestFocus()
+    LaunchedEffect(user, adult) { if (adult) viewModel.open(user) }
+    // Last focused control, restored when coming back from a title's page (copied from JellytipDiscoverBrowse.kt:181-187)
+    var lastFocused by rememberSaveable { mutableStateOf<String?>(null) }
+    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    var placed by remember { mutableStateOf(false) }
+    fun requesterFor(key: String) = requesters.getOrPut(key) { FocusRequester() }
+    // Focus is placed ONCE on open (the buttons exist while loading); a later load or month change never moves it
+    LaunchedEffect(adult) {
+        if (!adult) return@LaunchedEffect
+        withFrameNanos { }
+        val saved = lastFocused
+        if (saved == null || saved == "earlier" || saved == "later") {
+            requesterFor(saved ?: if (viewModel.canEarlier()) "earlier" else "later").tryRequestFocus()
+            placed = true
         }
     }
+    val load = state.load.takeIf { state.owner == user }
+    LaunchedEffect(load) {
+        // Back from a title: the fact that was focused, once the facts are there
+        val saved = lastFocused
+        if (!placed && load != null && saved != null) {
+            withFrameNanos { }
+            requesters[saved]?.tryRequestFocus()
+            placed = true
+        }
+    }
+    if (!adult || state.owner != user) return
     Column(
         verticalArrangement = Arrangement.spacedBy(JellytipLayout.TitleGap),
         modifier = modifier.fillMaxSize().background(JellytipPalette.Night).padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd),
     ) {
+        val shown = state.loadedMonth
         val recap = (load as? R.Load.Ok)?.recap
         Text(
-            if (recap != null) R.kicker(recap, state.month, today) else R.monthLabel(state.month, today),
+            if (recap != null && shown != null) R.kicker(recap, shown, today) else R.monthLabel(state.month, today),
             color = JellytipPalette.Vanilla.copy(alpha = 0.7f),
             fontFamily = JellytipFontFamily,
             fontSize = 16.sp,
@@ -239,20 +277,24 @@ fun JellytipRecapPage(
             fontWeight = FontWeight.Medium,
             fontSize = JellytipLayout.PageTitle,
         )
+        // Both buttons are always there (a button removed under the finger drops focus to the drawer); the end one is dimmed and does nothing
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.focusGroup()) {
-            if (viewModel.canEarlier()) RecapButton("‹ Earlier", Modifier.focusRequester(first)) { viewModel.earlier() }
-            if (viewModel.canLater()) RecapButton("Later ›", if (!viewModel.canEarlier()) Modifier.focusRequester(first) else Modifier) { viewModel.later() }
+            RecapButton("\u2039 Earlier", viewModel.canEarlier(), Modifier.focusRequester(requesterFor("earlier")).onFocusChanged { if (it.isFocused) lastFocused = "earlier" }) { viewModel.earlier() }
+            RecapButton("Later \u203A", viewModel.canLater(), Modifier.focusRequester(requesterFor("later")).onFocusChanged { if (it.isFocused) lastFocused = "later" }) { viewModel.later() }
         }
         when {
-            state.loading && load == null -> Text("Loading…", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
+            load == null -> Text("Loading\u2026", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
             load is R.Load.Error ->
-                RecapButton(R.LOAD_FAILED, Modifier) { viewModel.load() }
+                RecapButton(R.LOAD_FAILED, true, Modifier.focusRequester(requesterFor("retry")).onFocusChanged { if (it.isFocused) lastFocused = "retry" }) { viewModel.load() }
             load is R.Load.NotFound -> Text(R.NOT_ON_SERVER, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily)
             recap != null && !recap.enough ->
                 Text(R.NOT_ENOUGH, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily)
             recap != null ->
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 48.dp), modifier = Modifier.focusGroup()) {
-                    items(R.facts(recap), key = { it.label + it.value }) { f -> RecapFactRow(f, viewModel::open) }
+                    items(R.facts(recap), key = { it.label + it.value }) { f ->
+                        val key = "fact:" + f.label + f.value
+                        RecapFactRow(f, viewModel::openTitle, Modifier.focusRequester(requesterFor(key)).onFocusChanged { if (it.isFocused) lastFocused = key })
+                    }
                     items(R.notes(recap), key = { it }) { n ->
                         Text(n, color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily, fontSize = 14.sp)
                     }
@@ -275,16 +317,17 @@ private fun recapSurfaceColors(open: Boolean) =
 @Composable
 private fun RecapButton(
     label: String,
+    enabled: Boolean,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(8.dp)
     Surface(
-        onClick = onClick,
+        onClick = { if (enabled) onClick() },
         shape = ClickableSurfaceDefaults.shape(shape),
         border = JellytipSurfaceFocus.border(shape),
         colors = recapSurfaceColors(true),
-        modifier = modifier,
+        modifier = modifier.alpha(if (enabled) 1f else 0.35f),
     ) {
         Text(label, fontFamily = JellytipFontFamily, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
@@ -295,6 +338,7 @@ private fun RecapButton(
 private fun RecapFactRow(
     f: R.Fact,
     onOpen: (R.OpenRef) -> Unit,
+    focusModifier: Modifier,
 ) {
     val shape = RoundedCornerShape(8.dp)
     val content: @Composable () -> Unit = {
@@ -310,7 +354,7 @@ private fun RecapFactRow(
             shape = ClickableSurfaceDefaults.shape(shape),
             border = JellytipSurfaceFocus.border(shape),
             colors = recapSurfaceColors(true),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(focusModifier),
         ) { content() }
     } else {
         Column(Modifier.fillMaxWidth()) { content() }
