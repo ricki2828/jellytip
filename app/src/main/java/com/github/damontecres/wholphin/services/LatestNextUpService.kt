@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
@@ -78,6 +79,40 @@ class LatestNextUpService
                     .let { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.withoutHomeVideos(it, homeVideoIds, limit) { dto -> dto.id } }
                     .map { BaseItem(it, useSeriesForPrimary) }
             return items
+        }
+
+        /**
+         * Ids of the newest items inside the user's home-videos libraries, for the launcher's Recently added row. Unlike the resume
+         * lookup this THROWS when the lookup fails: the caller then publishes nothing rather than a row that might hold home videos.
+         */
+        suspend fun homeVideoLatestIds(userId: UUID): Set<UUID> {
+            val known =
+                navDrawerService
+                    .get()
+                    .state.value.allLibraries
+                    .takeIf { it.isNotEmpty() }
+            val libraryIds =
+                known
+                    ?.filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
+                    ?.map { it.itemId }
+                    ?: api.userViewsApi
+                        .getUserViews(userId = userId)
+                        .content.items
+                        .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
+                        .map { it.id }
+            return libraryIds
+                .flatMap { libId ->
+                    api.userLibraryApi
+                        .getLatestMedia(
+                            org.jellyfin.sdk.model.api.request.GetLatestMediaRequest(
+                                fields = emptyList(),
+                                parentId = libId,
+                                groupItems = false,
+                                limit = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.HOME_RESUME_CAP,
+                            ),
+                        ).content
+                        .map { it.id }
+                }.toSet()
         }
 
         /** Ids of part-watched items inside the user's home-videos libraries (none, or the lookup failed: empty). */

@@ -61,7 +61,10 @@ class TvProviderWorker
         private val api: ApiClient,
         private val latestNextUpService: LatestNextUpService,
         private val imageUrlService: ImageUrlService,
+        private val iptvService: com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvService,
     ) : CoroutineWorker(context, workerParams) {
+        private var publishUser: String = ""
+
         override suspend fun doWork(): Result {
             Timber.d("Start")
             val serverId =
@@ -77,6 +80,41 @@ class TvProviderWorker
                     return Result.failure()
                 }
             }
+            // Jellytip: the launcher is seen by everyone at the TV. Only a signed-in adult publishes; a kids profile or nobody
+            // clears every row now; unknown rules publish nothing and delete nothing (retry later)
+            val me = serverRepository.current.value?.user?.id?.toString()
+            if (me != userId.toString()) return Result.success() // work scheduled for a previous profile
+            when (com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.gate(
+                com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value,
+                me,
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.isEnabled(context),
+            )) {
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Hold -> return Result.retry()
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Clear -> {
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
+                    return Result.success()
+                }
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Publish -> {}
+            }
+            com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.migrateOnce(context)
+            publishUser = userId.toString() // the profile this run is for (cards are stamped with it, not with whoever is current at write time)
+            val generation = com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.generation
+            // Before EVERY write: still an adult, still this profile, switch still on, and no clear since this run started
+            val canWrite: () -> Boolean = {
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.mayWrite(
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.gate(
+                        com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value,
+                        serverRepository.current.value?.user?.id?.toString(),
+                        com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.isEnabled(context),
+                    ),
+                    serverRepository.current.value?.user?.id?.toString(),
+                    userId.toString(),
+                    generation,
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.generation,
+                )
+            }
+            // Set before each write that can land rows; the finally below takes them back out if a clear ran meanwhile
+            var wrote = false
             try {
                 val prefs = preferences.data.firstOrNull() ?: AppPreferences.getDefaultInstance()
                 val potentialItemsToAdd =
@@ -124,6 +162,8 @@ class TvProviderWorker
                     }
 
                 // Add new ones
+                if (!canWrite()) return Result.success()
+                wrote = true
                 val addedCount =
                     context.contentResolver.bulkInsert(
                         WatchNextPrograms.CONTENT_URI,
@@ -133,13 +173,26 @@ class TvProviderWorker
                     )
                 Timber.v("Added %s", addedCount)
 
-                addOtherChannels()
+                if (!canWrite()) return Result.success()
+                wrote = true
+                addOtherChannels(userId, canWrite)
+                if (!canWrite()) return Result.success()
+                wrote = true
+                addTonight(userId.toString())
 
                 Timber.d("Completed successfully")
             } catch (_: ApiClientException) {
                 return Result.retry()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e // sign-out cancels this work: never swallowed (the finally still runs)
             } catch (_: Exception) {
                 return Result.failure()
+            } finally {
+                // Every exit (early return, failure, cancellation): a clear that ran after a write took effect must not leave rows behind.
+                // Does not suspend, so it also runs when cancelled.
+                if (com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.mustClear(wrote, canWrite())) {
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
+                }
             }
             return Result.success()
         }
@@ -155,7 +208,10 @@ class TvProviderWorker
                 latestNextUpService
                     .getNextUp(userId, 10, enableRewatching, false, maxDaysNextUp)
                     .filter { it.data.seriesId != null && it.data.seriesId !in seriesIds }
-            return latestNextUpService.buildCombined(resumeItems, nextUpItems)
+            // Films and episodes of the library only (home videos / photos never go on the launcher)
+            return latestNextUpService
+                .buildCombined(resumeItems, nextUpItems)
+                .filter { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(it.type.serialName) }
         }
 
         private suspend fun getCurrentTvChannelNextUp(): List<WatchNextProgram> =
@@ -226,7 +282,12 @@ class TvProviderWorker
                         Intent(context, MainActivity::class.java)
                             .putExtra(IntentService.INTENT_ITEM_ID, item.id.toString())
                             .putExtra(IntentService.INTENT_ITEM_TYPE, item.type.serialName)
+                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, publishUser)
                             .apply {
+                                // A continue card resumes (library file: no provider); a next card opens the page
+                                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules
+                                    .resumeMs(dto.userData?.playbackPositionTicks?.ticks?.inWholeMilliseconds)
+                                    ?.let { putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, it) }
                                 if (item.type == BaseItemKind.EPISODE) {
                                     putExtra(
                                         IntentService.INTENT_SERIES_ID,
@@ -253,8 +314,15 @@ class TvProviderWorker
                     )
                 }.build()
 
-        private suspend fun addOtherChannels() {
+        private suspend fun addOtherChannels(
+            userId: UUID,
+            canWrite: () -> Boolean,
+        ) {
             val preferences = preferences.data.firstOrNull()
+            // Jellytip Home Movies: nothing from a home-videos library (by library, as Continue Watching does); a failed lookup throws,
+            // so the row is left as it is rather than published unchecked
+            val homeVideoIds = latestNextUpService.homeVideoLatestIds(userId)
+            val maxItems = preferences?.homePagePreferences?.maxItemsPerRow ?: AppPreference.HomePageItems.defaultValue.toInt()
             val channelsPrefs = context.getSharedPreferences("channels", Context.MODE_PRIVATE)
 
             val latest =
@@ -266,12 +334,12 @@ class TvProviderWorker
                             imageTypeLimit = 1,
                             parentId = null,
                             groupItems = true,
-                            limit =
-                                preferences?.homePagePreferences?.maxItemsPerRow
-                                    ?: AppPreference.HomePageItems.defaultValue.toInt(),
+                            limit = maxItems + homeVideoIds.size,
                             isPlayed = null, // Server will handle user's preference
                         ),
                     ).content
+                    .filterNot { it.id in homeVideoIds }
+                    .take(maxItems)
                     .map { BaseItem(it, true) }
 
             var channelId = channelsPrefs.getString("latest", null)?.toUri()
@@ -304,9 +372,10 @@ class TvProviderWorker
                 }
             }
             val programs = latest.map { convert(channelId, it).toContentValues() }.toTypedArray()
+            if (!canWrite()) return
 
-            // Delete & replace
-            context.contentResolver.delete(TvContractCompat.PreviewPrograms.CONTENT_URI, null, null)
+            // Delete & replace: this channel's programs only (the Tonight channel keeps its card)
+            context.contentResolver.delete(TvContractCompat.buildPreviewProgramsUriForChannel(ContentUris.parseId(channelId)), null, null)
             val count =
                 context.contentResolver.bulkInsert(
                     TvContractCompat.PreviewPrograms.CONTENT_URI,
@@ -363,6 +432,7 @@ class TvProviderWorker
                         Intent(context, MainActivity::class.java)
                             .putExtra(IntentService.INTENT_ITEM_ID, item.id.toString())
                             .putExtra(IntentService.INTENT_ITEM_TYPE, item.type.serialName)
+                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, publishUser)
                             .apply {
                                 if (item.type == BaseItemKind.EPISODE) {
                                     putExtra(
@@ -390,7 +460,29 @@ class TvProviderWorker
                     )
                 }.build()
 
+        /** The one Tonight card, from fixtures this process already fetched (no request made here); none = keep what is there. */
+        private suspend fun addTonight(userId: String) {
+            val now = System.currentTimeMillis() / 1000
+            val list = iptvService.cachedFixtures(TONIGHT_MAX_AGE_MS)
+            val games =
+                list?.items?.map {
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Game(
+                        fid = it.fid,
+                        title = it.title,
+                        league = it.league,
+                        kickoffS = it.kickoff,
+                        status = it.status,
+                        favourite = it.favourite,
+                        significance = it.significance,
+                    )
+                }
+            val offset = java.util.TimeZone.getDefault().getOffset(now * 1000) / 1000
+            val game = games?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.tonight(it, now, offset) }
+            com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.updateTonight(context, game, now, userId, fixturesKnown = games != null)
+        }
+
         companion object {
+            private const val TONIGHT_MAX_AGE_MS = 12 * 3600_000L
             const val WORK_NAME = "com.github.damontecres.wholphin.services.tvprovider.TvProviderWorker"
             const val PARAM_USER_ID = "userId"
             const val PARAM_SERVER_ID = "serverId"

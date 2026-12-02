@@ -632,6 +632,8 @@ class MainActivityViewModel
                             navigationManager.backStack.clear()
                         }
                         navigationManager.backStack.addAll(result.destinations)
+                        result.removeCardItemId?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.removeItemCard(context, it) }
+                        result.toast?.let { showToast(context, it) }
                         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
                             .nav("intent", null, result.destinations.lastOrNull(), "intent ${intent?.action}")
 
