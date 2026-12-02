@@ -136,7 +136,7 @@ export function App() {
         {route.name === "discover" && session.isAdmin && <Discover />}
         {route.name === "manage" && session.isAdmin && <Manage key={route.query.get("item") ?? ""} itemId={route.query.get("item")} />}
         {route.name === "freespace" && session.isAdmin && <FreeSpace />}
-        {route.name === "recap" && <Recap key={session.userId + (route.query.get("month") ?? "")} month={route.query.get("month")} />}
+        {route.name === "recap" && <Recap key={session.userId} month={route.query.get("month")} />}
         {route.name === "collection" && <Collection key={route.params.id} tmdbId={Number(route.params.id)} />}
         {route.name === "item" && <Details key={route.params.id} id={route.params.id} />}
         {route.name === "settings" && <Settings />}

@@ -24,6 +24,11 @@ export function Recap({ month: asked }: { month?: string | null }) {
       if (n === seq.current && r) setSt({ kind: "done", r }); // null = the person changed: drop it
     });
   }, []);
+  // The address can change under the page (Back into another ?month=): follow it without a remount, so focus stays put
+  useEffect(() => {
+    if (asked && options.includes(asked) && asked !== month) setMonth(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
   useEffect(() => get(month), [month, get]);
   useEffect(() => () => void ++seq.current, []);
 
