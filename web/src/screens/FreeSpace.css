@@ -110,7 +110,11 @@
 .fs-other h2 {
   font-size: 15px;
 }
+.fs-list {
+  padding-bottom: 72px; /* no row rests under the floating action button */
+}
 .fs-bar-actions {
+  pointer-events: none;
   position: sticky;
   bottom: calc(var(--tabbar-h, 0px) + var(--safe-b, 0px) + 12px);
   display: flex;
@@ -131,4 +135,7 @@
   .fs-bar-actions {
     bottom: calc(var(--safe-b, 0px) + 76px);
   }
+}
+.fs-bar-actions .btn {
+  pointer-events: auto;
 }

@@ -1,17 +1,17 @@
 // #/freespace (admins only): the biggest watched titles and titles that are also on IPTV; tick, confirm, delete one at a
 // time. Nothing is ticked for you, nothing is deleted that was not ticked on screen when you confirmed. Logic: lib/freeSpace.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchSpace, deleteTitle } from "../api/freeSpace";
+import { fetchSpace, requestStop, runDeletes, runningNow, takeLastRun } from "../api/freeSpace";
 import { refreshRecs } from "../api/recStore";
 import { LoadError } from "../components/LoadError";
 import { SheetClose, useEscapeClose } from "../components/BackArrow";
 import { failureMessage } from "../lib/loadError";
 import { back } from "../lib/router";
-import { cautionText, filmsText, floorShare, gbText, headline, isSafest, keepKnown, pendingDelayMs, reasonLine, runSequential, safestKeys, sizeLine, toggle, totals, type Candidate, type RunState, type SpaceData } from "../lib/freeSpace";
+import { GIB, cautionText, filmsText, floorShare, gbText, headline, isSafest, keepKnown, pendingDelayMs, reasonLine, runSummaryText, safestKeys, sizeLine, toggle, totals, type Candidate, type RunState, type SpaceData } from "../lib/freeSpace";
 import "../screens/iptv/iptv.css";
 import "./FreeSpace.css";
 
-type Load = { kind: "loading" } | { kind: "pending" } | { kind: "ok"; data: SpaceData } | { kind: "denied" } | { kind: "error"; status: number };
+type Load = { kind: "loading" } | { kind: "pending" } | { kind: "ok"; data: SpaceData } | { kind: "denied" } | { kind: "signedout" } | { kind: "error"; status: number };
 
 const ROW_WORDS: Record<string, string> = { queued: "Waiting", deleting: "Deleting…", deleted: "Deleted", failed: "Failed" };
 
@@ -21,7 +21,6 @@ export function FreeSpace() {
   const [run, setRun] = useState<RunState | null>(null);
   const [confirm, setConfirm] = useState<Candidate[] | null>(null);
   const [freed, setFreed] = useState<string | null>(null);
-  const running = useRef(false); // double-submit guard: one run at a time, however many taps
   const alive = useRef(true);
   const attempt = useRef(0);
   const timer = useRef<number | undefined>(undefined);
@@ -59,43 +58,66 @@ export function FreeSpace() {
     return () => {
       alive.current = false;
       window.clearTimeout(timer.current);
+      requestStop(); // leaving the page: the delete in flight finishes, nothing new starts
     };
   }, [get]);
+  // Coming back: say what an earlier run did, and wait out one that is still finishing its last delete
+  const [note, setNote] = useState<string | null>(() => {
+    const l = takeLastRun();
+    return l && l.halted ? runSummaryText(l.deleted) : null;
+  });
+  const [finishing, setFinishing] = useState(() => runningNow());
+  useEffect(() => {
+    if (!finishing) return;
+    const i = window.setInterval(() => {
+      if (runningNow()) return;
+      setFinishing(false);
+      const l = takeLastRun();
+      if (l && l.halted) setNote(runSummaryText(l.deleted));
+      void get();
+    }, 1000);
+    return () => window.clearInterval(i);
+  }, [finishing, get]);
 
+  // After a delete the server answers at once and rescans in the background (refreshing: true): ask again until it lands
+  const refreshing = load.kind === "ok" && load.data.refreshing;
+  useEffect(() => {
+    if (!refreshing) return;
+    const wait = pendingDelayMs(attempt.current++);
+    const t = window.setTimeout(() => !document.hidden && alive.current && void get(), wait);
+    return () => window.clearTimeout(t);
+  }, [refreshing, load, get]);
   const data = load.kind === "ok" ? load.data : dataRef.current;
   const cs = data?.candidates ?? [];
-  const busy = !!run && run.phase === "running";
+  const busy = (!!run && run.phase === "running") || finishing;
   const t = data ? totals(cs, ticked, data.space) : null;
 
   const start = async (batch: Candidate[]) => {
-    if (running.current) return;
-    running.current = true;
+    if (runningNow()) return; // one run for the whole app, however many taps or visits
     setConfirm(null);
     setFreed(null);
-    const byKey = new Map(batch.map((c) => [c.key, c]));
-    const before = data?.space.freeGb ?? null;
-    try {
-      const end = await runSequential(
-        batch.map((c) => c.key),
-        async (k) => deleteTitle(byKey.get(k)!.itemId),
-        (s) => alive.current && setRun(s),
-      );
-      if (!alive.current) return;
+    setNote(null);
+    const end = await runDeletes(batch.map((c) => ({ key: c.key, itemId: c.itemId })), (s) => alive.current && setRun(s));
+    if (!end) return;
+    if (alive.current) {
       setTicked((tk) => {
         const n = new Set(tk);
         for (const k of end.order) if (end.rows[k].state === "deleted") n.delete(k);
         return n;
       });
+      attempt.current = 0;
       await get();
-      void refreshRecs(true); // the recorder's pause state may have changed
-      const gone = end.order.filter((k) => end.rows[k].state === "deleted").length;
-      const bytes = end.order.reduce((n, k) => n + (end.rows[k].freedBytes ?? 0), 0);
-      if (gone) setFreed(`Deleted ${filmsText(gone)}${bytes ? `, ${gbText(bytes)} freed` : ""}.${before != null ? "" : ""}`);
-    } finally {
-      running.current = false;
     }
+    void refreshRecs(true); // the recorder's pause state may have changed
+    const gone = end.order.filter((k) => end.rows[k].state === "deleted").length;
+    const bytes = end.order.reduce((n, k) => n + (end.rows[k].freedBytes ?? 0), 0);
+    if (!alive.current) return;
+    takeLastRun();
+    if (end.halted) setNote(runSummaryText(gone));
+    else if (gone) setFreed(`Deleted ${filmsText(gone)}${bytes ? `, ${gbText(bytes)} freed` : ""}.`);
   };
 
+  if (load.kind === "signedout") return <div className="freespace"><LoadError title="You are signed out" message="Sign in again to free up space." onBack={() => back("/home")} /></div>;
   if (load.kind === "denied") return <div className="freespace"><LoadError title="Admins only" message="Only admins can free up space on the server." onBack={() => back("/home")} /></div>;
   if (load.kind === "error" && !data) return <div className="freespace"><LoadError title="Couldn't load your library sizes" message={failureMessage(load.status)} onRetry={() => void get()} onBack={() => back("/manage")} /></div>;
 
@@ -107,14 +129,16 @@ export function FreeSpace() {
           <p className="fs-headline">{headline(data.space)}</p>
           <div className="fs-bar" aria-hidden>
             <span className={`fs-free${floorShare(data.space) >= 1 ? " full" : ""}`} style={{ width: `${floorShare(data.space) * 100}%` }} />
-            <span className="fs-add" style={{ width: `${(floorShare(data.space, (t?.bytes ?? 0) / 1e9) - floorShare(data.space)) * 100}%` }} />
+            <span className="fs-add" style={{ width: `${(floorShare(data.space, (t?.bytes ?? 0) / GIB) - floorShare(data.space)) * 100}%` }} />
           </div>
           <p className={`fs-ticked${t?.enough ? " ok" : ""}`} role="status">
             {t && t.count > 0
               ? `Ticked: ${filmsText(t.count)}, ${gbText(t.bytes)}${t.projectedFreeGb != null ? ` → about ${Math.round(t.projectedFreeGb)} GB free` : ""}${t.enough ? ". Recording can start again." : ""}`
-              : data.space.canRecord
+              : data.space.canRecord === true
                 ? "Recording is on. Nothing needs to go."
-                : `Recording is paused. Tick titles below to free about ${Math.ceil(data.space.needGb ?? 0)} GB.`}
+                : data.space.canRecord === null || data.space.needGb == null
+                  ? "Can't tell right now whether recording is on. You can still tick titles to free space."
+                  : `Recording is paused. Tick titles below to free about ${Math.ceil(data.space.needGb)} GB.`}
           </p>
         </section>
       )}
@@ -141,6 +165,7 @@ export function FreeSpace() {
             </button>
             <span className="iptv-hint">Safest picks = on IPTV and already watched.</span>
           </div>
+          {note && <p className="iptv-hint warn" role="status">{note}</p>}
           {freed && <p className="fs-done" role="status">{freed} {data.space.freeGb != null ? `About ${Math.round(data.space.freeGb)} GB free now.` : ""}</p>}
           {run?.phase === "stopped" && <p className="iptv-err" role="alert">Stopped after a problem. Nothing else was deleted; the rest are still ticked.</p>}
           {cs.length === 0 ? (
@@ -152,7 +177,20 @@ export function FreeSpace() {
                 return (
                   <li key={c.key} className={`fs-row${row ? " " + row.state : ""}`}>
                     <label>
-                      <input type="checkbox" data-nav checked={ticked.has(c.key)} disabled={busy} onChange={() => setTicked((tk) => toggle(tk, c.key))} />
+                      <input
+                        type="checkbox"
+                        data-nav
+                        checked={ticked.has(c.key)}
+                        disabled={busy}
+                        onChange={() => setTicked((tk) => toggle(tk, c.key))}
+                        onKeyDown={(e) => {
+                          // A TV remote's OK sends Enter, which does not toggle a checkbox by itself
+                          if (e.key === "Enter" && !busy) {
+                            e.preventDefault();
+                            setTicked((tk) => toggle(tk, c.key));
+                          }
+                        }}
+                      />
                       <span className="fs-main">
                         <span className="fs-title">
                           {c.title}
