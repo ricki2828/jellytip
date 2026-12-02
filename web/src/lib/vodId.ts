@@ -23,12 +23,15 @@ export interface HeroIds {
   seriesId?: string | null;
 }
 
-/** Where hero Details / a click goes: a film or series -> its page; an episode -> its series page when the tile has a valid series id, else [fallback] (the tile's own play path); null = nothing safe. */
-export function heroDetailsPath(t: HeroIds, fallback: string | null): string | null {
+/**
+ * Where hero Details / a click goes: a film or series -> its page; an episode -> its series page when the tile has a valid series
+ * id; otherwise null (no Details button, a click does nothing). Never the player route: nothing here opens a provider stream.
+ */
+export function heroDetailsPath(t: HeroIds): string | null {
   const k = vodIdKind(t.id);
   if (k === "film" || k === "series") return vodPath(t.id);
   if (k === "episode" && vodIdKind(t.seriesId) === "series") return vodPath(t.seriesId as string);
-  return fallback;
+  return null;
 }
 
 /** Whose trailer the hero previews: its own for a film / series, the series' for an episode, null when there is none to ask. */

@@ -18,19 +18,19 @@ test("only film and series ids may be looked up", () => {
   assert.equal(canLookUpVod("junk"), false);
 });
 
-const play = "/iptv/play?series=pp1%3As%3A2&episode=pp1%3Ae%3A3&t=x";
-
 test("hero Details / click: a film or series opens its own page", () => {
-  assert.equal(heroDetailsPath({ id: "pp1:m:1" }, play), "/iptv/item?id=pp1%3Am%3A1");
-  assert.equal(heroDetailsPath({ id: "pp1:s:2" }, play), "/iptv/item?id=pp1%3As%3A2");
+  assert.equal(heroDetailsPath({ id: "pp1:m:1" }), "/iptv/item?id=pp1%3Am%3A1");
+  assert.equal(heroDetailsPath({ id: "pp1:s:2" }), "/iptv/item?id=pp1%3As%3A2");
 });
 
-test("hero Details / click on an episode tile: the series page when the tile carries the series id, else the tile's own play path, never /iptv/item?id=<episode>", () => {
-  assert.equal(heroDetailsPath({ id: "pp1:e:3", seriesId: "pp1:s:2" }, play), "/iptv/item?id=pp1%3As%3A2");
-  assert.equal(heroDetailsPath({ id: "pp1:e:3", seriesId: null }, play), play);
-  assert.equal(heroDetailsPath({ id: "pp1:e:3" }, play), play);
-  assert.equal(heroDetailsPath({ id: "pp1:e:3", seriesId: "pp1:e:9" }, play), play); // a series id that is not one
-  assert.equal(heroDetailsPath({ id: "pp1:e:3", seriesId: "junk" }, null), null); // nothing safe to open
+test("hero Details / click on an episode tile: the series page when the tile carries a valid series id, else NOTHING (never the player, never /iptv/item?id=<episode>)", () => {
+  assert.equal(heroDetailsPath({ id: "pp1:e:3", seriesId: "pp1:s:2" }), "/iptv/item?id=pp1%3As%3A2");
+  for (const t of [{ id: "pp1:e:3", seriesId: null }, { id: "pp1:e:3" }, { id: "pp1:e:3", seriesId: "pp1:e:9" }, { id: "pp1:e:3", seriesId: "junk" }, { id: "junk" }]) {
+    const p = heroDetailsPath(t);
+    assert.equal(p, null);
+  }
+  // and whatever it answers is never a player route
+  for (const t of [{ id: "pp1:m:1" }, { id: "pp1:s:2" }, { id: "pp1:e:3", seriesId: "pp1:s:2" }, { id: "pp1:e:3" }]) assert.ok(!(heroDetailsPath(t) ?? "").startsWith("/iptv/play"));
 });
 
 test("hero trailer: an episode tile previews its series' trailer (or nothing); films and series their own", () => {

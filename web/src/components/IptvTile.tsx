@@ -34,12 +34,11 @@ export const safeArt = (u: string | null | undefined, size?: 96 | 192 | 480 | 96
 
 /** Tells the Home hero which IPTV title the person is on (a no-op where nothing listens). */
 const announce = (t: Pick<VodItem, "id" | "title" | "year" | "poster" | "backdrop">, hero?: HeroExtra) =>
-  announceIptvFocus({ id: t.id, title: t.title, year: t.year, art: safeArt(t.backdrop ?? t.poster, 960), seriesId: hero?.seriesId ?? null, fallbackPath: hero?.fallbackPath ?? null });
+  announceIptvFocus({ id: t.id, title: t.title, year: t.year, art: safeArt(t.backdrop ?? t.poster, 960), seriesId: hero?.seriesId ?? null });
 
 /** What an episode tile (Continue Watching / Next Up) tells the Home hero beyond its id. */
 export interface HeroExtra {
   seriesId?: string | null;
-  fallbackPath?: string | null;
 }
 
 export function IptvDot() {

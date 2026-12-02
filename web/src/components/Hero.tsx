@@ -108,8 +108,6 @@ export interface IptvHeroTile {
   art: string | null;
   /** An episode tile: the IPTV series it belongs to (its Continue entry's seriesId), when it has one. */
   seriesId?: string | null;
-  /** Where Details / a click opens when the id has no page of its own (an episode): the tile's own play path. */
-  fallbackPath?: string | null;
 }
 
 /** Hero for an IPTV title: its art, then the companion's cached trailer (if any) after a short rest. */
@@ -126,7 +124,7 @@ export function IptvHero({ tile: wanted }: { tile: IptvHeroTile }) {
   const trailerId = heroTrailerId(tile);
   const target: PreviewTarget | null = trailerId ? { kind: "iptv", id: trailerId } : null;
   const url = useTrailerPreview(target, { trigger: "focus" });
-  const open = heroDetailsPath(tile, tile.fallbackPath ?? null);
+  const open = heroDetailsPath(tile); // null (an episode with no series id): no Details button, a click does nothing; never the player
   const v = useHeroVideo("hero", url);
   const onClick = () => {
     if (v.live && !v.sound) {
