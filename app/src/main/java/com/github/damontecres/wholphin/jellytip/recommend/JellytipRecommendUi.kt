@@ -46,6 +46,8 @@ import kotlinx.coroutines.launch
  */
 class JellytipRecommendHandle(
     val button: JellytipButton?,
+    /** Opens the picker without the button (a More menu line); null when the feature is not available here. */
+    val openPicker: (() -> Unit)?,
     private val content: @Composable () -> Unit,
 ) {
     @Composable
@@ -77,7 +79,7 @@ fun rememberJellytipRecommend(
     val context = LocalContext.current
     val visible = usable && R.buttonVisible(rules, friends)
     val button = if (visible) JellytipButton(R.BUTTON, { open = true }, trailing = true) else null
-    return JellytipRecommendHandle(button) {
+    return JellytipRecommendHandle(button, if (visible) ({ open = true }) else null) {
         // The person may have changed (or become a kid) while the picker was open: it draws nothing then
         if (open && visible && tmdbId != null && svc != null) {
             val list = (friends as? R.Friends.Ok)?.friends.orEmpty()

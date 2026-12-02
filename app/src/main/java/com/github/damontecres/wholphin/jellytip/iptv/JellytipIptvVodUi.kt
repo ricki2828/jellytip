@@ -628,8 +628,8 @@ fun JellytipIptvDetailsContent(
                 add(JellytipButton(myListLabel(IptvMyList.isOn(item)), { toggleMyList(item) }))
                 if (d.trailer != null) add(JellytipButton(trailerWord, playTrailer))
                 // (More holds the taste actions; without the companion's account service it would be an empty menu)
-                if (moreAvailable) add(JellytipButton(moreWord, { moreOpen = true }))
-                recommend.button?.let { add(it) }
+                // (Recommend to… is a line of More here: the IPTV buttons row has no room for one more button)
+                if (moreAvailable || recommend.openPicker != null) add(JellytipButton(moreWord, { moreOpen = true }))
             }
         }
     val sections =
@@ -731,7 +731,19 @@ fun JellytipIptvDetailsContent(
             )
         }
         if (moreOpen && item != null) {
-            IptvTileMenu(item, onDismiss = { moreOpen = false }, withMyList = false, provider = item.providerName, fromLongPress = false, withPlay = false, onNavigate = onNavigate)
+            IptvTileMenu(
+                item,
+                onDismiss = { moreOpen = false },
+                withMyList = false,
+                provider = item.providerName,
+                fromLongPress = false,
+                withPlay = false,
+                onNavigate = onNavigate,
+                extra =
+                    recommend.openPicker?.let { open ->
+                        listOf(com.github.damontecres.wholphin.ui.components.DialogItem(headlineContent = { Text(com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules.BUTTON) }, onClick = open, dismissOnClick = true))
+                    }.orEmpty(),
+            )
         }
         if (trailerPlaying && trailerUrl != null) {
             IptvFullScreenTrailer(trailerUrl, httpClient) {
@@ -1044,6 +1056,8 @@ internal fun IptvTileMenu(
     withPlay: Boolean = true,
     /** Navigation for Play and Play from library; null = the app's navigation manager. */
     onNavigate: ((Destination, String?) -> Unit)? = null,
+    /** Extra lines at the end (the details page's "Recommend to…": its button row can overflow, so it lives here). */
+    extra: List<com.github.damontecres.wholphin.ui.components.DialogItem> = emptyList(),
 ) {
     val me = com.github.damontecres.wholphin.jellytip.me.JellytipMe
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1159,6 +1173,7 @@ internal fun IptvTileMenu(
                     }
                 if (action != null) add(com.github.damontecres.wholphin.ui.components.titleMenuDialogItem(e.id, JellytipTitleMenu.localized(e.label, ctx.resources), inList, played) { action() })
             }
+            addAll(extra)
         }
     // The library context menu's dialog (same width, icons, focus and dismiss), with the 1 s guard after a long press
     com.github.damontecres.wholphin.ui.components.DialogPopup(showDialog = true, title = item.title, dialogItems = dialogItems, onDismissRequest = onDismiss, dismissOnClick = false, waitToLoad = fromLongPress)
