@@ -104,6 +104,11 @@ public class PlayerActivity extends AppCompatActivity {
 
     private static final long PROGRESS_MS = 30_000;
     private static final int MAX_RECONNECTS = 5;
+    private static final int CONNECT_TIMEOUT_MS = 10_000;
+    /** A stalled read holds its socket until this passes, so it bounds how long an old stream can stay open. */
+    private static final int LIVE_READ_TIMEOUT_MS = 8_000;
+    private static final int VOD_READ_TIMEOUT_MS = 20_000;
+    private static final long CLOSE_POLL_MS = 100;
     /** Fresh-link requests for the same live channel before the ordinary error path (reset once it plays). */
     private static final int MAX_RENEWALS = 2;
     private static final long NOTE_MS = 6_000;
@@ -193,6 +198,11 @@ public class PlayerActivity extends AppCompatActivity {
     private int renewals;
     /** The one scheduled reload of the current link (network drop); at most one exists, so at most one request. */
     private Runnable pendingReload;
+    /** The one running "wait for the old sockets to close, then open" poll; cancelled with everything else. */
+    private Runnable pendingOpen;
+    /** Stream data sources currently open (see CountingDataSource); a new stream starts only at 0. */
+    private final java.util.concurrent.atomic.AtomicInteger openStreams = new java.util.concurrent.atomic.AtomicInteger();
+    private long closeWaitMs = CONNECT_TIMEOUT_MS + 1_000;
     /** When the connection was last released: an error stamped before this came from the old stream and is ignored. */
     private long releasedAtMs;
     private static final int MAX_STALL_RELOADS = 10;
@@ -475,12 +485,14 @@ public class PlayerActivity extends AppCompatActivity {
             }
         );
 
+        int readTimeoutMs = live ? LIVE_READ_TIMEOUT_MS : VOD_READ_TIMEOUT_MS;
+        closeWaitMs = Math.max(CONNECT_TIMEOUT_MS, readTimeoutMs) + 1_000L;
         DefaultHttpDataSource.Factory http =
             new DefaultHttpDataSource.Factory()
                 .setUserAgent("Jellytip-phone")
                 .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(10_000)
-                .setReadTimeoutMs(20_000);
+                .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
+                .setReadTimeoutMs(readTimeoutMs);
         DefaultExtractorsFactory extractors =
             new DefaultExtractorsFactory()
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
@@ -492,7 +504,7 @@ public class PlayerActivity extends AppCompatActivity {
                 .setEnableDecoderFallback(true);
         player =
             new ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new CountingDataSource.Factory(http, openStreams), extractors))
                 .setSeekBackIncrementMs(SEEK_BACK_MS)
                 .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
                 .build();
@@ -716,6 +728,43 @@ public class PlayerActivity extends AppCompatActivity {
             handler.removeCallbacks(pendingReload);
             pendingReload = null;
         }
+        if (pendingOpen != null) {
+            handler.removeCallbacks(pendingOpen);
+            pendingOpen = null;
+        }
+    }
+
+    /**
+     * Runs [open] once no stream data source is open. player.stop() only posts to the playback thread, and a stalled
+     * read keeps its socket until the read timeout, so the count (not the stop call) is what proves the old
+     * connection is gone. Polls every 100 ms on the main thread, cancelled by cancelPending; after the bound it does
+     * NOT open: [error] goes down the ordinary error path (close). Call right after cancelPending + releaseConnection.
+     */
+    private void openWhenClosed(Runnable open, PlaybackException error) {
+        final int g = generation;
+        final long deadline = android.os.SystemClock.elapsedRealtime() + closeWaitMs;
+        spinner.setVisibility(View.VISIBLE);
+        pendingOpen =
+            new Runnable() {
+                @Override
+                public void run() {
+                    if (closing || player == null || g != generation) return;
+                    switch (IptvLinkRules.waitDecision(openStreams.get(), deadline - android.os.SystemClock.elapsedRealtime())) {
+                        case OPEN:
+                            pendingOpen = null;
+                            open.run();
+                            break;
+                        case WAIT:
+                            handler.postDelayed(this, CLOSE_POLL_MS);
+                            break;
+                        default:
+                            pendingOpen = null;
+                            close("error", error);
+                            break;
+                    }
+                }
+            };
+        pendingOpen.run();
     }
 
     /** Stops the player and drops its media items so its connection is closed BEFORE another is opened. */
@@ -726,7 +775,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     /** Reload the current link after [delayMs] (one at a time; replaced by any switch). */
-    private void scheduleReload(long delayMs) {
+    private void scheduleReload(long delayMs, PlaybackException error) {
         cancelPending();
         final int g = generation;
         final long at = player.getCurrentPosition();
@@ -735,9 +784,14 @@ public class PlayerActivity extends AppCompatActivity {
                 pendingReload = null;
                 if (closing || player == null || g != generation) return;
                 releaseConnection();
-                if (live) player.setMediaItem(item);
-                else player.setMediaItem(item, at);
-                player.prepare();
+                openWhenClosed(
+                    () -> {
+                        if (live) player.setMediaItem(item);
+                        else player.setMediaItem(item, at);
+                        player.prepare();
+                    },
+                    error
+                );
             };
         handler.postDelayed(pendingReload, delayMs);
     }
@@ -758,7 +812,7 @@ public class PlayerActivity extends AppCompatActivity {
         IptvLinkRules.Action action = http == null ? IptvLinkRules.Action.FAILOVER : IptvLinkRules.classify(http.responseCode, iptvCode(http));
         // The previous stream is still closing (provider allows one connection): wait and retry the SAME link, never fail over
         if (action == IptvLinkRules.Action.RETRY_SAME && busyRetries < IptvLinkRules.BUSY_BACKOFF_MS.length) {
-            scheduleReload(IptvLinkRules.BUSY_BACKOFF_MS[busyRetries++]);
+            scheduleReload(IptvLinkRules.BUSY_BACKOFF_MS[busyRetries++], error);
             return;
         }
         // A stale or expired link on a live channel: a fresh link for the SAME channel, not another channel
@@ -772,7 +826,7 @@ public class PlayerActivity extends AppCompatActivity {
                 error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED);
         if (network && reconnects < MAX_RECONNECTS) {
             reconnects++;
-            scheduleReload(Math.min(8_000, 1_000L * reconnects));
+            scheduleReload(Math.min(8_000, 1_000L * reconnects), error);
             return;
         }
         // From kick-off that broke: back to the live channel with an honest note, not a closed player
@@ -783,7 +837,7 @@ public class PlayerActivity extends AppCompatActivity {
         // Live: a fatal error moves to the event's next channel before giving up
         // (not for a busy answer that outlasted its retries: the same provider connection is still closing; an exhausted renew does fall back here)
         boolean mayFailover = action != IptvLinkRules.Action.RETRY_SAME;
-        if (live && !fromKickOff && mayFailover && failover("error " + error.getErrorCodeName())) return;
+        if (live && !fromKickOff && mayFailover && failover("error " + error.getErrorCodeName(), error)) return;
         close("error", error);
     }
 
@@ -800,19 +854,23 @@ public class PlayerActivity extends AppCompatActivity {
         final int g = generation;
         spinner.setVisibility(View.VISIBLE);
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"link renew\"}");
-        requestUrl(
-            "live",
-            channelId,
-            0,
-            0,
-            (url, mime, err) -> {
-                if (closing || g != generation) return; // something else switched the stream meanwhile
-                if (url == null) {
-                    if (!failover("error " + error.getErrorCodeName())) close("error", error);
-                    return;
-                }
-                switchTo(url, mime, false);
-            }
+        openWhenClosed(
+            () ->
+                requestUrl(
+                    "live",
+                    channelId,
+                    0,
+                    0,
+                    (url, mime, err) -> {
+                        if (closing || g != generation) return; // something else switched the stream meanwhile
+                        if (url == null) {
+                            if (!failover("error " + error.getErrorCodeName(), error)) close("error", error);
+                            return;
+                        }
+                        switchTo(url, mime, false);
+                    }
+                ),
+            error
         );
         return true;
     }
@@ -840,15 +898,20 @@ public class PlayerActivity extends AppCompatActivity {
                 } else if (now - stalledSince >= STALL_MS && !fromKickOff) {
                     stalledSince = now;
                     // No other channel to move to: reload this one (the live edge), a few times, before waiting it out
-                    if (!failover("stalled 10 s") && reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
+                    if (!failover("stalled 10 s", null) && reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
                         reconnects++;
                         stallReloads++;
                         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect\"}");
                         cancelPending();
                         releaseConnection();
-                        player.setMediaItem(item);
-                        player.prepare();
-                        player.setPlayWhenReady(true);
+                        openWhenClosed(
+                            () -> {
+                                player.setMediaItem(item);
+                                player.prepare();
+                                player.setPlayWhenReady(true);
+                            },
+                            null
+                        );
                     }
                 }
                 handler.postDelayed(this, 1_000);
@@ -912,15 +975,20 @@ public class PlayerActivity extends AppCompatActivity {
         reconnects = 0;
         busyRetries = 0;
         stalledSince = 0;
-        player.setMediaItem(item);
-        player.prepare();
-        player.setPlayWhenReady(true);
+        openWhenClosed(
+            () -> {
+                player.setMediaItem(item);
+                player.prepare();
+                player.setPlayWhenReady(true);
+            },
+            null
+        );
         view.setShowRewindButton(seekable);
         view.setShowFastForwardButton(seekable);
     }
 
     /** Next untried alternate of the event; false = none left. */
-    private boolean failover(String why) {
+    private boolean failover(String why, PlaybackException err) {
         String[] next = null;
         for (String[] a : alternates) {
             if (!tried.contains(a[0])) {
@@ -930,27 +998,34 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (next == null) return false;
         final String[] alt = next;
+        // The dead or stalled stream goes first, so asking /play for the alternate never overlaps an open connection
+        cancelPending();
+        releaseConnection();
         final int g = generation;
         tried.add(alt[0]);
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + alt[0] + "\",\"why\":\"" + why + "\"}");
         spinner.setVisibility(View.VISIBLE);
-        requestUrl(
-            "failover",
-            alt[0],
-            0,
-            0,
-            (url, mime, error) -> {
-                if (closing || g != generation) return; // something else switched the stream meanwhile
-                if (url == null) {
-                    // This one couldn't be opened: try the next, else stop with the original error text
-                    if (!failover(why)) close("error", null);
-                    return;
-                }
-                channelId = alt[0];
-                titleView.setText(alt[1]);
-                switchTo(url, mime, false);
-                android.widget.Toast.makeText(this, "Switched to " + alt[1], android.widget.Toast.LENGTH_SHORT).show();
-            }
+        openWhenClosed(
+            () ->
+                requestUrl(
+                    "failover",
+                    alt[0],
+                    0,
+                    0,
+                    (url, mime, error) -> {
+                        if (closing || g != generation) return; // something else switched the stream meanwhile
+                        if (url == null) {
+                            // This one couldn't be opened: try the next, else stop with the original error text
+                            if (!failover(why, err)) close("error", err);
+                            return;
+                        }
+                        channelId = alt[0];
+                        titleView.setText(alt[1]);
+                        switchTo(url, mime, false);
+                        android.widget.Toast.makeText(this, "Switched to " + alt[1], android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                ),
+            err
         );
         return true;
     }
