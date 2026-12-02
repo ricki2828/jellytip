@@ -147,6 +147,20 @@ class IntentService
             }
             val dest = getDestinationFromChannel(intent) ?: return IntentResult.NoOp
             val itemId = intent.getStringExtra(INTENT_ITEM_ID)?.toUUIDOrNull()
+            // Existence first (the details load's own request): a 404 goes Home with the not-found message and the card is removed;
+            // any other error carries on (the page shows its retry screen) and never clears the card
+            if (itemId != null) {
+                val gone =
+                    try {
+                        api.userLibraryApi.getItem(itemId)
+                        false
+                    } catch (ex: org.jellyfin.sdk.api.client.exception.InvalidStatusException) {
+                        ex.status == 404
+                    } catch (ex: Exception) {
+                        false
+                    }
+                if (gone) return IntentResult.Target(emptyList(), addHomeToBackStack = true, toast = "It isn't on the server any more.", removeCardItemId = itemId.toString())
+            }
             val pos = intent.getLongExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, -1L)
             val kind = intent.getStringExtra(INTENT_ITEM_TYPE)
             return if (itemId != null && pos > 0 && com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(kind)) {
@@ -254,5 +268,8 @@ sealed interface IntentResult {
     data class Target(
         val destinations: List<Destination>,
         val addHomeToBackStack: Boolean = true,
+        /** Jellytip launcher card whose item is gone: shown as a toast, and the card is removed right then. */
+        val toast: String? = null,
+        val removeCardItemId: String? = null,
     ) : IntentResult
 }

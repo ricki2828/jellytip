@@ -82,7 +82,11 @@ class TvProviderWorker
             // clears every row now; unknown rules publish nothing and delete nothing (retry later)
             val me = serverRepository.current.value?.user?.id?.toString()
             if (me != userId.toString()) return Result.success() // work scheduled for a previous profile
-            when (com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.gate(com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value, me)) {
+            when (com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.gate(
+                com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value,
+                me,
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.isEnabled(context),
+            )) {
                 com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Hold -> return Result.retry()
                 com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Clear -> {
                     com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
@@ -146,7 +150,7 @@ class TvProviderWorker
                     )
                 Timber.v("Added %s", addedCount)
 
-                addOtherChannels()
+                addOtherChannels(userId)
                 addTonight(userId.toString())
 
                 Timber.d("Completed successfully")
@@ -275,8 +279,12 @@ class TvProviderWorker
                     )
                 }.build()
 
-        private suspend fun addOtherChannels() {
+        private suspend fun addOtherChannels(userId: UUID) {
             val preferences = preferences.data.firstOrNull()
+            // Jellytip Home Movies: nothing from a home-videos library (by library, as Continue Watching does); a failed lookup throws,
+            // so the row is left as it is rather than published unchecked
+            val homeVideoIds = latestNextUpService.homeVideoLatestIds(userId)
+            val maxItems = preferences?.homePagePreferences?.maxItemsPerRow ?: AppPreference.HomePageItems.defaultValue.toInt()
             val channelsPrefs = context.getSharedPreferences("channels", Context.MODE_PRIVATE)
 
             val latest =
@@ -288,12 +296,12 @@ class TvProviderWorker
                             imageTypeLimit = 1,
                             parentId = null,
                             groupItems = true,
-                            limit =
-                                preferences?.homePagePreferences?.maxItemsPerRow
-                                    ?: AppPreference.HomePageItems.defaultValue.toInt(),
+                            limit = maxItems + homeVideoIds.size,
                             isPlayed = null, // Server will handle user's preference
                         ),
                     ).content
+                    .filterNot { it.id in homeVideoIds }
+                    .take(maxItems)
                     .map { BaseItem(it, true) }
 
             var channelId = channelsPrefs.getString("latest", null)?.toUri()

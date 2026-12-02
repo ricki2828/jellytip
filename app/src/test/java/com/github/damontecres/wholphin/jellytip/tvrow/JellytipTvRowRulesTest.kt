@@ -24,6 +24,16 @@ class JellytipTvRowRulesTest {
     }
 
     @Test
+    fun switchOffClearsAndDefaultIsCautious() {
+        assertEquals(Gate.Clear, r.gate(KidsRules.Adult, "u1", enabled = false))
+        assertEquals(Gate.Clear, r.gate(KidsRules.Unknown, "u1", enabled = false)) // off wins over hold
+        assertTrue(r.enabled(null, kidsKnown = false)) // no kids profile known: ON
+        assertFalse(r.enabled(null, kidsKnown = true)) // a kids profile known: OFF until the person turns it on
+        assertTrue(r.enabled(true, kidsKnown = true))
+        assertFalse(r.enabled(false, kidsKnown = false))
+    }
+
+    @Test
     fun onlyFilmsAndEpisodes() {
         assertTrue(r.allowedKind("Movie"))
         assertTrue(r.allowedKind("Episode"))

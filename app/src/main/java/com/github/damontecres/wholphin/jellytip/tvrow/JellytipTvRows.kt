@@ -28,6 +28,63 @@ object JellytipTvRows {
     const val EXTRA_USER = "jellytip_tvrow_user"
     const val EXTRA_POSITION_MS = "jellytip_tvrow_position_ms"
 
+    private const val SETTINGS = "jellytip_tvrow"
+    private const val KEY_ENABLED = "enabled"
+    private const val KEY_KIDS = "kids"
+
+    /** The profile (by user id) was seen to be a kids profile on this TV: the launcher default turns cautious. */
+    fun noteKid(
+        context: Context,
+        userId: String?,
+    ) {
+        if (userId.isNullOrBlank()) return
+        val p = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+        val set = p.getStringSet(KEY_KIDS, emptySet()).orEmpty()
+        if (userId !in set) p.edit { putStringSet(KEY_KIDS, set + userId) }
+    }
+
+    fun kidsKnown(context: Context): Boolean = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getStringSet(KEY_KIDS, emptySet()).orEmpty().isNotEmpty()
+
+    /** The Settings switch: the person's choice, else the cautious default (see [JellytipTvRowRules.enabled]). */
+    fun isEnabled(context: Context): Boolean {
+        val p = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+        return JellytipTvRowRules.enabled(if (p.contains(KEY_ENABLED)) p.getBoolean(KEY_ENABLED, true) else null, kidsKnown(context))
+    }
+
+    /** Turning it off deletes every card now. */
+    fun setEnabled(
+        context: Context,
+        on: Boolean,
+    ) {
+        context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit { putBoolean(KEY_ENABLED, on) }
+        if (!on) clearAll(context)
+    }
+
+    /** A card whose item is gone: remove it now (Watch Next and the Recently added channel). */
+    fun removeItemCard(
+        context: Context,
+        itemId: String,
+    ) {
+        runCatching {
+            context.contentResolver.query(WatchNextPrograms.CONTENT_URI, androidx.tvprovider.media.tv.WatchNextProgram.PROJECTION, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    do {
+                        val p = androidx.tvprovider.media.tv.WatchNextProgram.fromCursor(c)
+                        if (p.internalProviderId == itemId) context.contentResolver.delete(TvContractCompat.buildWatchNextProgramUri(p.id), null, null)
+                    } while (c.moveToNext())
+                }
+            }
+            context.contentResolver.query(PreviewPrograms.CONTENT_URI, PreviewProgram.PROJECTION, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    do {
+                        val p = PreviewProgram.fromCursor(c)
+                        if (p.internalProviderId == itemId) context.contentResolver.delete(TvContractCompat.buildPreviewProgramUri(p.id), null, null)
+                    } while (c.moveToNext())
+                }
+            }
+        }.onFailure { Timber.w(it, "TV rows: remove card failed") }
+    }
+
     /** Delete every card this app published (Watch Next and our preview channels' programs); the channels stay. Never throws. */
     fun clearAll(context: Context) {
         runCatching {

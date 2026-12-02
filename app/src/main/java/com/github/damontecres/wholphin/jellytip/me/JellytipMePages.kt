@@ -225,6 +225,15 @@ fun JellytipMePage(
                     }
                 }
                 item {
+                    // Launcher rows (Android TV home screen): per TV; default ON only while no kids profile is known on this TV
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    var on by remember { mutableStateOf(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.isEnabled(ctx)) }
+                    SettingRow("Show on the TV home screen (this TV)", if (on) "On" else "Off") {
+                        on = !on
+                        com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.setEnabled(ctx, on)
+                    }
+                }
+                item {
                     // IPTV login health (read from the providers answer the Direct rows already load; absent = no line)
                     val loginHealth by com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.health.collectAsState()
                     val me = com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty()

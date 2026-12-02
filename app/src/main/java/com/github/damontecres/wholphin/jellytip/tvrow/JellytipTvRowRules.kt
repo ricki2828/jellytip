@@ -22,13 +22,24 @@ object JellytipTvRowRules {
     fun gate(
         rules: KidsRules,
         userId: String?,
+        /** The "Show on the TV home screen" switch ([enabled]). */
+        enabled: Boolean = true,
     ): Gate =
         when {
-            userId.isNullOrBlank() -> Gate.Clear
+            userId.isNullOrBlank() || !enabled -> Gate.Clear
             rules == KidsRules.Unknown -> Gate.Hold
             rules == KidsRules.Kids -> Gate.Clear
             else -> Gate.Publish
         }
+
+    /**
+     * The Settings switch "Show on the TV home screen": what the person chose, else ON only while this TV has no known kids
+     * profile (an adult-only title on a launcher that children use cannot be filtered offline, so the default is cautious).
+     */
+    fun enabled(
+        setting: Boolean?,
+        kidsKnown: Boolean,
+    ): Boolean = setting ?: !kidsKnown
 
     /** Films and episodes of the library only: home videos and photos (Video / Photo kinds) and anything else never publish. */
     fun allowedKind(serialName: String?): Boolean = serialName.equals("Movie", true) || serialName.equals("Episode", true)
