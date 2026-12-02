@@ -2,9 +2,11 @@ package com.github.damontecres.wholphin.jellytip.tonight
 
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -366,6 +368,18 @@ class JellytipTonightViewModel
         }
     }
 
+/** Gap between the three cards. */
+const val TONIGHT_CARD_GAP_DP = 28f
+
+/** Width of one of three cards that must all fit in [availableDp] (360 dp at most, so a wide screen is unchanged). */
+fun tonightCardWidthDp(
+    availableDp: Float,
+    count: Int = 3,
+    gapDp: Float = TONIGHT_CARD_GAP_DP,
+    maxDp: Float = 360f,
+    minDp: Float = 150f,
+): Float = ((availableDp - gapDp * (count - 1)) / count).coerceIn(minDp, maxDp)
+
 @Composable
 fun JellytipTonightPage(
     modifier: Modifier = Modifier,
@@ -441,16 +455,18 @@ fun JellytipTonightPage(
                     }
                 }
             else -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(28.dp), modifier = Modifier.focusGroup()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val cardW = tonightCardWidthDp(maxWidth.value).dp
+                    Row(horizontalArrangement = Arrangement.spacedBy(TONIGHT_CARD_GAP_DP.dp), modifier = Modifier.focusGroup()) {
                     p.forEachIndexed { i, c ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(360.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(cardW)) {
                             val mod = if (i == 0) Modifier.focusRequester(first) else Modifier
                             val item = c.item
                             val tile = c.iptvTile
                             if (item != null) {
                                 HomePageCardContent(index = i, item = item, onClick = { viewModel.play(c) }, onLongClick = { viewModel.play(c) }, viewOptions = HomeRowViewOptions(), modifier = mod)
                             } else if (tile != null) {
-                                IptvVodTile(item = tile, width = 360.dp, height = 202.dp, poster = false, onClick = { viewModel.play(c) }, modifier = mod, onLongClick = { viewModel.play(c) })
+                                IptvVodTile(item = tile, width = cardW, height = cardW * 9 / 16, poster = false, onClick = { viewModel.play(c) }, modifier = mod, onLongClick = { viewModel.play(c) })
                             }
                             Text(c.title, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             listOfNotNull(c.sub, c.minutes?.let { m -> if (c.tier == 0) "$m min left" else "$m min" }).joinToString("  ·  ").takeIf { it.isNotEmpty() }?.let {
@@ -459,6 +475,7 @@ fun JellytipTonightPage(
                             Text(c.reason, color = JellytipPalette.Vanilla.copy(alpha = 0.85f), fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
+                }
                 }
                 Button(onClick = { picks = Tonight.nextThree(all.orEmpty(), Tonight.shownFor(store, ids), ids) }) { Text("Show me 3 more") }
             }
