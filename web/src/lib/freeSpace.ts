@@ -253,3 +253,28 @@ export function runSummaryText(deleted: number): string {
 
 /** Wait before asking again while the first scan runs: 3 s, doubling to 30 s. */
 export const pendingDelayMs = (attempt: number) => Math.min(30_000, 3000 * 2 ** Math.max(0, attempt));
+
+/** The note about the last delete run, kept for the next visit. A person switch clears it and bumps a generation so a run
+ *  that finishes LATER cannot leave its note for the next person. */
+export function createLastRun() {
+  let last: { deleted: number; halted: boolean } | null = null;
+  let gen = 0;
+  return {
+    begin(): number {
+      last = null;
+      return gen;
+    },
+    finish(token: number, v: { deleted: number; halted: boolean }) {
+      if (token === gen) last = v;
+    },
+    onSession() {
+      gen++;
+      last = null;
+    },
+    take() {
+      const l = last;
+      last = null;
+      return l;
+    },
+  };
+}

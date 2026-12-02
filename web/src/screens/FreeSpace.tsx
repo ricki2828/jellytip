@@ -15,6 +15,7 @@ type Load = { kind: "loading" } | { kind: "pending" } | { kind: "ok"; data: Spac
 
 const ROW_WORDS: Record<string, string> = { queued: "Waiting", deleting: "Deleting…", deleted: "Deleted", failed: "Failed" };
 
+const MAX_POLLS = 8; // 3, 6, 12, 24, 30 ... s, then stop (Refresh is still there)
 export function FreeSpace() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [ticked, setTicked] = useState<Set<string>>(new Set());
@@ -23,6 +24,7 @@ export function FreeSpace() {
   const [freed, setFreed] = useState<string | null>(null);
   const alive = useRef(true);
   const attempt = useRef(0);
+  const polls = useRef(0); // the background-rescan poll: its own counter so a fresh answer doesn't restart the backoff
   const timer = useRef<number | undefined>(undefined);
   const dataRef = useRef<SpaceData | null>(null);
 
@@ -82,8 +84,12 @@ export function FreeSpace() {
   // After a delete the server answers at once and rescans in the background (refreshing: true): ask again until it lands
   const refreshing = load.kind === "ok" && load.data.refreshing;
   useEffect(() => {
-    if (!refreshing) return;
-    const wait = pendingDelayMs(attempt.current++);
+    if (!refreshing) {
+      polls.current = 0;
+      return;
+    }
+    if (polls.current >= MAX_POLLS) return; // give up quietly: Refresh is still there
+    const wait = pendingDelayMs(polls.current++);
     const t = window.setTimeout(() => !document.hidden && alive.current && void get(), wait);
     return () => window.clearTimeout(t);
   }, [refreshing, load, get]);
@@ -167,7 +173,7 @@ export function FreeSpace() {
           </div>
           {note && <p className="iptv-hint warn" role="status">{note}</p>}
           {freed && <p className="fs-done" role="status">{freed} {data.space.freeGb != null ? `About ${Math.round(data.space.freeGb)} GB free now.` : ""}</p>}
-          {run?.phase === "stopped" && <p className="iptv-err" role="alert">Stopped after a problem. Nothing else was deleted; the rest are still ticked.</p>}
+          {run?.phase === "stopped" && !run.halted && <p className="iptv-err" role="alert">Stopped after a problem. Nothing else was deleted; the rest are still ticked.</p>}
           {cs.length === 0 ? (
             <p className="iptv-hint">Nothing to suggest right now: no watched titles that are also on IPTV.</p>
           ) : (

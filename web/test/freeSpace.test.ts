@@ -178,3 +178,17 @@ test("runner: stop before the very first delete deletes nothing", async () => {
   assert.deepEqual(calls, []);
   assert.equal(r.halted, true);
 });
+
+test("last-run note: cleared on a person switch, and a run that finishes later cannot write it", async () => {
+  const { createLastRun, pendingDelayMs } = await import("../src/lib/freeSpace.ts");
+  const l = createLastRun();
+  const t = l.begin();
+  l.finish(t, { deleted: 2, halted: true });
+  l.onSession();
+  assert.equal(l.take(), null); // next person sees nothing
+  const t2 = l.begin();
+  l.onSession(); // switch while the run is still going
+  l.finish(t2, { deleted: 5, halted: true }); // late finish
+  assert.equal(l.take(), null);
+  assert.ok(pendingDelayMs(7) <= 30_000); // the poll backs off to a cap
+});
