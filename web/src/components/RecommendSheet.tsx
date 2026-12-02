@@ -71,6 +71,8 @@ export function RecommendSheet({ subject, onClose }: { subject: NonNullable<Retu
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
+      // In the note, Escape only leaves the field (the text is kept); a second Escape closes the sheet
+      if (e.target instanceof HTMLTextAreaElement) return void e.target.blur();
       onClose();
     };
     document.addEventListener("keydown", onKey);
