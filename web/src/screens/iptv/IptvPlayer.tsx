@@ -2,6 +2,8 @@
 // for a 4 h stream link, plays .ts through mpegts.js, .m3u8 through hls.js and files natively. A link answering 410
 // stale or 403 expired gets one fresh /play and a retry; 409 shows who holds the connection. Leaving tears the stream
 // down at once (the provider may allow a single connection).
+import { loginNow, useLoginHealth } from "../../api/loginHealth";
+import { cardText, isBlocking, stopsAutoRetry } from "../../lib/loginHealth";
 import { failureMessage } from "../../lib/loadError";
 import { LoadError } from "../../components/LoadError";
 import { BackArrow } from "../../components/BackArrow";
@@ -140,6 +142,7 @@ const VOD_STALL_MS = 15_000;
 const RECONNECT_AFTER_MS = 6_000;
 
 function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId, offSchedule = false }: { target: PlayTarget; title: string; resume?: number; extras?: LiveExtras; channelId?: string | null; offSchedule?: boolean }) {
+  const login = useLoginHealth();
   // Channel opened directly (no matchId in the link): look the match up from the fixtures list. Links that carry a matchId are untouched.
   const detected = useChannelMatch(target.channel, !!target.channel && target.start == null && !extrasIn?.matchId && !extrasIn?.nospoil && !extrasIn?.replay);
   const extras = useMemo<LiveExtras | undefined>(() => (detected && !extrasIn?.matchId ? { ...extrasIn, matchId: detected.matchId } : extrasIn), [extrasIn, detected]);
@@ -428,7 +431,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         void start();
         return;
       }
-      if (what === "fatal" && isRetryable(status, code) && recRef.current.phase !== "blocked" && recRef.current.phase !== "ended") {
+      // An expired or refused login: no automatic reopening (one-connection rule); the person's own Try again is the only retry
+      if (what === "fatal" && isRetryable(status, code) && !stopsAutoRetry(loginNow()) && recRef.current.phase !== "blocked" && recRef.current.phase !== "ended") {
         // Recovery owns the retry: it releases this stream before opening another
         dispatchRef.current({ t: "fault", now: Date.now(), pos: toTimeline(v?.currentTime ?? 0, remuxRef.current?.off ?? 0), canHls: isLive && fmtRef.current === "ts" });
         return;
@@ -1450,7 +1454,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       {state.kind === "full" && state.blocker && <StreamBusy blocker={state.blocker} onRetry={() => start(true)} onClose={exit} />}
       {(state.kind === "error" || (state.kind === "full" && !state.blocker)) && (
         <div className="player-error">
-          <LoadError inline title="Couldn't play this" message={state.text} onRetry={state.kind === "full" || state.kind === "error" ? () => void start() : undefined} onBack={exit}>
+          <LoadError inline title="Couldn't play this" message={isBlocking(login) && state.kind === "error" ? cardText(login).message : state.text} onRetry={state.kind === "full" || state.kind === "error" ? () => void start() : undefined} onBack={exit}>
             {state.kind === "full" && state.connection?.active?.length ? (
               <ul className="iptv-holders">
                 {state.connection.active.map((h, i) => (

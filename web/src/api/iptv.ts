@@ -1,5 +1,6 @@
 // IPTV (companion /v1/iptv/*; contract: ~/ai/plans/jellytip-iptv.md). Needs the person's own Jellyfin token; providers
 // are private to their owner. Credentials go up once and never come back (the server shows the host only).
+import { noteLogin } from "./loginHealth";
 import { failureMessage } from "../lib/loadError";
 import { answerText } from "../lib/iptvPlay";
 import { debugEvent } from "../lib/debugLog";
@@ -187,7 +188,11 @@ export interface JfUser {
 
 // ---------- calls ----------
 
-export const providers = () => iptvGet<{ providers: Provider[] }>("v1/iptv/providers");
+export const providers = async () => {
+  const a = await iptvGet<{ providers: Provider[]; login?: unknown }>("v1/iptv/providers");
+  if (a.status === 200) noteLogin(a.data?.login); // the additive login-health key rides on this existing call
+  return a;
+};
 export const provider = (id: Provider["id"]) => iptvGet<Provider>(`v1/iptv/providers/${id}`);
 export const addProvider = (body: Record<string, unknown>) => iptvPost<Provider>("v1/iptv/providers", body);
 export const editProvider = (id: Provider["id"], body: Record<string, unknown>) => iptvPost<Provider>(`v1/iptv/providers/${id}`, body);

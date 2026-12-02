@@ -1,6 +1,8 @@
 // IPTV settings (#/iptv/settings): each person's own provider(s). Add / test / edit / remove (logins typed once, never
 // shown back), connection status, opt-in groups for live channels, films and series (English only by default), sync
 // progress, refresh, sharing (admins pick users), recordings with storage against the cap.
+import { useLoginHealth } from "../../api/loginHealth";
+import { isBlocking, settingsText } from "../../lib/loginHealth";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addProvider,
@@ -745,11 +747,13 @@ export function IptvSettings() {
     setKick(Date.now());
   };
 
+  const login = useLoginHealth();
   return (
     <div className="iptv-page">
       <h1 className="page-title">Live TV / IPTV</h1>
       {blocked && <p className="iptv-err iptv-pad">{blocked}</p>}
       {!blocked && list === null && <p className="iptv-hint iptv-pad">Loading…</p>}
+      {!blocked && list && list.length > 0 && <p className={`iptv-hint iptv-pad login-status${isBlocking(login) ? " warn" : ""}`}>IPTV login: {settingsText(login)}</p>}
       {!blocked && <LiveBufferDefault />}
       {list && list.length === 0 && !adding && (
         <div className="iptv-empty iptv-pad">

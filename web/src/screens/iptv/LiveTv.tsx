@@ -3,6 +3,8 @@
 // their guide data is fetched. The programme on now plays; others open a small sheet (catch-up, record). The same sheet is the
 // row's menu (menu key / M, long-press, the "⋯" on a mouse, right-click on a programme): Hide this channel for the provider's
 // owner (TV 7a58289c), with an 8 s Undo.
+import { useLoginHealth } from "../../api/loginHealth";
+import { cardText, isBlocking } from "../../lib/loginHealth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { epg, errorText, liveChannels, liveGroups, logoSrc, providers, saveGroupChannels, setFavourite, type Channel, type LiveGroup } from "../../api/iptv";
 import { hideTarget, neighbourOf, restoreHidden, UNDO_MS, type HiddenChannel } from "../../lib/hideChannel";
@@ -47,6 +49,7 @@ interface Sheet {
 }
 
 export function LiveTv() {
+  const login = useLoginHealth();
   const phone = useIsPhone();
   const hours = phone ? 2 : 3;
   const chanW = phone ? 76 : 220;
@@ -438,6 +441,7 @@ export function LiveTv() {
           </button>
         </div>
       </div>
+      {isBlocking(login) && <LoadError inline title={cardText(login).title} message={cardText(login).message} onRetry={loadOwned} />}
       <OnNowStrip title="On now" />
       {groups && groups.length > 1 && (
         <div className="chips livetv-groups" role="tablist" aria-label="Channel groups">
@@ -449,7 +453,7 @@ export function LiveTv() {
           ))}
         </div>
       )}
-      {err && !channels && <LoadError title="Couldn't load the guide" message={failureMessage(errInfo.status)} retryAt={errInfo.retryAt} onRetry={tryAgain} />}
+      {err && !channels && !isBlocking(login) && <LoadError title="Couldn't load the guide" message={failureMessage(errInfo.status)} retryAt={errInfo.retryAt} onRetry={tryAgain} />}
       {err && channels && (
         <p className="iptv-err iptv-pad">
           {failureMessage(errInfo.status)} Showing the last guide.{" "}

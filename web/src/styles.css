@@ -2747,3 +2747,14 @@ button.overview.open {
     min-height: 44px;
   }
 }
+
+/* ---------- IPTV login health (feature B) ---------- */
+.login-note {
+  margin: 12px var(--pad);
+}
+.livetv > .load-error.inline {
+  padding: 8px var(--pad) 16px;
+}
+.login-status.warn {
+  color: var(--warm);
+}
