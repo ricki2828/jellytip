@@ -40,6 +40,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.jellytip.NoIptvLatch
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.tryRequestFocus
@@ -62,16 +63,18 @@ object MatchInfoRoute {
 
 /**
  * Match routes' status codes (plan live-sport, "Pinned 31-Oct (match routes' status codes)"): `200 {unknown: true}`
- * hides that one match (modal, live panel, ⓘ); 403 = no IPTV provider, so match features hide for this user (until
- * the app restarts); 404 stays "route missing" ([MatchInfoRoute] / [LivePanelRoute], tried again after 10 min).
+ * hides that one match (modal, live panel, ⓘ); 403 = no IPTV provider, so match features hide for this user (re-probed
+ * with backoff, cleared on a user change); 404 stays "route missing" ([MatchInfoRoute] / [LivePanelRoute], tried again after 10 min).
  * Plain sets, not snapshot state: read in composition like [MatchInfoRoute.missing].
  */
 object MatchHidden {
     private val unknown = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    @Volatile
-    var noIptv = false
-        private set
+    private val noIptvLatch = NoIptvLatch()
+
+    /** 403 for the signed-in person, held only until the re-probe is due (5 s doubling to 5 min); another person or a good answer clears it. */
+    val noIptv: Boolean
+        get() = noIptvLatch.latched(JellytipApi.shared?.currentUserKey() ?: "")
 
     fun hides(id: String?): Boolean = noIptv || (id != null && id in unknown)
 
@@ -83,10 +86,11 @@ object MatchHidden {
         matchRoute: Boolean = false,
     ): Boolean {
         if (code == 403) {
-            noIptv = true
-            JellytipTrace.log("iptv", "match routes 403: no IPTV, hidden")
+            noIptvLatch.refused(JellytipApi.shared?.currentUserKey() ?: "")
+            JellytipTrace.log("iptv", "match routes 403: no IPTV for this person, hidden until re-probe")
             return true
         }
+        if (code == 200) noIptvLatch.clear()
         if (code == 200 && body != null && runCatching { org.json.JSONObject(body).optBoolean("unknown", false) }.getOrDefault(false)) {
             // A whip-around id the match route doesn't know keeps its live panel (RedZone has no single fixture)
             if (!(matchRoute && id.startsWith("multi:"))) unknown.add(id)
