@@ -20,6 +20,7 @@ import kotlinx.serialization.json.Json
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
@@ -104,12 +105,10 @@ class LatestNextUpService
                     api.userLibraryApi
                         .getLatestMedia(
                             org.jellyfin.sdk.model.api.request.GetLatestMediaRequest(
-                                parentId = libId,
-                                limit = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.HOME_RESUME_CAP,
                                 fields = emptyList(),
-                                enableImages = false,
-                                enableUserData = false,
+                                parentId = libId,
                                 groupItems = false,
+                                limit = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.HOME_RESUME_CAP,
                             ),
                         ).content
                         .map { it.id }
