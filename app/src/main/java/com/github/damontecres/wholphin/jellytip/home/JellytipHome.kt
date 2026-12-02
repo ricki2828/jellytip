@@ -245,8 +245,12 @@ fun JellytipHomeHero(
     }
 
     // Trailer: only after focus has rested on the same card. State lives in JellytipTrailerControl so OK presses can drive it.
+    // Owner 2-Dec: the carousel no longer blocks the hero trailer; it plays muted once Home has rested (see JellytipHeroRest).
+    // That at-rest preview (carousel turning by itself) is skipped under system "reduce motion"; the autoplay setting still rules.
+    val reducedMotion = remember { com.github.damontecres.wholphin.jellytip.JellytipSession.reducedMotion(appContext) }
     val trailerWanted =
-        hasFocus && resumed && settings.trailerAutoplay && !JellytipTrailerControl.specialVideoFocused && !JellytipHeroCarousel.holdAutoplay
+        hasFocus && resumed && settings.trailerAutoplay && !JellytipTrailerControl.specialVideoFocused &&
+            (!JellytipHeroCarousel.holdAutoplay || !reducedMotion)
     // Home hidden, focus off the page (drawer) or a video special: the hero trailer stops, whatever else holds
     val canKeep = JellytipTrailerControl.heroMayPlay(hasFocus, resumed, JellytipTrailerControl.specialVideoFocused)
     LaunchedEffect(canKeep) { if (!canKeep) JellytipTrailerControl.stopIfOwner(null) }
@@ -258,12 +262,31 @@ fun JellytipHomeHero(
         JellytipTrailerControl.stopIfOwner(null)
         if (item == null) return@LaunchedEffect
         delay(JellytipHomeTokens.HOME_TRAILER_DELAY_MS)
+        // At rest = no key press for that same delay: a press restarts the wait (a key never stops a trailer already playing)
+        while (true) {
+            val left =
+                JellytipHeroRest.restRemainingMs(
+                    android.os.SystemClock.uptimeMillis(),
+                    JellytipHeroRest.lastKeyAt,
+                    JellytipHomeTokens.HOME_TRAILER_DELAY_MS,
+                )
+            if (left <= 0L) break
+            delay(left)
+        }
         // Looked up after the rest either way: the hero's Trailer button shows only when there is one
         val found = viewModel.localTrailer(item) ?: return@LaunchedEffect
         JellytipTrailerControl.heroTrailerFor = item.id
         if (!trailerWanted || JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
-        // Autoplay (a preview): the ui.heroSound / trailer-sound settings; the hero Sound button flips it for this trailer alone
-        val sound = JellytipTrailerControl.heroSoundChoice ?: JellytipTrailerControl.heroSoundSetting
+        // One connection: a hero trailer is a library clip, never an IPTV provider stream
+        if (!JellytipHeroRest.trailerUrlAllowed(found.first)) return@LaunchedEffect
+        // The carousel is turning by itself (Home at rest on the top row): a MUTED preview, whatever the sound setting says (only
+        // the Sound button's explicit choice turns it on). Otherwise as before: the ui.heroSound / trailer-sound settings.
+        val sound =
+            if (JellytipHeroCarousel.holdAutoplay) {
+                JellytipTrailerControl.heroSoundChoice == true
+            } else {
+                JellytipTrailerControl.heroSoundChoice ?: JellytipTrailerControl.heroSoundSetting
+            }
         JellytipTrailerControl.start(item, found.first, found.second, sound = sound)
     }
     // The Trailer button (an explicit OK): this item's trailer with sound, whatever the autoplay rule says
@@ -279,8 +302,7 @@ fun JellytipHomeHero(
     DisposableEffect(Unit) { onDispose { JellytipTrailerControl.stop() } }
     val trailerUrl = JellytipTrailerControl.url
 
-    // System animations off (animator scale 0): no Ken Burns drift, no hero crossfade
-    val reducedMotion = remember { com.github.damontecres.wholphin.jellytip.JellytipSession.reducedMotion(appContext) }
+    // System animations off (animator scale 0): no Ken Burns drift, no hero crossfade (reducedMotion is read above)
     val scrimState = animateFloatAsState(JellytipScrim.strength(lastUrl), if (reducedMotion) snap<Float>() else tween<Float>(400), label = "jellytip-scrim")
     Box(modifier = modifier.fillMaxSize().fillFullBleed().background(JellytipPalette.Night)) {
         // Clip: the Ken Burns zoom would otherwise bleed unfaded past the hero's bottom edge (the stray grey line)
@@ -440,6 +462,8 @@ private fun HeroTrailer(
 ) {
     val context = LocalContext.current
     var firstFrame by remember { mutableStateOf(false) }
+    // The studio-logo skip happens once per trailer: reset when a new url is set below
+    val skippedState = remember { booleanArrayOf(false) }
     val player =
         remember {
             ExoPlayer
@@ -453,6 +477,12 @@ private fun HeroTrailer(
         val listener =
             object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    // Past the studio logo: once per trailer, when the duration is known (hero trailers only, not a special's clip)
+                    if (playbackState == Player.STATE_READY && !skippedState[0] && JellytipTrailerControl.owner == null) {
+                        skippedState[0] = true
+                        val off = JellytipHeroRest.startOffsetMs(player.duration)
+                        if (off > 0L) player.seekTo(off)
+                    }
                     com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player(
                         JellytipTrailerControl.owner?.let { "special:$it" } ?: "hero",
                         "state=$playbackState item=${JellytipTrailerControl.itemId}",
@@ -483,6 +513,7 @@ private fun HeroTrailer(
     LaunchedEffect(url) {
         firstFrame = false
         if (url != null) {
+            skippedState[0] = false
             player.setMediaItem(MediaItem.fromUri(url))
             player.playWhenReady = true
             player.prepare()
