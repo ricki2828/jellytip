@@ -255,6 +255,10 @@ sealed class Destination(
     @Serializable
     data object JellytipMovieNight : Destination(false)
 
+    /** Jellytip: the trailer reel (full screen: trailers of unwatched library films, one after another). */
+    @Serializable
+    data object JellytipTrailerReel : Destination(true)
+
     /** Jellytip: My Channels, personal always-on channels (web #/channels). */
     @Serializable
     data object JellytipMyChannels : Destination(false)

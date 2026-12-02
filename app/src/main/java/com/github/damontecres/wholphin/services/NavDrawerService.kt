@@ -207,6 +207,7 @@ class NavDrawerService
                     add(NavDrawerItem.Journeys) // Journeys v1: every profile (kids see only what their policy allows)
                     add(NavDrawerItem.MyChannels) // t5n wow extras
                     add(NavDrawerItem.MovieNight) // t5n wow extras
+                    add(NavDrawerItem.Trailers) // trailer reel (adults only: the page itself refuses any other rule)
                     // Jellytip: Discover is the companion's TMDB browse + Get it, admin only (never shown to anyone else)
                     if (userDto.policy?.isAdministrator == true) add(NavDrawerItem.Discover)
                 }

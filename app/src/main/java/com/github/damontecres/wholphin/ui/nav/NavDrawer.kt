@@ -171,6 +171,11 @@ class NavDrawerViewModel
                     navigationManager.navigateToFromDrawer(Destination.JellytipMovieNight)
                 }
 
+                NavDrawerItem.Trailers -> {
+                    setIndex(index)
+                    navigationManager.navigateToFromDrawer(Destination.JellytipTrailerReel)
+                }
+
                 NavDrawerItem.MyChannels -> {
                     setIndex(index)
                     navigationManager.navigateToFromDrawer(Destination.JellytipMyChannels)
@@ -215,6 +220,7 @@ class NavDrawerViewModel
                             is NavDrawerItem.Journeys -> Destination.JellytipJourneys
                             is NavDrawerItem.MovieNight -> Destination.JellytipMovieNight // t5n
                             is NavDrawerItem.MyChannels -> Destination.JellytipMyChannels // t5n
+                            is NavDrawerItem.Trailers -> Destination.JellytipTrailerReel
                             else -> null
                         }
                     }
@@ -340,6 +346,14 @@ sealed interface NavDrawerItem {
             get() = "a_jellytip_movie_night"
 
         override fun name(context: Context): String = context.getString(R.string.jellytip_movie_night)
+    }
+
+    /** Jellytip: the trailer reel (lean-back trailers of unwatched films). */
+    object Trailers : NavDrawerItem {
+        override val id: String
+            get() = "a_jellytip_trailers"
+
+        override fun name(context: Context): String = context.getString(R.string.jellytip_trailers)
     }
 
     /** Jellytip: My Channels (round 3 item 10). */
@@ -822,6 +836,8 @@ fun NavigationDrawerScope.NavItem(
                 NavDrawerItem.Journeys -> R.string.fa_compass
 
                 NavDrawerItem.MyChannels -> R.string.fa_tv // t5n
+
+                NavDrawerItem.Trailers -> R.string.fa_film
 
                 is ServerNavDrawerItem -> {
                     when (library.type) {

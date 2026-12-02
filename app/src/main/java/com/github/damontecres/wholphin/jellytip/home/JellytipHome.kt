@@ -458,12 +458,14 @@ private fun HomeKenBurns(
 
 /** One ExoPlayer for the whole home page, created on first use and re-pointed at each trailer. */
 @Composable
-private fun HeroTrailer(
+internal fun HeroTrailer(
     url: String?,
     sound: Boolean,
     httpClient: okhttp3.OkHttpClient,
     onEnded: () -> Unit,
     drawSurface: Boolean = true,
+    /** The trailer reel tells a failed clip from a finished one; the hero (null) treats both as an end, as before. */
+    onError: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var firstFrame by remember { mutableStateOf(false) }
@@ -478,6 +480,7 @@ private fun HeroTrailer(
                 .apply { repeatMode = Player.REPEAT_MODE_OFF }
         }
     val currentOnEnded by rememberUpdatedState(onEnded)
+    val currentOnError by rememberUpdatedState(onError)
     DisposableEffect(player) {
         val listener =
             object : Player.Listener {
@@ -500,7 +503,8 @@ private fun HeroTrailer(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    currentOnEnded()
+                    val failed = currentOnError
+                    if (failed != null) failed() else currentOnEnded()
                 }
             }
         player.addListener(listener)

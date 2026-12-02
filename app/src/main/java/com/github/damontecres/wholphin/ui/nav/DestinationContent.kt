@@ -474,6 +474,11 @@ fun DestinationContent(
             com.github.damontecres.wholphin.jellytip.movienight.JellytipMovieNightPage(modifier = modifier)
         }
 
+        Destination.JellytipTrailerReel -> {
+            LaunchedEffect(Unit) { onClearBackdrop.invoke() }
+            com.github.damontecres.wholphin.jellytip.trailers.JellytipTrailerReelPage(modifier = modifier)
+        }
+
         Destination.JellytipMyChannels -> {
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             com.github.damontecres.wholphin.jellytip.channels.JellytipMyChannelsPage(modifier = modifier)
