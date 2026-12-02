@@ -13,6 +13,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -56,7 +60,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -83,6 +90,12 @@ data class ReelState(
     val empty: Boolean = false,
     /** The brief line ("Added to My list"). */
     val flash: String? = null,
+    /** The list could not be fetched (not the same as "no trailers"): "Couldn't load trailers. Try again." */
+    val error: Boolean = false,
+    /** Changes with every start, so the same film again (one-film reel) still restarts its player. */
+    val playId: Int = 0,
+    /** The reel paused on "Still watching?" (a full pass, or 30 minutes without a key). */
+    val paused: Boolean = false,
 )
 
 /**
@@ -98,9 +111,13 @@ class JellytipTrailerReelViewModel
         private val api: ApiClient,
         private val serverRepository: ServerRepository,
         private val favoriteWatchManager: FavoriteWatchManager,
+        screensaverService: com.github.damontecres.wholphin.services.ScreensaverService,
         val navigationManager: NavigationManager,
         @param:AuthOkHttpClient val httpClient: OkHttpClient,
     ) : ViewModel() {
+        /** The in-app screensaver (or its dim) is up: nothing plays behind it (copied from JellytipHomeViewModel.kt:54). */
+        val screensaverUp: Flow<Boolean> = screensaverService.state.map { it.show || it.showDim }.distinctUntilChanged()
+
         private val _state = MutableStateFlow(ReelState())
         val state: StateFlow<ReelState> = _state
         private var cands: List<R.Cand> = emptyList()
@@ -108,6 +125,12 @@ class JellytipTrailerReelViewModel
         /** Trailers that failed once this session (not remembered beyond it). */
         private val failed = HashSet<String>()
         private val added = HashSet<String>()
+        private val errors = HashMap<String, Int>()
+
+        /** The film the person is stepping through (set the moment a step is chosen, so two quick presses count twice). */
+        private var cursor = -1
+        private var started = 0
+        private var lastKeyAt = android.os.SystemClock.elapsedRealtime()
         private var job: Job? = null
         private var flashJob: Job? = null
 
@@ -122,6 +145,10 @@ class JellytipTrailerReelViewModel
             job?.cancel()
             failed.clear()
             added.clear()
+            errors.clear()
+            cursor = -1
+            started = 0
+            lastKeyAt = android.os.SystemClock.elapsedRealtime()
             cands = emptyList()
             _state.value = ReelState(owner = user)
             job =
@@ -129,7 +156,7 @@ class JellytipTrailerReelViewModel
                     val userId = serverRepository.currentUser?.id
                     val items =
                         if (userId == null) {
-                            emptyList()
+                            null
                         } else {
                             try {
                                 api.itemsApi
@@ -149,9 +176,14 @@ class JellytipTrailerReelViewModel
                                 throw e
                             } catch (e: Exception) {
                                 Timber.w(e, "Trailer reel list failed")
-                                emptyList()
+                                null
                             }
                         }
+                    if (items == null) {
+                        // An error is not "no trailers": say so, and OK tries again
+                        _state.update { if (it.owner == user) it.copy(loading = false, error = true) else it }
+                        return@launch
+                    }
                     val byId = items.associateBy { it.id.toString() }
                     val all =
                         items.map {
@@ -172,51 +204,105 @@ class JellytipTrailerReelViewModel
                 }
         }
 
-        private suspend fun trailerUrl(item: BaseItem): String? =
+        /** FOUND with the url, NONE (the film has no trailer: final), or ERROR (timeout / 5xx: not final). */
+        private suspend fun lookup(item: BaseItem): Pair<R.Lookup, String?> =
             try {
                 val trailer = api.userLibraryApi.getLocalTrailers(item.id).content.firstOrNull()
-                trailer
-                    ?.let { api.videosApi.getVideoStreamUrl(itemId = it.id, static = true) }
-                    // One connection: a library clip, never an IPTV provider stream
-                    ?.takeIf { JellytipHeroRest.trailerUrlAllowed(it) }
+                val url =
+                    trailer
+                        ?.let { api.videosApi.getVideoStreamUrl(itemId = it.id, static = true) }
+                        // One connection: a library clip, never an IPTV provider stream
+                        ?.takeIf { JellytipHeroRest.trailerUrlAllowed(it) }
+                if (url != null) R.Lookup.FOUND to url else R.Lookup.NONE to null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.w(e, "Trailer reel lookup failed")
-                null
+                R.Lookup.ERROR to null
             }
 
-        /** The next playable film from [from] going [dir]; one without a usable trailer is skipped (and not tried again this session). */
+        /**
+         * The next playable film from [from] going [dir]. A film with no trailer is dropped for the session; one whose lookup
+         * errored is skipped for now and tried once more on a later step (a second error drops it).
+         */
         private fun go(
             from: Int,
             dir: Int,
         ) {
             job?.cancel()
+            // The step is chosen NOW (before any lookup), so a second quick press steps on from it
+            val first = R.step(cands, from, dir, failed)
+            if (first != null) cursor = first
             job =
                 viewModelScope.launch {
+                    val skipNow = HashSet<String>()
                     var f = from
+                    var sawError = false
+                    var i = first
                     while (true) {
-                        val i = R.step(cands, f, dir, failed)
                         val item = i?.let { _state.value.queue.getOrNull(it) }
                         if (i == null || item == null) {
-                            _state.update { it.copy(url = null, empty = true, loading = false) }
+                            _state.update {
+                                if (sawError) it.copy(url = null, loading = false, error = true) else it.copy(url = null, empty = true, loading = false)
+                            }
                             return@launch
                         }
-                        val url = trailerUrl(item)
-                        if (url == null) {
-                            failed += item.id.toString()
-                            f = i
-                            continue
+                        cursor = i
+                        val (result, url) = lookup(item)
+                        val id = item.id.toString()
+                        if (result == R.Lookup.FOUND && url != null) {
+                            started++
+                            _state.update { it.copy(index = i, url = url, loading = false, empty = false, error = false, paused = false, playId = it.playId + 1) }
+                            return@launch
                         }
-                        _state.update { it.copy(index = i, url = url, loading = false, empty = false) }
-                        return@launch
+                        if (result == R.Lookup.ERROR) {
+                            sawError = true
+                            val n = (errors[id] ?: 0)
+                            errors[id] = n + 1
+                            if (R.dropAfter(result, n)) failed += id else skipNow += id
+                        } else if (R.dropAfter(result, 0)) {
+                            failed += id
+                        }
+                        f = i
+                        i = R.step(cands, f, dir, failed + skipNow)
                     }
                 }
         }
 
-        fun next() = go(_state.value.index, 1)
+        fun next() = go(cursor.takeIf { it >= 0 } ?: _state.value.index, 1)
 
-        fun previous() = go(_state.value.index, -1)
+        fun previous() = go(cursor.takeIf { it >= 0 } ?: _state.value.index, -1)
+
+        /** A trailer ended by itself: on to the next, unless nobody seems to be watching (a full pass, or 30 minutes without a key). */
+        fun trailerEnded() {
+            val s = _state.value
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (R.needsConfirm(started, s.queue.size, lastKeyAt, now)) {
+                job?.cancel()
+                _state.update { it.copy(url = null, paused = true) }
+                return
+            }
+            next()
+        }
+
+        /** Every key press: somebody is there. */
+        fun keyPressed() {
+            lastKeyAt = android.os.SystemClock.elapsedRealtime()
+        }
+
+        /** OK: resumes a paused reel, retries a failed list; otherwise it is the film page. */
+        fun ok() {
+            val s = _state.value
+            when {
+                s.paused -> {
+                    started = 0
+                    next()
+                }
+                s.error && s.queue.isEmpty() -> start(s.owner)
+                s.error -> next()
+                else -> openDetails()
+            }
+        }
 
         /** The playing clip failed: one try only, then on to the next. */
         fun trailerFailed() {
@@ -284,6 +370,13 @@ fun JellytipTrailerReelPage(
         focus.tryRequestFocus()
     }
     val longDone = remember { booleanArrayOf(false) }
+    // Nothing plays behind the screensaver or when Home / the app is not resumed (the hero's rule, JellytipHome.kt:218-222, 251-257)
+    var resumed by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        onPauseOrDispose { resumed = false }
+    }
+    val screensaverUp by viewModel.screensaverUp.collectAsState(false)
     val mine = allowed && state.owner == user
     val item = if (mine) state.queue.getOrNull(state.index) else null
     Box(
@@ -294,6 +387,7 @@ fun JellytipTrailerReelPage(
             .focusable()
             .onPreviewKeyEvent { e ->
                 if (!allowed) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyDown) viewModel.keyPressed()
                 when (e.key) {
                     Key.DirectionRight, Key.DirectionLeft -> {
                         if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
@@ -312,7 +406,7 @@ fun JellytipTrailerReelPage(
                                 }
                             }
 
-                            KeyEventType.KeyUp -> if (!longDone[0]) viewModel.openDetails()
+                            KeyEventType.KeyUp -> if (!longDone[0]) viewModel.ok()
                             else -> Unit
                         }
                         true
@@ -323,13 +417,16 @@ fun JellytipTrailerReelPage(
             },
     ) {
         if (mine) {
-            HeroTrailer(
-                url = state.url,
-                sound = true,
-                httpClient = viewModel.httpClient,
-                onEnded = { viewModel.next() },
-                onError = { viewModel.trailerFailed() },
-            )
+            // A new playId rebuilds the player, so the same film again (a one-film reel) restarts instead of staying black
+            key(state.playId) {
+                HeroTrailer(
+                    url = state.url.takeIf { resumed && !screensaverUp },
+                    sound = true,
+                    httpClient = viewModel.httpClient,
+                    onEnded = { viewModel.trailerEnded() },
+                    onError = { viewModel.trailerFailed() },
+                )
+            }
         }
         Box(
             Modifier
@@ -341,6 +438,8 @@ fun JellytipTrailerReelPage(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when {
                     !mine -> Unit
+                    state.paused -> Text(R.STILL_WATCHING, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontSize = 22.sp)
+                    state.error -> Text(R.LOAD_FAILED, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontSize = 22.sp)
                     item != null -> {
                         Text(item.name.orEmpty(), color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 30.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val meta = R.metaLine(item.data.productionYear, ((item.data.runTimeTicks ?: 0L) / 600_000_000L).toInt())
