@@ -71,15 +71,25 @@ class JellytipInboxViewModel
         /** Friends' recommendations come from the server (not the local diff): refetched on open, retried with backoff on a failure. */
         private var recJob: kotlinx.coroutines.Job? = null
 
+        /** Five tries, then it stops (a server that is down is not polled once a minute); the line then says OK tries again. */
+        var recGaveUp by mutableStateOf(false)
+            private set
+
         fun loadRecommendations() {
             if (recJob?.isActive == true) return
+            recGaveUp = false
             recJob =
                 viewModelScope.launch {
                     var attempt = 0
                     while (true) {
                         val r = recommend.refreshInbox() ?: return@launch // kids / unknown rules / another person: nothing to do
                         if (r !is RR.InboxLoad.Error) return@launch
-                        kotlinx.coroutines.delay(com.github.damontecres.wholphin.jellytip.journeys.JourneysV1.backoffMs(attempt++))
+                        attempt++
+                        if (attempt >= REC_TRIES) {
+                            recGaveUp = true
+                            return@launch
+                        }
+                        kotlinx.coroutines.delay(com.github.damontecres.wholphin.jellytip.journeys.JourneysV1.backoffMs(attempt - 1))
                     }
                 }
         }
@@ -156,6 +166,10 @@ class JellytipInboxViewModel
             }
         }
 
+        private companion object {
+            const val REC_TRIES = 5
+        }
+
         override fun onCleared() {
             // Seen once the page closes (the unread marks were shown while it was open)
             inbox.markRead()
@@ -187,7 +201,26 @@ fun JellytipInboxPage(
     Column(verticalArrangement = Arrangement.spacedBy(JellytipLayout.TitleGap), modifier = modifier.fillMaxSize().padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd)) {
         Text("Inbox", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTitle)
         if (recError) {
-            Text("Couldn't check recommendations from friends. Trying again\u2026", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily, fontSize = 14.sp)
+            // Pressing the line tries again (after five failed tries it has stopped)
+            Surface(
+                onClick = { viewModel.loadRecommendations() },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                border = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.border(RoundedCornerShape(8.dp)),
+                colors =
+                    ClickableSurfaceDefaults.colors(
+                        containerColor = Color.Transparent,
+                        focusedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
+                        contentColor = JellytipPalette.Vanilla.copy(alpha = 0.6f),
+                        focusedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
+                    ),
+            ) {
+                Text(
+                    if (viewModel.recGaveUp) "Couldn't check recommendations from friends. Press OK to try again." else "Couldn't check recommendations from friends. Trying again\u2026",
+                    fontFamily = JellytipFontFamily,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
         }
         when {
             events.isEmpty() && recs.isEmpty() && viewModel.refreshing -> Text("Looking for anything new…", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
