@@ -935,8 +935,11 @@ fun HomePageContent(
                     modifier =
                         if (heroButtonsDrawn) {
                             Modifier.layout { measurable, constraints ->
-                                val placeable = measurable.measure(constraints)
-                                layout(placeable.width, placeable.height) { placeable.placeRelative(0, -liftPx) }
+                                // The text block shrinks into the room above the button line (never drawn outside its box); the box
+                                // keeps its size, so the rows below do not move
+                                val room = if (constraints.hasBoundedHeight) (constraints.maxHeight - liftPx).coerceAtLeast(0) else constraints.maxHeight
+                                val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = room))
+                                layout(placeable.width, placeable.height + if (constraints.hasBoundedHeight) liftPx else 0) { placeable.placeRelative(0, 0) }
                             }
                         } else {
                             Modifier

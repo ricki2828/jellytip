@@ -130,7 +130,7 @@ object JellytipHomeTokens {
     const val START_PAD_PX = 16
     const val BOTTOM_PAD_PX = 28
 
-    /** The hero button row sits on its own line under the text block: the text lifts by this much (one button row plus a gap). */
+    /** The hero button row sits on its own line under the text block: the text block ends this far above its box bottom (the button row 36 dp + at least 12 dp clear at focus scale; the 14 dp bottom pad is shared). */
     const val HERO_BUTTONS_LIFT_DP = 60
     const val HEADER_HEIGHT_FRACTION = 0.56f // rows start here; text block sits at its bottom, above the first row
     const val HERO_HEIGHT_FRACTION = 0.70f
