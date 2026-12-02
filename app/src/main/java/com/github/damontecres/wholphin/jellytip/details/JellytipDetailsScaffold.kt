@@ -137,6 +137,10 @@ fun JellytipDetailsScaffold(
     val lastSection = rememberSaveable(pageKey) { mutableStateOf<String?>(null) }
     val restoreAt = remember(pageKey) { if (openAt == null) lastSection.value else null }
     var restoring by remember(pageKey) { mutableStateOf(restoreAt != null) }
+    // Key presses on this page, and the count when the restore began: any press since then means the person is steering,
+    // so the restore is abandoned (a late section must never pull focus away from where they moved)
+    val keyTouches = remember { intArrayOf(0) }
+    val restoreBase = remember(pageKey) { intArrayOf(-1) }
     // Every open starts hero-first: hero focused, list scrolled to top. With openAt the sections effect below takes focus
     // instead; with a restore place it does so once that section has arrived (see the restore effect).
     LaunchedEffect(Unit) {
@@ -158,8 +162,9 @@ fun JellytipDetailsScaffold(
     LaunchedEffect(restoreAt) {
         val k = restoreAt ?: return@LaunchedEffect
         var waited = 0L
+        restoreBase[0] = keyTouches[0]
         while (waited <= OPEN_AT_WAIT_MS) {
-            if (state.sectionsActive || !state.topFocused && waited > 0L) break
+            if (state.sectionsActive || !state.topFocused && waited > 0L || keyTouches[0] != restoreBase[0]) break
             val present = currentSections.filter { it.present && it.focusable }.map { it.key }
             if (JellytipDetailsRestore.target(k, present) != null) {
                 pendingOpenAt = k
@@ -185,12 +190,17 @@ fun JellytipDetailsScaffold(
             pendingOpenAt = null
             restoring = false
             var focused = false
+            var abandoned = false
             if (first != null) {
                 // The opened section's content may arrive late (episodes still loading): its focus target does not exist
                 // yet, so ask again every few frames until focus lands, for up to OPEN_AT_WAIT_MS
                 val target = requesters.getOrPut(first.key) { FocusRequester() }
                 var waited = 0L
                 while (!focused && waited <= OPEN_AT_WAIT_MS) {
+                    if (wasRestoring && keyTouches[0] != restoreBase[0]) {
+                        abandoned = true
+                        break
+                    }
                     target.tryRequestFocus()
                     withFrameNanos { }
                     withFrameNanos { }
@@ -202,7 +212,7 @@ fun JellytipDetailsScaffold(
                 }
             }
             // A restore never falls on some other section: it goes back to the hero below
-            if (!focused && !wasRestoring) {
+            if (!focused && !wasRestoring && !abandoned) {
                 for (s in present) {
                     if (s === first) continue
                     if (requesters.getOrPut(s.key) { FocusRequester() }.tryRequestFocus()) {
@@ -212,7 +222,7 @@ fun JellytipDetailsScaffold(
                 }
             }
             // Nothing took focus: fall back to the hero so Down is not swallowed forever
-            if (!focused) {
+            if (!focused && !abandoned) {
                 state.sectionsActive = false
                 listState.scrollToItem(0)
                 heroFocus.tryRequestFocus()
@@ -223,7 +233,14 @@ fun JellytipDetailsScaffold(
     val headerAlpha by animateFloatAsState(if (state.topFocused) 1f else 0f, tween(250), label = "jellytip-header")
 
     RestoreFocusOnResume(heroFocus, pageHasFocus || openingAt)
-    Box(modifier = modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
+    Box(
+        modifier =
+            modifier
+                .onPreviewKeyEvent {
+                    keyTouches[0]++
+                    false
+                }.onFocusChanged { pageHasFocus = it.hasFocus },
+    ) {
         backdrop(state.buttonRowFocused, !state.topFocused)
         overlay(this) { headerAlpha }
         LazyColumn(
