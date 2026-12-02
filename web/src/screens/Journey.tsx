@@ -2,12 +2,14 @@
 // curated "why". Play is the way in (it starts the journey; no Start button). Started: Remove (server pause, progress kept) or
 // Add back; Drop only behind a confirm with Keep it focused. Get it on any gettable step (the server marks those for admins
 // only), with its own Asking… / On its way / Blocked: <reason>. A missing step says why and has no action.
+import { LoadError } from "../components/LoadError";
+import { failureMessage } from "../lib/loadError";
 import { useEffect, useRef, useState } from "react";
 import { getStep, journeyAction, journeyEvent, useJourney } from "../api/journeysV1";
 import { flashNote } from "../components/TasteButtons";
 import { Backdrop } from "../components/Backdrop";
 import { heroArt } from "../components/JourneyHero";
-import { go } from "../lib/router";
+import { back, go } from "../lib/router";
 import {
   askLabel, askText, btnLabel, canAsk, dot, facts, isCurrent, kicker, missingReason, nowIndex, pathButtons, progressLabel, sourceBadge, stepAction, stepDetailsPath, TOAST_ADDED,
   TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvAsk, type JvBtn, type JvJourney, type JvStep,
@@ -27,12 +29,7 @@ export function Journey({ id }: { id: string }) {
         {L.missing ? (
           <p className="empty">This journey isn't available.</p>
         ) : L.failures > 0 ? (
-          <>
-            <p className="empty">Couldn't load this journey. Trying again…</p>
-            <button className="btn jv-btn" data-nav data-autofocus onClick={L.retryNow}>
-              Retry now
-            </button>
-          </>
+          <LoadError title="Couldn't load this journey" message={failureMessage(0)} onRetry={L.retryNow} onBack={() => back()} />
         ) : (
           <p className="empty">Loading…</p>
         )}

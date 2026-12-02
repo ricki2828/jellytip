@@ -1,4 +1,6 @@
 // #/movies/all and #/shows/all: the full filterable, sortable grid. Filters live in the URL (shareable) and in sessionStorage.
+import { LoadError } from "../components/LoadError";
+import { failureMessage } from "../lib/loadError";
 import { useEffect, useRef, useState } from "react";
 import { getItems, uid, type Item } from "../api/jellyfin";
 import { Card } from "../components/Card";
@@ -159,9 +161,10 @@ export function Browse({ kind, query }: { kind: Kind; query: URLSearchParams }) 
               </button>
             </span>
           )}
-          {failed && (
+          {failed && items.length === 0 && <LoadError inline title={`Couldn't load ${noun}`} message={failureMessage(0)} onRetry={() => loadPage(gen.current)} />}
+          {failed && items.length > 0 && (
             <span className="load-failed">
-              {items.length === 0 ? `Couldn't load ${noun}.` : "Couldn't load more."}
+              Couldn't load more.
               <button data-nav className="chip" onClick={() => loadPage(gen.current)}>
                 Retry
               </button>

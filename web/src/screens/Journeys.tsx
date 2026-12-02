@@ -1,6 +1,8 @@
 // #/journeys (Journeys v1, server-built, per person; kids filtering is the server's): the hero is tonight's step of the active
 // journey, else the top of Yours, Start or Finish; the path strip under it; then the rows Yours / Finish / Start in that order.
 // Back paints the session memo (api/journeysV1.ts) with no request and no re-rank; the router puts scroll and row offsets back.
+import { LoadError } from "../components/LoadError";
+import { failureMessage } from "../lib/loadError";
 import { useJourney, useJourneysHome } from "../api/journeysV1";
 import { isHomeEmpty, rowOf, type JvHome } from "../lib/journeysV1";
 import { JourneyCard, JourneyHero, PathStrip } from "../components/JourneyHero";
@@ -26,12 +28,7 @@ export function Journeys() {
         {L.missing ? (
           <p className="empty">Journeys aren't available.</p>
         ) : L.failures > 0 ? (
-          <>
-            <p className="empty">Couldn't load your journeys. Trying again…</p>
-            <button className="btn jv-btn" data-nav data-autofocus onClick={L.retryNow}>
-              Retry now
-            </button>
-          </>
+          <LoadError title="Couldn't load your journeys" message={failureMessage(0)} onRetry={L.retryNow} />
         ) : (
           <p className="empty">Loading…</p>
         )}
