@@ -183,6 +183,12 @@ public class PlayerActivity extends AppCompatActivity {
     private String[] defaultTextLangs = new String[0];
     /** Same-link reloads after a stall with no other channel, for the whole session (a flapping stream gives up). */
     private int stallReloads;
+    /** Bumped on every switch / cancel: a callback that captured an older value belongs to a stream that is gone. */
+    private int generation;
+    /** The one scheduled reload of the current link (network drop); at most one exists, so at most one request. */
+    private Runnable pendingReload;
+    /** When the connection was last released: an error stamped before this came from the old stream and is ignored. */
+    private long releasedAtMs;
     private static final int MAX_STALL_RELOADS = 10;
     /** Match info said 403 / unknown: no ⓘ for this match. */
     private boolean matchHidden;
@@ -695,7 +701,42 @@ public class PlayerActivity extends AppCompatActivity {
         overlays.add(liveButton);
     }
 
+    /** Cancels a scheduled reload and invalidates callbacks of the old stream. */
+    private void cancelPending() {
+        generation++;
+        if (pendingReload != null) {
+            handler.removeCallbacks(pendingReload);
+            pendingReload = null;
+        }
+    }
+
+    /** Stops the player and drops its media items so its connection is closed BEFORE another is opened. */
+    private void releaseConnection() {
+        releasedAtMs = android.os.SystemClock.elapsedRealtime();
+        player.stop();
+        player.clearMediaItems();
+    }
+
+    /** Reload the current link after [delayMs] (one at a time; replaced by any switch). */
+    private void scheduleReload(long delayMs) {
+        cancelPending();
+        final int g = generation;
+        final long at = player.getCurrentPosition();
+        pendingReload =
+            () -> {
+                pendingReload = null;
+                if (closing || player == null || g != generation) return;
+                releaseConnection();
+                if (live) player.setMediaItem(item);
+                else player.setMediaItem(item, at);
+                player.prepare();
+            };
+        handler.postDelayed(pendingReload, delayMs);
+    }
+
     private void onError(PlaybackException error) {
+        // Raised by a stream that was already released (a switch overtook it): not about the current one
+        if (error.timestampMs < releasedAtMs) return;
         HttpDataSource.InvalidResponseCodeException http = httpError(error);
         JSObject ev = errorDetails(error, http);
         ev.put("reconnects", reconnects);
@@ -715,16 +756,7 @@ public class PlayerActivity extends AppCompatActivity {
                 error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED);
         if (network && reconnects < MAX_RECONNECTS) {
             reconnects++;
-            long at = player.getCurrentPosition();
-            handler.postDelayed(
-                () -> {
-                    if (closing) return;
-                    if (live) player.setMediaItem(item);
-                    else player.setMediaItem(item, at);
-                    player.prepare();
-                },
-                Math.min(8_000, 1_000L * reconnects)
-            );
+            scheduleReload(Math.min(8_000, 1_000L * reconnects));
             return;
         }
         // From kick-off that broke: back to the live channel with an honest note, not a closed player
@@ -764,6 +796,8 @@ public class PlayerActivity extends AppCompatActivity {
                         reconnects++;
                         stallReloads++;
                         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect\"}");
+                        cancelPending();
+                        releaseConnection();
                         player.setMediaItem(item);
                         player.prepare();
                         player.setPlayWhenReady(true);
@@ -811,6 +845,9 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** Play another link in place (failover, kick-off, back to live). */
     private void switchTo(String url, String mime, boolean seekable) {
+        // The old stream goes first: no reconnect may fire for it, and its connection is closed before the new one opens
+        cancelPending();
+        releaseConnection();
         closeTracksMenu();
         TrackSelectionParameters.Builder tracks = player.getTrackSelectionParameters().buildUpon();
         tracks.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
@@ -844,6 +881,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (next == null) return false;
         final String[] alt = next;
+        final int g = generation;
         tried.add(alt[0]);
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + alt[0] + "\",\"why\":\"" + why + "\"}");
         spinner.setVisibility(View.VISIBLE);
@@ -853,6 +891,7 @@ public class PlayerActivity extends AppCompatActivity {
             0,
             0,
             (url, mime, error) -> {
+                if (closing || g != generation) return; // something else switched the stream meanwhile
                 if (url == null) {
                     // This one couldn't be opened: try the next, else stop with the original error text
                     if (!failover(why)) close("error", null);
