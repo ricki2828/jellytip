@@ -73,6 +73,11 @@ sealed interface JellytipHomeEntry {
         override val key get() = "my-channels"
     }
 
+    /** "Your November on Jellytip" (Home, first days of a month; below the leading block and the first ordinary row). */
+    data object Recap : JellytipHomeEntry {
+        override val key get() = "recap-card"
+    }
+
     /** A server-built row (rows=1 manifest). */
     data class Server(
         val row: JellytipServerRow,
@@ -108,10 +113,32 @@ fun jellytipHomeEntries(
     iptvNext: Boolean = false,
     /** Add the "My Channels" row directly under Continue Watching (first when there is none). */
     myChannels: Boolean = false,
+    /** Add the "Your month" recap card below the first rows (see [JellytipHomeEntry.Recap]). */
+    recap: Boolean = false,
 ): List<JellytipHomeEntry> {
     // His live games are hero carousel slides now (Ricki 22-Nov), not a row
     val out = homeEntriesNoHero(rows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
-    return if (myChannels) withMyChannels(out, rows) else out
+    val withChannels = if (myChannels) withMyChannels(out, rows) else out
+    return if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
+}
+
+/** The recap card sits after the leading block (Continue / Next Up and the IPTV rows that follow it) and the first ordinary row. */
+internal fun withRecapCard(
+    base: List<JellytipHomeEntry>,
+    rows: List<HomeRowLoadingState>,
+    leadingRows: Int?,
+): List<JellytipHomeEntry> {
+    val lead = leadingRows ?: rows.indexOfFirst { !it.isContinueWatchingNextUp }.let { if (it < 0) rows.size else it }
+    val firstOrdinary =
+        base.indexOfFirst { e ->
+            !(
+                (e is JellytipHomeEntry.Row && e.index < lead) ||
+                    e is JellytipHomeEntry.IptvResumeOnly || e is JellytipHomeEntry.MyChannels || e is JellytipHomeEntry.Reminders ||
+                    e is JellytipHomeEntry.Recordings || e is JellytipHomeEntry.LiveSport || e is JellytipHomeEntry.UpcomingSport
+            )
+        }
+    val at = if (firstOrdinary < 0) base.size else firstOrdinary + 1
+    return base.subList(0, at) + JellytipHomeEntry.Recap + base.subList(at, base.size)
 }
 
 /** "My Channels" right after the Continue Watching row (real, combined with Next Up, or IPTV-only); first when there is none. */

@@ -46,4 +46,15 @@ class JellytipMyChannelsEntryTest {
     fun offLeavesTheListAlone() {
         assertEquals(listOf("row-0", "row-1", "row-2"), keys(jellytipHomeEntries(listOf(cw, next, films), emptyList(), leadingRows = 2)))
     }
+
+    @Test
+    fun recapCardSitsBelowTheLeadingBlockAndTheFirstOrdinaryRow() {
+        assertEquals(listOf("row-0", "my-channels", "row-1", "row-2", "recap-card", "row-3", "row-4"), keys(jellytipHomeEntries(listOf(cw, next, films, films, films), emptyList(), leadingRows = 2, myChannels = true, recap = true)))
+        assertEquals(listOf("row-0", "row-1", "row-2"), keys(jellytipHomeEntries(listOf(cw, next, films), emptyList(), leadingRows = 2, recap = false)).take(3))
+    }
+
+    @Test
+    fun recapCardWithNothingAfterTheLeadingBlockGoesLast() {
+        assertEquals(listOf("row-0", "row-1", "recap-card"), keys(jellytipHomeEntries(listOf(cw, next), emptyList(), leadingRows = 2, recap = true)))
+    }
 }

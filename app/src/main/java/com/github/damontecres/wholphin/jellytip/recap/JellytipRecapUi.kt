@@ -97,8 +97,8 @@ fun rememberRecapAvailable(): Boolean {
 @Composable
 fun JellytipRecapHomeCard(
     onFocus: () -> Unit,
-    onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    viewModel: JellytipRecapViewModel = hiltViewModel(),
 ) {
     val svc = JellytipRecapService.shared
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
@@ -117,7 +117,7 @@ fun JellytipRecapHomeCard(
         ) {
             items(listOf(recap), key = { it.month }) { r ->
                 Surface(
-                    onClick = onOpen,
+                    onClick = { viewModel.navigationManager.navigateTo(Destination.JellytipRecap, "home: your month") },
                     shape = ClickableSurfaceDefaults.shape(shape),
                     scale = JellytipSurfaceFocus.scale(row = true),
                     colors =
@@ -152,7 +152,6 @@ class JellytipRecapViewModel
     @Inject
     constructor(
         private val service: JellytipRecapService,
-        private val companion: JellytipApi,
         val navigationManager: NavigationManager,
     ) : ViewModel() {
         private val today = LocalDate.now()
@@ -189,7 +188,7 @@ class JellytipRecapViewModel
 
         fun canLater() = R.later(_state.value.month, today) != null
 
-        /** OK on a title line: its details page (navigate only; nothing plays, no provider request). */
+        /** OK on a library title line: its details page (navigate only; nothing plays, no provider request). A title only the IPTV catalogue has is plain text. */
         fun open(o: R.OpenRef) {
             viewModelScope.launch {
                 val id = o.itemId?.let { runCatching { it.toUUID() }.getOrNull() }
@@ -198,19 +197,6 @@ class JellytipRecapViewModel
                     navigationManager.navigateToChecked(Destination.MediaItem(itemId = id, type = type), "recap title")
                     return@launch
                 }
-                // IPTV-only: the companion's own catalogue (as the inbox's recommendation open): no provider request, no stream
-                val tmdb = o.tmdbId ?: return@launch
-                val kind = if (o.media == "series") "series" else "movie"
-                val res = runCatching { companion.userCall("v1/iptv/vod?kind=$kind&q=${java.net.URLEncoder.encode(o.title, "UTF-8")}&limit=50") }.getOrNull()
-                val base = companion.companionBase()
-                val hit =
-                    res?.takeIf { it.first == 200 }?.let {
-                        runCatching {
-                            com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse
-                                .items(org.json.JSONObject(it.second).optJSONArray("items"), base)
-                        }.getOrNull()
-                    }?.firstOrNull { it.kind == kind && it.tmdbId == tmdb }
-                if (hit != null) navigationManager.navigateToChecked(Destination.JellytipIptvDetails(hit.id, hit.title), "recap title IPTV")
             }
         }
     }
@@ -315,7 +301,7 @@ private fun RecapFactRow(
         }
     }
     val open = f.open
-    if (open != null && (open.itemId != null || open.tmdbId != null)) {
+    if (open != null && open.itemId != null) {
         Surface(
             onClick = { onOpen(open) },
             shape = ClickableSurfaceDefaults.shape(shape),
