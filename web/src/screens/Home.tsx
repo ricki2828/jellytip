@@ -374,8 +374,13 @@ export function Home() {
   }, [reload]);
 
   // The hero starts on the first library tile of Continue Watching
+  // ...and moves off a Continue tile that has since gone (the settled Next Up replaced Jellyfin's pick: never leave a watched episode in the hero)
+  const prevContinue = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (continueItems?.[0]) setFocused((f) => f ?? continueItems[0]);
+    const now = new Set((continueItems ?? []).map((i) => i.Id));
+    const gone = prevContinue.current;
+    prevContinue.current = now;
+    setFocused((f) => (f && gone.has(f.Id) && !now.has(f.Id) ? continueItems?.[0] ?? null : f ?? continueItems?.[0] ?? null));
   }, [continueItems]);
 
   const onAction = useCallback(
