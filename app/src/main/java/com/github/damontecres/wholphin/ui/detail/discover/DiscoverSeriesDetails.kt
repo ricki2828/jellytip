@@ -96,7 +96,7 @@ fun DiscoverSeriesDetails(
 
     when (val st = state.tvSeries) {
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            ErrorMessage(st, modifier, pageLevel = true)
         }
 
         DataLoadingState.Loading,

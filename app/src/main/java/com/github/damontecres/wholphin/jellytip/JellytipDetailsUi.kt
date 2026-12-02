@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
@@ -226,6 +229,21 @@ fun JellytipDetailsStill(
                         }
                     }
                 },
+        )
+        // One gradient band along the whole bottom (text block, scores and the review all sit in it), denser on bright art:
+        // fades in from transparent, so no hard edge and nothing over the top half of the still
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(JellytipScrim.BAND_HEIGHT_FRACTION)
+                .align(Alignment.BottomStart)
+                .background(
+                    Brush.verticalGradient(
+                        0f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(0f, scrim)),
+                        0.5f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(0.5f, scrim)),
+                        1f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(1f, scrim)),
+                    ),
+                ),
         )
         // Focus is down in the rows below the header: calm the picture right down
         val dim by animateFloatAsState(if (dimmed) 0.75f else 0f, tween(350), label = "jellytip-dim")

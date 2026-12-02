@@ -91,7 +91,7 @@ fun DiscoverMovieDetails(
 
     when (val st = state.movie) {
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            ErrorMessage(st, modifier, pageLevel = true)
         }
 
         DataLoadingState.Loading,

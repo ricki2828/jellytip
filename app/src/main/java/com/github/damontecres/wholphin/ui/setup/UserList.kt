@@ -52,13 +52,14 @@ import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.ui.Cards
+import com.github.damontecres.wholphin.jellytip.setup.JellytipProfileNames
+import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.components.DialogPopup
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
-import com.github.damontecres.wholphin.ui.toServerString
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import java.util.UUID
 
@@ -89,11 +90,19 @@ fun UserList(
             contentAlignment = Alignment.Center,
         ) {
             val focusRequester = remember { FocusRequester() }
+            // Focus starts on the current (last) user, not the first in the list
+            val startIndex = remember(users, currentUser?.id) { JellytipProfileNames.initialIndex(users.map { it.user.id.toString() }, currentUser?.id?.toString()) }
             val firstFocusRequester = remember { FocusRequester() }
+            val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
             if (users.isNotEmpty()) {
-                LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
+                // The current user may be off the first screenful: bring it into the row before asking for focus
+                LaunchedEffect(Unit) {
+                    rowState.scrollToItem(startIndex)
+                    focusRequester.tryRequestFocus()
+                }
             }
             LazyRow(
+                state = rowState,
                 horizontalArrangement = Arrangement.spacedBy(24.dp), // Spacing to accommodate 20% scale
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp), // Increased padding to accommodate 20% scale
                 modifier =
@@ -108,7 +117,7 @@ fun UserList(
                         isCurrentUser = user.user.id == currentUser?.id,
                         onClick = { onSwitchUser.invoke(user.user) },
                         onLongClick = { showDeleteDialog = user },
-                        modifier = if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier,
+                        modifier = if (index == startIndex) Modifier.focusRequester(firstFocusRequester) else Modifier,
                     )
                 }
                 // Add User card - always rightmost
@@ -153,7 +162,7 @@ fun UserList(
     showDeleteDialog?.let { user ->
         DialogPopup(
             showDialog = true,
-            title = user.user.name ?: user.user.id.toServerString(),
+            title = JellytipProfileNames.display(user.user.name),
             dialogItems =
                 buildList {
                     add(
@@ -194,7 +203,8 @@ private fun UserIconCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     // Generate unique color for this user
-    val userColor = JellytipAvatarColor
+    // The current user is the one accent (Jelly); everyone else stays neutral
+    val userColor = if (isCurrentUser) JellytipPalette.Jelly else JellytipAvatarColor
 
     // Track image loading errors
     var imageError by remember { mutableStateOf(false) }
@@ -217,17 +227,9 @@ private fun UserIconCard(
             colors =
                 ClickableSurfaceDefaults.colors(
                     containerColor =
-                        if (isCurrentUser) {
-                            userColor.copy(alpha = 0.7f)
-                        } else {
-                            userColor.copy(alpha = 0.5f)
-                        },
+                        if (isCurrentUser) userColor else userColor.copy(alpha = 0.85f),
                     focusedContainerColor =
-                        if (isCurrentUser) {
-                            userColor.copy(alpha = 0.9f)
-                        } else {
-                            userColor.copy(alpha = 0.7f)
-                        },
+                        userColor,
                 ),
             border =
                 ClickableSurfaceDefaults.border(
@@ -241,7 +243,7 @@ private fun UserIconCard(
                             shape = CircleShape,
                         ),
                 ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.2f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -250,7 +252,7 @@ private fun UserIconCard(
                 if (user.imageUrl.isNotNullOrBlank() && !imageError) {
                     AsyncImage(
                         model = user.imageUrl,
-                        contentDescription = user.user.name,
+                        contentDescription = JellytipProfileNames.display(user.user.name),
                         contentScale = ContentScale.Crop,
                         onError = { imageError = true },
                         modifier =
@@ -262,9 +264,7 @@ private fun UserIconCard(
                     // Show big bold first letter of username
                     val firstLetter =
                         remember(user) {
-                            user.user.let {
-                                (it.name ?: it.id.toString()).firstOrNull()?.uppercase()
-                            } ?: "?"
+                            JellytipProfileNames.initial(user.user.name)
                         }
                     Text(
                         text = firstLetter,
@@ -281,9 +281,9 @@ private fun UserIconCard(
 
         // Username below the card
         Text(
-            text = user.user.name ?: user.user.id.toString(),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Bold,
+            text = JellytipProfileNames.display(user.user.name),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = if (isCurrentUser) FontWeight.Bold else FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 2,

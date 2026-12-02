@@ -175,10 +175,25 @@ class SeriesViewModel
         private fun rememberedSeason(): Int? = navPrefs.getInt("season_$seriesId", -1).takeIf { it >= 0 }
 
 
+        private var loadJob: Job? = null
+
         init {
-            viewModelScope.launchIO {
+            addCloseable { themeSongPlayer.stop() }
+            loadSeries()
+        }
+
+        /** The failed-load screen's Try again: back to Loading first (the screen leaves, its timer stops), then fetch. */
+        fun retry() {
+            if (_state.value.series !is DataLoadingState.Error) return
+            _state.update { it.copy(series = DataLoadingState.Loading) }
+            loadSeries()
+        }
+
+        /** Fetch the series once: never while a fetch runs or after it succeeded (its collectors live as long as the model). */
+        fun loadSeries() {
+            if (loadJob?.isActive == true || _state.value.series is DataLoadingState.Success) return
+            loadJob = viewModelScope.launchIO {
                 Timber.v("Start")
-                addCloseable { themeSongPlayer.stop() }
                 val series =
                     try {
                         api.userLibraryApi

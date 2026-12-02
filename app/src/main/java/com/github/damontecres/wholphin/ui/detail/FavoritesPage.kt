@@ -46,7 +46,7 @@ fun FavoritesPage(
 
     when (val s = state.loadingState) {
         is FavoritesLoadingState.Error -> {
-            ErrorMessage(s.message, s.exception, modifier)
+            ErrorMessage(s.message, s.exception, modifier, pageLevel = true)
         }
 
         FavoritesLoadingState.Loading,

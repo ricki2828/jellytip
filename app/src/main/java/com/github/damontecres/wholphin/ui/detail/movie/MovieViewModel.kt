@@ -100,6 +100,13 @@ class MovieViewModel
             return item
         }
 
+        /** The failed-load screen's Try again: back to Loading first (the screen leaves, its timer stops), then fetch. */
+        fun retry() {
+            if (_state.value.loading !is DataLoadingState.Error) return
+            _state.update { it.copy(loading = DataLoadingState.Loading) }
+            init()
+        }
+
         fun init(): Job =
             viewModelScope.launchDefault {
                 val movie =

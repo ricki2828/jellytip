@@ -95,7 +95,7 @@ fun SlideshowPage(
 
     when (val st = state.loading) {
         is LoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            ErrorMessage(st, modifier, pageLevel = true)
         }
 
         LoadingState.Loading,

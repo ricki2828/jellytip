@@ -168,7 +168,7 @@ fun SeriesOverview(
 
     when (val st = state.series) {
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            ErrorMessage(st, modifier, pageLevel = true)
         }
 
         DataLoadingState.Loading,

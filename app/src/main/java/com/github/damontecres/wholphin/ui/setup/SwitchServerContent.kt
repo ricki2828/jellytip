@@ -87,7 +87,7 @@ fun SwitchServerContent(
     }
 
     when (val st = state.loading) {
-        is LoadingState.Error -> ErrorMessage(st, modifier)
+        is LoadingState.Error -> ErrorMessage(st, modifier, pageLevel = true)
 
         LoadingState.Loading,
         LoadingState.Pending,

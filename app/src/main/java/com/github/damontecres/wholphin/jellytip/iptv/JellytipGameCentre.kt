@@ -94,6 +94,8 @@ class JellytipGameCentreViewModel
             /** 404 = older server: show the legacy upcoming page. */
             val legacy: Boolean = false,
             val failed: Boolean = false,
+            /** The HTTP status of the failed answer (null = no answer at all). */
+            val failedStatus: Int? = null,
             /** Reminder state changed locally before the next poll (fid -> on). */
             val reminderOverride: Map<String, Boolean> = emptyMap(),
             val message: String? = null,
@@ -113,6 +115,11 @@ class JellytipGameCentreViewModel
 
         private var polls = 0
 
+        /** Try again from the failed-load screen: one more fetch now. */
+        fun retry() {
+            viewModelScope.launch { refresh() }
+        }
+
         suspend fun refresh() {
             val r = service.fixtures()
             // After the fixtures (first paint isn't held up), and again every 4th poll so new recordings show up
@@ -122,10 +129,11 @@ class JellytipGameCentreViewModel
                 r == null -> if (s.base == null) _state.value = s.copy(failed = true)
                 r.first == 404 -> _state.value = s.copy(legacy = true)
                 r.second != null -> {
-                    _state.value = s.copy(base = r.second, failed = false, reminderOverride = emptyMap())
+                    _state.value = s.copy(base = r.second, failed = false, failedStatus = null, reminderOverride = emptyMap())
+                    com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.shared.reset("gamecentre")
                     if (s.expanded.isNotEmpty()) loadFull()
                 }
-                s.base == null -> _state.value = s.copy(failed = true)
+                s.base == null -> _state.value = s.copy(failed = true, failedStatus = r.first)
             }
         }
 
@@ -257,6 +265,10 @@ fun JellytipGameCentrePage(
         degraded = state.base?.degraded == true,
         loaded = state.base != null,
         failed = state.failed,
+        onRetry = viewModel::retry,
+        failedStatus = state.failedStatus,
+        // reading recordings first makes this recompose when a new recordings answer (and its space) arrives
+        recordSpace = run { viewModel.recordings; viewModel.service.lastSpace },
         groups = groups,
         more = more,
         hero = hero,
@@ -315,6 +327,7 @@ fun JellytipGameCentrePage(
             f,
             now,
             recordOn = SportFixtures.recordOn(f, rec, now),
+            recordPausedText = JellytipRecordPause.headline(viewModel.service.lastSpace),
             yourRecording = rec,
             onRecord = { ch ->
                 menu = null
@@ -398,6 +411,10 @@ internal fun JellytipGameCentreContent(
     onHeroCycle: (Int) -> Unit,
     onHeroShown: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    onRetry: () -> Unit = {},
+    failedStatus: Int? = null,
+    /** The server's recording space; the banner shows only while it says recording is paused. */
+    recordSpace: IptvSpace? = null,
 ) {
     // (audit3) rows draw through the page padding to both screen edges, like Home's: the same bleed (rail 64 + 8 + the page's 16 start
     // inset, and the page's 16 dp end) and the same scroll rule, so a focused tile rests on the 96 dp line, not under the rail
@@ -431,8 +448,9 @@ internal fun JellytipGameCentreContent(
                 Text("Some games may be missing right now", color = JellytipPalette.Vanilla.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA), fontFamily = JellytipFontFamily, fontSize = 12.sp)
             }
         }
+        JellytipRecordPausedBanner(recordSpace, inset)
         when {
-            !loaded && failed -> Text("Couldn't load games. Trying again…", color = JellytipPalette.Vanilla.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA), fontFamily = JellytipFontFamily, modifier = inset)
+            !loaded && failed -> com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFailed(what = "the games", error = null, status = failedStatus, retryKey = "gamecentre", onRetry = onRetry, autoRetry = false)
             !loaded -> com.github.damontecres.wholphin.jellytip.JellytipSkeleton(tileW = 320.dp, tileH = 140.dp, rows = 2, perRow = 2, modifier = inset)
             groups.isEmpty() && more.isEmpty() -> Text("No games in the next few days.", color = JellytipPalette.Vanilla.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA), fontFamily = JellytipFontFamily, modifier = inset)
             else ->
@@ -565,6 +583,8 @@ private fun FixtureMenu(
     f: FxItem,
     now: Long,
     recordOn: FxChannel?,
+    /** Not null while the recorder is paused: the Record action says so instead of failing. */
+    recordPausedText: String?,
     yourRecording: IptvRecording?,
     onRecord: (FxChannel) -> Unit,
     onRecording: (IptvRecording) -> Unit,
@@ -596,7 +616,13 @@ private fun FixtureMenu(
                     add(DialogItem((if (c.solid) "Live on " else "May be on ") + c.name, dismissOnClick = true) { onWatch(c, false) })
                 }
             }
-            recordOn?.let { ch -> add(DialogItem("Record on ${ch.name}", dismissOnClick = true) { onRecord(ch) }) }
+            recordOn?.let { ch ->
+                if (recordPausedText != null) {
+                    add(DialogItem(recordPausedText, dismissOnClick = true) {})
+                } else {
+                    add(DialogItem("Record on ${ch.name}", dismissOnClick = true) { onRecord(ch) })
+                }
+            }
             if (f.status != "post") add(DialogItem(if (reminder) "Reminder on — turn off" else "Remind me", dismissOnClick = true) { onReminder() })
             // Every game of a team (hidden when the server has no team reminders)
             // Only once the list is known, so the label and the action agree (turnOn = the opposite of what it showed)

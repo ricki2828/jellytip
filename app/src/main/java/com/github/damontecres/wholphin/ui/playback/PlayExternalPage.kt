@@ -430,7 +430,7 @@ fun PlayExternalPage(
         }
 
         is LoadingState.Error -> {
-            ErrorMessage(l, modifier)
+            ErrorMessage(l, modifier, pageLevel = true)
         }
 
         LoadingState.Success -> {

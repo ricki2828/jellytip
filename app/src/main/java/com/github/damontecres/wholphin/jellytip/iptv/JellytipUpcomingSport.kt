@@ -352,7 +352,7 @@ private fun UpcomingOverlay(
                     // Recording paused on the server (disk nearly full): say why instead of a button that fails (web 4c127696)
                     val space = viewModel.service.lastSpace
                     if (space != null && !space.canRecord) {
-                        add(DialogItem("Can't record: ${space.reason ?: "no space on the server"}", dismissOnClick = true) {})
+                        add(DialogItem(JellytipRecordPause.headline(space) ?: JellytipRecordPause.RECORD_PAUSED, dismissOnClick = true) {})
                     } else {
                         add(
                             DialogItem("Record", dismissOnClick = true) {
@@ -363,7 +363,7 @@ private fun UpcomingOverlay(
                     }
                 }
                 !u.recordable && u.stop > now && viewModel.service.lastSpace?.canRecord == false ->
-                    add(DialogItem("Can't record: ${viewModel.service.lastSpace?.reason ?: "no space on the server"}", dismissOnClick = true) {})
+                    add(DialogItem(JellytipRecordPause.headline(viewModel.service.lastSpace) ?: JellytipRecordPause.RECORD_PAUSED, dismissOnClick = true) {})
             }
             matchInfoItem(u.matchInfo, dismissOnClick = false) { showMatch = true }?.let { add(it) }
             addAll(muteItems)

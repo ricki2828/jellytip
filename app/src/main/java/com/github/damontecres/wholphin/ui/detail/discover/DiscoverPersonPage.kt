@@ -83,7 +83,7 @@ fun DiscoverPersonPage(
 
     when (val state = credits) {
         is DataLoadingState.Error -> {
-            ErrorMessage(state.message, state.exception, modifier.focusable())
+            ErrorMessage(state.message, state.exception, modifier.focusable(), pageLevel = true)
         }
 
         DataLoadingState.Loading,

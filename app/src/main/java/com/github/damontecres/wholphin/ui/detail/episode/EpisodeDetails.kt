@@ -30,7 +30,6 @@ import com.github.damontecres.wholphin.ui.RequestOrRestoreFocus
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
-import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.Optional
 import com.github.damontecres.wholphin.ui.data.AddPlaylistViewModel
@@ -113,7 +112,13 @@ fun EpisodeDetails(
 
     when (val st = state.episode) {
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFailed(
+                what = "this episode",
+                error = st.exception,
+                retryKey = "episode:${destination.itemId}",
+                onRetry = { viewModel.retry() },
+                modifier = modifier,
+            )
         }
 
         DataLoadingState.Loading,
@@ -123,6 +128,7 @@ fun EpisodeDetails(
         }
 
         is DataLoadingState.Success<BaseItem> -> {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.shared.reset("episode:${destination.itemId}") }
             val ep = st.data
             LifecycleResumeEffect(ep) {
                 ep.data.seriesId?.let { seriesId ->

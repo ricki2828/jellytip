@@ -94,7 +94,7 @@ fun CollectionFolderLiveTv(
 
     when (val st = state.folders) {
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            ErrorMessage(st, modifier, pageLevel = true)
         }
 
         DataLoadingState.Loading,

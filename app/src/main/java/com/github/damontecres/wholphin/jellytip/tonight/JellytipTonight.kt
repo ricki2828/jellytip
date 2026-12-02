@@ -380,6 +380,38 @@ fun tonightCardWidthDp(
     minDp: Float = 150f,
 ): Float = ((availableDp - gapDp * (count - 1)) / count).coerceIn(minDp, maxDp)
 
+/** "2h 2m", "52m", "2h": a runtime in minutes for a card's meta line. */
+fun tonightRuntimeText(minutes: Int): String =
+    when {
+        minutes < 60 -> "${minutes}m"
+        minutes % 60 == 0 -> "${minutes / 60}h"
+        else -> "${minutes / 60}h ${minutes % 60}m"
+    }
+
+/**
+ * The one meta line under a card: runtime, when it would end (for a resume the time left ends it), then why it was picked
+ * ("2h 2m  ·  ends 10:04 pm  ·  new to the library"). Parts that are unknown are left out.
+ */
+fun tonightMetaLine(
+    minutes: Int?,
+    resume: Boolean,
+    reason: String,
+    nowMs: Long,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    /** Which episode / year ("S1 E3"), kept first so a series pick says what it plays. */
+    sub: String? = null,
+): String {
+    val parts = mutableListOf<String>()
+    sub?.takeIf { it.isNotBlank() }?.let { parts += it }
+    if (minutes != null && minutes > 0) {
+        parts += if (resume) "${tonightRuntimeText(minutes)} left" else tonightRuntimeText(minutes)
+        val end = java.time.Instant.ofEpochMilli(nowMs + minutes * 60_000L).atZone(zone)
+        parts += "ends " + java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US).format(end).lowercase(java.util.Locale.US)
+    }
+    reason.takeIf { it.isNotBlank() }?.let { parts += it }
+    return parts.joinToString("  ·  ")
+}
+
 @Composable
 fun JellytipTonightPage(
     modifier: Modifier = Modifier,
@@ -404,6 +436,7 @@ fun JellytipTonightPage(
     }
     Column(verticalArrangement = Arrangement.spacedBy(JellytipLayout.TitleGap), modifier = modifier.fillMaxSize().padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd)) {
         Text("Pick for tonight", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTitle)
+        Text("Three picks for tonight", color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily, fontSize = 18.sp)
         // Constraint chips: OK toggles one; the picks start fresh for the new set (Up from the picks reaches them)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.onFocusChanged { chipsFocused = it.hasFocus }.focusGroup()) {
             Tonight.CONSTRAINTS.forEach { c ->
@@ -444,6 +477,16 @@ fun JellytipTonightPage(
                         color = JellytipPalette.Vanilla.copy(alpha = 0.7f),
                         fontFamily = JellytipFontFamily,
                     )
+                    if (!all.isNullOrEmpty() && Tonight.applyConstraints(all.orEmpty(), ids).isEmpty() && ids.isNotEmpty()) {
+                        // Nothing fits: a control to take focus and undo it
+                        Button(
+                            onClick = {
+                                ids = emptySet()
+                                picks = Tonight.nextThree(all.orEmpty(), Tonight.shownFor(store, ids), ids)
+                            },
+                            modifier = Modifier.focusRequester(first),
+                        ) { Text("Clear the filters") }
+                    }
                     if (!all.isNullOrEmpty() && Tonight.applyConstraints(all.orEmpty(), ids).isNotEmpty()) {
                         Button(
                             onClick = {
@@ -469,15 +512,24 @@ fun JellytipTonightPage(
                                 IptvVodTile(item = tile, width = cardW, height = cardW * 9 / 16, poster = false, onClick = { viewModel.play(c) }, modifier = mod, onLongClick = { viewModel.play(c) })
                             }
                             Text(c.title, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            listOfNotNull(c.sub, c.minutes?.let { m -> if (c.tier == 0) "$m min left" else "$m min" }).joinToString("  ·  ").takeIf { it.isNotEmpty() }?.let {
-                                Text(it, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            tonightMetaLine(c.minutes, c.tier == 0, c.reason, System.currentTimeMillis(), sub = c.sub).takeIf { it.isNotEmpty() }?.let {
+                                Text(it, color = JellytipPalette.Vanilla.copy(alpha = 0.75f), fontFamily = JellytipFontFamily, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            Text(c.reason, color = JellytipPalette.Vanilla.copy(alpha = 0.85f), fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
                 }
-                Button(onClick = { picks = Tonight.nextThree(all.orEmpty(), Tonight.shownFor(store, ids), ids) }) { Text("Show me 3 more") }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Button(onClick = { picks = Tonight.nextThree(all.orEmpty(), Tonight.shownFor(store, ids), ids) }) { Text("Shuffle") }
+                    // The same as the "Under 2 hours" chip; it stays (and turns that chip off again) so focus never loses its button
+                    val shorter = "short" in ids
+                    Button(
+                        onClick = {
+                            ids = if (shorter) ids - "short" else ids + "short"
+                            all?.let { a -> picks = Tonight.nextThree(a, Tonight.shownFor(store, ids), ids) }
+                        },
+                    ) { Text(if (shorter) "Any length" else "Something shorter") }
+                }
             }
         }
     }

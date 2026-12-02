@@ -462,7 +462,8 @@ class JellytipIptvService
             // Another person signed in while this was in flight: not theirs, keep nothing
             if (!own.still(who)) return null
             recordingsCache = got.second
-            got.first?.let { lastSpace = it }
+            // An answer without `space` clears it: an old "paused" must not outlive the server that said it
+            lastSpace = got.first
             hasRecordings.value = got.second.any { it.state != "cancelled" && it.state != "failed" }
             return got
         }

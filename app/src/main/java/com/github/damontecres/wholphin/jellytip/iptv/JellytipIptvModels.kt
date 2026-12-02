@@ -220,6 +220,11 @@ data class IptvSpace(
     val freeGb: Double?,
     val canRecord: Boolean,
     val reason: String?,
+    /** The recorder's free-space floor (optional: absent on older servers). */
+    val minFreeGb: Double? = null,
+    /** Auto-recordings skipped for lack of space (optional `space.skippedForSpace {count, since}`; absent = nothing shown). */
+    val skippedCount: Int? = null,
+    val skippedSince: String? = null,
 )
 
 /** A `POST /recordings` answer: [ok] with an optional [warning] (e.g. it takes the only connection), or why not. */
@@ -729,6 +734,9 @@ object IptvParse {
                     if (it.isNull("freeGb")) null else it.optDouble("freeGb"),
                     it.optBoolean("canRecord", true),
                     it.str("reason"),
+                    if (it.isNull("minFreeGb") || !it.has("minFreeGb")) null else it.optDouble("minFreeGb"),
+                    it.optJSONObject("skippedForSpace")?.optInt("count", -1)?.takeIf { n -> n > 0 },
+                    it.optJSONObject("skippedForSpace")?.str("since"),
                 )
             }
         val a = root.optJSONArray("recordings") ?: JSONArray()

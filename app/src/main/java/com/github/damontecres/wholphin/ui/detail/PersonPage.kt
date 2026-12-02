@@ -238,7 +238,7 @@ fun PersonPage(
     val state by viewModel.state.collectAsState()
     when (val st = state.person) {
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            ErrorMessage(st, modifier, pageLevel = true)
         }
 
         DataLoadingState.Loading,
