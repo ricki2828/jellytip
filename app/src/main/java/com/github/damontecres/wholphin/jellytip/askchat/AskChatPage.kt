@@ -471,6 +471,9 @@ private val dim = JellytipPalette.Vanilla.copy(alpha = JellytipLayout.TEXT_ALPHA
 internal const val CHAT_HOLD_HINT = "Hold Search to talk anytime"
 private val CHAT_W = 326.dp
 
+/** The page title: the empty state is the one search box (full width); once there is a conversation it is "Chat". */
+internal fun chatTitle(fresh: Boolean): String = if (fresh) "Search or describe what you want" else "Chat"
+
 /** A control that cannot be used while a turn is pending: dimmed and not focusable (focus parks on the input meanwhile). */
 private fun Modifier.chatDisabled(off: Boolean): Modifier = if (off) alpha(0.45f).focusProperties { canFocus = false } else this
 
@@ -543,11 +546,11 @@ internal fun AskChatContent(
     ) {
         JellytipLibraryMenuHostOf(menu) // the library tile's hold-OK menu, once on the page (composes nothing until a tile asks)
         // ---- the conversation ----
-        Column(Modifier.width(CHAT_W).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap)) {
-            Text("Chat", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
+        // Empty state: one box across the whole page with the suggestions under it; a conversation keeps the two panes
+        Column(Modifier.then(if (fresh) Modifier.weight(1f) else Modifier.width(CHAT_W)).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap)) {
+            Text(chatTitle(fresh), color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
             Text(CHAT_HOLD_HINT, color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.MinText, maxLines = 1, modifier = Modifier.testTag("chat-hold-hint"))
-            Column(Modifier.weight(1f).verticalScroll(turnsScroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (fresh) Text("Talk to it like you would a friend.", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body, lineHeight = 17.sp)
+            Column(Modifier.then(if (fresh) Modifier else Modifier.weight(1f)).verticalScroll(turnsScroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 chat.turns.forEachIndexed { i, t ->
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(t.user, color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body, lineHeight = 17.sp)
@@ -635,10 +638,20 @@ internal fun AskChatContent(
                     AskChipButton("Got it", on = false, modifier = Modifier.chatDisabled(pending)) { actions.dismissNotice() }
                 }
             }
+            if (fresh) {
+                Text("TRY", color = dim, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 12.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.focusGroup(),
+                ) {
+                    AskParse.EXAMPLES.forEach { q -> AskChipButton(q, on = false, fontSize = 18.sp) { actions.submit(q) } }
+                }
+            }
         }
 
         // ---- the reading and the results ----
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap)) {
+        if (!fresh) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap)) {
             if (chips.isNotEmpty()) {
                 // the chips wrap onto further lines inside the pane (a one-line LazyRow ran past the right edge and hid the later chips)
                 FlowRow(
@@ -681,12 +694,6 @@ internal fun AskChatContent(
                 val hint = AskChat.scopeHint(chat.sources)
                 if (hint.isNotEmpty() && chat.turns.isNotEmpty()) {
                     Text("$hint${if (chat.matched > 0) " · ${chat.matched} fit" else ""}", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.MinText)
-                }
-            }
-            if (fresh) {
-                Text("Try", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp)
-                Column(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AskParse.EXAMPLES.forEach { q -> AskChipButton(q, on = false) { actions.submit(q) } }
                 }
             }
             if (pending || (libKey.isNotEmpty() && !ready)) {

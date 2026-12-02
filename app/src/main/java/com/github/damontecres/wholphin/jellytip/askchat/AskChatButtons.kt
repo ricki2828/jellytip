@@ -22,6 +22,7 @@ internal fun AskChipButton(
     label: String,
     on: Boolean,
     modifier: Modifier = Modifier,
+    fontSize: androidx.compose.ui.unit.TextUnit = 13.sp,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -40,7 +41,7 @@ internal fun AskChipButton(
             ),
         modifier = modifier,
     ) {
-        Text(label, fontFamily = JellytipFontFamily, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp))
+        Text(label, fontFamily = JellytipFontFamily, fontSize = fontSize, modifier = Modifier.padding(horizontal = 14.dp, vertical = if (fontSize.value > 13f) 8.dp else 5.dp))
     }
 }
 
