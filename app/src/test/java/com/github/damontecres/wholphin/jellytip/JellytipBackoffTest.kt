@@ -37,7 +37,28 @@ class JellytipBackoffTest {
         t += 1L
         assertFalse(latch.latched("a"))
         latch.refused("a")
-        latch.clear()
+        latch.clear("a")
         assertFalse(latch.latched("a"))
+    }
+
+    @Test
+    fun burstOfRefusalsCountsOnceAndLateAnswersForOthersAreIgnored() {
+        var t = 0L
+        val latch = NoIptvLatch { t }
+        repeat(5) { latch.refused("a") } // one window: still 5 s
+        t = 4_999L
+        assertTrue(latch.latched("a"))
+        t = 5_000L
+        assertFalse(latch.latched("a"))
+        latch.refused("a") // second refusal: 10 s, until 15 000
+        t = 14_999L
+        assertTrue(latch.latched("a"))
+        t = 15_000L
+        assertFalse(latch.latched("a"))
+        latch.refused("a") // third: 20 s, until 35 000
+        t = 34_999L
+        assertTrue(latch.latched("a"))
+        latch.clear("b") // a late 200 for someone else
+        assertTrue(latch.latched("a"))
     }
 }

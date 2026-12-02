@@ -11,7 +11,8 @@ object JellytipBackoff {
 
 /**
  * "This person has no IPTV" (a 403), remembered for one person only and only until the next re-probe is due: the
- * wait grows with each repeated refusal (JellytipBackoff) and a user change or a good answer clears it.
+ * wait grows with each refusal that arrives after the previous wait ended (a burst of 403s from several tiles counts
+ * once), and a user change or a 200 for that person clears it.
  */
 class NoIptvLatch(
     private val now: () -> Long = { System.currentTimeMillis() },
@@ -24,17 +25,19 @@ class NoIptvLatch(
     @Synchronized
     fun latched(user: String): Boolean = userKey == user && now() < until
 
-    /** A 403 for [user]: latch, with a longer wait on each repeat for the same person. */
+    /** A 403 for [user] (the person the request was sent for): latch, with a longer wait on each repeat after the wait ended. */
     @Synchronized
     fun refused(user: String) {
+        if (userKey == user && now() < until) return
         refusals = if (userKey == user) refusals + 1 else 1
         userKey = user
         until = now() + JellytipBackoff.delayMs(refusals - 1)
     }
 
-    /** Any non-403 answer, or a different person: forget it. */
+    /** A 200 for [user]: forget the latch if it is theirs (a late answer for the previous person leaves another's alone). */
     @Synchronized
-    fun clear() {
+    fun clear(user: String) {
+        if (userKey != user) return
         userKey = null
         until = 0L
         refusals = 0

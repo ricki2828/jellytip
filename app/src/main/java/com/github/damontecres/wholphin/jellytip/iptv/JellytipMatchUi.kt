@@ -83,14 +83,16 @@ object MatchHidden {
         id: String,
         code: Int,
         body: String?,
+        /** The person the request was sent for ([JellytipApi.currentUserKey] read BEFORE sending), not whoever is signed in when it answers. */
+        user: String,
         matchRoute: Boolean = false,
     ): Boolean {
         if (code == 403) {
-            noIptvLatch.refused(JellytipApi.shared?.currentUserKey() ?: "")
+            noIptvLatch.refused(user)
             JellytipTrace.log("iptv", "match routes 403: no IPTV for this person, hidden until re-probe")
             return true
         }
-        if (code == 200) noIptvLatch.clear()
+        if (code == 200) noIptvLatch.clear(user)
         if (code == 200 && body != null && runCatching { org.json.JSONObject(body).optBoolean("unknown", false) }.getOrDefault(false)) {
             // A whip-around id the match route doesn't know keeps its live panel (RedZone has no single fixture)
             if (!(matchRoute && id.startsWith("multi:"))) unknown.add(id)
@@ -118,8 +120,9 @@ internal suspend fun fetchMatch(
     val api = JellytipApi.shared ?: return null
     val base = runCatching { api.companionBase() }.getOrNull() ?: IptvVodParse.imageBase
     val q = if (withScore) "?score=1" else ""
+    val user = api.currentUserKey()
     val (code, body) = api.userCall("v1/sport/match/${java.net.URLEncoder.encode(id, "UTF-8")}$q", timeoutMs = 8_000) ?: return null
-    if (MatchHidden.note(id, code, body, matchRoute = true) || code != 200) return code to null
+    if (MatchHidden.note(id, code, body, user, matchRoute = true) || code != 200) return code to null
     return code to runCatching { MatchParse.detail(body) { IptvVodParse.image(base, it) } }.getOrNull()
 }
 

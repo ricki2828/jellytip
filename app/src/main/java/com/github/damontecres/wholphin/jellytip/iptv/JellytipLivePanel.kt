@@ -653,8 +653,9 @@ internal suspend fun fetchLive(
 ): Pair<Int, MatchLive?>? {
     val api = JellytipApi.shared ?: return null
     val q = if (light) "?fields=market,moments,score" else ""
+    val user = api.currentUserKey()
     val (code, body) = api.userCall("v1/sport/match/${java.net.URLEncoder.encode(id, "UTF-8")}/live$q", timeoutMs = 8_000) ?: return null
-    if (MatchHidden.note(id, code, body) || code != 200) return code to null
+    if (MatchHidden.note(id, code, body, user) || code != 200) return code to null
     return code to withContext(Dispatchers.Default) { runCatching { LiveParse.live(body) }.getOrNull() }
 }
 
