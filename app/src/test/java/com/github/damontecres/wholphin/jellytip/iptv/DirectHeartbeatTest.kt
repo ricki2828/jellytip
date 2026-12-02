@@ -136,4 +136,25 @@ class DirectHeartbeatTest {
         assertEquals(false, hb.mustWaitFor("aaaaaaaa:5"))
         assertEquals(false, hb.mustWaitFor(null))
     }
+
+    @Test
+    fun releaseThenGiveUpSendsOneStopAndNoMorePings() {
+        val hb = DirectHeartbeat()
+        hb.begun(live)
+        assertEquals(emptyList<HeartbeatAction>(), hb.ended(keep = true))
+        assertEquals(listOf(HeartbeatAction.Ping(live.id)), hb.tick()) // (still held while recovery tries)
+        assertEquals(listOf(HeartbeatAction.Stop(live.id)), hb.ended()) // terminal phase
+        assertEquals(emptyList<HeartbeatAction>(), hb.tick())
+        assertEquals(emptyList<HeartbeatAction>(), hb.ended())
+    }
+
+    @Test
+    fun releaseThenSuccessfulReopenSendsNoStopAndPingsContinue() {
+        val hb = DirectHeartbeat()
+        hb.begun(live)
+        assertEquals(emptyList<HeartbeatAction>(), hb.ended(keep = true))
+        assertEquals(emptyList<HeartbeatAction>(), hb.opening(live.id))
+        assertEquals(listOf(HeartbeatAction.Ping(live.id)), hb.begun(live))
+        assertEquals(listOf(HeartbeatAction.Ping(live.id)), hb.tick())
+    }
 }

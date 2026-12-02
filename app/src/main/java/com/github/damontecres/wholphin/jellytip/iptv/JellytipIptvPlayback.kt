@@ -726,6 +726,8 @@ class JellytipIptvPlayback
             when (rec.phase) {
                 StreamRecovery.Phase.FAILED, StreamRecovery.Phase.DENIED, StreamRecovery.Phase.BLOCKED -> {
                     _note.value = null
+                    // Recovery gave up (Release kept the hold for the reopen): nothing plays now, so the hold ends (OK on the card opens a new one)
+                    endBeat()
                     if (before.phase != rec.phase) {
                         if (rec.phase == StreamRecovery.Phase.FAILED) reportFail(t, "recovery_gave_up", posSec())
                         if (rec.phase == StreamRecovery.Phase.DENIED) reportFail(t, StreamRecovery.deniedFailReason(rec.reason))
