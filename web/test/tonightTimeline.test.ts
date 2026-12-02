@@ -81,3 +81,10 @@ test("tapping: a game opens match info (when named) or Game Centre, never a play
 test("server text stays text: titles are never altered", () => {
   assert.ok(texts(ok([F2])).some((t) => t.includes("<b>Other</b>")));
 });
+
+test("no browser zone: server note only, no client-computed clock, no 'ends by'", () => {
+  const r = ok([GAME, { ...GAME, timeNote: "" }, F1]) as any;
+  assert.deepEqual(chips(r.t, false).map((c) => c.text), ["Home v Away · Guide says 7:40 pm (times can move)", "Home v Away", "Then: Example Film (2001) · 1 h 52 m"]);
+  assert.equal(gameWhen(r.t.games[1], false), null);
+  assert.equal(gameWhen({ ...r.t.games[1], inProgress: true }, false), "On now");
+});

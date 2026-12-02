@@ -91,24 +91,25 @@ export function runtimeText(min: number): string {
 }
 
 /** Where a game is said to start: "On now" when in progress, else the server's note as given, else the time itself. */
-export function gameWhen(g: GameSlot): string | null {
+export function gameWhen(g: GameSlot, zone = true): string | null {
   if (g.inProgress) return S.onNow;
   if (g.timeNote) return g.timeNote;
-  return g.startsAt != null ? `at ${clock(g.startsAt)}` : null;
+  // No known browser zone: never print a client-computed clock (it could be in a different zone from the server's note)
+  return zone && g.startsAt != null ? `at ${clock(g.startsAt)}` : null;
 }
 
 export type Chip = { key: string; kind: "game"; text: string; game: GameSlot } | { key: string; kind: "film"; text: string; film: FilmSlot } | { key: string; kind: "or"; text: string };
 
-/** Chips in order: the game(s) with their time, then each film alternative ("Then: <film> · 1 h 52 m · ends by 10:40 pm") with "or" between. */
-export function chips(t: Timeline): Chip[] {
+/** `zone` false (the browser reports no IANA zone): the server's timeNote only, no client-computed clock. Chips in order: the game(s) with their time, then each film alternative ("Then: <film> · 1 h 52 m · ends by 10:40 pm") with "or" between. */
+export function chips(t: Timeline, zone = true): Chip[] {
   const out: Chip[] = [];
   t.games.forEach((g, i) => {
-    const w = gameWhen(g);
+    const w = gameWhen(g, zone);
     out.push({ key: `g${i}`, kind: "game", text: w ? `${g.title} · ${w}` : g.title, game: g });
   });
   t.films.forEach((f, i) => {
     if (i > 0) out.push({ key: `o${i}`, kind: "or", text: S.or });
-    const bits = [f.title + (f.year ? ` (${f.year})` : ""), f.runtimeMin != null ? runtimeText(f.runtimeMin) : null, f.endsBy != null ? `ends by ${clock(f.endsBy)}` : null].filter(Boolean);
+    const bits = [f.title + (f.year ? ` (${f.year})` : ""), f.runtimeMin != null ? runtimeText(f.runtimeMin) : null, zone && f.endsBy != null ? `ends by ${clock(f.endsBy)}` : null].filter(Boolean);
     out.push({ key: `f${i}`, kind: "film", text: `${S.then} ${bits.join(" · ")}`, film: f });
   });
   return out;
