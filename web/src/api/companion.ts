@@ -105,7 +105,7 @@ const cached = makeCached({
   pump: () => pump(),
   cancelled: CANCELLED,
   priorityHigh: PRIORITY_HIGH,
-  now: () => Date.now(),
+  statusOf: (path) => lastStatus.get(path),
 });
 
 // ---------- types ----------
@@ -207,7 +207,7 @@ const backdrops = cached<BackdropInfo>(async (id, job) => {
     focal,
     tags,
   };
-});
+}, (id) => `/v1/items/${id}/backdrops`);
 
 export const backdropInfo = (id: string, opts?: RequestOptions) => backdrops.get(id, opts);
 export const peekBackdropInfo = (id: string) => backdrops.peek(id);
@@ -217,6 +217,9 @@ const extrasCache = cached<Extras>(async (key, job) => {
   const raw = await getJson<{ scores?: Score[]; letterboxd?: LetterboxdMine | null }>(`/v1/items/${id}/extras?type=${type}`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return { scores: (raw.scores ?? []).filter((s) => s.value != null), letterboxd: raw.letterboxd ?? null };
+}, (key) => {
+  const [id, type] = key.split("|");
+  return `/v1/items/${id}/extras?type=${type}`;
 });
 
 /** Scores + Letterboxd for a movie or series (the server resolves provider ids from the item). */
@@ -228,7 +231,7 @@ const episodeArt = cached<Map<string, boolean>>(async (parentId, job) => {
   const raw = await getJson<{ episodeId: string; usable?: boolean }[]>(`/v1/items/${parentId}/episodes-art`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return new Map(raw.map((e) => [e.episodeId.replace(/-/g, ""), e.usable !== false]));
-});
+}, (id) => `/v1/items/${id}/episodes-art`);
 
 /** Usable-still flags for every episode of a series (unknown counts as usable). */
 export const episodeArtFor = (seriesId: string, opts?: RequestOptions) => episodeArt.get(seriesId, opts);
@@ -306,7 +309,7 @@ const reviewsCache = cached<Reviews>(async (id, job) => {
   const raw = await getJson<Partial<Reviews>>(`/v1/items/${id}/reviews`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return { source: raw.source ?? "none", quote: raw.quote?.text ? raw.quote : null, reviews: raw.reviews ?? [] };
-});
+}, (id) => `/v1/items/${id}/reviews`);
 
 /** Reviews for a movie or series: Ricki's own first, then the most-liked (the server filters spoilers and profanity). */
 export const reviews = (id: string, opts?: RequestOptions) => reviewsCache.get(id, opts);
@@ -317,7 +320,7 @@ const quoteCache = cached<{ quote: Quote | null }>(async (id, job) => {
   const raw = await getJson<{ quote?: Quote | null }>(`/v1/items/${id}/reviews?fields=quote`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   return { quote: raw.quote?.text ? raw.quote : null };
-});
+}, (id) => `/v1/items/${id}/reviews?fields=quote`);
 
 /** Short Letterboxd pull-quote for the home hero (never triggers a TMDB lookup); null when there is none. */
 export const reviewQuote = (id: string, opts?: RequestOptions) => quoteCache.get(id, opts).then((q) => q?.quote ?? null);
@@ -432,7 +435,7 @@ const specialsCache = cached<Special[]>(async (key, job) => {
       untitled: Array.isArray(s.untitled) ? s.untitled.filter((x) => typeof x === "string") : undefined,
       ...specialExtras(s),
     }) as Special);
-});
+}, (key) => `/v1/home/specials?page=${key.split("|")[0]}`);
 
 /** Layout-specific fields that need parsing (IPTV titles in specials). */
 function specialExtras(s: Partial<Special>): Record<string, unknown> {
@@ -517,7 +520,7 @@ const rowsCache = cached<ServerRow[]>(async (key, job) => {
   registerTechs(raw.techs);
   if (Array.isArray(raw.rows)) raw.rows.forEach((r) => registerTechs((r as { techs?: unknown } | null)?.techs));
   return parseRows(raw.rows);
-});
+}, (key) => `/v1/home/carousels?rows=1&page=${key.split("|")[0]}`);
 
 export function serverRows(page: SpecialsPage): Promise<ServerRow[] | null> {
   return rowsCache.get(`${page}|${today()}`, { priority: "high" });
@@ -544,7 +547,7 @@ const collections = cached<CollectionPage>(async (id, job) => {
     canRequest: raw.canRequest === true,
     art: Array.isArray(raw.art) ? raw.art.filter((a) => a && typeof a.itemId === "string") : [],
   };
-});
+}, (id) => `/v1/collections/${id}`);
 
 /** Franchise page data; null when the server has no such collection (404: fewer than 2 parts in the library). */
 export const collectionPage = (tmdbId: number) => collections.get(String(tmdbId), { priority: "high" });
@@ -566,7 +569,7 @@ export async function collectionPageOrThrow(tmdbId: number): Promise<CollectionP
 const genresCache = cached<unknown>(async (path, job) => {
   const raw = await getJson<unknown>(path, job, 12000);
   return raw === CANCELLED ? CANCELLED : raw ?? null;
-});
+}, (path) => path);
 
 export const DISCOVER_PATHS = {
   section: (section: DiscoverSection, media: MediaType, genre?: number | null, page = 1) =>

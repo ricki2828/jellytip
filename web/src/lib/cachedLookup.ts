@@ -18,7 +18,8 @@ export interface CacheEnv<C> {
   pump(): void;
   cancelled: C;
   priorityHigh: number;
-  now(): number;
+  /** The last HTTP status seen for a request path (undefined: no answer at all: offline, timeout). */
+  statusOf(path: string): number | undefined;
 }
 
 interface Entry<T> {
@@ -28,30 +29,34 @@ interface Entry<T> {
   promise: Promise<T | null>;
 }
 
-const FAILURE_TTL_MS = 60_000;
-
 export function makeCached<C>(env: CacheEnv<C>) {
-  return function cached<T>(fetcher: (key: string, job: Job) => Promise<T | null | C>) {
+  /**
+   * `pathOf` maps a key to its request path, so a null answer can be told apart: a real 404 ("the server has no such thing")
+   * is remembered for the session, ANY other failure (offline, timeout, 5xx, 429) is not stored at all, so the next caller
+   * (or an explicit Try again) asks the server again. Retry pacing belongs to the callers' backoff (lib/retry) and to the
+   * request queue; never to remembering a failure. Concurrent callers still share one request per key.
+   */
+  return function cached<T>(fetcher: (key: string, job: Job) => Promise<T | null | C>, pathOf?: (key: string) => string) {
     const values = new Map<string, T>();
-    const failedAt = new Map<string, number>();
+    const notFound = new Set<string>();
     const inFlight = new Map<string, Entry<T>>();
     env.onReset(() => {
       values.clear();
-      failedAt.clear();
+      notFound.clear();
       inFlight.forEach((e) => (e.job.cancelled = true));
       inFlight.clear();
     });
     return {
       clear: () => {
         values.clear();
-        failedAt.clear();
+        notFound.clear();
       },
       peek: (key: string): T | undefined => values.get(key),
-      forget: (key: string) => void failedAt.delete(key),
+      /** Forget a remembered 404 for one key so the next get asks the server again. */
+      forget: (key: string) => void notFound.delete(key),
       get(key: string, opts: RequestOptions = {}): Promise<T | null> {
         if (values.has(key)) return Promise.resolve(values.get(key)!);
-        const f = failedAt.get(key);
-        if (f && env.now() - f < FAILURE_TTL_MS) return Promise.resolve(null);
+        if (notFound.has(key)) return Promise.resolve(null);
         if (opts.signal?.aborted) return Promise.resolve(null);
         let e = inFlight.get(key);
         if (!e) {
@@ -61,8 +66,9 @@ export function makeCached<C>(env: CacheEnv<C>) {
           entry.promise = fetcher(key, job).then((v) => {
             if (inFlight.get(key) === entry) inFlight.delete(key);
             if (v === env.cancelled || gen !== env.generation()) return null; // dropped, or answered for a previous session
-            if (v == null) failedAt.set(key, env.now());
-            else values.set(key, v as T);
+            if (v == null) {
+              if (pathOf && env.statusOf(pathOf(key)) === 404) notFound.add(key); // a real not-found; nothing else is remembered
+            } else values.set(key, v as T);
             return v as T | null;
           });
           inFlight.set(key, entry);

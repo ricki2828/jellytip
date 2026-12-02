@@ -6,7 +6,6 @@ import { makeCached } from "../src/lib/cachedLookup.ts";
 const CANCELLED = Symbol("c");
 function env(extra: Partial<Parameters<typeof makeCached>[0]> = {}) {
   let gen = 0;
-  let t = 1_000_000;
   const resets: (() => void)[] = [];
   const e = {
     generation: () => gen,
@@ -14,10 +13,10 @@ function env(extra: Partial<Parameters<typeof makeCached>[0]> = {}) {
     pump: () => {},
     cancelled: CANCELLED,
     priorityHigh: 1,
-    now: () => t,
+    statusOf: (_p: string): number | undefined => undefined,
     ...extra,
   };
-  return { e, tick: (ms: number) => (t += ms), session: () => (gen++, resets.forEach((r) => r())) };
+  return { e, tick: (_ms: number) => {}, session: () => (gen++, resets.forEach((r) => r())) };
 }
 
 test("a failure is not remembered: the very next get asks the server again", async () => {
