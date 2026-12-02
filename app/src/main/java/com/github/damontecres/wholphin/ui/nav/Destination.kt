@@ -69,7 +69,7 @@ sealed class Destination(
         /** Jellytip: stack-entry identity (see JellytipEntryNonce); 0 = not stamped. */
         val entry: Int = 0,
     ) : Destination() {
-        override fun toString(): String = "SeriesOverview(itemId=$itemId, type=$type, seasonEpisode=$seasonEpisode)"
+        override fun toString(): String = "SeriesOverview(itemId=$itemId, type=$type, seasonEpisode=$seasonEpisode, entry=$entry)"
     }
 
     @Serializable
