@@ -17,6 +17,7 @@ const reset = () => {
   boxErr = null;
   boxAt = 0;
   boxP = null;
+  boxGen++;
   feature = null;
   friendsCache = null;
   ask = null;
@@ -80,13 +81,16 @@ let box: Box | null = null;
 let boxErr: number | null = null;
 let boxAt = 0;
 let boxP: Promise<void> | null = null;
+let boxGen = 0; // bumped on a person switch: a previous person's late answer must not fill the next person's list
 const BOX_FRESH_MS = 15 * 60_000; // the same pace as the availability inbox
 
 export function refreshRecBox(force = false): Promise<void> {
   if (boxP) return boxP;
   if (!force && box && Date.now() - boxAt < BOX_FRESH_MS) return Promise.resolve();
+  const gen = boxGen;
   boxP = Promise.all([receivedRecs(), sentRecs()])
     .then(([a, b]) => {
+      if (gen !== boxGen) return;
       if (a.ok && b.ok) {
         box = { inn: a.data.items, out: b.data };
         boxErr = null;
@@ -94,7 +98,9 @@ export function refreshRecBox(force = false): Promise<void> {
       } else boxErr = !a.ok ? a.status : !b.ok ? b.status : 0;
       window.dispatchEvent(new Event(EVENT));
     })
-    .finally(() => (boxP = null));
+    .finally(() => {
+      if (gen === boxGen) boxP = null;
+    });
   return boxP;
 }
 /** Change the shared list in place (a row read, dismissed, retracted) without another read. */
