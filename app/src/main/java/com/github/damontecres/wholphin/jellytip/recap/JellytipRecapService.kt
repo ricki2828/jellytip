@@ -56,11 +56,8 @@ class JellytipRecapService
             val r = api.userCall("v1/me/recap?month=${R.monthParam(month)}&tz=$tz", timeoutMs = 20_000)
             if (!R.stillSamePerson(user, api.currentUserKey())) return null
             val load = R.parse(r?.first, r?.second)
-            when (load) {
-                is R.Load.Ok -> _available.value = user to true
-                R.Load.NotFound -> _available.value = user to false
-                R.Load.Error -> Unit
-            }
+            // Only a 404 hides the line; any other answer (even a 503) means the server has recaps. No answer at all decides nothing.
+            if (r != null) _available.value = user to (r.first != 404)
             return load
         }
 

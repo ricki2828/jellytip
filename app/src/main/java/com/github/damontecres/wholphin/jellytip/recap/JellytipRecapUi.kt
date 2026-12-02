@@ -79,18 +79,21 @@ fun rememberHomeRecap(): Boolean {
     return rules == KidsRules.Adult && R.homeCardVisible(LocalDate.now(), recap)
 }
 
-/** The Settings / Personalise "Your month" line is shown once this server has answered a recap for this person (404 = never). */
+/** The Settings / Personalise "Your month" line: adults only; shown unless this server answered 404 for this person. */
 @Composable
 fun rememberRecapAvailable(): Boolean {
     val svc = JellytipRecapService.shared
+    val rules by JellytipKids.rulesFlow.collectAsState()
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
-    LaunchedEffect(user) {
+    val adult = rules == KidsRules.Adult
+    LaunchedEffect(user, adult) {
         // One request per open of the page; the answer only decides whether the line shows
-        if (svc != null && user.isNotEmpty()) svc.fetch(R.lastCompleteMonth(LocalDate.now()))
+        if (svc != null && adult && user.isNotEmpty()) svc.fetch(R.lastCompleteMonth(LocalDate.now()))
     }
     val flow = remember(svc) { svc?.available ?: MutableStateFlow<Pair<String, Boolean>?>(null) }
     val a by flow.collectAsState()
-    return a?.let { it.first == user && it.second } == true
+    // Shown once the server has answered with anything but a 404 (no line while unknown, so nothing pops in and out)
+    return adult && a?.let { it.first == user && it.second } == true
 }
 
 /** The quiet Home card: "Your November on Jellytip", one line of numbers. OK opens the page. Never takes initial focus. */

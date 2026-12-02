@@ -174,6 +174,8 @@ fun JellytipMePage(
         first.tryRequestFocus()
     }
     val p = prefs
+    // One recap GET per open of this page (not per scroll); adults only
+    val recapAvailable = com.github.damontecres.wholphin.jellytip.recap.rememberRecapAvailable()
     Column(modifier.fillMaxSize().background(JellytipPalette.Night).padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd)) {
         Text("Personalise", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTitle)
         Text(
@@ -216,8 +218,8 @@ fun JellytipMePage(
                     }
                 }
                 item {
-                    // "Your month on Jellytip": shown once this server has answered a recap (404 = no line, no error)
-                    if (com.github.damontecres.wholphin.jellytip.recap.rememberRecapAvailable()) {
+                    // "Your month on Jellytip": shown unless this server answered 404 (the one GET is at page level, above)
+                    if (recapAvailable) {
                         SettingRow(com.github.damontecres.wholphin.jellytip.recap.JellytipRecapRules.MENU_ENTRY, "Last month and earlier") {
                             viewModel.navigationManager.navigateTo(Destination.JellytipRecap, "personalise: your month")
                         }
