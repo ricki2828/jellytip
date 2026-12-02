@@ -105,6 +105,7 @@ const cached = makeCached({
   pump: () => pump(),
   cancelled: CANCELLED,
   priorityHigh: PRIORITY_HIGH,
+  now: () => Date.now(),
   statusOf: (path) => lastStatus.get(path),
 });
 
