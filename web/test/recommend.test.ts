@@ -118,3 +118,15 @@ test("a 400 through the sender carries the server reason", async () => {
   const r = await s.send(B);
   assert.ok(!r.ok && r.text === "That note is too long.");
 });
+
+test("every button in the picker and the inbox rows is a .btn or .chip (the phone block gives those 44 px)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.btn,\s*\.btn\.small,\s*\.chip\s*\{[^}]*min-height:\s*44px/);
+  for (const f of ["../src/components/RecommendSheet.tsx", "../src/components/RecommendInbox.tsx"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    const tags = src.match(/<button\b[^>]*>/g) ?? [];
+    assert.ok(tags.length > 0);
+    for (const t of tags) assert.match(t, /className=\{?[`"](btn|chip)\b/, t);
+  }
+});
