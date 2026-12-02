@@ -51,7 +51,7 @@ class LatestNextUpServiceTests {
     private val mockFavoriteWatchManager = mockk<FavoriteWatchManager>(relaxed = true)
 
     private val latestNextUpService =
-        LatestNextUpService(mockApi, mockDatePlayedService, mockDisplayPreferencesService, mockFavoriteWatchManager)
+        LatestNextUpService(mockApi, mockDatePlayedService, mockDisplayPreferencesService, mockFavoriteWatchManager, javax.inject.Provider<NavDrawerService> { error("no drawer in this test") })
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Before
