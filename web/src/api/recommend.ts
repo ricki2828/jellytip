@@ -1,0 +1,85 @@
+// Recommend to a friend: /v1/me/friends, /v1/me/recommend, /v1/me/recommendations. Companion calls only (the person's own
+// token); nothing here touches a provider or opens a stream. The server answers 403 for kids and 404 before it is deployed:
+// both mean "no button, no error".
+import { useEffect, useState } from "react";
+import { companionCall } from "./companionCall";
+import { getSession } from "./jellyfin";
+import { createSender, featureOf, parseFriends, parseInbox, parseOutbox, type Feature, type Friend, type RecIn, type RecOut, type SendBody } from "../lib/recommend";
+
+const EVENT = "jellytip-recommend";
+let feature: Feature | null = null; // null = not asked yet this session
+let friendsCache: Friend[] | null = null;
+let ask: Promise<void> | null = null;
+let who = "";
+
+const reset = () => {
+  feature = null;
+  friendsCache = null;
+  ask = null;
+  who = "";
+  sender.reset();
+  window.dispatchEvent(new Event(EVENT));
+};
+window.addEventListener("jellytip-session", reset);
+
+export type FriendsReply = { feature: Feature; status: number; friends: Friend[] };
+
+/** One friends read per person per visit (the button, the picker and the Inbox share it). `force` asks again after a failure. */
+export function loadFriends(force = false): Promise<FriendsReply> {
+  const me = getSession()?.userId ?? "";
+  if (!me) return Promise.resolve({ feature: "off", status: 401, friends: [] });
+  if (who !== me) {
+    reset();
+    who = me;
+  }
+  if (!force && feature && feature !== "unknown" && friendsCache) return Promise.resolve({ feature, status: 200, friends: friendsCache });
+  if (!force && feature === "off") return Promise.resolve({ feature, status: 403, friends: [] });
+  if (ask && !force) return ask.then(() => ({ feature: feature ?? "unknown", status: feature === "on" ? 200 : 0, friends: friendsCache ?? [] }));
+  const run = companionCall("GET", "v1/me/friends", undefined, { timeoutMs: 15_000 }).then((a) => {
+    if (who !== me) return;
+    feature = featureOf(a.status);
+    friendsCache = a.status === 200 ? parseFriends(a.data) : null;
+    window.dispatchEvent(new Event(EVENT));
+  });
+  ask = run.finally(() => (ask = null));
+  return run.then(() => ({ feature: feature ?? "unknown", status: feature === "on" ? 200 : feature === "off" ? 403 : 0, friends: friendsCache ?? [] }));
+}
+
+/** Whether to show the Recommend button at all. Asks once, only when a page that could show it opens. */
+export function useRecommendFeature(enabled = true): Feature | null {
+  const [f, setF] = useState<Feature | null>(feature);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    const on = () => alive && setF(feature);
+    window.addEventListener(EVENT, on);
+    void loadFriends().then((r) => alive && setF(r.feature));
+    return () => {
+      alive = false;
+      window.removeEventListener(EVENT, on);
+    };
+  }, [enabled]);
+  return f;
+}
+
+const sender = createSender((body) => companionCall("POST", "v1/me/recommend", body, { timeoutMs: 20_000 }));
+export const sendRecommendation = sender.send;
+export const sendPending = sender.pending;
+export const resetSending = sender.reset;
+export type { SendBody };
+
+export type Read<T> = { ok: true; data: T } | { ok: false; status: number };
+
+/** The inbox side: null feature = off (no section, no error). */
+export async function receivedRecs(): Promise<Read<{ items: RecIn[]; unread: number }>> {
+  const a = await companionCall("GET", "v1/me/recommendations?box=in", undefined, { timeoutMs: 15_000 });
+  return a.status === 200 ? { ok: true, data: parseInbox(a.data) } : { ok: false, status: a.status };
+}
+export async function sentRecs(): Promise<Read<RecOut[]>> {
+  const a = await companionCall("GET", "v1/me/recommendations?box=out", undefined, { timeoutMs: 15_000 });
+  return a.status === 200 ? { ok: true, data: parseOutbox(a.data) } : { ok: false, status: a.status };
+}
+/** read / dismiss (recipient) and retract (sender): repeating one is fine on the server. Returns the HTTP status. */
+export async function actOnRec(id: string, what: "read" | "dismiss" | "retract"): Promise<number> {
+  return (await companionCall("POST", `v1/me/recommendations/${encodeURIComponent(id)}/${what}`, {}, { timeoutMs: 15_000 })).status;
+}

@@ -25,6 +25,7 @@ import { AvailBadge } from "../../components/AvailBadge";
 import { availabilityOf, type IptvCopy } from "../../lib/availability";
 import { vodPath } from "../../lib/iptvVod";
 import { flashNote, IptvTasteButtons } from "../../components/TasteButtons";
+import { RecommendSubjectButton } from "../../components/RecommendSheet";
 import { seedTaste, setIptvPlayed, type IptvTasteSubject } from "../../api/iptvTaste";
 import { failedLately, failOf, pickPlayable, skippedNote } from "../../lib/streamFail";
 import { alternateEpisode } from "../../lib/streamCopies";
@@ -342,6 +343,7 @@ export function IptvDetails({ id }: { id: string }) {
             </button>
           )}
           <IptvTasteButtons subject={taste} />
+          <RecommendSubjectButton subject={d.tmdbId && d.title ? { media: series ? "series" : "movie", tmdbId: d.tmdbId, title: d.title, ...(Number(d.year) > 0 ? { year: Number(d.year) } : {}) } : null} />
         </div>
       </DetailsHero>
 

@@ -1,24 +1,30 @@
 // #/inbox: when things the person cares about become watchable (requests that arrived, new episodes of followed
 // series, a requested title appearing on their IPTV). Newest first, 30 days. Derivation lives in lib/inbox.ts.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { markRead, refreshInbox, useInbox } from "../api/inboxStore";
 import { ago, eventText, unreadCount } from "../lib/inbox";
 import { go } from "../lib/router";
+import { RecommendInbox } from "../components/RecommendInbox";
 import "./Inbox.css";
 
 export function Inbox() {
   const store = useInbox();
   useEffect(() => void refreshInbox(), []);
+  const [markTick, setMarkTick] = useState(0);
   const unread = unreadCount(store);
   const events = store.events;
   return (
     <div className="inbox">
       <div className="inbox-head">
         <h1 className="page-title">Inbox</h1>
-        <button className="btn small" data-nav disabled={unread === 0} onClick={markRead}>
+        <button className="btn small" data-nav disabled={unread === 0} onClick={() => {
+            markRead();
+            setMarkTick((n) => n + 1);
+          }}>
           Mark all read
         </button>
       </div>
+      <RecommendInbox markAll={markTick} />
       {events.length === 0 ? (
         <p className="empty">Follow or request titles to hear when they arrive.</p>
       ) : (
