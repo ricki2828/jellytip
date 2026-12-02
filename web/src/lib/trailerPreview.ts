@@ -1,6 +1,7 @@
 // Trailer auto-preview rules, pure so they can be tested: which source a title uses (Jellyfin local trailer vs the
 // IPTV companion's cached path), when a preview may start (prefs, touch, reduced motion, Save-Data, hidden page),
 // the per-session cache with its single re-check, and the one-preview-at-a-time slot.
+import { mayAutoplay } from "./heroRest.ts";
 
 /** A title to preview: a Jellyfin item (its local trailer), an IPTV title (companion detail), or an address we already hold. */
 export type PreviewTarget = { kind: "jf"; id: string } | { kind: "iptv"; id: string } | { kind: "direct"; key: string; url: string };
@@ -37,12 +38,13 @@ export interface PreviewEnv {
 /** `focus`: the person moved to this title (focus / hover / tap); `passive`: it appeared on its own (a details page opening, the rotating mix). */
 export type Trigger = "focus" | "passive";
 
-export type GateReason = "pref" | "rotating" | "reduced-motion" | "save-data" | "hidden";
+export type GateReason = "pref" | "rest-cap" | "reduced-motion" | "save-data" | "hidden";
 
 /** May a preview start now? `autoplayPref` is playback.trailerAutoplay (undefined = prefs not loaded = on, as before). */
-export function previewGate(o: { autoplayPref?: boolean; env: PreviewEnv; trigger: Trigger; rotating?: boolean }): { ok: true } | { ok: false; reason: GateReason } {
+export function previewGate(o: { autoplayPref?: boolean; env: PreviewEnv; trigger: Trigger; restTrailers?: number }): { ok: true } | { ok: false; reason: GateReason } {
   if (o.autoplayPref === false) return { ok: false, reason: "pref" };
-  if (o.rotating) return { ok: false, reason: "rotating" };
+  // The home hero's at-rest trailers (also while the mix rotates): at most MAX_REST_TRAILERS per input (restTrailers = the count so far)
+  if (o.restTrailers !== undefined && !mayAutoplay(o.restTrailers)) return { ok: false, reason: "rest-cap" };
   if (o.env.reducedMotion) return { ok: false, reason: "reduced-motion" };
   if (o.env.saveData) return { ok: false, reason: "save-data" };
   if (o.env.hidden) return { ok: false, reason: "hidden" };

@@ -10,6 +10,8 @@ import { useVideoBlocked } from "../lib/videoFocus";
 import { useSoundBack } from "../lib/soundBack";
 import { jfTarget, type PreviewTarget } from "../lib/trailerPreview";
 import { usePreviewLifecycle, useTrailerPreview } from "../lib/useTrailerPreview";
+import { startOffsetMs } from "../lib/heroRest";
+import { setHeroPlaying, setHeroSound } from "../lib/heroTrailer";
 import { Backdrop } from "./Backdrop";
 import { ScoreLine } from "./ScoreLine";
 import { infoLine, TitleLogo } from "./TitleBlock";
@@ -65,9 +67,15 @@ function useHeroVideo(id: string, url: string | null) {
   return { videoRef, live, sound, soundOn, mute, hint, showHint, stop: () => setStopped(url) };
 }
 
-function HeroVideo({ v }: { v: ReturnType<typeof useHeroVideo> }) {
+/** `skipIntro`: start past the studio logo (TV TRAILER_SKIP_START_MS; short or unknown-length clips play from the start). */
+function HeroVideo({ v, skipIntro = false }: { v: ReturnType<typeof useHeroVideo>; skipIntro?: boolean }) {
   if (!v.live) return null;
-  return <video ref={v.videoRef} key={v.live} className="hero-trailer" src={v.live} autoPlay muted={!v.sound} playsInline onEnded={v.stop} onError={v.stop} />;
+  const onMeta = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const el = e.currentTarget;
+    const at = skipIntro ? startOffsetMs(el.duration * 1000) / 1000 : 0;
+    if (at > 0) el.currentTime = at;
+  };
+  return <video ref={v.videoRef} key={v.live} className="hero-trailer" src={v.live} autoPlay muted={!v.sound} playsInline onLoadedMetadata={onMeta} onEnded={v.stop} onError={v.stop} />;
 }
 
 /** An IPTV title the person is on in a row (tile focus / hover / tap). */
@@ -124,18 +132,30 @@ export function IptvHero({ tile: wanted }: { tile: IptvHeroTile }) {
   );
 }
 
-/** `kicker`: where a featured-mix slide came from; `rotating`: the mix is on, so no trailers (slides last a few seconds). */
-export function Hero({ item, kicker, rotating = false }: { item: Item | null; kicker?: string; rotating?: boolean }) {
+/**
+ * `kicker`: where a featured-mix slide came from. The trailer plays muted once Home is at rest, also while the mix rotates
+ * (TV JellytipHeroRest: lib/heroRest); Home's carousel holds its turn for it via lib/heroTrailer.
+ */
+export function Hero({ item, kicker }: { item: Item | null; kicker?: string }) {
   const [shown, setShown] = useState<Item | null>(null);
   // The kicker changes with the slide that is shown, not the one that is coming (the title is debounced)
   const [shownKicker, setShownKicker] = useState<string | undefined>(undefined);
   const [pick, setPick] = useState<ImagePick>({ url: null, focal: null });
   const [ext, setExt] = useState<Extras | null>(null);
-  // Prefs, the rotating mix, touch, reduced motion, Save-Data and the 2.5 s rest are all decided in the hook
-  const url = useTrailerPreview(shown ? jfTarget(shown) : null, { trigger: "focus", rotating });
+  // Prefs, touch, reduced motion, Save-Data, the at-rest wait, the 3-per-input cap and "never an IPTV URL" are decided in the hook
+  const url = useTrailerPreview(shown ? jfTarget(shown) : null, { trigger: "focus", rest: true });
   const v = useHeroVideo("hero", url);
   const trailer = v.live;
   const { sound, soundOn, mute } = v;
+  // Tell the carousel a trailer plays for this slide (it holds its turn, up to 20 s, and goes on the moment it ends)
+  const shownId = shown?.Id ?? null;
+  useEffect(() => {
+    if (!trailer || !shownId) return;
+    return setHeroPlaying(shownId);
+  }, [trailer, shownId]);
+  useEffect(() => {
+    if (shownId && trailer) setHeroSound(shownId, sound);
+  }, [sound, trailer, shownId]);
 
   useEffect(() => {
     if (!item) return;
@@ -179,7 +199,7 @@ export function Hero({ item, kicker, rotating = false }: { item: Item | null; ki
   return (
     <div className="hero">
       <Backdrop url={pick.url} focal={pick.focal} kenBurns={!trailer} />
-      <HeroVideo v={v} />
+      <HeroVideo v={v} skipIntro />
       <div className="hero-click" onClick={onHeroClick} aria-hidden />
       <div className="scrim-left" />
       <div className="scrim-bottom" />

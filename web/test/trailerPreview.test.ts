@@ -29,7 +29,8 @@ test("gate: allowed when calm; each blocker blocks with its reason", () => {
   assert.deepEqual(previewGate({ env: calm, trigger: "focus" }), { ok: true });
   assert.deepEqual(previewGate({ autoplayPref: true, env: calm, trigger: "passive" }), { ok: true });
   assert.deepEqual(previewGate({ autoplayPref: false, env: calm, trigger: "focus" }), { ok: false, reason: "pref" });
-  assert.deepEqual(previewGate({ env: calm, trigger: "focus", rotating: true }), { ok: false, reason: "rotating" });
+  assert.deepEqual(previewGate({ env: calm, trigger: "focus", restTrailers: 3 }), { ok: false, reason: "rest-cap" });
+  assert.deepEqual(previewGate({ env: calm, trigger: "focus", restTrailers: 2 }), { ok: true });
   assert.deepEqual(previewGate({ env: { ...calm, reducedMotion: true }, trigger: "focus" }), { ok: false, reason: "reduced-motion" });
   assert.deepEqual(previewGate({ env: { ...calm, saveData: true }, trigger: "focus" }), { ok: false, reason: "save-data" });
   assert.deepEqual(previewGate({ env: { ...calm, hidden: true }, trigger: "focus" }), { ok: false, reason: "hidden" });
