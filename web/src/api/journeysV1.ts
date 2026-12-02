@@ -4,8 +4,8 @@
 // Session memo, per person: the list and each opened journey are kept so Back paints the same page with no request and no
 // re-rank (Ricki 21-Nov). They go stale after 10 min, when something was played ("jellytip-watched") and after this person's own
 // start / remove / drop; a stale memo still paints at once and the refetch is merged with stable() so cards keep their places.
-// Only a 404 means "not there", and only the LIST route's own "no such route" 404 (lib isRouteMissing) is remembered for the
-// session. A 404 for one journey id ("that journey is gone") is shown but never remembered: the next visit asks again (TV Svc:85-94).
+// Only a 404 means "not there", and only the LIST route's own "no such route" 404 (lib isRouteMissing) is remembered (for the
+// 10 min memo window, then asked again). A 404 for one journey id ("that journey is gone") is shown but never remembered: the next visit asks again (TV Svc:85-94).
 // Every other failure retries with backoff (5 s doubling to 5 min) while a screen is listening, paused in a hidden tab, and is
 // never remembered.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -13,7 +13,7 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  activeSummary, apiId, askFromReply, getBody, listOutcome, memoFresh, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  activeSummary, apiId, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
 
@@ -29,7 +29,7 @@ interface Memo<T> {
   at: number;
   stale: boolean;
   value: T | null;
-  /** A 404 for this person: the list route is not there (kept for the session), or this journey is gone (`gone`). */
+  /** A 404 for this person: the list route is not there (kept for the 10 min memo window), or this journey is gone (`gone`). */
   missing: boolean;
   /** This journey is gone (404 for its id): painted as such, never remembered (not fresh, so every visit asks again). */
   gone?: boolean;
@@ -149,7 +149,7 @@ function useBackoff<T>(key: string | null, peek: () => Memo<T> | null, fetcher: 
     const m = peek();
     const forced = force.current;
     force.current = false;
-    if (m && fresh(m, me()) && !forced) return; // Back within the window: what is there is what was there
+    if (!shouldFetch(!!m && fresh(m, me()), forced)) return; // Back within the window: what is there is what was there
     const onVisible = () => {
       if (document.hidden) return;
       document.removeEventListener("visibilitychange", onVisible);

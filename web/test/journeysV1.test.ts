@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  getButtonLabel, heroCandidates, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
+  getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
   activeSummary, art, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
@@ -425,4 +425,21 @@ test("a gone journey (404 for its id) is never fresh: every visit asks again; a 
   assert.equal(memoFresh(null, "u1", 1001), false);
   // a remembered list-route 404 stays fresh for the window (the route is not there for this server)
   assert.equal(memoFresh({ ...m }, "u1", 5000), true);
+});
+
+test("hero pick: first of the first 3 not skipped; a memo-gone candidate is skipped from the first paint; none left = no hero", () => {
+  const c = ["a", "b", "c", "d"];
+  assert.equal(pickHero(c, []), "a");
+  assert.equal(pickHero(c, ["a"]), "b");
+  assert.equal(pickHero(c, ["a", "b"]), "c");
+  assert.equal(pickHero(c, ["a", "b", "c"]), null); // only 3 tries, d is never reached
+  assert.equal(pickHero([], []), null);
+  assert.deepEqual(seedGone(c, (id) => id === "a" || id === "d"), ["a"]); // d is beyond the tries
+  assert.equal(pickHero(c, seedGone(c, (id) => id === "a")), "b");
+});
+
+test("Retry forces a fetch even over a fresh memo; a stale / missing memo fetches without it", () => {
+  assert.equal(shouldFetch(true, false), false);
+  assert.equal(shouldFetch(true, true), true);
+  assert.equal(shouldFetch(false, false), true);
 });

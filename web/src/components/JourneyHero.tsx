@@ -66,7 +66,7 @@ export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney 
         )}
         <div className="buttons">
           {failed && (
-            <button className="btn primary jv-btn" data-nav data-autofocus onClick={failed.onRetry} disabled={failed.retrying}>
+            <button className="btn primary jv-btn" data-nav data-autofocus aria-disabled={failed.retrying} onClick={() => !failed.retrying && failed.onRetry()}>
               {failed.retrying ? "Retrying…" : "Retry"}
             </button>
           )}

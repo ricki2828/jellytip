@@ -2,11 +2,11 @@
 // journey, else the top of Yours, Start or Finish (a journey that is gone, 404, hands over to the next, up to 3, as on the TV);
 // the path strip under it; then the rows Yours / Start something new / Finish what you started, in the TV's and the mock's order.
 // Back paints the session memo (api/journeysV1.ts) with no request and no re-rank; the router puts scroll and row offsets back.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LoadError } from "../components/LoadError";
 import { failureMessage } from "../lib/loadError";
-import { useJourney, useJourneysHome } from "../api/journeysV1";
-import { getIndex, heroCandidates, HERO_TRIES, isHomeEmpty, rowOf } from "../lib/journeysV1";
+import { fetchJourney, peekJourney, useJourney, useJourneysHome } from "../api/journeysV1";
+import { getIndex, heroCandidates, isHomeEmpty, pickHero, rowOf, seedGone } from "../lib/journeysV1";
 import { JourneyCard, JourneyHero, PathStrip } from "../components/JourneyHero";
 import { askKey, useAsks } from "./useAsks";
 import "./Journeys.css";
@@ -22,9 +22,16 @@ export function Journeys() {
   const home = L.value;
   // The hero: the first of the first HERO_TRIES candidates that is not gone. A 404 for one (hidden / gone since the list) moves on
   // to the next; a failure does not (that is the hero's Retry, and the same journey keeps retrying with backoff)
+  // Candidates whose memo already says 404 are skipped from the first paint (no hero-less frame, no height jump for scroll
+  // restore) and asked again in the background for the next visit; a candidate that comes back ok does not flip the hero mid-view.
   const [gone, setGone] = useState<string[]>([]);
-  const cands = home ? heroCandidates(home).slice(0, HERO_TRIES) : [];
-  const heroId = cands.find((c) => !gone.includes(c)) ?? null;
+  const cands = home ? heroCandidates(home) : [];
+  const seed = useRef<string[] | null>(null);
+  if (home && seed.current === null) seed.current = seedGone(cands, (c) => !!peekJourney(c)?.gone);
+  const heroId = pickHero(cands, [...gone, ...(seed.current ?? [])]);
+  useEffect(() => {
+    for (const c of seed.current ?? []) void fetchJourney(c).catch(() => undefined);
+  }, [!!home]); // eslint-disable-line react-hooks/exhaustive-deps
   const hj = useJourney(heroId);
   useEffect(() => {
     if (heroId && hj.missing) setGone((g) => (g.includes(heroId) ? g : [...g, heroId]));
@@ -88,7 +95,7 @@ export function Journeys() {
 /** Retry on an empty / unavailable hub: asks again even though the (empty) answer is fresh. */
 function RetryButton({ L }: { L: { retryNow: () => void; retrying: boolean } }) {
   return (
-    <button className="btn jv-btn jv-empty-retry" data-nav data-autofocus onClick={L.retryNow} disabled={L.retrying}>
+    <button className="btn jv-btn jv-empty-retry" data-nav data-autofocus aria-disabled={L.retrying} onClick={() => !L.retrying && L.retryNow()}>
       {L.retrying ? "Retrying…" : "Retry"}
     </button>
   );

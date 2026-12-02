@@ -490,6 +490,15 @@ export function listOutcome(status: number | null | undefined, data: unknown): "
   return status === 200 ? "ok" : "retry";
 }
 
+/** The hero: the first candidate (of the first HERO_TRIES) that is not skipped. */
+export const pickHero = (cands: string[], skipped: string[]): string | null => cands.slice(0, HERO_TRIES).find((c) => !skipped.includes(c)) ?? null;
+
+/** Candidates already known to be gone when the hub opens (memo says 404): skipped at once, so the first paint has the right hero. */
+export const seedGone = (cands: string[], isGone: (id: string) => boolean): string[] => cands.slice(0, HERO_TRIES).filter(isGone);
+
+/** A load effect asks unless a fresh memo is there; a manual Retry asks regardless. */
+export const shouldFetch = (isFresh: boolean, forced: boolean): boolean => !isFresh || forced;
+
 /** A session memo entry (api/journeysV1.ts) is "fresh" (paints with no request) only for this person, not stale, not gone, within the window. */
 export const MEMO_TTL_MS = 10 * 60_000;
 export function memoFresh(m: { uid: string; at: number; stale: boolean; gone?: boolean } | null | undefined, uid: string, now: number): boolean {

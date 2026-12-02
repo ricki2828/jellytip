@@ -137,8 +137,8 @@ export function App() {
         {route.name === "settings" && <Settings />}
         {route.name === "taste" && <Taste />}
         {route.name === "inbox" && <Inbox />}
-        {route.name === "journeys" && <Journeys />}
-        {route.name === "journey" && <Journey key={route.params.id} id={route.params.id} />}
+        {route.name === "journeys" && <Journeys key={session?.userId} />}
+        {route.name === "journey" && <Journey key={`${session?.userId}:${route.params.id}`} id={route.params.id} />}
         {route.name === "list" && <ListPage key={route.params.id} slug={route.params.id} />}
         <Suspense fallback={null}>
           {route.name === "iptv" && <IptvSettings />}
