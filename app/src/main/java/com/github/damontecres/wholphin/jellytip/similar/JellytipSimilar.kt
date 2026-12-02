@@ -76,8 +76,10 @@ object JellytipSimilar {
         val result =
             try {
                 val (code, body) = api.userCall(path) ?: return null // unreachable: not cached, retried next open
-                if (code != 200) {
-                    null
+                if (code == 403 || code == 404) {
+                    null // definite: no such row for this person / route missing (cached below)
+                } else if (code != 200) {
+                    return null // 5xx / other failure: not cached, asked again next open
                 } else {
                     val base = api.companionBase().also { IptvVodParse.imageBase = it }
                     parse(body, base, path)
@@ -85,7 +87,7 @@ object JellytipSimilar {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                null
+                return null // not cached: asked again next open
             }
         cache[key] = System.currentTimeMillis() to result
         return result
