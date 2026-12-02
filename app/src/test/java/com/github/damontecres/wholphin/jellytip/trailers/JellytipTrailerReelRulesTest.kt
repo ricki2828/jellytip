@@ -90,4 +90,11 @@ class JellytipTrailerReelRulesTest {
         assertTrue("second error: drop", R.dropAfter(R.Lookup.ERROR, 1))
         assertFalse(R.dropAfter(R.Lookup.FOUND, 0))
     }
+
+    @Test
+    fun longOkAddsOnlyWhenATitleIsShown() {
+        assertTrue(R.canAdd(paused = false, error = false))
+        assertFalse(R.canAdd(paused = true, error = false))
+        assertFalse(R.canAdd(paused = false, error = true))
+    }
 }

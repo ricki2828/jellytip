@@ -103,8 +103,9 @@ object JellytipTrailerReelRules {
     const val IDLE_MS = 30 * 60_000L
 
     /**
-     * Checked when a trailer ends (no timer, no polling): pause after one full pass of the queue ([started] trailers began),
-     * or when no key was pressed for [IDLE_MS]. A person pressing keys keeps the reel going through any number of passes.
+     * Checked when a trailer ends (no timer, no polling). [started] = trailers that began since the last key press (a key press
+     * counts as watching and restarts it), [lastKeyAtMs] = the last key press: pause after a full pass of the queue played
+     * without any key, or after [IDLE_MS] without a key.
      */
     fun needsConfirm(
         started: Int,
@@ -126,6 +127,12 @@ object JellytipTrailerReelRules {
             Lookup.NONE -> true
             Lookup.ERROR -> errorsBefore >= 1
         }
+
+    /** Long OK adds the film on screen: not while "Still watching?" or the load-failed line is up (no title is shown then). */
+    fun canAdd(
+        paused: Boolean,
+        error: Boolean,
+    ): Boolean = !paused && !error
 
     /** The reel is for adults only; any other rule, including "not known yet", means nothing at all. */
     fun allowed(adultRule: Boolean): Boolean = adultRule

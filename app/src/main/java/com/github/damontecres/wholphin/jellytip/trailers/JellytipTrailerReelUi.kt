@@ -242,7 +242,7 @@ class JellytipTrailerReelViewModel
                         val item = i?.let { _state.value.queue.getOrNull(it) }
                         if (i == null || item == null) {
                             _state.update {
-                                if (sawError) it.copy(url = null, loading = false, error = true) else it.copy(url = null, empty = true, loading = false)
+                                if (sawError) it.copy(url = null, loading = false, error = true, paused = false) else it.copy(url = null, empty = true, loading = false, paused = false)
                             }
                             return@launch
                         }
@@ -286,6 +286,8 @@ class JellytipTrailerReelViewModel
 
         /** Every key press: somebody is there. */
         fun keyPressed() {
+            // A key press counts as watching: the pass and the 30-minute clock start again
+            started = 0
             lastKeyAt = android.os.SystemClock.elapsedRealtime()
         }
 
@@ -334,6 +336,7 @@ class JellytipTrailerReelViewModel
 
         /** Long OK: add to My list (a favourite, as JellytipLibraryMenuHost.kt:48-52). */
         fun addToMyList() {
+            if (!R.canAdd(_state.value.paused, _state.value.error)) return
             val item = current() ?: return
             val id = item.id
             if (item.data.userData?.isFavorite == true || id.toString() in added) {
