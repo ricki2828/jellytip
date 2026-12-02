@@ -237,24 +237,26 @@ fun JellytipRecapPage(
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     var placed by remember { mutableStateOf(false) }
     fun requesterFor(key: String) = requesters.getOrPut(key) { FocusRequester() }
-    // Focus is placed ONCE on open (the buttons exist while loading); a later load or month change never moves it
-    LaunchedEffect(adult) {
-        if (!adult) return@LaunchedEffect
+    val load = state.load.takeIf { state.owner == user }
+    fun fallbackRequester() = requesterFor(if (viewModel.canEarlier()) "earlier" else "later")
+    // Focus is placed ONCE on open (the buttons exist while loading). A saved fact waits for the facts (focus rests on a button
+    // meanwhile); `placed` is set only when a request really took focus, and a missing target falls back to a button.
+    LaunchedEffect(adult, load) {
+        if (!adult || placed) return@LaunchedEffect
         withFrameNanos { }
         val saved = lastFocused
-        if (saved == null || saved == "earlier" || saved == "later") {
-            requesterFor(saved ?: if (viewModel.canEarlier()) "earlier" else "later").tryRequestFocus()
-            placed = true
+        if (saved != null && saved.startsWith("fact:") && load == null) {
+            fallbackRequester().tryRequestFocus()
+            return@LaunchedEffect
         }
+        val ok = saved?.let { requesters[it] }?.tryRequestFocus() == true || fallbackRequester().tryRequestFocus()
+        placed = ok
     }
-    val load = state.load.takeIf { state.owner == user }
+    // The status button (Loading / Try again) is gone once facts or a message replace it: focus moves to a button, not the drawer
     LaunchedEffect(load) {
-        // Back from a title: the fact that was focused, once the facts are there
-        val saved = lastFocused
-        if (!placed && load != null && saved != null) {
+        if (placed && lastFocused == "status" && load != null && load !is R.Load.Error) {
             withFrameNanos { }
-            requesters[saved]?.tryRequestFocus()
-            placed = true
+            fallbackRequester().tryRequestFocus()
         }
     }
     if (!adult || state.owner != user) return
@@ -283,9 +285,11 @@ fun JellytipRecapPage(
             RecapButton("Later \u203A", viewModel.canLater(), Modifier.focusRequester(requesterFor("later")).onFocusChanged { if (it.isFocused) lastFocused = "later" }) { viewModel.later() }
         }
         when {
-            load == null -> Text("Loading\u2026", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
-            load is R.Load.Error ->
-                RecapButton(R.LOAD_FAILED, true, Modifier.focusRequester(requesterFor("retry")).onFocusChanged { if (it.isFocused) lastFocused = "retry" }) { viewModel.load() }
+            // ONE status slot for Loading and Try again: a focused element is never removed in the frame of its own press
+            load == null || load is R.Load.Error ->
+                RecapButton(if (load == null) "Loading\u2026" else R.LOAD_FAILED, true, Modifier.focusRequester(requesterFor("status")).onFocusChanged { if (it.isFocused) lastFocused = "status" }) {
+                    if (load != null) viewModel.load()
+                }
             load is R.Load.NotFound -> Text(R.NOT_ON_SERVER, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily)
             recap != null && !recap.enough ->
                 Text(R.NOT_ENOUGH, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily)
