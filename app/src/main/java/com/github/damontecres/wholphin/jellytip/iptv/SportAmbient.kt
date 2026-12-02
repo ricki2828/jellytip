@@ -13,6 +13,18 @@ object SportAmbient {
     /** One fixtures call a minute while the screensaver shows; never faster. */
     const val POLL_MS = 60_000L
 
+    /** While the ambient card is not allowed (kids / unknown profile) it is asked again this often, with no network call. */
+    const val RECHECK_MS = 5_000L
+
+    /**
+     * The ambient scoreboard (live sport, IPTV-derived) shows only for a profile known to be an adult: fail-closed for a kid
+     * AND while the profile's policy is not known yet. (Only here; the general kids gate is unchanged.)
+     */
+    fun allowedFor(
+        kidsActive: Boolean,
+        policyKnown: Boolean,
+    ): Boolean = policyKnown && !kidsActive
+
     /** The card moves this often (burn-in). */
     const val DRIFT_MS = 3 * 60_000L
 

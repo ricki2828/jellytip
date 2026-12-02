@@ -38,8 +38,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -98,8 +100,15 @@ object SportAmbientIntent {
 suspend fun pollAmbient(
     service: JellytipIptvService,
     out: MutableStateFlow<SportAmbient.Pick?>,
+    /** False for a kids profile or while the profile is unknown: nothing is fetched, no card. */
+    allowed: () -> Boolean = { true },
 ) {
     while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+        if (!allowed()) {
+            out.value = null
+            delay(SportAmbient.RECHECK_MS)
+            continue
+        }
         val list = runCatching { service.fixtures()?.second }.getOrNull()
         if (list != null) out.value = SportAmbient.pick(list.items, nowSec())
         delay(SportAmbient.POLL_MS)
@@ -113,6 +122,7 @@ class JellytipSportAmbientViewModel
         private val service: JellytipIptvService,
         private val playback: JellytipIptvPlayback,
         private val navigationManager: NavigationManager,
+        private val serverRepository: ServerRepository,
     ) : ViewModel() {
         private val _pick = MutableStateFlow<SportAmbient.Pick?>(null)
         val pick: StateFlow<SportAmbient.Pick?> = _pick
@@ -120,7 +130,9 @@ class JellytipSportAmbientViewModel
         /** Runs only while the screensaver is composed (the activity-scoped VM must not poll in the background). */
         suspend fun poll() {
             _pick.value = null
-            pollAmbient(service, _pick)
+            pollAmbient(service, _pick) {
+                SportAmbient.allowedFor(JellytipKids.active, serverRepository.currentUserDto?.policy != null)
+            }
         }
 
         fun watch() {

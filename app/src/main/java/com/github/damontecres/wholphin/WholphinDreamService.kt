@@ -97,7 +97,12 @@ class WholphinDreamService :
         isInteractive = true
         lifecycleScope.launchDefault {
             serverRepository.currentUserFlow.first { it != null }
-            com.github.damontecres.wholphin.jellytip.iptv.pollAmbient(jellytipIptv, ambient)
+            com.github.damontecres.wholphin.jellytip.iptv.pollAmbient(jellytipIptv, ambient) {
+                com.github.damontecres.wholphin.jellytip.iptv.SportAmbient.allowedFor(
+                    com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active,
+                    serverRepository.currentUserDto?.policy != null,
+                )
+            }
         }
         setContentView(
             ComposeView(this).apply {
