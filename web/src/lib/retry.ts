@@ -15,27 +15,6 @@ export function classifyStatus(status: number): StatusClass {
   return "retry"; // 0 (unreachable), 401, 5xx, 429 ...: not an answer
 }
 
-// ---------- IPTV stream route: "the server is still closing the previous stream" ----------
-
-/** Waits (ms) before each retry of a first play answered 503 busy_closing: 1 s, 2 s, 4 s, then give up. */
-export const BUSY_CLOSING_DELAYS_MS: readonly number[] = [1000, 2000, 4000];
-
-/** True for the stream route's `busy_closing` answer (status 503, body {error: "busy_closing"} or a text mentioning it). */
-export function isBusyClosing(status: number, body: unknown): boolean {
-  if (status !== 503) return false;
-  if (typeof body === "string") return body.includes("busy_closing");
-  if (body && typeof body === "object") {
-    const o = body as { error?: unknown; code?: unknown; reason?: unknown };
-    return [o.error, o.code, o.reason].some((v) => v === "busy_closing");
-  }
-  return false;
-}
-
-/** Delay before busy_closing retry number `attempt` (0-based), or null when the retries are used up. */
-export function busyClosingDelay(attempt: number): number | null {
-  return attempt >= 0 && attempt < BUSY_CLOSING_DELAYS_MS.length ? BUSY_CLOSING_DELAYS_MS[attempt] : null;
-}
-
 // ---------- last known playback position ----------
 
 /**
