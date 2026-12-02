@@ -149,12 +149,13 @@ class IntentService
             }
             val dest = getDestinationFromChannel(intent) ?: return IntentResult.NoOp
             val itemId = intent.getStringExtra(INTENT_ITEM_ID)?.toUUIDOrNull()
+            var realKind: String? = null // the type the SERVER says the item is (the intent's type is not trusted for resume)
             // Existence first (the details load's own request): a 404 goes Home with the not-found message and the card is removed;
             // any other error carries on (the page shows its retry screen) and never clears the card
             if (itemId != null) {
                 val gone =
                     try {
-                        api.userLibraryApi.getItem(itemId)
+                        realKind = api.userLibraryApi.getItem(itemId).content.type.serialName
                         false
                     } catch (ex: org.jellyfin.sdk.api.client.exception.InvalidStatusException) {
                         ex.status == 404
@@ -164,8 +165,8 @@ class IntentService
                 if (gone) return IntentResult.Target(emptyList(), addHomeToBackStack = true, toast = "It isn't on the server any more.", removeCardItemId = itemId.toString())
             }
             val pos = intent.getLongExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, -1L)
-            val kind = intent.getStringExtra(INTENT_ITEM_TYPE)
-            return if (itemId != null && pos > 0 && com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(kind)) {
+            // Resume only when the server's own type is a film or episode; any other type opens the details page
+            return if (itemId != null && pos > 0 && com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(realKind)) {
                 IntentResult.Target(listOf(dest, Destination.Playback(itemId = itemId, positionMs = pos)), addHomeToBackStack = false)
             } else {
                 IntentResult.Target(listOf(dest), addHomeToBackStack = false)
