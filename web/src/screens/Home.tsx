@@ -25,6 +25,7 @@ import { continueRemembered } from "../lib/continueRow";
 import type { SeriesNextClaim } from "../lib/splitNext";
 import { settleNextTiles } from "../api/nextTiles";
 import { failedSettle } from "../lib/nextTile";
+import { heroAfter } from "../lib/heroFollow";
 import type { ContinueEntry } from "../lib/continue";
 import { actionsFor, buildContinue, optimisticHide, pruneHidden, readDismissed, writeDismissed, type ActionId, type RowEntry } from "../lib/continueRow";
 import { markWatched } from "../api/continueActions";
@@ -374,14 +375,25 @@ export function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reload]);
 
-  // The hero starts on the first library tile of Continue Watching
-  // ...and moves off a Continue tile that has since gone (the settled Next Up replaced Jellyfin's pick: never leave a watched episode in the hero)
+  // The hero starts on the first library tile of Continue Watching, and moves off a Continue tile that has since gone (the settled
+  // Next Up replaced Jellyfin's pick, which may be watched on IPTV): to the new first tile, else a title already at hand (lib/heroFollow)
   const prevContinue = useRef<Set<string>>(new Set());
+  const slidesRef = useRef(slides);
+  slidesRef.current = slides;
   useEffect(() => {
-    const now = new Set((continueItems ?? []).map((i) => i.Id));
+    const now = continueItems ?? [];
     const gone = prevContinue.current;
-    prevContinue.current = now;
-    setFocused((f) => (f && gone.has(f.Id) && !now.has(f.Id) ? continueItems?.[0] ?? null : f ?? continueItems?.[0] ?? null));
+    prevContinue.current = new Set(now.map((i) => i.Id));
+    setFocused((f) => heroAfter(f, gone, now, slidesRef.current[0]?.item ?? null));
+  }, [continueItems]);
+  // Focus that was on a tile which has just been removed lands on the page, never on <body> (a TV remote then does nothing)
+  const lastFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const was = lastFocus.current;
+    if (!was || was.isConnected || document.activeElement !== document.body) return;
+    lastFocus.current = null;
+    // Not into the hero: with nothing to show it empties and its buttons unmount (focus would drop again)
+    [...document.querySelectorAll<HTMLElement>(".home [data-nav]")].find((el) => !el.closest(".hero"))?.focus({ preventScroll: true });
   }, [continueItems]);
 
   const onAction = useCallback(
@@ -649,7 +661,7 @@ export function Home() {
   );
 
   return (
-    <div className="home">
+    <div className="home" onFocusCapture={(e) => (lastFocus.current = e.target as HTMLElement)}>
       {undo && (
         <p className="taste-note continue-undo" role="status">
           {undo.msg}{" "}
