@@ -13,6 +13,10 @@ let ask: Promise<void> | null = null;
 let who = "";
 
 const reset = () => {
+  box = null;
+  boxErr = null;
+  boxAt = 0;
+  boxP = null;
   feature = null;
   friendsCache = null;
   ask = null;
@@ -70,12 +74,65 @@ export type { SendBody };
 
 export type Read<T> = { ok: true; data: T } | { ok: false; status: number };
 
+// ---- the person's recommendations, read ONCE and shared by the Inbox page and the nav badge ----
+export type Box = { inn: RecIn[]; out: RecOut[] };
+let box: Box | null = null;
+let boxErr: number | null = null;
+let boxAt = 0;
+let boxP: Promise<void> | null = null;
+const BOX_FRESH_MS = 15 * 60_000; // the same pace as the availability inbox
+
+export function refreshRecBox(force = false): Promise<void> {
+  if (boxP) return boxP;
+  if (!force && box && Date.now() - boxAt < BOX_FRESH_MS) return Promise.resolve();
+  boxP = Promise.all([receivedRecs(), sentRecs()])
+    .then(([a, b]) => {
+      if (a.ok && b.ok) {
+        box = { inn: a.data.items, out: b.data };
+        boxErr = null;
+        boxAt = Date.now();
+      } else boxErr = !a.ok ? a.status : !b.ok ? b.status : 0;
+      window.dispatchEvent(new Event(EVENT));
+    })
+    .finally(() => (boxP = null));
+  return boxP;
+}
+/** Change the shared list in place (a row read, dismissed, retracted) without another read. */
+export function patchRecBox(fn: (b: Box) => Box) {
+  if (!box) return;
+  box = fn(box);
+  window.dispatchEvent(new Event(EVENT));
+}
+export const unreadRecs = (): number => (box ? box.inn.filter((r) => !r.read).length : 0);
+
+/** The shared list. `err` = the last read failed (null when fine or not read yet). */
+export function useRecBox(): { box: Box | null; err: number | null } {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const on = () => tick((n) => n + 1);
+    window.addEventListener(EVENT, on);
+    return () => window.removeEventListener(EVENT, on);
+  }, []);
+  return { box, err: boxErr };
+}
+
+/** Unread count for the nav badge. Looks once at app start (at most every 15 min, like the inbox) and only when the feature is on:
+ *  nothing for kids or a server without it. No polling. */
+export function useRecUnread(): number {
+  const feature = useRecommendFeature();
+  const { box: b } = useRecBox();
+  useEffect(() => {
+    if (feature === "on") void refreshRecBox();
+  }, [feature]);
+  return feature === "on" && b ? b.inn.filter((r) => !r.read).length : 0;
+}
+
 /** The inbox side: null feature = off (no section, no error). */
-export async function receivedRecs(): Promise<Read<{ items: RecIn[]; unread: number }>> {
+async function receivedRecs(): Promise<Read<{ items: RecIn[]; unread: number }>> {
   const a = await companionCall("GET", "v1/me/recommendations?box=in", undefined, { timeoutMs: 15_000 });
   return a.status === 200 ? { ok: true, data: parseInbox(a.data) } : { ok: false, status: a.status };
 }
-export async function sentRecs(): Promise<Read<RecOut[]>> {
+async function sentRecs(): Promise<Read<RecOut[]>> {
   const a = await companionCall("GET", "v1/me/recommendations?box=out", undefined, { timeoutMs: 15_000 });
   return a.status === 200 ? { ok: true, data: parseOutbox(a.data) } : { ok: false, status: a.status };
 }

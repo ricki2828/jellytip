@@ -1,9 +1,9 @@
 // The Inbox part of "Recommend to a friend": what friends sent (Open / Dismiss) and what the person sent (Retract).
 // Nothing here is shown when the feature is off (kids 403, server without it): no error either.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { actOnRec, receivedRecs, sentRecs, useRecommendFeature } from "../api/recommend";
+import { actOnRec, patchRecBox, refreshRecBox, useRecBox, useRecommendFeature } from "../api/recommend";
 import { iptvMovieFor } from "../api/movieIptv";
-import { availabilityText, openTarget, type RecIn, type RecOut } from "../lib/recommend";
+import { availabilityText, openTarget, type RecIn } from "../lib/recommend";
 import { ago } from "../lib/inbox";
 import { describeError } from "../lib/loadError";
 import { vodPath } from "../lib/iptvVod";
@@ -11,40 +11,33 @@ import { go } from "../lib/router";
 import { LoadError } from "./LoadError";
 import "./RecommendSheet.css";
 
-type State = { kind: "loading" } | { kind: "ok"; inn: RecIn[]; out: RecOut[] } | { kind: "error"; status: number };
-
 export function RecommendInbox({ markAll }: { markAll?: number }) {
   const feature = useRecommendFeature();
-  const [st, setSt] = useState<State>({ kind: "loading" });
+  const { box, err } = useRecBox();
   const [msg, setMsg] = useState<string | null>(null);
   const alive = useRef(true);
-  const get = useCallback(async () => {
-    const [a, b] = await Promise.all([receivedRecs(), sentRecs()]);
-    if (!alive.current) return;
-    if (a.ok && b.ok) setSt({ kind: "ok", inn: a.data.items, out: b.data });
-    else setSt({ kind: "error", status: (!a.ok ? a.status : !b.ok ? b.status : 0) });
-  }, []);
+  const get = useCallback(() => refreshRecBox(true), []);
   useEffect(() => {
     alive.current = true;
-    if (feature === "on") void get();
+    if (feature === "on") void refreshRecBox(true); // opening the Inbox looks again (one read, shared with the nav badge)
     return () => {
       alive.current = false;
     };
-  }, [feature, get]);
+  }, [feature]);
   // "Mark all read" on the page marks these too
   useEffect(() => {
-    if (!markAll || st.kind !== "ok") return;
-    for (const r of st.inn) if (!r.read) void actOnRec(r.id, "read");
-    setSt({ ...st, inn: st.inn.map((r) => ({ ...r, read: true })) });
+    if (!markAll || !box) return;
+    for (const r of box.inn) if (!r.read) void actOnRec(r.id, "read");
+    patchRecBox((b) => ({ ...b, inn: b.inn.map((r) => ({ ...r, read: true })) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markAll]);
 
   if (feature !== "on") return null;
-  if (st.kind === "loading") return null;
-  if (st.kind === "error") {
-    if (st.status === 403 || st.status === 404 || st.status === 501) return null;
-    return <LoadError inline title="Couldn't load recommendations" message={describeError({ status: st.status })} onRetry={() => void get()} />;
+  if (!box) {
+    if (err == null || err === 403 || err === 404 || err === 501) return null;
+    return <LoadError inline title="Couldn't load recommendations" message={describeError({ status: err })} onRetry={() => void get()} />;
   }
+  const st = box;
   if (st.inn.length === 0 && st.out.length === 0) return null;
 
   const drop = async (id: string, what: "dismiss" | "retract") => {
@@ -53,12 +46,12 @@ export function RecommendInbox({ markAll }: { markAll?: number }) {
     // 404 = it is already gone (retracted or dismissed elsewhere): the same end state
     if (s === 200 || s === 404) {
       setMsg(null);
-      setSt((cur) => (cur.kind === "ok" ? { ...cur, inn: cur.inn.filter((r) => r.id !== id), out: cur.out.filter((r) => r.id !== id) } : cur));
+      patchRecBox((cur) => ({ inn: cur.inn.filter((r) => r.id !== id), out: cur.out.filter((r) => r.id !== id) }));
     } else setMsg(s === 0 || s >= 500 ? "That may not have gone through. Try again." : "Couldn't do that. Try again.");
   };
   const open = async (r: RecIn) => {
     void actOnRec(r.id, "read");
-    setSt((cur) => (cur.kind === "ok" ? { ...cur, inn: cur.inn.map((x) => (x.id === r.id ? { ...x, read: true } : x)) } : cur));
+    patchRecBox((cur) => ({ ...cur, inn: cur.inn.map((x) => (x.id === r.id ? { ...x, read: true } : x)) }));
     const t = openTarget(r);
     if (t.kind === "library") return go(`/item/${t.id}`);
     if (t.kind === "iptv") {

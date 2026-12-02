@@ -4,6 +4,7 @@ import { afterStartup } from "../lib/startup";
 import { hubNow, loadHub, onHubChange } from "../api/collections";
 import { useInbox } from "../api/inboxStore";
 import { unreadCount } from "../lib/inbox";
+import { useRecUnread } from "../api/recommend";
 import { navActive } from "../lib/navModel";
 import { parseHash } from "../lib/routeParse";
 import { AvatarMenu } from "./AvatarMenu";
@@ -87,7 +88,7 @@ export function Nav({ current }: { current: string }) {
   const active = navActive(current);
   const dot = hasRecs && ready > 0;
   // Inbox: looks once at app start (at most every 15 min) and shows the unread count
-  const unreadN = unreadCount(useInbox({ soon: true, refresh: true }));
+  const unreadN = unreadCount(useInbox({ soon: true, refresh: true })) + useRecUnread();
   // Collections: the last link of the left group, once the server has a hub (a 404 keeps it hidden)
   const [, hubTick] = useState(0);
   useEffect(() => {
