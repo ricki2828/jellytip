@@ -191,14 +191,11 @@ export function seriesPrimary(eps: readonly SplitEp[], claim: SeriesNextClaim | 
 /**
  * Home Next Up: a library next-up episode (Jellyfin's NextUp, which knows nothing of IPTV) stays only when the server's
  * merged next for its series agrees, or when nothing was claimed for it. A started episode (resume point) is a Continue
- * entry, never hidden here. Claim on IPTV or finished = hidden; a library claim keeps it (even naming another episode).
+ * entry, never hidden here. Claim on IPTV, another library episode, or finished = hidden.
  */
-export function keepLibraryNext(seriesId: string | null | undefined, _episodeId: string, positionTicks: number, claims: ReadonlyMap<string, SeriesNextClaim>): boolean {
+export function keepLibraryNext(seriesId: string | null | undefined, episodeId: string, positionTicks: number, claims: ReadonlyMap<string, SeriesNextClaim>): boolean {
   if (!seriesId || positionTicks > 0) return true;
   const c = claims.get(dashless(seriesId));
   if (!c) return true;
-  // Hidden only when something else will show the show: the IPTV next (its tile comes from the same /v1/me/next answer), or
-  // nothing is due (finished). A claim on a library episode that is not this one, or without an id, replaces nothing here
-  // (Home only filters, it never builds a tile from a claim), so Jellyfin's episode stays rather than the show vanishing.
-  return c.source !== "iptv" && c.source !== null;
+  return c.source === "library" && !!c.id && dashless(c.id) === dashless(episodeId);
 }
