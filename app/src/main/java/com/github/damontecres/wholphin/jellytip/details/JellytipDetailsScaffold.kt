@@ -15,6 +15,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -34,6 +35,14 @@ import kotlinx.coroutines.delay
 import com.github.damontecres.wholphin.jellytip.BoxScopeDownHint
 import com.github.damontecres.wholphin.jellytip.RestoreFocusOnResume
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+
+/** Back to a details page: the section to land on again (pure, unit tested). null = stay on the hero's Play. */
+object JellytipDetailsRestore {
+    fun target(
+        saved: String?,
+        presentFocusableKeys: List<String>,
+    ): String? = saved?.takeIf { it in presentFocusableKeys }
+}
 
 private const val OPEN_AT_WAIT_MS = 2500L
 private const val OPEN_AT_STEP_MS = 50L
@@ -113,6 +122,8 @@ fun JellytipDetailsScaffold(
     overlay: @Composable BoxScope.(headerAlpha: () -> Float) -> Unit = {},
     openAt: String? = null,
     state: JellytipDetailsScaffoldState = rememberJellytipDetailsScaffoldState(openAt),
+    /** Identity of the title (its item id): the remembered place never carries over to another title. */
+    pageKey: Any? = null,
 ) {
     val heroFocus = remember { FocusRequester() }
     val requesters = remember { HashMap<String, FocusRequester>() }
@@ -121,17 +132,46 @@ fun JellytipDetailsScaffold(
     var pendingOpenAt by remember { mutableStateOf(openAt) }
 
     val listState = rememberLazyListState()
-    // Always open hero-first: hero focused, list scrolled to top (never restore a saved row). With openAt the sections
-    // effect below takes focus instead.
+    // Where the person was when they left (a lower section had focus): saved with the page's back-stack entry, so Back
+    // returns there. A first open has nothing saved and stays hero-first; read once, so it is the place left, not the live one.
+    val lastSection = rememberSaveable(pageKey) { mutableStateOf<String?>(null) }
+    val restoreAt = remember(pageKey) { if (openAt == null) lastSection.value else null }
+    var restoring by remember(pageKey) { mutableStateOf(restoreAt != null) }
+    // Every open starts hero-first: hero focused, list scrolled to top. With openAt the sections effect below takes focus
+    // instead; with a restore place it does so once that section has arrived (see the restore effect).
     LaunchedEffect(Unit) {
         listState.scrollToItem(0)
         if (openAt == null) heroFocus.tryRequestFocus()
     }
-    LaunchedEffect(state.topFocused) { if (state.topFocused) state.sectionsActive = false }
+    LaunchedEffect(state.topFocused) {
+        if (state.topFocused) {
+            state.sectionsActive = false
+            lastSection.value = null
+        }
+    }
     var pageHasFocus by remember { mutableStateOf(false) }
     // While an openAt landing is in flight nothing is focused yet: the resume hook below must not take that as "focus was lost"
     // and put it on the hero (which would close the sections and land Back-from-playback on Play again)
     var openingAt by remember { mutableStateOf(openAt != null) }
+    // Back to a page left from a lower section: wait (up to OPEN_AT_WAIT_MS) for that section to exist, then open and focus
+    // it; if it never comes back (the list changed) or the person already moved on, stay on the hero (Play)
+    LaunchedEffect(restoreAt) {
+        val k = restoreAt ?: return@LaunchedEffect
+        var waited = 0L
+        while (waited <= OPEN_AT_WAIT_MS) {
+            if (state.sectionsActive || !state.topFocused && waited > 0L) break
+            val present = currentSections.filter { it.present && it.focusable }.map { it.key }
+            if (JellytipDetailsRestore.target(k, present) != null) {
+                pendingOpenAt = k
+                openingAt = true
+                state.sectionsActive = true
+                return@LaunchedEffect
+            }
+            delay(OPEN_AT_STEP_MS)
+            waited += OPEN_AT_STEP_MS
+        }
+        restoring = false
+    }
     LaunchedEffect(state.sectionsActive) {
         if (state.sectionsActive) {
             // Rows only exist once sectionsActive composes them: wait for that, scroll to them, then focus
@@ -141,7 +181,9 @@ fun JellytipDetailsScaffold(
             withFrameNanos { }
             val present = currentSections.filter { it.present && it.focusable }
             val first = pendingOpenAt?.let { k -> present.firstOrNull { it.key == k } }
+            val wasRestoring = restoring && first != null
             pendingOpenAt = null
+            restoring = false
             var focused = false
             if (first != null) {
                 // The opened section's content may arrive late (episodes still loading): its focus target does not exist
@@ -159,7 +201,8 @@ fun JellytipDetailsScaffold(
                     }
                 }
             }
-            if (!focused) {
+            // A restore never falls on some other section: it goes back to the hero below
+            if (!focused && !wasRestoring) {
                 for (s in present) {
                     if (s === first) continue
                     if (requesters.getOrPut(s.key) { FocusRequester() }.tryRequestFocus()) {
@@ -217,7 +260,10 @@ fun JellytipDetailsScaffold(
                 sections.forEach { section ->
                     if (section.present) {
                         item(key = section.key) {
-                            section.content(requesters.getOrPut(section.key) { FocusRequester() })
+                            // Observes only (no focus target of its own): remembers the section the person is in
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) lastSection.value = section.key }) {
+                                section.content(requesters.getOrPut(section.key) { FocusRequester() })
+                            }
                         }
                     }
                 }
