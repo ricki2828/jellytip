@@ -52,4 +52,12 @@ class NudgeKeyGuardTest {
         assertTrue(g.down(ok, 1))
         assertTrue(g.up(ok))
     }
+
+    @Test
+    fun duplicateRepeatZeroDownOfAHeldKeyIsPassedAsARepeat() {
+        // JellytipReminders passes repeat 1 when JellytipInputGuard.duplicateDown is set
+        val g = NudgeKeyGuard()
+        assertFalse(g.down(ok, 1))
+        assertFalse(g.up(ok))
+    }
 }

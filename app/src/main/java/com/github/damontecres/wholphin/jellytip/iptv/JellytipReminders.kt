@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import com.github.damontecres.wholphin.jellytip.JellytipInputGuard
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -174,7 +175,9 @@ class JellytipReminders
             if (!isOk && e.keyCode != android.view.KeyEvent.KEYCODE_BACK) return false
             // Only a press the banner saw start is consumed; a stale UP / repeat (the press began before) goes on to its owner
             when (e.action) {
-                android.view.KeyEvent.ACTION_DOWN -> return keyGuard.down(e.keyCode, e.repeatCount)
+                android.view.KeyEvent.ACTION_DOWN -> // A remote's duplicate repeat-0 DOWN of an OK held from before the banner is a repeat, not a new press
+                // (JellytipInputGuard.onKey ran first in dispatchKeyEvent and set the flag for this event)
+                return keyGuard.down(e.keyCode, if (isOk && JellytipInputGuard.duplicateDown) 1 else e.repeatCount)
                 android.view.KeyEvent.ACTION_UP -> {
                     if (!keyGuard.up(e.keyCode)) return false
                     _nudge.value = null

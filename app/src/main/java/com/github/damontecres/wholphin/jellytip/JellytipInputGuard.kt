@@ -60,7 +60,13 @@ object JellytipInputGuard {
     }
 
     private var onRelease: (() -> Unit)? = null
-    private var duplicateDown = false
+
+    /**
+     * True while the OK event being dispatched is a repeatCount-0 DOWN that duplicates the press already held (set by [onKey],
+     * first thing in dispatchKeyEvent, so key handlers further down the chain see it for the current event).
+     */
+    var duplicateDown = false
+        private set
 
     private fun runOnRelease() {
         val action = onRelease ?: return
