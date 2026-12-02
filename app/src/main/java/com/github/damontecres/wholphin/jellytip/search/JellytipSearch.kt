@@ -606,10 +606,8 @@ class JellytipSearchService
         /** Recent + suggested; also decides [available]. Null when unavailable. */
         suspend fun suggest(): SearchSuggest? {
             val res = api.userCall("v1/search/suggest", timeoutMs = 5_000)
-            if (res == null) {
-                if (available == null) available = false
-                return null
-            }
+            // Unreachable is not "no search": [available] stays as it was, so the next visit asks again (only a 404 means missing)
+            if (res == null) return null
             if (res.first == 404) {
                 available = false
                 return null
