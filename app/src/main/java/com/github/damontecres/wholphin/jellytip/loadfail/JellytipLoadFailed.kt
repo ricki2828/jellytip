@@ -55,15 +55,18 @@ fun JellytipLoadFailed(
     val retry by rememberUpdatedState(onRetry)
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val back: () -> Unit = onBack ?: { dispatcher?.onBackPressed() }
-    val attempt = remember(retryKey) { JellytipLoadFail.shared.next(retryKey) }
-    var secondsLeft by remember(retryKey) { mutableIntStateOf(JellytipLoadFail.retryInSeconds(attempt)) }
+    var secondsLeft by remember(retryKey) { mutableIntStateOf(JellytipLoadFail.retryInSeconds(JellytipLoadFail.shared.next(retryKey))) }
     if (kind == JellytipLoadFail.Kind.Retryable && autoRetry) {
+        // Keeps going while this screen stays up (a retry that fails again leaves the error in place): each round waits longer
         LaunchedEffect(retryKey) {
-            while (secondsLeft > 0) {
-                delay(1_000L)
-                secondsLeft--
+            while (true) {
+                while (secondsLeft > 0) {
+                    delay(1_000L)
+                    secondsLeft--
+                }
+                retry()
+                secondsLeft = JellytipLoadFail.retryInSeconds(JellytipLoadFail.shared.next(retryKey))
             }
-            retry()
         }
     }
     val primary = remember { FocusRequester() }
