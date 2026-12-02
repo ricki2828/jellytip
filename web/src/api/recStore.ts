@@ -2,6 +2,7 @@
 // window, refreshed on demand (after recording, cancelling) and every minute while something is pending.
 import { useEffect, useState } from "react";
 import { addRecording, recordings, type Space } from "./iptv";
+import { getSession } from "./jellyfin";
 import { createScheduler } from "../lib/recSchedule";
 import { afterStartup } from "../lib/startup";
 import { hasPending, type Rec } from "../lib/recs";
@@ -75,10 +76,16 @@ export function useRecSpace(soon = true): Space | null {
 }
 
 /** Schedule a recording (lib/recSchedule.ts: one POST per channel + start however many taps; a stale pause is re-checked). */
-export const scheduleRecording = createScheduler({
+const scheduler = createScheduler({
   space: () => spaceState,
   spaceAt: () => at,
   refresh: () => refreshRecs(true),
   post: (channel, start) => addRecording(channel, start),
   now: () => Date.now(),
+  person: () => getSession()?.userId ?? "",
+  recs: () => state,
 });
+export const scheduleRecording = scheduler.schedule;
+/** After a cancel or delete: a repeat Record must post again. */
+export const resetScheduling = scheduler.reset;
+window.addEventListener("jellytip-session", () => scheduler.reset());

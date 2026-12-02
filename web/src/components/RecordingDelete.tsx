@@ -1,4 +1,5 @@
 // Delete the recording that is open in the player: two taps (Delete, then "Delete for good"), then back to Recordings.
+import { resetScheduling } from "../api/recStore";
 import { useState } from "react";
 import { deleteRecording, errorText } from "../api/iptv";
 import { flashNote } from "./TasteButtons";
@@ -11,6 +12,7 @@ export function RecordingDelete({ id }: { id: string }) {
     setBusy(true);
     const a = await deleteRecording(id);
     if (a.status === 200) {
+      resetScheduling();
       flashNote("Recording deleted");
       go("/recordings", true);
     } else {
