@@ -40,6 +40,11 @@ sealed interface JvGet {
     data class Refused(
         val reason: String,
     ) : JvGet
+
+    /** The ask did not get through (network / 5xx / 429): "Try again", not a refusal. */
+    data class Failed(
+        val reason: String,
+    ) : JvGet
 }
 
 /*
@@ -108,40 +113,65 @@ class JellytipJourneysV1Service
             }
         }
 
-        /** start | pause | drop: fire and forget (the server records the journey event and its taste signal). */
-        fun action(
+        /** start | pause | drop: true when the server took it (2xx). The caller rolls back and says so on false (web api:243-256). */
+        suspend fun act(
             id: String,
             what: String,
-        ) {
+        ): Boolean {
             JellytipTrace.log("journeys", "$what $id")
-            scope.launch { runCatching { api.userCall("v1/journeys/${enc(id)}/$what", body = "{}") } }
+            val r =
+                try {
+                    api.userCall("v1/journeys/${enc(id)}/$what", body = "{}")
+                } catch (e: CancellationException) {
+                    throw e // Back before the answer: no rollback, no toast; the next load shows the truth
+                } catch (e: Exception) {
+                    null
+                }
+            return r != null && r.first in 200..299
         }
 
-        /** play | skip of a step (server: journey event + taste signal). */
-        fun event(
+        /** start / skip / play of one play, strictly in order (the server clears skips on start, so a late start would undo a skip). */
+        fun signals(
             id: String,
-            type: String,
-            tmdbId: Int?,
+            list: List<JourneysV1.Signal>,
         ) {
-            tmdbId ?: return
-            JellytipTrace.log("journeys", "$type $id tmdb=$tmdbId")
-            val body = JSONObject().put("type", type).put("tmdbId", tmdbId).toString()
-            scope.launch { runCatching { api.userCall("v1/journeys/${enc(id)}/event", body = body) } }
+            if (list.isEmpty()) return
+            JellytipTrace.log("journeys", "signals $id ${list.size}")
+            scope.launch {
+                for (sig in list) {
+                    val r =
+                        runCatching {
+                            when (sig) {
+                                JourneysV1.Signal.Start -> api.userCall("v1/journeys/${enc(id)}/start", body = "{}")
+                                is JourneysV1.Signal.Skip -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("skip", sig.tmdbId))
+                                is JourneysV1.Signal.Play -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("play", sig.tmdbId))
+                            }
+                        }.also { res -> res.exceptionOrNull()?.let { if (it is CancellationException) throw it } }.getOrNull()
+                    // "Added to your journeys" only once the server took the start
+                    if (sig == JourneysV1.Signal.Start && r != null && r.first in 200..299) toast(JourneysV1.TOAST_ADDED)
+                }
+            }
         }
+
+        private fun eventBody(
+            type: String,
+            tmdbId: Int,
+        ) = JSONObject().put("type", type).put("tmdbId", tmdbId).toString()
 
         /** Get it: [body] {} = the next missing step; {"index", "tmdbId"} = that step ([JourneysV1.getBody]). */
         suspend fun get(
             id: String,
             body: String = "{}",
         ): JvGet {
-            val r = api.userCall("v1/journeys/${enc(id)}/get", body = body, timeoutMs = 20_000) ?: return JvGet.Refused("Couldn't reach the server. Try again.")
+            val r = api.userCall("v1/journeys/${enc(id)}/get", body = body, timeoutMs = 20_000) ?: return JvGet.Failed("Couldn't reach the server. Try again.")
             val o = runCatching { JSONObject(r.second) }.getOrNull()
             return when (r.first) {
                 200 -> JvGet.Queued(o?.optInt("tmdbId", 0)?.takeIf { it > 0 })
+                401 -> JvGet.Refused("You're signed out. Sign in again to get films.")
                 403 -> JvGet.Refused("Only an admin can get films.")
                 409 -> JvGet.Refused(o?.optString("reason")?.takeIf { it.isNotBlank() } ?: "Can't get it right now.")
                 404 -> JvGet.Refused("That step isn't in this journey any more. Go back and open it again.")
-                else -> JvGet.Refused("Couldn't ask for it (${r.first}). Try again.")
+                else -> JvGet.Failed("Couldn't ask for it (${r.first}). Try again.")
             }
         }
 

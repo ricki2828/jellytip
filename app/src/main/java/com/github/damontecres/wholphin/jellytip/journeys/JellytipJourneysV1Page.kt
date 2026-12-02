@@ -97,6 +97,8 @@ data class JvPageState(
     /** The hero's journey (with steps): null = loading or none. */
     val hero: JvJourney? = null,
     val heroFailed: Boolean = false,
+    /** The tonight step's own library Backdrop, when it is a library film: the last art fallback ([JourneysV1.heroArt]). */
+    val heroLibraryBackdrop: String? = null,
     val retrying: Boolean = false,
     /** "Get it" answer to show under the buttons. */
     val note: String? = null,
@@ -131,8 +133,17 @@ class JellytipJourneysV1ViewModel
         private val service: JellytipJourneysV1Service,
         private val api: JellytipApi,
         val navigationManager: NavigationManager,
+        private val images: com.github.damontecres.wholphin.services.ImageUrlService,
     ) : ViewModel(),
         JvActions {
+        /** The tonight step's library Backdrop URL (copied from JellytipMovieNightPage.kt:225), null for IPTV / no step. */
+        private fun libraryBackdrop(j: JvJourney): String? {
+            val st = JourneysV1.nowIndex(j.steps)?.let { j.steps.getOrNull(it) } ?: return null
+            if (st.source != JvSource.LIBRARY) return null
+            val uuid = st.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return null
+            return images.getItemImageUrl(uuid, org.jellyfin.sdk.model.api.ImageType.BACKDROP, maxWidth = 1920)
+        }
+
         private val _state = MutableStateFlow(JvPageState())
         val state: StateFlow<JvPageState> = _state
         private var loadJob: Job? = null
@@ -216,7 +227,7 @@ class JellytipJourneysV1ViewModel
                             return _state.update {
                                 // asks are per step index of THIS hero: another journey starts clean
                                 val same = it.hero?.summary?.id == id
-                                it.copy(hero = r.value, heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
+                                it.copy(hero = r.value, heroLibraryBackdrop = libraryBackdrop(r.value), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
                             }
 
                         JvLoad.NotFound, JvLoad.NoRoute -> break
@@ -251,7 +262,7 @@ class JellytipJourneysV1ViewModel
         ) {
             if (!JellytipAdmin.isAdmin) return
             val i = index ?: JourneysV1.getIndex(j.steps) ?: return
-            if (_state.value.asks[i]?.state == JvAskState.ASKING) return
+            if (!JourneysV1.canAsk(_state.value.asks[i])) return
             val asking = JvAsk(JvAskState.ASKING)
             _state.update { it.copy(note = JourneysV1.askText(asking), asks = it.asks + (i to asking)) }
             viewModelScope.launch {
@@ -291,6 +302,12 @@ internal fun jvPlay(
     JellytipTrailerControl.stop()
     scope.launch {
       try {
+        if (JourneysV1.opensSeriesPage(step)) {
+            // A series step: its page (no stream opens here), no start / skip / play signals
+            val v = step.iptv ?: return@launch
+            navigationManager.navigateToChecked(Destination.JellytipIptvDetails(v.id, step.title), "journey series step ${j.summary.id} #${step.n}")
+            return@launch
+        }
         val dest =
             if (step.source == JvSource.IPTV) {
                 val v = step.iptv ?: return@launch
@@ -307,13 +324,8 @@ internal fun jvPlay(
             }
         if (!navigationManager.navigateToChecked(dest, "journey play ${j.summary.id} #${step.n}")) return@launch
         JellytipTrace.log("journeys", "play ${j.summary.id} step ${index + 1}/${j.steps.size} ${step.source}")
-        if (j.summary.status != "active") {
-            // Play is the way in: it starts the journey, and says so
-            service.action(j.summary.id, "start")
-            service.toast(JourneysV1.TOAST_ADDED)
-        }
-        JourneysV1.skipFor(j.steps, index)?.let { service.event(j.summary.id, "skip", it.tmdbId) }
-        service.event(j.summary.id, "play", step.tmdbId)
+        // start, skip, play in that order on one coroutine (they used to be three unordered launches)
+        service.signals(j.summary.id, JourneysV1.playSignals(j.summary.status, j.steps, index))
       } finally {
         jvPlayBusy.set(false)
       }
@@ -358,7 +370,7 @@ internal fun JourneysV1Content(
     val heroStep = heroNow?.let { hero?.steps?.getOrNull(it) }
     Box(modifier.fillMaxSize().background(JellytipPalette.Night)) {
         // Backdrop of tonight's film, full width behind the hero
-        val backdrop = heroStep?.backdrop ?: heroStep?.iptv?.backdrop ?: hero?.summary?.backdrop
+        val backdrop = JourneysV1.heroArt(heroStep, hero?.summary, state.heroLibraryBackdrop)
         if (backdrop != null) {
             Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).fillFullBleed()) {
                 AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
