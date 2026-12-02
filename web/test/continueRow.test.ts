@@ -167,3 +167,10 @@ test("dismissed list is per user, bounded, and tolerates bad or older storage", 
   mem.set("jellytip.continue.dismissed.u4", JSON.stringify({ "lib:x": 5000, "lib:y": "no" }));
   assert.deepEqual(readDismissed(store, "u4"), { "lib:x": { at: 5, t: 5000 } });
 });
+
+test("a failed Continue/Next part is never remembered", async () => {
+  const { continueRemembered } = await import("../src/lib/continueRow.ts");
+  assert.equal(continueRemembered([true, true, true]), true);
+  assert.equal(continueRemembered([true, false, true]), false);
+  assert.equal(continueRemembered([false]), false);
+});
