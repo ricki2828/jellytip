@@ -94,6 +94,21 @@ class TvProviderWorker
                 }
                 com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Publish -> {}
             }
+            val generation = com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.generation
+            // Before EVERY write: still an adult, still this profile, switch still on, and no clear since this run started
+            val canWrite: () -> Boolean = {
+                com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.mayWrite(
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.gate(
+                        com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value,
+                        serverRepository.current.value?.user?.id?.toString(),
+                        com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.isEnabled(context),
+                    ),
+                    serverRepository.current.value?.user?.id?.toString(),
+                    userId.toString(),
+                    generation,
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.generation,
+                )
+            }
             try {
                 val prefs = preferences.data.firstOrNull() ?: AppPreferences.getDefaultInstance()
                 val potentialItemsToAdd =
@@ -141,6 +156,7 @@ class TvProviderWorker
                     }
 
                 // Add new ones
+                if (!canWrite()) return Result.success()
                 val addedCount =
                     context.contentResolver.bulkInsert(
                         WatchNextPrograms.CONTENT_URI,
@@ -150,8 +166,12 @@ class TvProviderWorker
                     )
                 Timber.v("Added %s", addedCount)
 
-                addOtherChannels(userId)
+                if (!canWrite()) return Result.success()
+                addOtherChannels(userId, canWrite)
+                if (!canWrite()) return Result.success()
                 addTonight(userId.toString())
+                // A clear that ran between the last check and the last write: take what this run wrote back out
+                if (!canWrite()) com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
 
                 Timber.d("Completed successfully")
             } catch (_: ApiClientException) {
@@ -279,7 +299,10 @@ class TvProviderWorker
                     )
                 }.build()
 
-        private suspend fun addOtherChannels(userId: UUID) {
+        private suspend fun addOtherChannels(
+            userId: UUID,
+            canWrite: () -> Boolean,
+        ) {
             val preferences = preferences.data.firstOrNull()
             // Jellytip Home Movies: nothing from a home-videos library (by library, as Continue Watching does); a failed lookup throws,
             // so the row is left as it is rather than published unchecked
@@ -334,6 +357,7 @@ class TvProviderWorker
                 }
             }
             val programs = latest.map { convert(channelId, it).toContentValues() }.toTypedArray()
+            if (!canWrite()) return
 
             // Delete & replace: this channel's programs only (the Tonight channel keeps its card)
             context.contentResolver.delete(TvContractCompat.buildPreviewProgramsUriForChannel(ContentUris.parseId(channelId)), null, null)

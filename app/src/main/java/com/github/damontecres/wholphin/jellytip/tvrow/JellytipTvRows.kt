@@ -85,8 +85,14 @@ object JellytipTvRows {
         }.onFailure { Timber.w(it, "TV rows: remove card failed") }
     }
 
+    private val generationCounter = java.util.concurrent.atomic.AtomicLong()
+
+    /** Bumped by every [clearAll]: a worker run that started before it must not write after it. */
+    val generation: Long get() = generationCounter.get()
+
     /** Delete every card this app published (Watch Next and our preview channels' programs); the channels stay. Never throws. */
     fun clearAll(context: Context) {
+        generationCounter.incrementAndGet()
         runCatching {
             context.contentResolver.delete(WatchNextPrograms.CONTENT_URI, null, null)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

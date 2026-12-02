@@ -109,4 +109,14 @@ class JellytipTvRowRulesTest {
         assertEquals(Plan.Remove, r.plan("garbage", null, now)) // unreadable id counts as expired
         assertEquals(noon + 600, r.cardKickoff(r.cardId(game)))
     }
+
+    @Test
+    fun aWriteNeedsGateProfileAndGenerationToStillHold() {
+        assertTrue(r.mayWrite(Gate.Publish, "u1", "u1", 3, 3))
+        assertFalse(r.mayWrite(Gate.Clear, "u1", "u1", 3, 3)) // a kid signed in / switch off meanwhile
+        assertFalse(r.mayWrite(Gate.Hold, "u1", "u1", 3, 3))
+        assertFalse(r.mayWrite(Gate.Publish, null, "u1", 3, 3)) // signed out
+        assertFalse(r.mayWrite(Gate.Publish, "u2", "u1", 3, 3)) // another profile
+        assertFalse(r.mayWrite(Gate.Publish, "u1", "u1", 3, 4)) // a clear ran since the run started (even if an adult is back)
+    }
 }

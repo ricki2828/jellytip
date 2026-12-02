@@ -33,6 +33,18 @@ object JellytipTvRowRules {
         }
 
     /**
+     * Re-checked immediately before EVERY write of a worker run: the gate still says publish, the signed-in profile is still the
+     * one the run is for, and no clear ran since the run started ([generationNow] == [generationAtStart]).
+     */
+    fun mayWrite(
+        gateNow: Gate,
+        currentUser: String?,
+        workerUser: String,
+        generationAtStart: Long,
+        generationNow: Long,
+    ): Boolean = gateNow == Gate.Publish && currentUser == workerUser && generationAtStart == generationNow
+
+    /**
      * The Settings switch "Show on the TV home screen": what the person chose, else ON only while this TV has no known kids
      * profile (an adult-only title on a launcher that children use cannot be filtered offline, so the default is cautious).
      */
