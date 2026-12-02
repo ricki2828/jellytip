@@ -3,7 +3,7 @@
 // their guide data is fetched. The programme on now plays; others open a small sheet (catch-up, record). The same sheet is the
 // row's menu (menu key / M, long-press, the "⋯" on a mouse, right-click on a programme): Hide this channel for the provider's
 // owner (TV 7a58289c), with an 8 s Undo.
-import { useLoginHealth } from "../../api/loginHealth";
+import { loginNow, useLoginHealth } from "../../api/loginHealth";
 import { cardText, isBlocking } from "../../lib/loginHealth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { epg, errorText, liveChannels, liveGroups, logoSrc, providers, saveGroupChannels, setFavourite, type Channel, type LiveGroup } from "../../api/iptv";
@@ -86,10 +86,25 @@ export function LiveTv() {
   const loadOwned = useCallback(() => {
     if (ownedAsk.current) return;
     ownedAsk.current = true;
-    void providers().then((a) => {
-      ownedAsk.current = false;
-      if (alive.current && a.status === 200 && a.data) setOwned(new Set(a.data.providers.filter((p) => p.owner).map((p) => String(p.id))));
-    });
+    void providers()
+      .then((a) => {
+        if (alive.current && a.status === 200 && a.data) setOwned(new Set(a.data.providers.filter((p) => p.owner).map((p) => String(p.id))));
+      })
+      .catch(() => undefined) // a rejected call must not leave the guard set: Try again would go dead
+      .finally(() => (ownedAsk.current = false));
+  }, []);
+  const [loginCheck, setLoginCheck] = useState<string | null>(null);
+  /** Try again on the login card: look once more, and say what came of it (an unchanged answer is still an answer). */
+  const checkLogin = useCallback(() => {
+    const before = JSON.stringify(loginNow());
+    setLoginCheck("Checking…");
+    void providers()
+      .then((a) => {
+        if (!alive.current) return;
+        if (a.status !== 200) return setLoginCheck("Couldn't check just now. Try again in a moment.");
+        setLoginCheck(JSON.stringify(loginNow()) === before ? "Checked just now. Nothing has changed." : null);
+      })
+      .catch(() => alive.current && setLoginCheck("Couldn't check just now. Try again in a moment."));
   }, []);
   useEffect(() => {
     alive.current = true;
@@ -441,7 +456,11 @@ export function LiveTv() {
           </button>
         </div>
       </div>
-      {isBlocking(login) && <LoadError inline title={cardText(login).title} message={cardText(login).message} onRetry={loadOwned} />}
+      {isBlocking(login) && (
+        <LoadError inline title={cardText(login, owned != null && owned.size === 0).title} message={cardText(login, owned != null && owned.size === 0).message} onRetry={checkLogin}>
+          {loginCheck && <p className="muted" role="status">{loginCheck}</p>}
+        </LoadError>
+      )}
       <OnNowStrip title="On now" />
       {groups && groups.length > 1 && (
         <div className="chips livetv-groups" role="tablist" aria-label="Channel groups">

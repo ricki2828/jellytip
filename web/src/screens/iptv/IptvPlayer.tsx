@@ -3,7 +3,7 @@
 // stale or 403 expired gets one fresh /play and a retry; 409 shows who holds the connection. Leaving tears the stream
 // down at once (the provider may allow a single connection).
 import { loginNow, useLoginHealth } from "../../api/loginHealth";
-import { cardText, isBlocking, stopsAutoRetry } from "../../lib/loginHealth";
+import { cardText, explainsFailure, stopsAutoRetry } from "../../lib/loginHealth";
 import { failureMessage } from "../../lib/loadError";
 import { LoadError } from "../../components/LoadError";
 import { BackArrow } from "../../components/BackArrow";
@@ -82,7 +82,7 @@ const loadMpegts = () => import("mpegts.js");
 /** Stable per-browser id for the connection guard (a new /play from the same device replaces its stream = zap). */
 export const iptvDevice = () => `web-${deviceId().replace(/[^A-Za-z0-9]/g, "").slice(0, 16)}`;
 
-type State = { kind: "loading" } | { kind: "playing" } | { kind: "full"; text: string; connection?: Connection; blocker?: Blocker } | { kind: "error"; text: string };
+type State = { kind: "loading" } | { kind: "playing" } | { kind: "full"; text: string; connection?: Connection; blocker?: Blocker } | { kind: "error"; text: string; code?: string | null };
 
 /** Status + X-Iptv-Error of a stream link, without opening the provider (HEAD never does). */
 async function probe(url: string): Promise<{ status: number; code: string | null }> {
@@ -451,7 +451,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       finishBuffer();
       debugEvent("iptv-player", "terminal failure", { errorClass: what, player: engine, format: fmtRef.current, status, detail });
       if (what === "full") setState({ kind: "full", text: "Every connection to this provider is in use." });
-      else setState({ kind: "error", text: failureText(code, playbackFailureText(engine, detail, status)) });
+      else setState({ kind: "error", text: failureText(code, playbackFailureText(engine, detail, status)), code });
     },
     // start is defined below and stable for the target
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -581,7 +581,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     const what = linkFailure(a.status, a.data?.code);
     debugEvent("iptv-player", "terminal failure", { errorClass: what, status: a.status, player: engineRef.current, format: fmtRef.current });
     if (recovering) {
-      if (what !== "full" && isRetryable(a.status, a.data?.code)) {
+      if (what !== "full" && isRetryable(a.status, a.data?.code) && !stopsAutoRetry(loginNow())) {
         dispatchRef.current({ t: "fault", now: Date.now(), pos: 0, canHls: isLive && fmtRef.current === "ts" });
         return false;
       }
@@ -604,7 +604,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       // Only a blocker we can say something useful about gets the pop-up; older servers keep today's message
       const popup = b && (canStop(b) || (b.kind === "viewer" && (b.title || b.channel))) ? b : undefined;
       setState({ kind: "full", text: a.data?.error ?? "Every connection to this provider is in use.", connection: a.data?.connection, blocker: popup });
-    } else setState({ kind: "error", text: failureText(a.data?.code, a.data?.error ?? (failureMessage(a.status))) });
+    } else setState({ kind: "error", text: failureText(a.data?.code, a.data?.error ?? (failureMessage(a.status))), code: a.data?.code });
     return false;
   }, [target, isLive, attach]);
 
@@ -1454,7 +1454,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       {state.kind === "full" && state.blocker && <StreamBusy blocker={state.blocker} onRetry={() => start(true)} onClose={exit} />}
       {(state.kind === "error" || (state.kind === "full" && !state.blocker)) && (
         <div className="player-error">
-          <LoadError inline title="Couldn't play this" message={isBlocking(login) && state.kind === "error" ? cardText(login).message : state.text} onRetry={state.kind === "full" || state.kind === "error" ? () => void start() : undefined} onBack={exit}>
+          <LoadError inline title="Couldn't play this" message={state.kind === "error" && explainsFailure(login, state.code) ? cardText(login).message : state.text} onRetry={state.kind === "full" || state.kind === "error" ? () => void start() : undefined} onBack={exit}>
             {state.kind === "full" && state.connection?.active?.length ? (
               <ul className="iptv-holders">
                 {state.connection.active.map((h, i) => (
@@ -1986,7 +1986,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       if (what === "full") setState({ kind: "full", text: "Every connection to this provider is in use." });
       else {
         debugEvent("iptv-player", "native failure", { errorCode: r.errorCode ?? null, httpStatus: r.httpStatus ?? null, error: r.error ?? null }, "info");
-        setState({ kind: "error", text: failureText(r.iptvError, nativeFailureText(r)) });
+        setState({ kind: "error", text: failureText(r.iptvError, nativeFailureText(r)), code: r.iptvError });
       }
     },
     // start is declared below and stable for the target
@@ -2020,7 +2020,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         const b = parseBlocker(a.data);
         const popup = b && (canStop(b) || (b.kind === "viewer" && (b.title || b.channel))) ? b : undefined;
         setState({ kind: "full", text: a.data?.error ?? "Every connection to this provider is in use.", connection: a.data?.connection, blocker: popup });
-      } else setState({ kind: "error", text: failureText(a.data?.code, text) });
+      } else setState({ kind: "error", text: failureText(a.data?.code, text), code: a.data?.code });
       return false;
     },
     [target, resume, session],

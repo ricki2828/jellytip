@@ -34,9 +34,28 @@ const DOWN = "The IPTV provider isn't answering right now.";
 /** A state that needs a card where IPTV content would be (not just a line). */
 export const isBlocking = (l: LoginHealth | null): l is LoginHealth => !!l && (l.state === "expired" || l.state === "refused" || l.state === "down");
 /** Expired or refused: no automatic stream retries; only the person's own Try again. */
-export const stopsAutoRetry = (l: LoginHealth | null): boolean => !!l && (l.state === "expired" || l.state === "refused");
+export const stopsAutoRetry = (l: LoginHealth | null, nowMs: number = Date.now()): boolean => !!l && (l.state === "expired" || l.state === "refused") && recent(l, nowMs);
 
-export function cardText(l: LoginHealth): { title: string; message: string } {
+/** The check is recent enough to speak for the login today. The server does not refresh a stored refusal after a successful play
+ *  (it clears only when the login is edited), so an old one must not silence a login that works. checkedAt is epoch seconds. */
+export const RECENT_S = 12 * 3600;
+export const recent = (l: LoginHealth, nowMs: number): boolean => l.checkedAt != null && nowMs / 1000 - l.checkedAt < RECENT_S;
+
+/** Does this failure sentence get replaced by the login card text? Only a login failure the server already told apart
+ *  (provider_auth: refused/expired; provider_unreachable: down), and only on a recent check. A decode fault never is. */
+export function explainsFailure(l: LoginHealth | null, code: string | null | undefined, nowMs: number = Date.now()): l is LoginHealth {
+  if (!l || !recent(l, nowMs)) return false;
+  if (code === "provider_auth") return l.state === "expired" || l.state === "refused";
+  if (code === "provider_unreachable") return l.state === "down";
+  return false;
+}
+
+/** `shared`: the login belongs to someone else (a friend's), so it is "The IPTV login", not "Your". */
+export function cardText(l: LoginHealth, shared = false): { title: string; message: string } {
+  const r = cardTextOwn(l);
+  return shared ? { ...r, message: r.message.replace("Your IPTV login", "The IPTV login") } : r;
+}
+function cardTextOwn(l: LoginHealth): { title: string; message: string } {
   if (l.state === "expired") return { title: "IPTV is off", message: EXPIRED };
   if (l.state === "refused") return { title: "IPTV is off", message: REFUSED };
   return { title: "IPTV provider is down", message: DOWN };

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createLoginStore, cardText, dayOf, expiringText, homeText, isBlocking, parseDismissal, parseLogin, settingsText, showHomeLine, staleKeys, stopsAutoRetry } from "../src/lib/loginHealth.ts";
+import { createLoginStore, cardText, dayOf, expiringText, homeText, isBlocking, parseDismissal, parseLogin, settingsText, showHomeLine, staleKeys, stopsAutoRetry, explainsFailure } from "../src/lib/loginHealth.ts";
 
 const L = (state: string, daysLeft: number | null = null) => parseLogin({ state, daysLeft, expiresAt: null, checkedAt: 1, message: "host line.example failed" });
 
@@ -27,7 +27,7 @@ test("cards: expired, refused, down; exact sentences, never the server's message
 
 test("blocking states and the no-auto-retry rule", () => {
   assert.deepEqual(["ok", "expiring", "expired", "refused", "down", "unknown"].map((s) => isBlocking(L(s))), [false, false, true, true, true, false]);
-  assert.deepEqual(["ok", "expiring", "expired", "refused", "down", "unknown"].map((s) => stopsAutoRetry(L(s))), [false, false, true, true, false, false]);
+  assert.deepEqual(["ok", "expiring", "expired", "refused", "down", "unknown"].map((s) => stopsAutoRetry(L(s), 3600_000)), [false, false, true, true, false, false]);
 });
 
 test("Home shows only the expiring line; Settings says 'Not checked yet' when unknown or absent", () => {
@@ -115,4 +115,30 @@ test("dismissal is keyed by user id (not token), local day, and old entries are 
   who.id = "";
   st.dismiss("expired"); // nobody signed in: nothing written
   assert.equal(ls.getItem("jellytip.loginwarn."), null);
+});
+
+test("a stale stored refusal or expiry does not stop auto-retry or rewrite the failure text (server never refreshes it after a good play)", () => {
+  const day = 24 * 3600_000;
+  assert.equal(stopsAutoRetry(L("refused"), 1000 + 13 * 3600_000), false); // checked 13 h ago
+  assert.equal(stopsAutoRetry(L("refused"), 1000 + 11 * 3600_000), true);
+  assert.equal(explainsFailure(L("refused"), "provider_auth", day), false);
+  assert.equal(stopsAutoRetry(parseLogin({ state: "expired", checkedAt: null }), day), false); // no check time: not recent
+});
+
+test("the failure text is replaced only for a login failure the server told apart, never a decode fault", () => {
+  const now = 3600_000;
+  assert.equal(explainsFailure(L("refused"), "provider_auth", now), true);
+  assert.equal(explainsFailure(L("expired"), "provider_auth", now), true);
+  assert.equal(explainsFailure(L("down"), "provider_unreachable", now), true);
+  assert.equal(explainsFailure(L("down"), "provider_auth", now), false);
+  assert.equal(explainsFailure(L("refused"), "provider_unreachable", now), false);
+  for (const c of [undefined, null, "provider_error", "bad_token", "decode", "no_catchup"]) assert.equal(explainsFailure(L("down"), c, now), false);
+  assert.equal(explainsFailure(null, "provider_auth", now), false);
+});
+
+test("a friend's (shared) login says 'The IPTV login', not 'Your'", () => {
+  assert.equal(cardText(L("expired"), true).message, "The IPTV login has expired. Live TV and IPTV films are off until it is renewed.");
+  assert.equal(cardText(L("refused"), true).message, "The IPTV login was refused. Live TV and IPTV films are off until it is fixed.");
+  assert.equal(cardText(L("expired")).message.startsWith("Your IPTV login"), true);
+  assert.equal(cardText(L("down"), true).message, "The IPTV provider isn't answering right now.");
 });
