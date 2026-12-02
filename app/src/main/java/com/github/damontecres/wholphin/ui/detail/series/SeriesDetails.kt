@@ -634,7 +634,7 @@ fun SeriesDetailsContent(
                 )
         }
     val split = seriesIsSplit(merged, tiles.orEmpty())
-    // Recommend to a friend: the last button, after More (null for kids / when the server says no); shares a title id only
+    // Recommend to a friend: a line of the More menu (nothing for kids / when the server says no); shares a title id only
     val recommend =
         com.github.damontecres.wholphin.jellytip.recommend.rememberJellytipRecommend(
             "series",
@@ -746,16 +746,17 @@ fun SeriesDetailsContent(
                                         actions = actions,
                                         // "Discover" (open in Seerr) lives here; the Discover row below keeps the name to itself
                                         trailingItems =
-                                            if (discoverSeries != null) {
-                                                listOf(DialogItem(discoverLabel, dismissOnClick = true) { onClickDiscoverSeries() })
-                                            } else {
-                                                emptyList()
-                                            },
+                                            (
+                                                if (discoverSeries != null) {
+                                                    listOf(DialogItem(discoverLabel, dismissOnClick = true) { onClickDiscoverSeries() })
+                                                } else {
+                                                    emptyList()
+                                                }
+                                            ) + listOfNotNull(recommend.menuItem),
                                     ),
                                 )
                             }),
                         )
-                        recommend.button?.let { add(it) }
                     },
                 trailers = trailers,
                 onTrailer = {

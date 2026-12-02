@@ -63,8 +63,6 @@ data class JellytipButton(
     val label: String,
     val onClick: () -> Unit,
     val primary: Boolean = false,
-    /** An extra action after More (Recommend to…): the Trailer button still sits before More, not before this one. */
-    val trailing: Boolean = false,
 )
 
 /**
@@ -353,7 +351,6 @@ private fun ButtonsRow(
 ) {
     val first = remember { FocusRequester() }
     val firstIndex = remember(buttons) { buttons.indexOfFirst { it.primary }.coerceAtLeast(0) }
-    val trailerAt = remember(buttons) { buttons.indexOfLast { !it.trailing } }
     // Trailer plays directly: the local one if there is one, else the first remote one. No chooser.
     val trailer = remember(trailers) { trailers.filterIsInstance<LocalTrailer>().firstOrNull() ?: trailers.firstOrNull() }
     Row(
@@ -367,7 +364,7 @@ private fun ButtonsRow(
     ) {
         buttons.forEachIndexed { index, b ->
             // Trailer sits before the last button (More)
-            if (index == trailerAt && trailer != null) {
+            if (index == buttons.lastIndex && trailer != null) {
                 TextButton(
                     button =
                         JellytipButton(

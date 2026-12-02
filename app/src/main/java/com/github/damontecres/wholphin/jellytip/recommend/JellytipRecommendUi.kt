@@ -30,7 +30,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.JellytipApi
-import com.github.damontecres.wholphin.jellytip.JellytipButton
 import com.github.damontecres.wholphin.jellytip.JellytipDialog
 import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules as R
@@ -40,16 +39,19 @@ import com.github.damontecres.wholphin.ui.preferences.StringInputDialog
 import kotlinx.coroutines.launch
 
 /**
- * "Recommend to…" on a details page. [button] is null (and nothing is drawn) for kids, while the rules are unknown, when the
+ * "Recommend to…" on a details page, as a line of its More menu ([JellytipRecommendHandle.menuItem]). It is null (and nothing is drawn) for kids, while the rules are unknown, when the
  * server says no (403 / 404: no error text), when there is no friend to send to, or when the title has no TMDB id. [Dialog]
  * draws the picker (and the note input); call it once in the page.
  */
 class JellytipRecommendHandle(
-    val button: JellytipButton?,
-    /** Opens the picker without the button (a More menu line); null when the feature is not available here. */
+    /** Opens the picker; null when the feature is not available here (kids, no friends, no TMDB id, server says no). */
     val openPicker: (() -> Unit)?,
     private val content: @Composable () -> Unit,
 ) {
+    /** The "Recommend to…" line of the More menu (every details page keeps its hero buttons as they were); null when unavailable. */
+    val menuItem: DialogItem? =
+        openPicker?.let { open -> DialogItem(headlineContent = { Text(R.BUTTON) }, onClick = open, dismissOnClick = true) }
+
     @Composable
     fun Dialog() = content()
 }
@@ -78,8 +80,7 @@ fun rememberJellytipRecommend(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val visible = usable && R.buttonVisible(rules, friends)
-    val button = if (visible) JellytipButton(R.BUTTON, { open = true }, trailing = true) else null
-    return JellytipRecommendHandle(button, if (visible) ({ open = true }) else null) {
+    return JellytipRecommendHandle(if (visible) ({ open = true }) else null) {
         // The person may have changed (or become a kid) while the picker was open: it draws nothing then
         if (open && visible && tmdbId != null && svc != null) {
             val list = (friends as? R.Friends.Ok)?.friends.orEmpty()

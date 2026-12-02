@@ -739,10 +739,7 @@ fun JellytipIptvDetailsContent(
                 fromLongPress = false,
                 withPlay = false,
                 onNavigate = onNavigate,
-                extra =
-                    recommend.openPicker?.let { open ->
-                        listOf(com.github.damontecres.wholphin.ui.components.DialogItem(headlineContent = { Text(com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules.BUTTON) }, onClick = open, dismissOnClick = true))
-                    }.orEmpty(),
+                extra = listOfNotNull(recommend.menuItem),
             )
         }
         if (trailerPlaying && trailerUrl != null) {
@@ -1056,7 +1053,7 @@ internal fun IptvTileMenu(
     withPlay: Boolean = true,
     /** Navigation for Play and Play from library; null = the app's navigation manager. */
     onNavigate: ((Destination, String?) -> Unit)? = null,
-    /** Extra lines at the end (the details page's "Recommend to…": its button row can overflow, so it lives here). */
+    /** Extra lines at the end (the details page's "Recommend to…"). */
     extra: List<com.github.damontecres.wholphin.ui.components.DialogItem> = emptyList(),
 ) {
     val me = com.github.damontecres.wholphin.jellytip.me.JellytipMe
