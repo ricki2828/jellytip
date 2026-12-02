@@ -9,6 +9,7 @@ import { tasteProfileSoon } from "./tasteProfile";
 import { affinity, type TasteProfile } from "../lib/tasteProfile";
 import { personalItems } from "../lib/personalChannels";
 import { commitOrder } from "../lib/channelsRow";
+import { classifyStatus } from "../lib/retry";
 
 const TTL_MS = 6 * 3600 * 1000;
 /** While the server is still fetching runtimes for IPTV films, look again sooner. */
@@ -83,7 +84,7 @@ async function iptvPoolRaw(def: ChannelDef, u: string): Promise<{ items: ChanIte
   }
   try {
     const a = await iptvGet<unknown>(`v1/iptv/channel-pool?${q}`, 20_000);
-    if (a.status === 404 || a.status === 501 || a.status === 401 || a.status === 403) noIptv.add(u);
+    if (classifyStatus(a.status) === "missing") noIptv.add(u); // only "no such route" is final; 401/403/5xx are asked again next time
     if (a.status === 200 && episodes) { const r = iptvEpisodeItems(a.data); return { items: withinYearTo(r.items, def), pending: r.pending }; }
     return a.status === 200 ? iptvPoolItems(a.data) : { items: [], pending: 0 };
   } catch {

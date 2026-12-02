@@ -68,11 +68,7 @@ export async function addReminder(e: UpEvent, o: { fid?: string | null; matchId?
   }
   const best = e.channels[0];
   const a = await iptvPost<{ id?: number | string }>("v1/iptv/reminders", { key: e.key, channelId: best.id, start: e.start, stop: e.stop, title: e.title, league: e.league ?? undefined });
-  if (a.status === 404) {
-    unavailable = true;
-    emit();
-    return "Reminders aren't available on this server yet.";
-  }
+  if (a.status === 404) return "Reminders aren't available on this server yet."; // the list GET decides that for the session, not one POST
   if (a.status !== 200 && a.status !== 201) return a.data?.error ?? `Server said ${a.status}`;
   await refreshReminders(true);
   return afterAdd();
@@ -90,9 +86,7 @@ async function addFx(o: { fid?: string | null; matchId?: string | null }): Promi
   if ((!a || a.status === 400 || a.status === 404) && o.matchId) a = await iptvPost<{ id?: number | string; error?: string }>("v1/iptv/reminders", { matchId: o.matchId });
   if (!a) return fail("Can't set a reminder for this one.");
   if (a.status === 404 && !o.matchId && !a.data?.error) {
-    unavailable = true;
-    emit();
-    return fail("Reminders aren't available on this server yet.");
+    return fail("Reminders aren't available on this server yet."); // one POST 404 (e.g. a fixture that is gone) must not hide every reminder
   }
   if (a.status !== 200 && a.status !== 201) return fail(a.data?.error ?? `Server said ${a.status}`);
   await refreshReminders(true);
