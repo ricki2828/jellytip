@@ -36,6 +36,10 @@ class IntentService
                 // Kids mode: a sport takeover never opens a live channel for a kid
                 return if (ch.isNullOrBlank() || com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) IntentResult.NoOp else IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match)))
             }
+            // Jellytip: an item card without a profile stamp is from before the kids / profile checks: normal app start, never the item
+            if (intent.getStringExtra(INTENT_ITEM_TYPE) != null && intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) == null) return IntentResult.NoOp
+            // Jellytip: a card from our launcher rows (Watch Next / Recently added / Tonight)
+            if (intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) != null) return parseTvRowCard(intent)
             val action = intent.action ?: intent.data?.host
             if (
                 intent.getStringParam(INTENT_ITEM_TYPE) == null &&
@@ -121,6 +125,52 @@ class IntentService
                 }
 
             return IntentResult.Target(destinations, true)
+        }
+
+        /**
+         * A launcher card. Never bypasses the picker / PIN: if nobody is signed in and auto sign-in is off, the user is
+         * protected, another profile is signed in, or the rules are not "Adult", the app just starts normally (NoOp). Tonight
+         * opens Game Centre; an item opens its page, and a continue card also resumes (library file: no provider stream).
+         */
+        private suspend fun parseTvRowCard(intent: Intent): IntentResult {
+            val cardUser = intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER)
+            if (serverRepository.current.value == null && prepare(intent) != null) return IntentResult.NoOp
+            val current = serverRepository.current.value?.user?.id?.toString()
+            if (!com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.mayOpenCard(
+                    com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value,
+                    cardUser,
+                    current,
+                )
+            ) {
+                return IntentResult.NoOp
+            }
+            if (intent.action == com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.ACTION_TONIGHT) {
+                return IntentResult.Target(listOf(Destination.JellytipUpcomingSport), addHomeToBackStack = true)
+            }
+            val dest = getDestinationFromChannel(intent) ?: return IntentResult.NoOp
+            val itemId = intent.getStringExtra(INTENT_ITEM_ID)?.toUUIDOrNull()
+            var realKind: String? = null // the type the SERVER says the item is (the intent's type is not trusted for resume)
+            // Existence first (the details load's own request): a 404 goes Home with the not-found message and the card is removed;
+            // any other error carries on (the page shows its retry screen) and never clears the card
+            if (itemId != null) {
+                val gone =
+                    try {
+                        realKind = api.userLibraryApi.getItem(itemId).content.type.serialName
+                        false
+                    } catch (ex: org.jellyfin.sdk.api.client.exception.InvalidStatusException) {
+                        ex.status == 404
+                    } catch (ex: Exception) {
+                        false
+                    }
+                if (gone) return IntentResult.Target(emptyList(), addHomeToBackStack = true, toast = "It isn't on the server any more.", removeCardItemId = itemId.toString())
+            }
+            val pos = intent.getLongExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, -1L)
+            // Resume only when the server's own type is a film or episode; any other type opens the details page
+            return if (itemId != null && pos > 0 && com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(realKind)) {
+                IntentResult.Target(listOf(dest, Destination.Playback(itemId = itemId, positionMs = pos)), addHomeToBackStack = false)
+            } else {
+                IntentResult.Target(listOf(dest), addHomeToBackStack = false)
+            }
         }
 
         @VisibleForTesting
@@ -221,5 +271,8 @@ sealed interface IntentResult {
     data class Target(
         val destinations: List<Destination>,
         val addHomeToBackStack: Boolean = true,
+        /** Jellytip launcher card whose item is gone: shown as a toast, and the card is removed right then. */
+        val toast: String? = null,
+        val removeCardItemId: String? = null,
     ) : IntentResult
 }

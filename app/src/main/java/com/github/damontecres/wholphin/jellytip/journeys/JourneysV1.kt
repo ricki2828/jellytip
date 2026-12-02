@@ -73,7 +73,8 @@ enum class JvStepAction { PLAY, GET, NONE }
 
 enum class JvBtn { PLAY, REMOVE, ADD_BACK, DROP, DROP_CONFIRM, DROP_CANCEL }
 
-enum class JvAskState { ASKING, QUEUED, BLOCKED }
+/** ERROR = the ask did not get through (network / 5xx): tap again, never shown as Blocked (web journeysV1.ts:81). */
+enum class JvAskState { ASKING, QUEUED, BLOCKED, ERROR }
 
 /** A "Get it" for one step: where it stands, and the server's reason when blocked (the 409 text: daily cap, 30 GB floor...). */
 data class JvAsk(
@@ -289,9 +290,18 @@ object JourneysV1 {
         return if (now == null) "Your journey: $title · every step seen" else "Your journey: $title · step ${now + 1} of $size"
     }
 
+    /** The status a start / pause / drop leaves the journey in (painted at once; rolled back if the server refuses). */
+    fun statusAfter(what: String): String =
+        when (what) {
+            "start" -> "active"
+            "pause" -> "paused"
+            else -> "dropped"
+        }
+
     const val TOAST_ADDED = "Added to your journeys"
     const val TOAST_REMOVED = "Removed from your journeys. Your progress is kept."
     const val TOAST_DROPPED = "Dropped"
+    const val TOAST_NOT_SAVED = "Couldn't save that. Try again."
 
     // ---------- Get it for any step (Ricki 23-Nov: "select one not available and get it") ----------
 
@@ -332,6 +342,7 @@ object JourneysV1 {
             JvAskState.ASKING -> "Asking for it…"
             JvAskState.QUEUED -> "On its way. It shows up here when it's downloaded."
             JvAskState.BLOCKED -> a.reason ?: "Can't get it right now."
+            JvAskState.ERROR -> a.reason ?: "Couldn't ask for it. Try again."
         }
 
     /** The card's small label for a gettable step. */
@@ -341,12 +352,17 @@ object JourneysV1 {
             JvAskState.ASKING -> "Asking…"
             JvAskState.QUEUED -> "On its way"
             JvAskState.BLOCKED -> "Blocked"
+            JvAskState.ERROR -> "Try again"
         }
+
+    /** A step can be asked for unless an ask is in flight or already queued (web canAsk). */
+    fun canAsk(a: JvAsk?): Boolean = a == null || a.state == JvAskState.BLOCKED || a.state == JvAskState.ERROR
 
     fun ask(r: JvGet): JvAsk =
         when (r) {
             is JvGet.Queued -> JvAsk(JvAskState.QUEUED)
             is JvGet.Refused -> JvAsk(JvAskState.BLOCKED, r.reason)
+            is JvGet.Failed -> JvAsk(JvAskState.ERROR, r.reason)
         }
 
     fun dot(
@@ -461,12 +477,56 @@ object JourneysV1 {
 
     // ---------- events ----------
 
+    /**
+     * The hero's backdrop: the step's art, the IPTV copy's, the journey's, and last the library item's own Backdrop image
+     * (web JourneyHero.heroArt), so a step without TMDB art still has a picture. A built URL makes no request until it is drawn.
+     */
+    fun heroArt(
+        step: JvStep?,
+        summary: JvSummary?,
+        libraryBackdrop: String?,
+    ): String? = step?.backdrop ?: step?.iptv?.backdrop ?: summary?.backdrop ?: libraryBackdrop
+
     /** Playing step [i] while tonight's is [now] (earlier, unseen): that one was passed over, a skip. */
     fun skipFor(
         steps: List<JvStep>,
         i: Int,
         now: Int? = nowIndex(steps),
     ): JvStep? = if (now != null && i > now) steps[now] else null
+
+    /** One server signal of a play, sent in this order (web journeyPlay.ts:80-84: start first, it clears skips). */
+    sealed interface Signal {
+        data object Start : Signal
+
+        data class Skip(
+            val tmdbId: Int,
+        ) : Signal
+
+        data class Play(
+            val tmdbId: Int,
+        ) : Signal
+    }
+
+    /** The signals for playing step [i]: start (if it starts the journey), then the passed-over skip, then the play. */
+    fun playSignals(
+        status: String,
+        steps: List<JvStep>,
+        i: Int,
+    ): List<Signal> =
+        buildList {
+            if (startsOnPlay(status)) add(Signal.Start)
+            skipFor(steps, i)?.tmdbId?.let { add(Signal.Skip(it)) }
+            steps.getOrNull(i)?.tmdbId?.let { add(Signal.Play(it)) }
+        }
+
+    /**
+     * An IPTV step that is a series has no single thing to play: it opens the series' page and sends no start / skip / play
+     * (web journeyPlay.ts:70-73). Nothing is marked at open; the server's own play signal comes when an episode is played.
+     */
+    fun opensSeriesPage(step: JvStep): Boolean = step.source == JvSource.IPTV && step.iptv?.kind == "series"
+
+    /** Play starts a journey that is not yours yet; never a finished one (web journeyPlay.ts:76: a "done" journey is only replayed). */
+    fun startsOnPlay(status: String): Boolean = status != "active" && status != "done"
 
     /** Only an explicit 404 is "no such journey"; anything else is a load failure (Retry, backoff), never cached. */
     fun isNotFound(status: Int?) = status == 404

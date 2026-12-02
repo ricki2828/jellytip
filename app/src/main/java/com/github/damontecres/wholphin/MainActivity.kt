@@ -178,6 +178,8 @@ class MainActivity : AppCompatActivity() {
 
     @OptIn(ExperimentalTvMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A fresh start by the person (launcher, deep link) ends a sleep hold; a configuration-change recreate (saved state) does not
+        if (savedInstanceState == null) com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userLaunched()
         super.onCreate(savedInstanceState)
         instance = this
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.init(applicationContext)
@@ -345,6 +347,8 @@ class MainActivity : AppCompatActivity() {
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.key(event)
         com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate.onKey(event)
         JellytipInputGuard.onKey(event)
+        // A sleep stop holds every stream shut until the first key press
+        if (event.action == KeyEvent.ACTION_DOWN) com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userKey()
         // Never split a Back press: an interceptor that turns on between key-down and key-up (trailer sound, overlay,
         // screensaver) must not eat the key-up of a press the system already started handling, or predictive back is
         // left half done and the screen stops following the back stack (29-Oct P0)
@@ -496,6 +500,8 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Timber.v("onNewIntent")
+        // A notification tap / deep link / launcher start is a person acting: a sleep hold on streams ends
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userLaunched()
         setIntent(intent)
         viewModel.appStart(intent)
     }
@@ -626,6 +632,8 @@ class MainActivityViewModel
                             navigationManager.backStack.clear()
                         }
                         navigationManager.backStack.addAll(result.destinations)
+                        result.removeCardItemId?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.removeItemCard(context, it) }
+                        result.toast?.let { showToast(context, it) }
                         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
                             .nav("intent", null, result.destinations.lastOrNull(), "intent ${intent?.action}")
 

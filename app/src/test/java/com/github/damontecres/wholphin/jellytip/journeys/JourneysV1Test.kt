@@ -273,4 +273,69 @@ class JourneysV1Test {
         assertNull(JourneysV1.yourJourneyLine("X", "none", 0, 4))
         assertNull(JourneysV1.yourJourneyLine("X", "paused", 0, 4))
     }
+
+    @Test
+    fun playNeverStartsAFinishedOrAlreadyActiveJourney() {
+        assertTrue(JourneysV1.startsOnPlay("none"))
+        assertTrue(JourneysV1.startsOnPlay("paused"))
+        assertTrue(JourneysV1.startsOnPlay("dropped"))
+        assertFalse(JourneysV1.startsOnPlay("active"))
+        assertFalse("replaying a finished journey must not send start", JourneysV1.startsOnPlay("done"))
+    }
+
+    @Test
+    fun playSignalsAreOrderedStartSkipPlay() {
+        val steps = journey().steps
+        val now = JourneysV1.nowIndex(steps)!!
+        val later = steps.indices.first { it > now && steps[it].tmdbId != null && steps[it].source.playable }
+        val skipId = steps[now].tmdbId!!
+        val playId = steps[later].tmdbId!!
+        assertEquals(
+            listOf(JourneysV1.Signal.Start, JourneysV1.Signal.Skip(skipId), JourneysV1.Signal.Play(playId)),
+            JourneysV1.playSignals("none", steps, later),
+        )
+        assertEquals(listOf(JourneysV1.Signal.Skip(skipId), JourneysV1.Signal.Play(playId)), JourneysV1.playSignals("active", steps, later))
+        assertEquals("finished: no start", listOf(JourneysV1.Signal.Play(steps[now].tmdbId!!)), JourneysV1.playSignals("done", steps, now))
+    }
+
+    @Test
+    fun getFailureIsTryAgainAndQueuedIsNotAskedTwice() {
+        val e = JourneysV1.ask(JvGet.Failed("Couldn't reach the server. Try again."))
+        assertEquals(JvAskState.ERROR, e.state)
+        assertEquals("Try again", JourneysV1.askLabel(e))
+        assertEquals("Couldn't reach the server. Try again.", JourneysV1.askText(e))
+        assertTrue(JourneysV1.canAsk(null))
+        assertTrue(JourneysV1.canAsk(e))
+        assertTrue(JourneysV1.canAsk(JvAsk(JvAskState.BLOCKED, "cap")))
+        assertFalse(JourneysV1.canAsk(JvAsk(JvAskState.ASKING)))
+        assertFalse("already queued: no re-ask", JourneysV1.canAsk(JvAsk(JvAskState.QUEUED)))
+    }
+
+    @Test
+    fun statusAfterAnAction() {
+        assertEquals("active", JourneysV1.statusAfter("start"))
+        assertEquals("paused", JourneysV1.statusAfter("pause"))
+        assertEquals("dropped", JourneysV1.statusAfter("drop"))
+        assertEquals("Couldn't save that. Try again.", JourneysV1.TOAST_NOT_SAVED)
+    }
+
+    @Test
+    fun heroArtFallsBackToTheLibraryBackdropLast() {
+        val st = journey().steps[0].copy(backdrop = null, iptv = null)
+        val sum = journey().summary.copy(backdrop = null)
+        assertEquals("lib", JourneysV1.heroArt(st, sum, "lib"))
+        assertEquals("the journey's own art wins over the library's", "sum", JourneysV1.heroArt(st, sum.copy(backdrop = "sum"), "lib"))
+        assertEquals("step", JourneysV1.heroArt(st.copy(backdrop = "step"), sum.copy(backdrop = "sum"), "lib"))
+        assertNull(JourneysV1.heroArt(null, null, null))
+    }
+
+    @Test
+    fun iptvSeriesStepOpensItsPageNotAPlay() {
+        val st = journey().steps.first { it.iptv != null }
+        val film = st.copy(iptv = st.iptv!!.copy(kind = "movie"))
+        val series = st.copy(iptv = st.iptv!!.copy(kind = "series"))
+        assertFalse(JourneysV1.opensSeriesPage(film))
+        assertTrue(JourneysV1.opensSeriesPage(series))
+        assertFalse("a library step is never a series page", JourneysV1.opensSeriesPage(series.copy(source = JvSource.LIBRARY)))
+    }
 }

@@ -88,6 +88,7 @@ class ServerRepository
             apiClient.update(baseUrl = server.url, accessToken = null)
             _current.value = null
             _currentUserDto.value = null
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
             com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
             com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService.shared?.clear()
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
@@ -128,6 +129,9 @@ class ServerRepository
                 mostRecentServerProvider.save(currentUser)
                 // Jellytip Kids: decided from the policy BEFORE the user is published, so a kid never sees one adult frame
                 com.github.damontecres.wholphin.jellytip.kids.JellytipKids.set(userDto.policy, userId = userDto.id.toString())
+                if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.isKid(userDto.policy)) com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.noteKid(context, userDto.id.toString())
+                // A sleep timer is one person's: nothing armed by the previous person carries over
+                com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
                 com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = userDto.id.toString()
                 _current.value = currentUser
                 _currentUserDto.value = ServerUserConfig(userDto)
@@ -384,6 +388,7 @@ class ServerRepository
             if (currentUser?.id == userDto.id) {
                 JellytipAdmin.set(userDto.policy?.isAdministrator == true)
                 com.github.damontecres.wholphin.jellytip.kids.JellytipKids.set(userDto.policy, newUser = false, userId = userDto.id.toString())
+                if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.isKid(userDto.policy)) com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.noteKid(context, userDto.id.toString())
             }
         }
     }

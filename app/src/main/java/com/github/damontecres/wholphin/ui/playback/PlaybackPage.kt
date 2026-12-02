@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -260,6 +261,17 @@ fun PlaybackPageContent(
             )
         seekBarState.onValueChange(skipPosition)
     }
+    // Sleep timer: a manual Next counts against the kids "more episodes" (at the limit it stops instead)
+    val sleepNext: (() -> Unit) -> Unit = { go ->
+        if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
+            player.stop()
+            viewModel.navigationManager.goBack()
+        } else {
+            go()
+        }
+    }
     val keyHandler =
         remember(preferences) {
             PlaybackKeyHandler(
@@ -286,7 +298,7 @@ fun PlaybackPageContent(
                 onDpadSeek = onDpadSeek,
                 dpadSeekMode = prefs.dpadSeekMode,
                 // Jellytip: on a split series the next episode may be an IPTV one (the merged list, not Jellyfin's next up)
-                onSeekToNext = { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() },
+                onSeekToNext = { sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() } },
                 onPSeekToPrevious = viewModel::playPrevious,
             )
         }
@@ -338,7 +350,7 @@ fun PlaybackPageContent(
 
             PlaybackAction.Next -> {
                 // TODO focus is lost
-                if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp()
+                sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() }
             }
 
             PlaybackAction.Previous -> {
@@ -361,6 +373,8 @@ fun PlaybackPageContent(
 
     Box(
         modifier
+            // Sleep timer notice: OK keeps watching, taken here so the focused control under it never also gets the OK
+            .onPreviewKeyEvent { com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(it) }
             .background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background),
     ) {
         val playerSize by animateFloatAsState(if (state.nextUp == null) 1f else .6f)
@@ -650,6 +664,13 @@ fun PlaybackPageContent(
             }
         }
 
+        // Sleep timer: T-60 notice (no focus) and the stop at expiry through the same exit as the Stop key
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(
+            onStop = {
+                player.stop()
+                viewModel.navigationManager.goBack()
+            },
+        )
         // Next up episode
         BackHandler(state.nextUp != null) {
             if (player.isPlaying) {
@@ -704,7 +725,7 @@ fun PlaybackPageContent(
                     onClick = {
                         viewModel.reportInteraction()
                         controllerViewState.hideControls()
-                        viewModel.playNextUp()
+                        sleepNext { viewModel.playNextUp() }
                     },
                     timeLeft = if (autoPlayEnabled) timeLeft.seconds else null,
                     runtime = it.data.runTimeTicks?.ticks,
@@ -781,6 +802,7 @@ fun PlaybackPageContent(
                     // TODO Passing through audio prevents changing playback speed
                     // See https://github.com/damontecres/Wholphin/issues/164
                     playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.currentPlayback?.audioDecoder != null,
+                    sleepFilm = viewModel.jellytipSleepIsFilm(),
                 ),
             onDismissRequest = {
                 playbackDialog =

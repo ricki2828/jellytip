@@ -306,9 +306,28 @@ fun JellytipIptvPlayPage(
             }.getOrDefault(false)
     }
 
+    // One episode end counts once (set when the end was counted, so a following OK on the up-next card is not a second count)
+    val sleepCounted = remember(target) { booleanArrayOf(false) }
+    // Sleep timer expiry: only ever STOPS this page's own stream, through the same stop + leave as the Back key (progress saved
+    // once, stream closed and lease released by stop / dispose), then back to the page before. Never opens or retries anything.
+    val sleepStop: () -> Unit = {
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
+        if (playback.state.value.target == target) {
+            playback.saveProgress(target)
+            playback.stop("sleep timer")
+        }
+        val top = viewModel.navigationManager.backStack.lastOrNull() as? Destination.JellytipIptvPlay
+        if (top != null && top.episodeId == target.episodeId) viewModel.navigationManager.goBack()
+    }
     /** Leave for the next episode: an IPTV one replaces this page's target, a library one opens the library player. */
     fun playNext(how: String) {
         val up = upNext ?: return
+        // Sleep timer: a manual Next counts for the kids count (the auto advance at an episode's end was counted already)
+        if (how != "auto" && !sleepCounted[0] && com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
+            sleepStop()
+            return
+        }
         // Only while this page still owns the stream and is on top (a newer page or a stopped app must not be replaced)
         if (playback.state.value.target != target) return
         val top = viewModel.navigationManager.backStack.lastOrNull() as? Destination.JellytipIptvPlay
@@ -330,7 +349,25 @@ fun JellytipIptvPlayPage(
         }
     }
     val ownsStream = playState.target == target && playback.holds(target)
-    val cardShown = UpNextTiming.showCard(upNext != null && !upNextNever, upNextCancelled, ownsStream, ended, position, duration)
+    // Sleep timer: "end of this episode" (or the kids count's last one) means no up-next card and no auto-advance
+    val sleepState by com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.state.collectAsState()
+    val sleepNoNext = com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.suppressAutoNext(sleepState.mode)
+    val cardShown = UpNextTiming.showCard(upNext != null && !upNextNever && !sleepNoNext, upNextCancelled, ownsStream, ended, position, duration)
+    // One episode end counts once: keyed by the item, and by `ended` turning true only (not by ownsStream flapping)
+    LaunchedEffect(ended, ownsStream) {
+        if (ended && ownsStream && !sleepCounted[0]) {
+            sleepCounted[0] = true
+            if (!com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onItemEnded()) return@LaunchedEffect
+        } else {
+            return@LaunchedEffect
+        }
+        run {
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
+            sleepStop()
+        }
+    }
+    var sleepMenu by remember { mutableStateOf(false) }
+    val sleepLive = target.vodId == null && target.episodeId == null && target.recordingId == null
     // Chapters + Intro / Recap / Credits skips from the file's named chapters (parity §5): the server reads them from the first
     // bytes it relays, so it is asked again while it says "not probed yet"
     var chapters by remember(target) { mutableStateOf<IptvChapters?>(null) }
@@ -437,7 +474,9 @@ fun JellytipIptvPlayPage(
                         .emit(watch.end(true, System.currentTimeMillis()))
                 }
                 // "Play both" from a double feature: this IPTV film ended, start the other half
-                if (it.playbackState == androidx.media3.common.Player.STATE_ENDED && target.vodId != null) {
+                if (it.playbackState == androidx.media3.common.Player.STATE_ENDED && target.vodId != null &&
+                    !com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.suppressAutoNext()
+                ) {
                     val next =
                         com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
                             .takeThenAfterIptv(target.vodId)
@@ -472,6 +511,8 @@ fun JellytipIptvPlayPage(
             .background(Color.Black)
             .focusRequester(focus)
             .onPreviewKeyEvent { e ->
+                // Sleep timer notice: OK keeps watching (the notice has no focus of its own)
+                if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(e)) return@onPreviewKeyEvent true
                 val isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
                 // The Up next card's OK acts on its key-up (consumed here), so a library player opened by it never gets that key-up
                 if (e.type == KeyEventType.KeyUp && isOk && cardOkDown) {
@@ -685,6 +726,7 @@ fun JellytipIptvPlayPage(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible) UP_NEXT_OVER_OVERLAY else 32.dp),
             )
         }
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(onStop = sleepStop)
         val up = upNext
         if (cardShown && up != null) {
             JellytipUpNextCard(
@@ -722,9 +764,7 @@ fun JellytipIptvPlayPage(
             showDialog = true,
             title = target.label,
             dialogItems =
-                if (items.isEmpty()) {
-                    listOf(com.github.damontecres.wholphin.ui.components.DialogItem("Nothing else for this stream", dismissOnClick = true) {})
-                } else {
+                (
                     items.map { m ->
                         com.github.damontecres.wholphin.ui.components.DialogItem(m.label, dismissOnClick = true) {
                             JellytipTrace.player("iptv", "more: ${m.name} ${target.label}")
@@ -743,9 +783,25 @@ fun JellytipIptvPlayPage(
                                 }
                             }
                         }
-                    }
-                },
+                    } +
+                        com.github.damontecres.wholphin.ui.components.DialogItem(
+                            "Sleep timer: " + com.github.damontecres.wholphin.jellytip.sleep.sleepMenuValue(target.vodId != null),
+                            dismissOnClick = true,
+                        ) { sleepMenu = true }
+                ),
             onDismissRequest = { close() },
+        )
+    }
+
+    if (sleepMenu) {
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepDialog(
+            live = sleepLive,
+            film = target.vodId != null,
+            onDismissRequest = {
+                sleepMenu = false
+                overlayTick++
+                if (overlay) playFocus.tryRequestFocus() else focus.tryRequestFocus()
+            },
         )
     }
 
