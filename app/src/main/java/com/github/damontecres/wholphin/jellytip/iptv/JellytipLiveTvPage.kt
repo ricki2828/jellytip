@@ -1195,12 +1195,13 @@ private fun RecordingsList(
     var menu by remember { mutableStateOf<IptvRecording?>(null) }
     var confirmDelete by remember { mutableStateOf<IptvRecording?>(null) }
     Column(Modifier.fillMaxSize()) {
+        com.github.damontecres.wholphin.jellytip.iptv.JellytipRecordPausedBanner(state.space, Modifier.padding(bottom = 8.dp))
         state.space?.let { sp ->
             Text(
                 text =
                     "Recordings use ${sp.usedGb.toInt()} of ${sp.capGb.toInt()} GB" +
                         (sp.freeGb?.let { " · ${it.toInt()} GB free on the server" } ?: "") +
-                        (if (!sp.canRecord) " · can't record: ${sp.reason ?: "no space"}" else ""),
+                        "",
                 color = JellytipPalette.Vanilla.copy(alpha = 0.6f),
                 fontFamily = JellytipFontFamily,
                 fontSize = 12.sp,
