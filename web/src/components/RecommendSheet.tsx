@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { loadFriends, resetSending, sendPending, sendRecommendation, useRecommendFeature } from "../api/recommend";
 import { type Item } from "../api/jellyfin";
-import { clampNote, noteLeft, sentText, type Friend, type Media, type SendBody } from "../lib/recommend";
+import { alreadySentText, clampNote, noteLeft, sentText, type Friend, type Media, type SendBody } from "../lib/recommend";
 import { describeError } from "../lib/loadError";
 import { LoadError } from "./LoadError";
 import "./RecommendSheet.css";
@@ -87,7 +87,7 @@ export function RecommendSheet({ subject, onClose }: { subject: NonNullable<Retu
     const r = await sendRecommendation(body);
     if (!alive.current || n !== gen.current) return;
     setBusy(false);
-    if (r.ok) setSent(sentText(to.name));
+    if (r.ok) setSent(r.existing ? alreadySentText(to.name) : sentText(to.name));
     else setFail(r.text);
   };
 

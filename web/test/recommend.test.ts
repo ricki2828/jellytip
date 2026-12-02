@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { availabilityText, clampNote, createSender, featureOf, NOTE_MAX, noteLeft, openTarget, parseFriends, parseInbox, parseOutbox, sendFailure, sentText, type SendBody } from "../src/lib/recommend.ts";
+import { alreadySentText, availabilityText, clampNote, createSender, featureOf, NOTE_MAX, noteLeft, openTarget, parseFriends, parseInbox, parseOutbox, sendFailure, sentText, type SendBody } from "../src/lib/recommend.ts";
 
 const B: SendBody = { to: "f1", media: "movie", tmdbId: 603, title: "The Matrix", year: 1999, note: "you'll love it" };
 const rec = (over: object = {}) => ({ id: "ab12", from: { id: "u1", name: "Sam" }, media: "movie", tmdbId: 603, title: "The Matrix", year: 1999, note: "n", createdAt: 5, read: false, available: { library: "jf1", iptv: false }, ...over });
@@ -99,4 +99,8 @@ test("a thrown post is a maybe-sent failure, not a crash", async () => {
   });
   const r = await s.send(B);
   assert.ok(!r.ok && r.maybeSent);
+});
+
+test("a repeat the server already had says so", () => {
+  assert.equal(alreadySentText("Pat"), "You already sent this to Pat.");
 });

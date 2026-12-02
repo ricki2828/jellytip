@@ -92,6 +92,8 @@ export const featureOf = (status: number): Feature => (status === 200 ? "on" : s
 // ---------- words ----------
 export const availabilityText = (a: Available | null): string | null => (a == null ? null : a.library || a.iptv ? "Available for you" : "Not in your library yet");
 export const sentText = (name: string): string => `Sent to ${name}`;
+/** The server already had it (a repeat of a live one): say so, not "Sent". */
+export const alreadySentText = (name: string): string => `You already sent this to ${name}.`;
 
 /** `maybeSent`: a timeout or 5xx can arrive after the server saved it, so the person may retry (the same request is reused). */
 export function sendFailure(status: number): { text: string; maybeSent: boolean } {
