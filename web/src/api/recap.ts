@@ -6,13 +6,14 @@ import { useEffect, useState } from "react";
 import { companionCall } from "./companionCall";
 import { getSession } from "./jellyfin";
 import { afterStartup } from "../lib/startup";
+import { backoffMs } from "../lib/retry";
 import { cardMonth, deviceZone, dismissKey, monthOf, parseRecap, prevMonth, readDismissed, showCard, type RecapReply } from "../lib/recap";
 
 const EVENT = "jellytip-recap";
 const done = new Map<string, RecapReply & { kind: "ok" }>();
 const inflight = new Map<string, Promise<RecapReply | null>>();
 let missing = false;
-let known = false; // some answer has come (so "available" is decided)
+let known = false; // some answer has come (an error counts: only a 404 hides the menu entry)
 let gen = 0;
 
 window.addEventListener("jellytip-session", () => {
@@ -40,7 +41,7 @@ export function loadRecap(month: string, opts: { fresh?: boolean } = {}): Promis
       if (g !== gen) return null;
       const r = parseRecap(a.status, a.data);
       if (r.kind === "missing") missing = true;
-      if (r.kind !== "error") known = true; // an error leaves it undecided: the next open asks again
+      known = true; // ANY answer decides the menu entry: only a 404 hides it (an error is the page's LoadError + Try again)
       if (r.kind === "ok" && !r.recap.partial) done.set(month, r); // a failure or a partial month is never cached
       window.dispatchEvent(new Event(EVENT));
       return r;
@@ -60,9 +61,14 @@ export function useRecapAvailable(): boolean {
   const [, tick] = useState(0);
   useEffect(() => {
     let alive = true;
-    const on = () => alive && tick((n) => n + 1);
+    const probe = () => !known && !missing && void afterStartup().then(() => alive && !known && !missing && void loadRecap(lastMonth()));
+    const on = () => {
+      if (!alive) return;
+      tick((n) => n + 1);
+      probe(); // after a person switch (known cleared) ask again for the new person; an answer sets known, so no loop
+    };
     window.addEventListener(EVENT, on);
-    if (!known && !missing) void afterStartup().then(() => alive && void loadRecap(lastMonth()));
+    probe();
     return () => {
       alive = false;
       window.removeEventListener(EVENT, on);
@@ -91,26 +97,40 @@ export function dismissRecapCard(month: string) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-/** { month } when the card should show now, else null. Asks at most once (outside the first week it asks nothing). */
+const CARD_TRIES = 5; // bounded: 5 s, 10 s, 20 s, 40 s after the first failure
+/** { month } when the card should show now, else null. Outside the first week it asks nothing. A failed read retries with the shared
+ *  backoff while Home is mounted (bounded); a 404 is final. */
 export function useRecapCard(): { month: string } | null {
   const [r, setR] = useState<RecapReply | null>(null);
   const [, tick] = useState(0);
+  const [who, setWho] = useState(0); // bumped on a person switch: ask again for the new person
   const now = new Date();
   const m = cardMonth(now);
   useEffect(() => {
     if (!m || dismissed() === m) return;
     let alive = true;
-    void afterStartup().then(() => loadRecap(m)).then((x) => alive && x && setR(x));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let fails = 0;
+    const ask = () =>
+      void loadRecap(m).then((x) => {
+        if (!alive || !x) return; // null = the person changed meanwhile
+        setR(x);
+        if (x.kind === "error" && ++fails < CARD_TRIES) timer = setTimeout(ask, backoffMs(fails));
+      });
+    void afterStartup().then(() => alive && ask());
     const on = () => alive && tick((n) => n + 1);
     window.addEventListener(EVENT, on);
     return () => {
       alive = false;
+      clearTimeout(timer);
       window.removeEventListener(EVENT, on);
     };
-  }, [m]);
-  // A person switch empties what this component remembers
+  }, [m, who]);
   useEffect(() => {
-    const clear = () => setR(null);
+    const clear = () => {
+      setR(null);
+      setWho((n) => n + 1);
+    };
     window.addEventListener("jellytip-session", clear);
     return () => window.removeEventListener("jellytip-session", clear);
   }, []);
