@@ -328,4 +328,14 @@ class JourneysV1Test {
         assertEquals("step", JourneysV1.heroArt(st.copy(backdrop = "step"), sum.copy(backdrop = "sum"), "lib"))
         assertNull(JourneysV1.heroArt(null, null, null))
     }
+
+    @Test
+    fun iptvSeriesStepOpensItsPageNotAPlay() {
+        val st = journey().steps.first { it.iptv != null }
+        val film = st.copy(iptv = st.iptv!!.copy(kind = "movie"))
+        val series = st.copy(iptv = st.iptv!!.copy(kind = "series"))
+        assertFalse(JourneysV1.opensSeriesPage(film))
+        assertTrue(JourneysV1.opensSeriesPage(series))
+        assertFalse("a library step is never a series page", JourneysV1.opensSeriesPage(series.copy(source = JvSource.LIBRARY)))
+    }
 }

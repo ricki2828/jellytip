@@ -302,6 +302,12 @@ internal fun jvPlay(
     JellytipTrailerControl.stop()
     scope.launch {
       try {
+        if (JourneysV1.opensSeriesPage(step)) {
+            // A series step: its page (no stream opens here), no start / skip / play signals
+            val v = step.iptv ?: return@launch
+            navigationManager.navigateToChecked(Destination.JellytipIptvDetails(v.id, step.title), "journey series step ${j.summary.id} #${step.n}")
+            return@launch
+        }
         val dest =
             if (step.source == JvSource.IPTV) {
                 val v = step.iptv ?: return@launch

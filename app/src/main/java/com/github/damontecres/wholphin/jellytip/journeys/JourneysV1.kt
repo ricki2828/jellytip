@@ -519,6 +519,12 @@ object JourneysV1 {
             steps.getOrNull(i)?.tmdbId?.let { add(Signal.Play(it)) }
         }
 
+    /**
+     * An IPTV step that is a series has no single thing to play: it opens the series' page and sends no start / skip / play
+     * (web journeyPlay.ts:70-73). Nothing is marked at open; the server's own play signal comes when an episode is played.
+     */
+    fun opensSeriesPage(step: JvStep): Boolean = step.source == JvSource.IPTV && step.iptv?.kind == "series"
+
     /** Play starts a journey that is not yours yet; never a finished one (web journeyPlay.ts:76: a "done" journey is only replayed). */
     fun startsOnPlay(status: String): Boolean = status != "active" && status != "done"
 
