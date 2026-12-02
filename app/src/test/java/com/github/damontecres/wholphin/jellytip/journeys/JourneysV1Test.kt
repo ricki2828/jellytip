@@ -273,4 +273,13 @@ class JourneysV1Test {
         assertNull(JourneysV1.yourJourneyLine("X", "none", 0, 4))
         assertNull(JourneysV1.yourJourneyLine("X", "paused", 0, 4))
     }
+
+    @Test
+    fun playNeverStartsAFinishedOrAlreadyActiveJourney() {
+        assertTrue(JourneysV1.startsOnPlay("none"))
+        assertTrue(JourneysV1.startsOnPlay("paused"))
+        assertTrue(JourneysV1.startsOnPlay("dropped"))
+        assertFalse(JourneysV1.startsOnPlay("active"))
+        assertFalse("replaying a finished journey must not send start", JourneysV1.startsOnPlay("done"))
+    }
 }

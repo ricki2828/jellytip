@@ -307,7 +307,7 @@ internal fun jvPlay(
             }
         if (!navigationManager.navigateToChecked(dest, "journey play ${j.summary.id} #${step.n}")) return@launch
         JellytipTrace.log("journeys", "play ${j.summary.id} step ${index + 1}/${j.steps.size} ${step.source}")
-        if (j.summary.status != "active") {
+        if (JourneysV1.startsOnPlay(j.summary.status)) {
             // Play is the way in: it starts the journey, and says so
             service.action(j.summary.id, "start")
             service.toast(JourneysV1.TOAST_ADDED)

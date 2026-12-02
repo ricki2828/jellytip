@@ -468,6 +468,9 @@ object JourneysV1 {
         now: Int? = nowIndex(steps),
     ): JvStep? = if (now != null && i > now) steps[now] else null
 
+    /** Play starts a journey that is not yours yet; never a finished one (web journeyPlay.ts:76: a "done" journey is only replayed). */
+    fun startsOnPlay(status: String): Boolean = status != "active" && status != "done"
+
     /** Only an explicit 404 is "no such journey"; anything else is a load failure (Retry, backoff), never cached. */
     fun isNotFound(status: Int?) = status == 404
 
