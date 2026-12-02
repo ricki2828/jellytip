@@ -117,6 +117,7 @@ object IptvSeasons {
                 val owned =
                     // No answer or a non-200 is a failure (not cached as "no IPTV"), not "owns no providers"
                     api.userCall("v1/iptv/providers").also { if (it == null || it.first != 200) failed = true }?.takeIf { it.first == 200 }?.let { (_, b) ->
+                        com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.feed(api.currentUserKey(), b)
                         val a = JSONObject(b).optJSONArray("providers")
                         (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("id")?.takeIf { s -> s.isNotBlank() } }
                     }
@@ -319,6 +320,12 @@ object LibraryIptvCopies {
         cache[key]?.let { (at, v) -> if (System.currentTimeMillis() - at < TTL_MS) return v }
         return try {
             val pr = api.userCall("v1/iptv/providers")
+            pr?.let { (c, b) ->
+                when (c) {
+                    200 -> com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.feed(api.currentUserKey(), b)
+                    403, 404 -> com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.clear(api.currentUserKey())
+                }
+            }
             val owned =
                 pr?.takeIf { it.first == 200 }?.let { (_, b) ->
                     val a = JSONObject(b).optJSONArray("providers")

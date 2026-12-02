@@ -904,6 +904,9 @@ fun JellytipLiveTvPage(
             }
         }
         Spacer(Modifier.height(6.dp))
+        // IPTV login health (from the providers answer the app already read): a card instead of a guide whose streams will fail
+        val loginHealth = rememberLoginHealth()
+        JellytipLoginNote(JellytipLoginHealth.downText(loginHealth))
         if (state.tab == JellytipLiveTvViewModel.RECORDINGS) {
             RecordingsList(
                 state = state,
@@ -917,6 +920,8 @@ fun JellytipLiveTvPage(
                 onCancel = viewModel::cancelRecording,
                 onDelete = viewModel::deleteRecording,
             )
+        } else if (JellytipLoginHealth.blocked(loginHealth)) {
+            JellytipLoginCard(loginHealth)
         } else BoxWithConstraints(Modifier.fillMaxSize()) {
             val timelineW = maxWidth - CHANNEL_W
             val dpPerSec = timelineW / IptvRules.WINDOW_SECS.toFloat()

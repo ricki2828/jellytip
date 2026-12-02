@@ -304,6 +304,7 @@ fun HomePage(
             val noBackdropUpdate = remember(viewModel) { { _: BaseItem -> viewModel.clearBackdrop() } }
             val showLogos = preferences.appPreferences.interfacePreferences.showLogos
             JellytipHomeTheme {
+                Box(Modifier.fillMaxSize()) {
                 HomePageContent(
                     homeRows = homeRows,
                     position = RowColumn(-1, -1),
@@ -329,6 +330,9 @@ fun HomePage(
                     rowConfigs = rowConfigs,
                     onLongClickExtraItem = { item -> onLongClickItem(RowColumn(-1, -1), item) },
                 )
+                // IPTV login notice: a quiet, unfocusable line (once a day per state; known adults only), never over the hero
+                com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginNotice(Modifier.align(Alignment.BottomStart).padding(start = 96.dp, bottom = 12.dp))
+                }
             }
             overviewDialog?.let { info ->
                 ItemDetailsDialog(

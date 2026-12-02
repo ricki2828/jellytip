@@ -213,6 +213,7 @@ class JellytipInboxService
                     null
                 } else {
                     companion.userCall("v1/iptv/providers")?.takeIf { it.first == 200 }?.let { (_, b) ->
+                        com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.feed(companion.currentUserKey(), b)
                         val a = JSONObject(b).optJSONArray("providers")
                         (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("id")?.takeIf { x -> x.isNotBlank() } }
                     }
