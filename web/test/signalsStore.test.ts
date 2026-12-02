@@ -44,3 +44,12 @@ test("bounded to the newest entries", () => {
   writeSignals(s, "userA", big, 5);
   assert.deepEqual(Object.keys(readSignals(s, "userA")), ["k7", "k8", "k9", "k10", "k11"]);
 });
+
+test("an in-flight action belongs to the person who started it", async () => {
+  const { sameOwner } = await import("../src/lib/signalsStore.ts");
+  assert.equal(sameOwner("a", "a"), true);
+  assert.equal(sameOwner("a", "b"), false); // switched while it was in flight
+  assert.equal(sameOwner("a", ""), false); // signed out
+  assert.equal(sameOwner("", ""), false);
+  assert.equal(sameOwner(undefined, undefined), false);
+});

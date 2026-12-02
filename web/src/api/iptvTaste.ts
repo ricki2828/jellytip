@@ -6,6 +6,8 @@ import { companionCall } from "./companionCall";
 import { iptvPost } from "./iptv";
 import { dropPersonalCaches } from "./companion";
 import { emitSignal } from "./signals";
+import { getSession } from "./jellyfin";
+import { sameOwner } from "../lib/signalsStore";
 import { rememberSignal, signalOf } from "./me";
 import { tasteKey } from "../lib/iptvVod";
 
@@ -40,8 +42,10 @@ export const useIptvSignal = (t: IptvTasteSubject) => {
 
 /** Thumb up / down (0 clears). Same signals as a library thumb so today's personalisation sees it. */
 export async function setIptvThumb(t: IptvTasteSubject, value: 1 | -1 | 0): Promise<string | null> {
+  const started = getSession()?.userId ?? "";
   const a = await companionCall("POST", "v1/me/thumbs", { ...body(t), value });
   if (!ok(a.status)) return failText(a.status);
+  if (!sameOwner(started, getSession()?.userId)) return null; // another person signed in meanwhile: nothing lands on them
   const cur = signalOf(tasteKey(t));
   rememberSignal(tasteKey(t), { thumb: value === 0 ? undefined : value, notInterested: cur.notInterested });
   if (value !== 0) emitSignal({ type: value === 1 ? "thumbUp" : "thumbDown", at: Date.now(), kind: t.kind, iptvId: t.id, ...(t.tmdbId ? { tmdbId: t.tmdbId } : {}) });
@@ -50,8 +54,10 @@ export async function setIptvThumb(t: IptvTasteSubject, value: 1 | -1 | 0): Prom
 }
 
 export async function setIptvNotInterested(t: IptvTasteSubject, on: boolean): Promise<string | null> {
+  const started = getSession()?.userId ?? "";
   const a = await companionCall(on ? "POST" : "DELETE", "v1/me/not-interested", body(t));
   if (!ok(a.status)) return failText(a.status);
+  if (!sameOwner(started, getSession()?.userId)) return null;
   const cur = signalOf(tasteKey(t));
   rememberSignal(tasteKey(t), { thumb: cur.thumb, notInterested: on || undefined });
   dropPersonalCaches();

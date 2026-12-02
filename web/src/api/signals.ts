@@ -7,6 +7,7 @@ import { COMPANION_BASE } from "./companion";
 import { isNative } from "../lib/native";
 import { BATCH_MAX, WatchSession, createQueue, detailSignal, trailerSignal, type Signal, type WatchMeta } from "../lib/signals";
 import { classifyStatus } from "../lib/retry";
+import { sameOwner } from "../lib/signalsStore";
 
 const FLUSH_MS = 30_000;
 const queue = createQueue();
@@ -60,9 +61,10 @@ function arm() {
 }
 
 /** Queue one event for the signed-in person. */
-export function emitSignal(s: Signal | null): void {
+export function emitSignal(s: Signal | null, startedBy?: string): void {
   const u = getSession()?.userId ?? "";
   if (!s || !u || off) return;
+  if (startedBy !== undefined && !sameOwner(startedBy, u)) return; // the action began under another person: not theirs to send
   if (owner !== u) {
     queue.clear();
     owner = u;

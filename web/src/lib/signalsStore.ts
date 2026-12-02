@@ -30,3 +30,6 @@ export function writeSignals(store: KV, uid: string | null | undefined, signals:
 }
 
 export const dropLegacySignals = (store: KV): void => store.removeItem(LEGACY_SIGNALS_KEY);
+
+/** An answer or event may only land for the person who started it: both known and the same. */
+export const sameOwner = (started: string | null | undefined, now: string | null | undefined): boolean => !!started && started === now;
