@@ -59,8 +59,10 @@ class NavigationManager
             reason: String? = null,
         ): Boolean {
             // Jellytip: an IPTV title the library also has opens the library page (one page per title), wherever it came from
-            val destination = com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen.resolve(requested)
-            if (destination !== requested) JellytipTrace.nav("library copy", requested, destination, reason)
+            val resolved = com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen.resolve(requested)
+            // Jellytip: each stack entry gets its own identity (saved state is per entry, not per title)
+            val destination = com.github.damontecres.wholphin.jellytip.nav.JellytipEntryNonce.stamp(resolved)
+            if (resolved !== requested) JellytipTrace.nav("library copy", requested, destination, reason)
             val from = backStack.lastOrNull()
             if (!JellytipNavGate.allow(isBrowsePage(from), opensTitle(destination))) {
                 JellytipTrace.nav("BLOCKED", from, destination, reason)
