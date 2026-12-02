@@ -61,14 +61,31 @@ object DirectHeartbeatRules {
 class DirectHeartbeat {
     private var hold: DirectHold? = null
 
+    /** Stops handed out and not yet answered, by hold id. The server's stop frees every hold of that item, new ones too. */
+    private val pending = mutableMapOf<String, Int>()
+
     val current: DirectHold? get() = hold
+
+    private fun stop(id: String): HeartbeatAction {
+        pending[id] = (pending[id] ?: 0) + 1
+        return HeartbeatAction.Stop(id)
+    }
+
+    /** A Stop for [id] finished (answered, failed or timed out). */
+    fun stopDone(id: String) {
+        val n = (pending[id] ?: return) - 1
+        if (n <= 0) pending.remove(id) else pending[id] = n
+    }
+
+    /** A /play for [id] must wait for the Stop still in flight for the same id (A -> B -> A); another id never waits. */
+    fun mustWaitFor(id: String?): Boolean = id != null && (pending[id] ?: 0) > 0
 
     /** A new open starts for [id] (null = not holdable). The previous hold is stopped unless it is the same item (a reopen). */
     fun opening(id: String?): List<HeartbeatAction> {
         val h = hold ?: return emptyList()
         if (h.id == id) return emptyList()
         hold = null
-        return listOf(HeartbeatAction.Stop(h.id))
+        return listOf(stop(h.id))
     }
 
     /** The server answered Direct: [next] is held now. Pings at once when it needs pings. */
@@ -85,10 +102,14 @@ class DirectHeartbeat {
         return if (h.renew == HoldRenew.PING) listOf(HeartbeatAction.Ping(h.id)) else emptyList()
     }
 
-    /** The play ended (any way: Back, error, switch, sleep, background, dispose) or the answer was not Direct: stop once. */
-    fun ended(): List<HeartbeatAction> {
+    /**
+     * The play ended (any way: Back, error, switch, sleep, background, dispose) or the answer was not Direct: stop once.
+     * [keep]: the same item is about to be opened again (recovery, remux reopen): the hold stays and nothing is sent.
+     */
+    fun ended(keep: Boolean = false): List<HeartbeatAction> {
         val h = hold ?: return emptyList()
+        if (keep) return emptyList()
         hold = null
-        return listOf(HeartbeatAction.Stop(h.id))
+        return listOf(stop(h.id))
     }
 }

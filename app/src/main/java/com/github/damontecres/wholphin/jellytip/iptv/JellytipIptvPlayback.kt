@@ -353,7 +353,7 @@ class JellytipIptvPlayback
                             remuxAsked = true
                             val at = positionMs().takeIf { it > 5_000 } ?: t.resumeMs
                             JellytipTrace.player("iptv", "container unsupported ${t.channelId}: server remux from ${at / 1000} s")
-                            stopPlayer()
+                            stopPlayer(keepHold = true)
                             _note.value = "Converting…"
                             launchOpen(t, "server remux (container unsupported)", remux = true, seekMs = at)
                         } else {
@@ -704,7 +704,7 @@ class JellytipIptvPlayback
                     StreamRecovery.Effect.Release -> {
                         job?.cancel()
                         okJob?.cancel()
-                        stopPlayer()
+                        stopPlayer(keepHold = true)
                         released = true
                     }
                     StreamRecovery.Effect.CancelTimers -> recTimer?.cancel()
@@ -843,6 +843,10 @@ class JellytipIptvPlayback
             JellytipTrace.player("iptv", "open ${target.channelId} ${target.label} start=${target.start} format=$format ($reason)")
             job =
                 scope.launch {
+                    // A Stop for this same item still in flight would free the hold this /play makes: wait for it (it has its own 5 s timeout)
+                    DirectHeartbeatRules.holdId(target)?.takeIf { beat.mustWaitFor(it) }?.let { id ->
+                        kotlinx.coroutines.withTimeoutOrNull(6_000) { stopJobs[id]?.join() }
+                    }
                     val res = service.playItem(target, format, remux = remux && !target.isLive, startSec = startMs / 1000)
                     // stop() / a newer open happened while the server call was out (playItem may swallow the cancel): drop the answer
                     if (!ownerPolicy.isCurrent(gen)) {
@@ -934,10 +938,28 @@ class JellytipIptvPlayback
         private val beat = DirectHeartbeat()
         private var beatJob: Job? = null
 
+        /** The latest Stop in flight per hold id; a Stop waits for the one before it, a /play for the same id waits for it. */
+        private val stopJobs = mutableMapOf<String, Job>()
+
         /** Best effort, never blocks or surfaces anything: the routes may be missing, refused or slow. */
         private fun sendBeat(actions: List<HeartbeatAction>) {
-            if (actions.isEmpty()) return
-            scope.launch { actions.forEach { service.directBeat(it) } }
+            for (a in actions) {
+                if (a is HeartbeatAction.Stop) {
+                    stopJobs.values.removeAll { it.isCompleted }
+                    val prev = stopJobs[a.id]
+                    stopJobs[a.id] =
+                        scope.launch {
+                            try {
+                                prev?.join()
+                                service.directBeat(a)
+                            } finally {
+                                beat.stopDone(a.id)
+                            }
+                        }
+                } else {
+                    scope.launch { service.directBeat(a) }
+                }
+            }
         }
 
         private fun startBeat() {
@@ -952,7 +974,8 @@ class JellytipIptvPlayback
         }
 
         /** The play ended or the answer was not Direct: stop the hold once, quietly. */
-        private fun endBeat() {
+        private fun endBeat(keepHold: Boolean = false) {
+            if (keepHold && beat.current != null) return
             beatJob?.cancel()
             beatJob = null
             sendBeat(beat.ended())
@@ -986,8 +1009,9 @@ class JellytipIptvPlayback
         /** Recovery is waiting for the network to come back (no stream is the stream's fault). */
         val offline: Boolean get() = rec.offline
 
-        private fun stopPlayer() {
-            endBeat()
+        /** [keepHold]: the same item is opened again at once (recovery, remux reopen): no Stop, the hold stays. */
+        private fun stopPlayer(keepHold: Boolean = false) {
+            endBeat(keepHold)
             loadedTarget = null
             loadedContainer = null
             player?.run {

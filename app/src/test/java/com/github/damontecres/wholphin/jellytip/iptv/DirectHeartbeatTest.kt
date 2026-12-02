@@ -93,4 +93,47 @@ class DirectHeartbeatTest {
         assertEquals(HoldRenew.PING, HoldRenew.of(null, ch))
         assertEquals(HoldRenew.PROGRESS, HoldRenew.of(null, vod))
     }
+
+    @Test
+    fun sameItemReopenKeepsTheHoldAndSendsNoStop() {
+        val hb = DirectHeartbeat()
+        hb.begun(live)
+        assertEquals(emptyList<HeartbeatAction>(), hb.ended(keep = true))
+        assertEquals(emptyList<HeartbeatAction>(), hb.opening(live.id))
+        assertEquals(live, hb.current)
+        assertEquals(false, hb.mustWaitFor(live.id))
+    }
+
+    @Test
+    fun zapBackToTheOldItemWaitsForItsStop() {
+        val hb = DirectHeartbeat()
+        hb.begun(live)
+        hb.opening("aaaaaaaa:99")
+        assertEquals(true, hb.mustWaitFor(live.id))
+        assertEquals(false, hb.mustWaitFor("aaaaaaaa:99"))
+        hb.stopDone(live.id)
+        assertEquals(false, hb.mustWaitFor(live.id))
+    }
+
+    @Test
+    fun twoStopsOfOneItemBothHaveToFinish() {
+        val hb = DirectHeartbeat()
+        hb.begun(live)
+        hb.ended()
+        hb.begun(live)
+        hb.ended()
+        hb.stopDone(live.id)
+        assertEquals(true, hb.mustWaitFor(live.id))
+        hb.stopDone(live.id)
+        assertEquals(false, hb.mustWaitFor(live.id))
+    }
+
+    @Test
+    fun differentItemNeverWaits() {
+        val hb = DirectHeartbeat()
+        hb.begun(live)
+        hb.ended()
+        assertEquals(false, hb.mustWaitFor("aaaaaaaa:5"))
+        assertEquals(false, hb.mustWaitFor(null))
+    }
 }
