@@ -11,6 +11,9 @@ import { useLibrarySkips } from "../lib/useLibrarySkips";
 import { SkipPartButton } from "../components/SkipPartButton";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type Hls from "hls.js";
+import { splitNextFor } from "../api/playerNext";
+import { targetPath } from "../lib/iptvPlay";
+import type { NextTarget } from "../lib/playerNext";
 import { episodes, getItem, getSession, TICKS_PER_SECOND, type Item, type MediaStream } from "../api/jellyfin";
 import { fetchSubtitles, negotiate, reportProgress, reportStart, reportStopped, stopEncoding, type PlayPlan } from "../api/playback";
 import { activeCues, parseVtt, type Cue } from "../lib/vtt";
@@ -119,6 +122,8 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const [match, setMatch] = useState<{ status: "idle" | "matching" | "failed"; text?: string }>({ status: "idle" });
   const matchCtl = useRef<AbortController | null>(null);
   const [next, setNext] = useState<Item | null>(null);
+  /** The real next episode when it is IPTV-only (a show split between the library and IPTV); `next` is then null. */
+  const [nextTv, setNextTv] = useState<Extract<NextTarget, { kind: "iptv" }> | null>(null);
   const [audioIndex, setAudioIndex] = useState<number | null>(null);
   const memKeyRef = useRef<string | null>(null);
   const [needsTap, setNeedsTap] = useState(false);
@@ -313,6 +318,19 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     lastSecRef.current = null; // a new title: the previous one's position is not this one's
     setError(null);
     setNext(null);
+    setNextTv(null);
+    // Today's lookup (the next library episode) first; a split show then replaces it with the merged answer (lib/playerNext)
+    const applyNext = (it: Item, all: Item[]) => {
+      if (thenId) return;
+      const i = all.findIndex((e) => e.Id === it.Id);
+      const todayItem = i >= 0 ? all[i + 1] ?? null : null;
+      if (alive) setNext(todayItem);
+      void splitNextFor(it, todayItem).then((r) => {
+        if (!alive || !r) return; // no answer: today's stays
+        setNext(r.lib ?? null);
+        setNextTv(r.iptv ?? null);
+      });
+    };
     if (thenId && /^[0-9a-f]{32}$/i.test(thenId)) getItem(thenId).then((t) => setNext(t), () => undefined);
     setCues([]);
     replayRef.current = null;
@@ -348,10 +366,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           attach(plan, startTicks / TICKS_PER_SECOND);
           if (it.Type === "Episode" && it.SeriesId && online) {
             episodes(it.SeriesId)
-              .then((all) => {
-                const i = all.findIndex((e) => e.Id === it.Id);
-                if (alive && !thenId) setNext(i >= 0 ? all[i + 1] ?? null : null);
-              })
+              .then((all) => applyNext(it, all))
               .catch(() => undefined);
           }
           return;
@@ -393,10 +408,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         setAudioIndex(audio);
         attach(p, startTicks / TICKS_PER_SECOND);
         if (it.Type === "Episode" && it.SeriesId) {
-          episodes(it.SeriesId).then((all) => {
-            const i = all.findIndex((e) => e.Id === it.Id);
-            if (alive && !thenId) setNext(i >= 0 ? all[i + 1] ?? null : null);
-          });
+          episodes(it.SeriesId).then((all) => applyNext(it, all));
         }
       } catch (e) {
         if (alive) setError(describeError(e));
@@ -509,10 +521,16 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       go(tunePath(t, channel.id), true);
       return;
     }
+    if (nextTv) {
+      // The real next episode is on IPTV: the same route the series page's IPTV episode button uses (the IPTV player opens the stream)
+      stop();
+      go(`${targetPath({ series: nextTv.seriesId, episode: nextTv.episodeId })}&t=${encodeURIComponent(`${nextTv.seriesTitle} · S${nextTv.season} E${nextTv.episode}`)}${nextTv.resumeAt ? `&resume=${nextTv.resumeAt}` : ""}`, true);
+      return;
+    }
     if (!next) return;
     stop();
     go(`/play/${next.Id}`, true);
-  }, [next, stop, channel, id, exit]);
+  }, [next, nextTv, stop, channel, id, exit]);
 
   const fromStart = () => {
     const v = videoRef.current;
@@ -902,7 +920,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         onEnded={() => {
           watch.end(true);
           stop();
-          if (next || channel) playNext();
+          if (next || nextTv || channel) playNext();
           else exit();
         }}
         onError={() => {
@@ -999,11 +1017,11 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       )}
 
       {skips.length > 0 && (
-        <SkipPartButton segs={skips} videoRef={videoRef} duration={duration} hasNext={!!next} onNext={playNext} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} blocked={menu || !!findSubs} />
+        <SkipPartButton segs={skips} videoRef={videoRef} duration={duration} hasNext={!!next || !!nextTv} onNext={playNext} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} blocked={menu || !!findSubs} />
       )}
-      {next && remaining > 0 && remaining < NEXT_UP_SECONDS && (
+      {(next || nextTv) && remaining > 0 && remaining < NEXT_UP_SECONDS && (
         <button className="btn primary next-up" data-nav onClick={playNext}>
-          {thenId ? `Up next · ${next.Name}` : `Next episode · E${next.IndexNumber} ${next.Name}`}
+          {nextTv ? `Next episode · E${nextTv.episode} ${nextTv.name}` : next ? (thenId ? `Up next · ${next.Name}` : `Next episode · E${next.IndexNumber} ${next.Name}`) : null}
         </button>
       )}
 
@@ -1042,7 +1060,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
               From start
             </button>
           ))}
-          {next && (
+          {(next || nextTv) && (
             <button className="btn ghost" data-nav onClick={playNext}>
               Next ›
             </button>
