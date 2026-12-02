@@ -261,6 +261,16 @@ fun PlaybackPageContent(
             )
         seekBarState.onValueChange(skipPosition)
     }
+    // Sleep timer: a manual Next counts against the kids "more episodes" (at the limit it stops instead)
+    val sleepNext: (() -> Unit) -> Unit = { go ->
+        if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
+            player.stop()
+            viewModel.navigationManager.goBack()
+        } else {
+            go()
+        }
+    }
     val keyHandler =
         remember(preferences) {
             PlaybackKeyHandler(
@@ -287,7 +297,7 @@ fun PlaybackPageContent(
                 onDpadSeek = onDpadSeek,
                 dpadSeekMode = prefs.dpadSeekMode,
                 // Jellytip: on a split series the next episode may be an IPTV one (the merged list, not Jellyfin's next up)
-                onSeekToNext = { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() },
+                onSeekToNext = { sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() } },
                 onPSeekToPrevious = viewModel::playPrevious,
             )
         }
@@ -339,7 +349,7 @@ fun PlaybackPageContent(
 
             PlaybackAction.Next -> {
                 // TODO focus is lost
-                if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp()
+                sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() }
             }
 
             PlaybackAction.Previous -> {
@@ -362,6 +372,8 @@ fun PlaybackPageContent(
 
     Box(
         modifier
+            // Sleep timer notice: OK keeps watching, taken here so the focused control under it never also gets the OK
+            .onPreviewKeyEvent { com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(it) }
             .background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background),
     ) {
         val playerSize by animateFloatAsState(if (state.nextUp == null) 1f else .6f)
@@ -370,7 +382,6 @@ fun PlaybackPageContent(
                 Modifier
                     .fillMaxSize(playerSize)
                     .align(Alignment.TopCenter)
-                    .onPreviewKeyEvent { com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(it) }
                     .onKeyEvent(keyHandler::onKeyEvent)
                     .focusRequester(focusRequester)
                     .focusable(),
@@ -713,7 +724,7 @@ fun PlaybackPageContent(
                     onClick = {
                         viewModel.reportInteraction()
                         controllerViewState.hideControls()
-                        viewModel.playNextUp()
+                        sleepNext { viewModel.playNextUp() }
                     },
                     timeLeft = if (autoPlayEnabled) timeLeft.seconds else null,
                     runtime = it.data.runTimeTicks?.ticks,

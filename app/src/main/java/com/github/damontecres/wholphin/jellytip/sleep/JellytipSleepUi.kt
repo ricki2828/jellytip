@@ -46,10 +46,14 @@ object JellytipSleepKeys {
             swallowUp = false
             return was
         }
-        if (e.type == KeyEventType.KeyDown && noticeUp()) {
-            swallowUp = true
-            JellytipSleepTimer.extendNow()
-            return true
+        if (e.type == KeyEventType.KeyDown) {
+            // A held OK repeats KeyDown: all of them are ours until the KeyUp
+            if (swallowUp) return true
+            if (noticeUp()) {
+                swallowUp = true
+                JellytipSleepTimer.extendNow()
+                return true
+            }
         }
         return false
     }

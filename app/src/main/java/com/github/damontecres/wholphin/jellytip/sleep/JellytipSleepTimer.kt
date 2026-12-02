@@ -194,6 +194,17 @@ object JellytipSleepTimer {
             else -> m to false
         }
 
+    /**
+     * The person pressed Next / picked the next episode themselves: a kids count goes down by one (at zero the next one is not
+     * allowed: stop). Minutes and end-of-episode carry on. A convenience for little ones, not a parental lock.
+     */
+    fun manualNext(m: Mode): Pair<Mode, Boolean> =
+        when {
+            m is Mode.Episodes && m.left <= 0 -> Mode.Off to true
+            m is Mode.Episodes -> Mode.Episodes(m.left - 1) to false
+            else -> m to false
+        }
+
     // ---- the process-wide holder (one timer for the person at the TV) ----
 
     private val _state = MutableStateFlow(State())
@@ -246,6 +257,13 @@ object JellytipSleepTimer {
     fun onItemEnded(): Boolean {
         val (next, stop) = itemEnded(_state.value.mode)
         // On stop the mode stays until the page's stop path calls off(), so nothing starts the next item in between
+        if (!stop) _state.value = _state.value.copy(mode = next)
+        return stop
+    }
+
+    /** A manual Next: true = stop now instead of advancing (the caller then calls [off] and its stop path). */
+    fun onManualNext(): Boolean {
+        val (next, stop) = manualNext(_state.value.mode)
         if (!stop) _state.value = _state.value.copy(mode = next)
         return stop
     }

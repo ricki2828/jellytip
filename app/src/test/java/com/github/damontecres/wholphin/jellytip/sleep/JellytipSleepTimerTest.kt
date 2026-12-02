@@ -103,7 +103,7 @@ class JellytipSleepTimerTest {
         assertTrue(h.cancelAfterGrace())
         h.attach() // a page came back inside the grace
         assertFalse(h.cancelAfterGrace())
-        assertFalse(h.detach().not()) // detach again: last one
+        assertTrue(h.detach()) // last one again
         assertEquals(0, h.count)
         assertEquals(0, JellytipSleepTimer.HostCount().also { it.detach() }.count) // never negative
     }
@@ -135,5 +135,18 @@ class JellytipSleepTimerTest {
         t.off()
         assertEquals(Mode.Off, t.state.value.mode)
         assertFalse(t.onItemEnded())
+    }
+
+    @Test
+    fun manualNextCountsForKidsAndStopsAtTheLimit() {
+        assertEquals(Mode.Episodes(1) to false, t.manualNext(Mode.Episodes(2)))
+        assertEquals(Mode.Episodes(0) to false, t.manualNext(Mode.Episodes(1)))
+        assertEquals(Mode.Off to true, t.manualNext(Mode.Episodes(0)))
+        assertEquals(Mode.EndOfItem to false, t.manualNext(Mode.EndOfItem))
+        val m = t.arm(Choice.Min(30), 0)
+        assertEquals(m to false, t.manualNext(m))
+        t.set(Choice.MoreEpisodes(), 0)
+        assertFalse(t.onManualNext())
+        assertEquals(Mode.Episodes(1), t.state.value.mode)
     }
 }
