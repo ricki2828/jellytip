@@ -59,6 +59,8 @@ class JellytipRecordPauseTest {
         assertEquals(40.0, s.minFreeGb!!, 0.001)
         assertEquals(9, s.skippedCount)
         assertEquals("1 Nov", s.skippedSince)
+        // an answer with no space parses to null, which the service now stores (clearing an old pause)
+        assertNull(IptvParse.recordings("""{"recordings":[]}""").first)
         val bare = IptvParse.recordings("""{"space":{"usedGb":5,"capGb":50,"freeGb":32,"canRecord":true},"recordings":[]}""").first!!
         assertNull(bare.minFreeGb)
         assertNull(bare.skippedCount)
