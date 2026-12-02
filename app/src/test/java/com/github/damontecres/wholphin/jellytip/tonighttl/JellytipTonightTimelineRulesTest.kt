@@ -127,4 +127,14 @@ class JellytipTonightTimelineRulesTest {
         assertFalse(R.fresh(1_000, 1_000 + 10 * 60_000))
         assertFalse("a clock that went back is not fresh", R.fresh(5_000, 1_000))
     }
+
+    @Test
+    fun focusMovesToTheNearestChipThatStays() {
+        val old = listOf("g1", "f1", "f2")
+        assertEquals("f1", R.neighbour(old, "g1", listOf("f1", "f2")))
+        assertEquals("f1", R.neighbour(old, "f2", listOf("g1", "f1")))
+        assertEquals("tie goes to the later chip", "f2", R.neighbour(old, "f1", listOf("g1", "f2")))
+        assertNull("nothing stays", R.neighbour(old, "f1", emptyList()))
+        assertEquals("chip keys are stable", "f:abc", R.chipKey(R.Slot.Film("abc", "T", null, null, null)))
+    }
 }

@@ -29,9 +29,23 @@ class JellytipTonightTimelineService
             shared = this
         }
 
-        /** The row's answer with the person it was loaded for (null = none). */
-        private val _row = MutableStateFlow<Pair<String, R.Timeline>?>(null)
-        val row: StateFlow<Pair<String, R.Timeline>?> = _row.asStateFlow()
+        /** An answer with the person it was loaded for and when. */
+        data class Held(
+            val user: String,
+            val timeline: R.Timeline,
+            val fetchedAtMs: Long,
+        )
+
+        private val _row = MutableStateFlow<Held?>(null)
+        val row: StateFlow<Held?> = _row.asStateFlow()
+
+        /** "Now" for the row (wall clock millis): moved by the one timer in the Home hook, and on every return to Home. */
+        private val _tick = MutableStateFlow(System.currentTimeMillis())
+        val tick: StateFlow<Long> = _tick.asStateFlow()
+
+        fun touch() {
+            _tick.value = System.currentTimeMillis()
+        }
 
         fun clear() {
             _row.value = null
@@ -41,6 +55,8 @@ class JellytipTonightTimelineService
         suspend fun visit() {
             val user = api.currentUserKey()
             if (user.isEmpty()) return
+            // A return to Home within 10 minutes of the last answer does not ask again
+            _row.value?.let { if (it.user == user && R.fresh(it.fetchedAtMs, System.currentTimeMillis())) return }
             val tz = URLEncoder.encode(ZoneId.systemDefault().id, "UTF-8")
             var attempt = 0
             while (true) {
@@ -55,7 +71,7 @@ class JellytipTonightTimelineService
                 if (!R.stillSamePerson(user, api.currentUserKey())) return
                 when (val load = R.parse(r?.first, r?.second)) {
                     is R.Load.Ok -> {
-                        _row.value = user to load.timeline
+                        _row.value = Held(user, load.timeline, System.currentTimeMillis())
                         return
                     }
                     R.Load.NotFound -> {
@@ -64,7 +80,7 @@ class JellytipTonightTimelineService
                     }
                     R.Load.Error -> {
                         if (++attempt >= R.MAX_TRIES) {
-                            _row.value = null // no row for a failure (a row from an earlier visit may be stale)
+                            // A failed refresh keeps the row: it still hides by time (R.live), so it can never outstay its slots
                             return
                         }
                         delay(JourneysV1.backoffMs(attempt - 1))

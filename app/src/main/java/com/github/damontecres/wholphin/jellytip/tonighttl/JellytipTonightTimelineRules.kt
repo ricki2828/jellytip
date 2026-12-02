@@ -194,6 +194,28 @@ object JellytipTonightTimelineRules {
         return (next - nowMs + 1_000L).coerceIn(1_000L, MAX_SLEEP_MS)
     }
 
+    /** Stable key of a chip (not its position: positions shift when an earlier chip expires). */
+    fun chipKey(slot: Slot): String =
+        when (slot) {
+            is Slot.Game -> "g:" + slot.title + "|" + (slot.startsAt ?: "")
+            is Slot.Film -> "f:" + slot.itemId
+        }
+
+    /** Where focus goes when the focused chip [gone] is about to leave: the nearest chip that stays (the later one on a tie); null = none stays. */
+    fun neighbour(
+        oldKeys: List<String>,
+        gone: String,
+        remaining: List<String>,
+    ): String? {
+        if (remaining.isEmpty()) return null
+        val at = oldKeys.indexOf(gone).takeIf { it >= 0 } ?: return remaining.first()
+        return remaining.minByOrNull { k ->
+            val d = oldKeys.indexOf(k).let { if (it < 0) Int.MAX_VALUE / 2 else it - at }
+            // later chip first on a tie: (abs, 0 for later / 1 for earlier)
+            kotlin.math.abs(d) * 2 + (if (d < 0) 1 else 0)
+        }
+    }
+
     fun stillSamePerson(
         asked: String,
         now: String,
