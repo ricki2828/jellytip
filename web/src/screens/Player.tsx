@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import type Hls from "hls.js";
 import { splitNextFor } from "../api/playerNext";
 import { targetPath } from "../lib/iptvPlay";
-import type { NextTarget } from "../lib/playerNext";
+import { endAction, type NextTarget } from "../lib/playerNext";
 import { episodes, getItem, getSession, TICKS_PER_SECOND, type Item, type MediaStream } from "../api/jellyfin";
 import { fetchSubtitles, negotiate, reportProgress, reportStart, reportStopped, stopEncoding, type PlayPlan } from "../api/playback";
 import { activeCues, parseVtt, type Cue } from "../lib/vtt";
@@ -124,6 +124,8 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const [next, setNext] = useState<Item | null>(null);
   /** The real next episode when it is IPTV-only (a show split between the library and IPTV); `next` is then null. */
   const [nextTv, setNextTv] = useState<Extract<NextTarget, { kind: "iptv" }> | null>(null);
+  /** The episode ended and the next one is IPTV: it waits for a press (no provider stream opens by itself). */
+  const [waitingNext, setWaitingNext] = useState(false);
   const [audioIndex, setAudioIndex] = useState<number | null>(null);
   const memKeyRef = useRef<string | null>(null);
   const [needsTap, setNeedsTap] = useState(false);
@@ -319,6 +321,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     setError(null);
     setNext(null);
     setNextTv(null);
+    setWaitingNext(false);
     // Today's lookup (the next library episode) first; a split show then replaces it with the merged answer (lib/playerNext)
     const applyNext = (it: Item, all: Item[]) => {
       if (thenId) return;
@@ -920,8 +923,10 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         onEnded={() => {
           watch.end(true);
           stop();
-          if (next || nextTv || channel) playNext();
-          else exit();
+          const act = endAction({ lib: !!next, iptv: !!nextTv, channel: !!channel });
+          if (act === "advance") playNext();
+          else if (act === "exit") exit();
+          else setWaitingNext(true); // IPTV next: the card stays, a press goes on
         }}
         onError={() => {
           // Direct play, or HLS played natively (Safari): hls.js reports its own errors, the element covers the rest
@@ -1019,7 +1024,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       {skips.length > 0 && (
         <SkipPartButton segs={skips} videoRef={videoRef} duration={duration} hasNext={!!next || !!nextTv} onNext={playNext} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} blocked={menu || !!findSubs} />
       )}
-      {(next || nextTv) && remaining > 0 && remaining < NEXT_UP_SECONDS && (
+      {(next || nextTv) && ((remaining > 0 && remaining < NEXT_UP_SECONDS) || (waitingNext && !!nextTv)) && (
         <button className="btn primary next-up" data-nav onClick={playNext}>
           {nextTv ? `Next episode · E${nextTv.episode} ${nextTv.name}` : next ? (thenId ? `Up next · ${next.Name}` : `Next episode · E${next.IndexNumber} ${next.Name}`) : null}
         </button>

@@ -55,3 +55,12 @@ export function pickNext(playing: { season: number | null; episode: number | nul
   }
   return plain();
 }
+
+/**
+ * What the end of an episode does. A library next (or a channel chain) advances by itself as it always has; an IPTV next WAITS for
+ * a press (one-connection rule: no provider stream opens without a person's press); nothing next = leave the player.
+ */
+export function endAction(next: { lib: boolean; iptv: boolean; channel: boolean }): "advance" | "wait" | "exit" {
+  if (next.lib || next.channel) return "advance";
+  return next.iptv ? "wait" : "exit";
+}

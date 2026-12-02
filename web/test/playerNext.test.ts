@@ -78,3 +78,12 @@ test("an IPTV episode of a season the library has only fills a placeholder whose
   const r = pickNext(cur(2, 2), today("lib2x6"), split({ library: named, iptv: [{ season: 2, episodes: [tv(3, { title: "A totally different name" })] }] }));
   assert.equal(r?.kind, "lib"); // E3 has no tile on the page, so it is not offered; E6 follows
 });
+
+test("end of episode: library next advances by itself, an IPTV next waits for a press, nothing next leaves", async () => {
+  const { endAction } = await import("../src/lib/playerNext.ts");
+  assert.equal(endAction({ lib: true, iptv: false, channel: false }), "advance");
+  assert.equal(endAction({ lib: false, iptv: true, channel: false }), "wait");
+  assert.equal(endAction({ lib: false, iptv: false, channel: false }), "exit");
+  assert.equal(endAction({ lib: false, iptv: false, channel: true }), "advance"); // channel chain, as today
+  assert.equal(endAction({ lib: false, iptv: true, channel: true }), "advance"); // a channel chain never goes through the IPTV next
+});
