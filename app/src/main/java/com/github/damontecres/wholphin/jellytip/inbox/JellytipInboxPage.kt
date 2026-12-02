@@ -64,6 +64,7 @@ class JellytipInboxViewModel
             viewModelScope.launch {
                 inbox.current()
                 loadRecommendations()
+                loadSent()
                 inbox.refresh(force = true)
                 refreshing = false
             }
@@ -93,6 +94,30 @@ class JellytipInboxViewModel
                         kotlinx.coroutines.delay(com.github.damontecres.wholphin.jellytip.journeys.JourneysV1.backoffMs(attempt - 1))
                     }
                 }
+        }
+
+        /** The Sent list: loaded once on open (a failure keeps an older good list; with none, the page shows a retry line). */
+        fun loadSent() {
+            viewModelScope.launch { recommend.refreshOutbox() }
+        }
+
+        /** Sent ids whose "Take back" is in flight (a second press does nothing). */
+        var sentBusy by mutableStateOf(setOf<String>())
+            private set
+
+        fun takeBack(
+            s: RR.Sent,
+            beforeRemove: () -> Unit,
+        ) {
+            if (s.id in sentBusy) return
+            sentBusy = sentBusy + s.id
+            viewModelScope.launch {
+                try {
+                    if (!recommend.retract(s.id, beforeRemove)) toast(RR.TAKE_BACK_FAILED)
+                } finally {
+                    sentBusy = sentBusy - s.id
+                }
+            }
         }
 
         /** OK on a recommendation: marked read on the server, then its library item or IPTV details opens. */
@@ -216,10 +241,25 @@ fun JellytipInboxPage(
     val recFocus = remember { mutableMapOf<String, FocusRequester>() }
     var focusRecId by remember { mutableStateOf<String?>(null) }
     var focusEvents by remember { mutableStateOf(0) }
-    LaunchedEffect(events.isNotEmpty(), recs.isNotEmpty()) {
-        if (events.isNotEmpty() || recs.isNotEmpty()) {
+    // Sent (the person's own recommendations): only their own answer; a failure with no older list says so, it is never "nothing"
+    val outState by viewModel.recommend.outboxFlow.collectAsState()
+    val outLoad = outState?.takeIf { it.user == me }?.value
+    val sent = (outLoad as? RR.OutboxLoad.Ok)?.sent.orEmpty()
+    val sentError = outLoad is RR.OutboxLoad.Error
+    val sentFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var sentLineFocused by remember { mutableStateOf(false) }
+    var sentLineShown by remember { mutableStateOf(sentError) }
+    LaunchedEffect(sentError, sentLineFocused) {
+        if (!sentError && sentLineFocused) {
+            (sent.firstOrNull()?.let { sentFocus[it.id] } ?: recs.firstOrNull()?.let { recFocus[it.id] } ?: first).tryRequestFocus()
             withFrameNanos { }
-            (recs.firstOrNull()?.let { recFocus[it.id] } ?: first).tryRequestFocus()
+        }
+        sentLineShown = sentError
+    }
+    LaunchedEffect(events.isNotEmpty(), recs.isNotEmpty(), sent.isNotEmpty()) {
+        if (events.isNotEmpty() || recs.isNotEmpty() || sent.isNotEmpty()) {
+            withFrameNanos { }
+            (recs.firstOrNull()?.let { recFocus[it.id] } ?: (if (events.isNotEmpty()) first else sent.firstOrNull()?.let { sentFocus[it.id] } ?: first)).tryRequestFocus()
         }
     }
     LaunchedEffect(focusRecId, focusEvents) {
@@ -265,9 +305,9 @@ fun JellytipInboxPage(
             }
         }
         when {
-            events.isEmpty() && recs.isEmpty() && viewModel.refreshing -> Text("Looking for anything new…", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
-            events.isEmpty() && recs.isEmpty() && recError -> Unit // the line above says what happened; "nothing new" would be untrue
-            events.isEmpty() && recs.isEmpty() ->
+            events.isEmpty() && recs.isEmpty() && sent.isEmpty() && !sentError && viewModel.refreshing -> Text("Looking for anything new…", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
+            events.isEmpty() && recs.isEmpty() && sent.isEmpty() && !sentError && recError -> Unit // the line above says what happened; "nothing new" would be untrue
+            events.isEmpty() && recs.isEmpty() && sent.isEmpty() && !sentError ->
                 Text(
                     "Nothing new yet. New episodes of your favourite and in-progress shows, and titles you asked for, show up here.",
                     color = JellytipPalette.Vanilla.copy(alpha = 0.6f),
@@ -311,6 +351,41 @@ fun JellytipInboxPage(
                                 Text(ago(e.at, now), fontFamily = JellytipFontFamily, fontSize = 12.sp)
                             }
                         }
+                    }
+                    if (sent.isNotEmpty() || sentLineShown) {
+                        item(key = "sent-head") {
+                            if (sentLineShown) {
+                                Surface(
+                                    onClick = { viewModel.loadSent() },
+                                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                                    border = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.border(RoundedCornerShape(8.dp)),
+                                    colors =
+                                        ClickableSurfaceDefaults.colors(
+                                            containerColor = Color.Transparent,
+                                            focusedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
+                                            contentColor = JellytipPalette.Vanilla.copy(alpha = 0.6f),
+                                            focusedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
+                                        ),
+                                    modifier = Modifier.onFocusChanged { sentLineFocused = it.isFocused },
+                                ) {
+                                    Text(RR.SENT_LOAD_FAILED, fontFamily = JellytipFontFamily, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                }
+                            } else {
+                                Text(RR.SENT_HEADING, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
+                            }
+                        }
+                    }
+                    itemsIndexed(sent, key = { _, r -> "sent:" + r.id }) { i, r ->
+                        com.github.damontecres.wholphin.jellytip.recommend.JellytipSentRow(
+                            sent = r,
+                            busy = r.id in viewModel.sentBusy,
+                            onTakeBack = {
+                                // focus goes to the next sent row, else the one before, else the first recommendation / event, BEFORE the row leaves
+                                val target = sent.getOrNull(i + 1)?.id?.let { sentFocus[it] } ?: sent.getOrNull(i - 1)?.id?.let { sentFocus[it] }
+                                viewModel.takeBack(r) { (target ?: recs.firstOrNull()?.let { recFocus[it.id] } ?: first).tryRequestFocus() }
+                            },
+                            modifier = Modifier.focusRequester(sentFocus.getOrPut(r.id) { FocusRequester() }),
+                        )
                     }
                 }
         }

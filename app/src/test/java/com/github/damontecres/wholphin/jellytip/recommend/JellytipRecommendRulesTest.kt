@@ -137,4 +137,33 @@ class JellytipRecommendRulesTest {
         assertNull(R.tmdbOf(mapOf("Tmdb" to "x")))
         assertNull(R.tmdbOf(null))
     }
+
+    @Test
+    fun outboxParsesAndFailureIsNotEmpty() {
+        val body = """{"recommendations":[{"id":"r1","to":{"id":"u2","name":"Sam"},"media":"series","tmdbId":5,"title":"Show","year":2020,"note":"watch it","createdAt":1},
+            {"id":"","to":{"id":"u3","name":"X"},"title":"No id"},{"id":"r2","to":{"id":"u3"},"media":"movie","title":"Film"}]}"""
+        val ok = R.outbox(200, body) as R.OutboxLoad.Ok
+        assertEquals(listOf("r1", "r2"), ok.sent.map { it.id })
+        assertEquals("Sam", ok.sent[0].to.name)
+        assertEquals("a blank name falls back", "a friend", ok.sent[1].to.name)
+        assertEquals("series", ok.sent[0].media)
+        assertEquals("watch it", ok.sent[0].note)
+        assertEquals(R.OutboxLoad.Hidden, R.outbox(404, null))
+        assertEquals(R.OutboxLoad.Hidden, R.outbox(403, null))
+        assertEquals("503 is an error, not an empty Sent", R.OutboxLoad.Error, R.outbox(503, null))
+        assertEquals(R.OutboxLoad.Error, R.outbox(200, "garbage"))
+        assertEquals(R.OutboxLoad.Error, R.outbox(null, null))
+    }
+
+    @Test
+    fun takeBackAnswersAndWording() {
+        assertTrue(R.takeBackGone(200))
+        assertTrue("404 = already gone, the same end state", R.takeBackGone(404))
+        assertFalse(R.takeBackGone(503))
+        assertFalse(R.takeBackGone(null))
+        assertEquals("That may not have gone through. Check Sent.", R.TAKE_BACK_FAILED)
+        assertEquals("Take back", R.TAKE_BACK)
+        assertEquals("To Sam", R.toLine("Sam"))
+        assertEquals("Couldn't refresh. Try again.", R.REFRESH_FAILED)
+    }
 }

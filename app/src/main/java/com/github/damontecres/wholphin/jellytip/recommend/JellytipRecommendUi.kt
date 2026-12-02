@@ -212,3 +212,35 @@ fun JellytipRecommendRow(
         }
     }
 }
+
+/**
+ * One recommendation the person sent: "To <name>", the title and year, their note. "Take back" is the one focus stop (the info is
+ * plain text); while it is in flight the button reads "\u2026" and a second press does nothing. Title and note are drawn as plain text.
+ */
+@Composable
+fun JellytipSentRow(
+    sent: R.Sent,
+    busy: Boolean,
+    onTakeBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val colors = recRowColors(read = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(R.toLine(sent.to.name), color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(R.titleLine(sent.title, sent.year), color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontSize = 16.sp, maxLines = 2)
+            sent.note?.let { Text(it, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 3) }
+        }
+        Surface(
+            onClick = { if (!busy) onTakeBack() },
+            shape = ClickableSurfaceDefaults.shape(shape),
+            border = JellytipSurfaceFocus.border(shape),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
+            colors = colors,
+            modifier = modifier,
+        ) {
+            Text(if (busy) "\u2026" else R.TAKE_BACK, fontFamily = JellytipFontFamily, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+        }
+    }
+}

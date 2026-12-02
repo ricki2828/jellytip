@@ -39,6 +39,9 @@ class JellytipRecommendService
         private val _inbox = MutableStateFlow<Scoped<R.InboxLoad>?>(null)
         private val gate = R.SendGate()
 
+        private val _outbox = MutableStateFlow<Scoped<R.OutboxLoad>?>(null)
+        val outboxFlow: StateFlow<Scoped<R.OutboxLoad>?> = _outbox.asStateFlow()
+
         /** The person whose last inbox refresh failed while an older good list is still shown (null = the list is current). */
         private val _stale = MutableStateFlow<String?>(null)
         val staleFlow: StateFlow<String?> = _stale.asStateFlow()
@@ -120,6 +123,41 @@ class JellytipRecommendService
             // A failed refresh behind a good list is said quietly on the page (it has a retry line); any other answer clears it
             _stale.value = if (load is R.InboxLoad.Error && had != null) user else null
             return load
+        }
+
+        /** The Sent list. A failure keeps the last good list for this person (and says Error only when there is none). */
+        suspend fun refreshOutbox(): R.OutboxLoad? {
+            if (!allowed()) return null
+            val user = api.currentUserKey()
+            if (user.isEmpty()) return null
+            val r = api.userCall("v1/me/recommendations?box=out", timeoutMs = 12_000)
+            if (!R.stillSamePerson(user, api.currentUserKey())) return null
+            val load = R.outbox(r?.first, r?.second)
+            val had = _outbox.value?.takeIf { it.user == user }?.value is R.OutboxLoad.Ok
+            if (!(load is R.OutboxLoad.Error && had)) _outbox.value = Scoped(user, load, System.currentTimeMillis())
+            return load
+        }
+
+        /**
+         * Takes one sent recommendation back. true = it is gone (200 or 404, as the web does); [beforeRemove] runs just before the
+         * row leaves the list (the page hands focus on there). false = it may not have gone through; the row stays.
+         */
+        suspend fun retract(
+            id: String,
+            beforeRemove: () -> Unit,
+        ): Boolean {
+            val user = api.currentUserKey()
+            val r = runCatching { api.userCall("v1/me/recommendations/${URLEncoder.encode(id, "UTF-8")}/retract", body = "{}") }.getOrNull()
+            if (!R.takeBackGone(r?.first)) return false
+            if (R.stillSamePerson(user, api.currentUserKey())) {
+                beforeRemove()
+                _outbox.value =
+                    _outbox.value?.takeIf { it.user == user }?.let { s ->
+                        val ok = s.value as? R.OutboxLoad.Ok ?: return@let s
+                        s.copy(value = R.OutboxLoad.Ok(ok.sent.filterNot { it.id == id }))
+                    } ?: _outbox.value
+            }
+            return true
         }
 
         /** read | dismiss of one recommendation: true when the server took it (2xx). A dismissed row leaves the list at once. */

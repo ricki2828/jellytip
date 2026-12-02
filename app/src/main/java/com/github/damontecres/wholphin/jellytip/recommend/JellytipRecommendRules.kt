@@ -23,6 +23,10 @@ object JellytipRecommendRules {
     const val COULDNT_OPEN = "Couldn't open it right now. Try again."
     const val OPEN = "Open"
     const val DISMISS = "Dismiss"
+    const val SENT_HEADING = "Sent"
+    const val TAKE_BACK = "Take back"
+    const val TAKE_BACK_FAILED = "That may not have gone through. Check Sent."
+    const val SENT_LOAD_FAILED = "Couldn't load Sent. Try again."
     const val REFRESH_FAILED = "Couldn't refresh. Try again."
 
     /** Only a signed-in adult sees the feature; kids and not-yet-known rules never do, and make no request. */
@@ -237,6 +241,60 @@ object JellytipRecommendRules {
         }
         return InboxLoad.Ok(Inbox(out, out.count { !it.read }))
     }
+
+    /** One recommendation the person sent (box=out). The server never says whether it was opened, so there is no seen state. */
+    data class Sent(
+        val id: String,
+        val to: Friend,
+        val media: String,
+        val tmdbId: Int?,
+        val title: String,
+        val year: Int?,
+        val note: String?,
+    )
+
+    sealed interface OutboxLoad {
+        data class Ok(
+            val sent: List<Sent>,
+        ) : OutboxLoad
+
+        /** 403 / 404: this person or server has no Sent list: no section, no error. */
+        data object Hidden : OutboxLoad
+
+        data object Error : OutboxLoad
+    }
+
+    fun outbox(
+        status: Int?,
+        body: String?,
+    ): OutboxLoad {
+        if (status == 403 || status == 404) return OutboxLoad.Hidden
+        if (status != 200 || body == null) return OutboxLoad.Error
+        val arr = runCatching { JSONObject(body).optJSONArray("recommendations") }.getOrNull() ?: return OutboxLoad.Error
+        val out = mutableListOf<Sent>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
+            val to = o.optJSONObject("to") ?: continue
+            val title = o.optString("title").takeIf { it.isNotBlank() } ?: continue
+            out +=
+                Sent(
+                    id = id,
+                    to = Friend(to.optString("id"), to.optString("name").ifBlank { "a friend" }),
+                    media = if (o.optString("media") == "series") "series" else "movie",
+                    tmdbId = o.optInt("tmdbId", 0).takeIf { it > 0 },
+                    title = title,
+                    year = o.optInt("year", 0).takeIf { it > 0 },
+                    note = note(o.optString("note").takeIf { !o.isNull("note") }),
+                )
+        }
+        return OutboxLoad.Ok(out)
+    }
+
+    fun toLine(name: String) = "To $name"
+
+    /** A take-back answer: 200 and 404 (already gone) both end with the row gone; anything else may not have gone through. */
+    fun takeBackGone(status: Int?): Boolean = status == 200 || status == 404
 
     /** What happens when a row is opened: its library item, else an IPTV details lookup, else nothing to open. */
     sealed interface OpenTarget {
