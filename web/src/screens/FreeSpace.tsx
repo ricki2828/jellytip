@@ -106,7 +106,7 @@ export function FreeSpace() {
         <section className="fs-head" aria-label="Free space">
           <p className="fs-headline">{headline(data.space)}</p>
           <div className="fs-bar" aria-hidden>
-            <span className="fs-free" style={{ width: `${floorShare(data.space) * 100}%` }} />
+            <span className={`fs-free${floorShare(data.space) >= 1 ? " full" : ""}`} style={{ width: `${floorShare(data.space) * 100}%` }} />
             <span className="fs-add" style={{ width: `${(floorShare(data.space, (t?.bytes ?? 0) / 1e9) - floorShare(data.space)) * 100}%` }} />
           </div>
           <p className={`fs-ticked${t?.enough ? " ok" : ""}`} role="status">
