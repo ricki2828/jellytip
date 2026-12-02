@@ -2,9 +2,12 @@ package com.github.damontecres.wholphin.jellytip.me
 
 import androidx.compose.runtime.mutableStateMapOf
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.jellytip.JellytipBackoff
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -190,29 +193,52 @@ object JellytipMe {
     val notInterested = mutableStateMapOf<String, Boolean>()
     val follows = mutableStateMapOf<UUID, MeFollow>()
 
-    /** After sign-in: ask the server once; anything but 200 hides the features. */
+    private var refreshJob: Job? = null
+
+    /**
+     * After sign-in: ask the server. 200 switches the features on; 404 (no such route) is the only "missing" answer.
+     * Anything else (timeout, 5xx, 401...) is not an answer: ask again with backoff (5 s up to 5 min) until [reset].
+     */
     fun refresh() {
-        scope.launch {
-            val res = api?.userCall("v1/me/prefs", timeoutMs = 6_000)
-            if (res == null || res.first != 200) {
-                _available.value = false
-                JellytipTrace.log("me", "prefs unavailable (${res?.first})")
-                return@launch
+        refreshJob?.cancel()
+        refreshJob =
+            scope.launch {
+                var attempt = 0
+                var answer: String? = null
+                while (answer == null) {
+                    val res = api?.userCall("v1/me/prefs", timeoutMs = 6_000)
+                    if (res != null && res.first == 200) {
+                        answer = res.second
+                        break
+                    }
+                    if (res != null && res.first == 404) {
+                        _available.value = false
+                        JellytipTrace.log("me", "prefs route missing (404)")
+                        return@launch
+                    }
+                    JellytipTrace.log("me", "prefs unavailable (${res?.first}), retrying")
+                    delay(JellytipBackoff.delayMs(attempt++))
+                }
+                applyPrefsAnswer(answer ?: return@launch)
             }
-            val p = runCatching { MeParse.prefs(res.second) }.getOrNull()
-            p?.let { _prefs.value = it }
-            _available.value = true
-            // Intro / trailer settings follow the person: write them into this device's settings
-            p?.let {
-                runCatching { api?.applyPlaybackPrefs(it.intro, it.trailerAutoplay, it.trailerSound) }
-                JellytipTrace.log("me", "device settings from prefs: intro=${it.intro} trailers=${it.trailerAutoplay} sound=${it.trailerSound}")
-            }
-            loadReactions()
-            loadFollows()
+    }
+
+    private suspend fun applyPrefsAnswer(body: String) {
+        val p = runCatching { MeParse.prefs(body) }.getOrNull()
+        p?.let { _prefs.value = it }
+        _available.value = true
+        // Intro / trailer settings follow the person: write them into this device's settings
+        p?.let {
+            runCatching { api?.applyPlaybackPrefs(it.intro, it.trailerAutoplay, it.trailerSound) }
+            JellytipTrace.log("me", "device settings from prefs: intro=${it.intro} trailers=${it.trailerAutoplay} sound=${it.trailerSound}")
         }
+        loadReactions()
+        loadFollows()
     }
 
     fun reset() {
+        refreshJob?.cancel()
+        refreshJob = null
         _available.value = false
         _prefs.value = null
         thumbs.clear()
