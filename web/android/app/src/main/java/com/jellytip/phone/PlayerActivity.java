@@ -201,8 +201,11 @@ public class PlayerActivity extends AppCompatActivity {
     /** The one running "wait for the old sockets to close, then open" poll; cancelled with everything else. */
     private Runnable pendingOpen;
     /** Stream data sources currently open (see CountingDataSource); a new stream starts only at 0. */
-    private final java.util.concurrent.atomic.AtomicInteger openStreams = new java.util.concurrent.atomic.AtomicInteger();
-    private long closeWaitMs = CONNECT_TIMEOUT_MS + 1_000;
+    private static final java.util.concurrent.atomic.AtomicInteger OPEN_STREAMS = new java.util.concurrent.atomic.AtomicInteger();
+    /** Read timeout in force for the stream being opened: false = 8 s (live), true = 20 s (catch-up, kick-off, VOD). Set before each open. */
+    private final java.util.concurrent.atomic.AtomicBoolean slowStream = new java.util.concurrent.atomic.AtomicBoolean();
+    /** Bound of the wait: the old stream's connect/read timeout + 1 s; the widest until a release narrows it (a replaced activity's stream is unknown). */
+    private long closeWaitMs = Math.max(CONNECT_TIMEOUT_MS, VOD_READ_TIMEOUT_MS) + 1_000L;
     /** When the connection was last released: an error stamped before this came from the old stream and is ignored. */
     private long releasedAtMs;
     private static final int MAX_STALL_RELOADS = 10;
@@ -485,14 +488,10 @@ public class PlayerActivity extends AppCompatActivity {
             }
         );
 
-        int readTimeoutMs = live ? LIVE_READ_TIMEOUT_MS : VOD_READ_TIMEOUT_MS;
-        closeWaitMs = Math.max(CONNECT_TIMEOUT_MS, readTimeoutMs) + 1_000L;
-        DefaultHttpDataSource.Factory http =
-            new DefaultHttpDataSource.Factory()
-                .setUserAgent("Jellytip-phone")
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
-                .setReadTimeoutMs(readTimeoutMs);
+        slowStream.set(!live);
+        // Two factories (live 8 s, everything else 20 s: time to first byte of an archive can be slow) sharing ONE process-wide counter
+        DefaultHttpDataSource.Factory fastHttp = httpFactory(LIVE_READ_TIMEOUT_MS);
+        DefaultHttpDataSource.Factory slowHttp = httpFactory(VOD_READ_TIMEOUT_MS);
         DefaultExtractorsFactory extractors =
             new DefaultExtractorsFactory()
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
@@ -504,7 +503,7 @@ public class PlayerActivity extends AppCompatActivity {
                 .setEnableDecoderFallback(true);
         player =
             new ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(new CountingDataSource.Factory(http, openStreams), extractors))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(new CountingDataSource.Factory(fastHttp, slowHttp, slowStream, OPEN_STREAMS), extractors))
                 .setSeekBackIncrementMs(SEEK_BACK_MS)
                 .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
                 .build();
@@ -534,10 +533,16 @@ public class PlayerActivity extends AppCompatActivity {
         if (type != null) b.setMimeType(type);
         item = b.build();
         player.addListener(listener);
-        if (resumeMs > 0 && !live) player.setMediaItem(item, resumeMs);
-        else player.setMediaItem(item);
-        player.setPlayWhenReady(true);
-        player.prepare();
+        // The first open also waits for a replaced player's sockets (the counter is process-wide)
+        openWhenClosed(
+            () -> {
+                if (resumeMs > 0 && !live) player.setMediaItem(item, resumeMs);
+                else player.setMediaItem(item);
+                player.setPlayWhenReady(true);
+                player.prepare();
+            },
+            null
+        );
         if (!live) handler.postDelayed(progressTick, PROGRESS_MS);
         if (live || catchUpTarget) handler.postDelayed(stallTick, 1_000);
     }
@@ -701,9 +706,16 @@ public class PlayerActivity extends AppCompatActivity {
     private void jumpToLive() {
         if (player == null || closing) return;
         toLiveEdge = true;
-        player.setMediaItem(item);
-        player.prepare();
-        player.setPlayWhenReady(true);
+        cancelPending();
+        releaseConnection();
+        openWhenClosed(
+            () -> {
+                player.setMediaItem(item);
+                player.prepare();
+                player.setPlayWhenReady(true);
+            },
+            null
+        );
     }
 
     private void addLiveButton(FrameLayout root) {
@@ -719,6 +731,14 @@ public class PlayerActivity extends AppCompatActivity {
         lp.rightMargin = dp(24);
         root.addView(liveButton, lp);
         overlays.add(liveButton);
+    }
+
+    private static DefaultHttpDataSource.Factory httpFactory(int readTimeoutMs) {
+        return new DefaultHttpDataSource.Factory()
+            .setUserAgent("Jellytip-phone")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(readTimeoutMs);
     }
 
     /** Cancels a scheduled reload and invalidates callbacks of the old stream. */
@@ -749,7 +769,7 @@ public class PlayerActivity extends AppCompatActivity {
                 @Override
                 public void run() {
                     if (closing || player == null || g != generation) return;
-                    switch (IptvLinkRules.waitDecision(openStreams.get(), deadline - android.os.SystemClock.elapsedRealtime())) {
+                    switch (IptvLinkRules.waitDecision(OPEN_STREAMS.get(), deadline - android.os.SystemClock.elapsedRealtime())) {
                         case OPEN:
                             pendingOpen = null;
                             open.run();
@@ -770,6 +790,7 @@ public class PlayerActivity extends AppCompatActivity {
     /** Stops the player and drops its media items so its connection is closed BEFORE another is opened. */
     private void releaseConnection() {
         releasedAtMs = android.os.SystemClock.elapsedRealtime();
+        closeWaitMs = Math.max(CONNECT_TIMEOUT_MS, slowStream.get() ? VOD_READ_TIMEOUT_MS : LIVE_READ_TIMEOUT_MS) + 1_000L;
         player.stop();
         player.clearMediaItems();
     }
@@ -805,8 +826,16 @@ public class PlayerActivity extends AppCompatActivity {
         PlayerPlugin p = PlayerPlugin.current;
         if (p != null) p.emit("playerError", ev);
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-            player.seekToDefaultPosition();
-            player.prepare();
+            // Re-open at the live edge, but only after the old playlist/segment loads are closed
+            cancelPending();
+            releaseConnection();
+            openWhenClosed(
+                () -> {
+                    player.setMediaItem(item);
+                    player.prepare();
+                },
+                error
+            );
             return;
         }
         IptvLinkRules.Action action = http == null ? IptvLinkRules.Action.FAILOVER : IptvLinkRules.classify(http.responseCode, iptvCode(http));
@@ -975,8 +1004,11 @@ public class PlayerActivity extends AppCompatActivity {
         reconnects = 0;
         busyRetries = 0;
         stalledSince = 0;
+        // Kick-off (seekable) is a catch-up: its archive can be slow to answer, so it gets the long read timeout
+        final boolean slow = seekable || !live;
         openWhenClosed(
             () -> {
+                slowStream.set(slow);
                 player.setMediaItem(item);
                 player.prepare();
                 player.setPlayWhenReady(true);

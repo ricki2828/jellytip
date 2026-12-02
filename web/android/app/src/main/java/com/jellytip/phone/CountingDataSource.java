@@ -11,6 +11,7 @@ import androidx.media3.datasource.TransferListener;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -21,18 +22,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 @OptIn(markerClass = UnstableApi.class)
 final class CountingDataSource implements DataSource {
     static final class Factory implements DataSource.Factory {
-        private final DataSource.Factory inner;
+        private final DataSource.Factory fast;
+        private final DataSource.Factory slow;
+        private final AtomicBoolean useSlow;
         private final AtomicInteger open;
 
-        Factory(DataSource.Factory inner, AtomicInteger open) {
-            this.inner = inner;
+        /** [useSlow] picks the factory each time a data source is created; all of them share the one counter [open]. */
+        Factory(DataSource.Factory fast, DataSource.Factory slow, AtomicBoolean useSlow, AtomicInteger open) {
+            this.fast = fast;
+            this.slow = slow;
+            this.useSlow = useSlow;
             this.open = open;
         }
 
         @NonNull
         @Override
         public DataSource createDataSource() {
-            return new CountingDataSource(inner.createDataSource(), open);
+            return new CountingDataSource((useSlow.get() ? slow : fast).createDataSource(), open);
         }
     }
 
