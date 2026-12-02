@@ -231,7 +231,7 @@ fun JellytipMePage(
                     val line =
                         loginHealth?.takeIf { com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.forUser(me) != null }
                             ?.let { com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealth.settingsLine(it) }
-                    if (line != null) SettingRow("IPTV login", line) { directVm.load() }
+                    if (line != null) SettingRow("IPTV login", line) {} // informational: OK does nothing, no request
                 }
                 item {
                     // Direct from provider (gap row 8): own providers only; hidden when there are none

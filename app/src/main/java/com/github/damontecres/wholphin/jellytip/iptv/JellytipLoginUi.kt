@@ -85,18 +85,20 @@ fun JellytipLoginNotice(modifier: Modifier = Modifier) {
     val rules by JellytipKids.rulesFlow.collectAsState()
     val health = rememberLoginHealth()
     val context = LocalContext.current
-    val me = JellytipApi.shared?.currentUserKey().orEmpty()
+    // Keyed by the Jellyfin user id (stable across sign-ins), not the token
+    val me = JellytipApi.shared?.currentUserId().orEmpty()
     var shownLine by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(health?.state, rules, me) {
         shownLine = null
         val h = health ?: return@LaunchedEffect
         if (!JellytipLoginHealth.mayShowOnHome(rules == KidsRules.Adult, h) || me.isEmpty()) return@LaunchedEffect
         val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-        val day = System.currentTimeMillis() / 86_400_000L
+        val nowMs = System.currentTimeMillis()
+        val day = JellytipLoginHealth.localDay(nowMs, java.util.TimeZone.getDefault().getOffset(nowMs))
         val ledger = JellytipLoginHealth.Ledger(prefs.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap().toMutableMap())
         if (!ledger.shouldShow(me, h.state, day)) return@LaunchedEffect
         ledger.mark(me, h.state, day)
-        prefs.edit().putLong("$me|${h.state.name}", day).apply()
+        prefs.edit().apply { ledger.staleKeys(day).forEach { remove(it) }; putLong("$me|${h.state.name}", day) }.apply()
         shownLine = JellytipLoginHealth.homeLine(h)
         delay(NOTICE_MS)
         shownLine = null

@@ -115,6 +115,9 @@ object JellytipLoginHealth {
     ) {
         fun snapshot(): Map<String, Long> = shown.toMap()
 
+        /** Stored keys that are not [epochDay] (only today's entries matter; the rest is dropped so the store cannot grow). */
+        fun staleKeys(epochDay: Long): List<String> = shown.filterValues { it != epochDay }.keys.toList()
+
         private fun key(
             user: String,
             state: State,
@@ -134,6 +137,12 @@ object JellytipLoginHealth {
             shown[key(user, state)] = epochDay
         }
     }
+
+    /** The person's LOCAL calendar day number: [offsetMs] is the zone's offset from UTC at [nowMs]. */
+    fun localDay(
+        nowMs: Long,
+        offsetMs: Int,
+    ): Long = Math.floorDiv(nowMs + offsetMs, 86_400_000L)
 
     /** Whether the Home notice may be drawn at all: a known adult profile, and a line to say. */
     fun mayShowOnHome(
