@@ -87,6 +87,7 @@ class ServerRepository
             }
             apiClient.update(baseUrl = server.url, accessToken = null)
             _current.value = null
+            _currentUserDto.value = null
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
             mostRecentServerProvider.clearUser()
         }
@@ -205,6 +206,7 @@ class ServerRepository
             withContext(ioDispatcher) {
                 return@withContext if (serverId == null || userId == null) {
                     _current.value = null
+                    _currentUserDto.value = null
                     JellytipAdmin.set(false)
                     com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
                     com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
@@ -283,6 +285,7 @@ class ServerRepository
             if (current.value?.user?.id == user.id) {
                 withContext(WholphinDispatchers.Main) {
                     _current.value = null
+                    _currentUserDto.value = null
                 }
                 mostRecentServerProvider.clearUser()
                 apiClient.update(accessToken = null)
@@ -300,6 +303,7 @@ class ServerRepository
             if (current.value?.server?.id == server.id) {
                 withContext(WholphinDispatchers.Main) {
                     _current.value = null
+                    _currentUserDto.value = null
                 }
                 mostRecentServerProvider.clear()
                 apiClient.update(baseUrl = null, accessToken = null)
