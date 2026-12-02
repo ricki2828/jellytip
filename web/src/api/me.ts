@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { companionCall } from "./companionCall";
 import { getSession } from "./jellyfin";
 import { backoffMs, classifyStatus } from "../lib/retry";
+import { createLoader } from "../lib/prefsLoader";
 import { afterStartup } from "../lib/startup";
 import { parseFollows, parsePrefs, parseReactions, parseTaste, type Prefs, type Taste } from "../lib/prefs";
 
@@ -15,7 +16,6 @@ export interface PrefsState {
 }
 
 let state: PrefsState = { available: undefined, prefs: null };
-let loading: Promise<void> | null = null;
 const EVENT = "jellytip-prefs";
 
 function set(s: PrefsState) {
@@ -24,64 +24,41 @@ function set(s: PrefsState) {
 }
 
 // One transient failure (503, 401 with a session, unreachable) must not turn personalisation off for the session: only
-// 404/501 is final. Anything else is not remembered; it asks again with backoff (5 s doubling to 5 min). `gen` moves
-// on every sign-in/out, so an old user's answer or timer can never land on the new user.
-let gen = 0;
-let failures = 0;
-let retryTimer: number | undefined;
-let blockedUntil = 0;
-
-function scheduleRetry(g: number) {
-  failures++;
-  const wait = backoffMs(failures);
-  blockedUntil = Date.now() + wait;
-  window.clearTimeout(retryTimer);
-  const fire = () => {
-    if (g !== gen) return;
-    if (document.hidden) {
-      const back = () => {
+// 404/501 is final (lib/prefsLoader: one request in flight, failures never cached, one backoff retry 5 s to 5 min, an old
+// user's answer dropped on sign-in/out).
+const loader = createLoader({
+  ask: () => companionCall("GET", "v1/me/prefs"),
+  classify: classifyStatus,
+  onOk: (data) => {
+    set({ available: true, prefs: parsePrefs(data) });
+    void loadReactions();
+  },
+  onMissing: () => set({ available: false, prefs: null }),
+  onRetry: () => {
+    if (!state.prefs) set({ available: undefined, prefs: null }); // prefs already loaded stay (a failed reload after a 409)
+  },
+  signedIn: () => !!getSession()?.token,
+  backoff: backoffMs,
+  env: {
+    now: () => Date.now(),
+    setTimer: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimer: (t) => window.clearTimeout(t as number),
+    hidden: () => document.hidden,
+    onVisible: (cb) => {
+      const on = () => {
         if (document.hidden) return;
-        document.removeEventListener("visibilitychange", back);
-        if (g === gen) fire();
+        document.removeEventListener("visibilitychange", on);
+        cb();
       };
-      document.addEventListener("visibilitychange", back);
-      return;
-    }
-    blockedUntil = 0;
-    void load();
-  };
-  retryTimer = window.setTimeout(fire, wait);
-}
-
-function load(): Promise<void> {
-  if (!loading && Date.now() < blockedUntil) return Promise.resolve(); // backing off: the timer asks next
-  const g = gen;
-  const p: Promise<void> = companionCall("GET", "v1/me/prefs").then((a) => {
-    if (g !== gen) return; // the person changed while this was in flight
-    const c = classifyStatus(a.status);
-    if (c === "ok") {
-      failures = 0;
-      set({ available: true, prefs: parsePrefs(a.data) });
-      void loadReactions();
-    } else if (c === "missing") {
-      failures = 0;
-      set({ available: false, prefs: null });
-    } else {
-      loading = null; // not an answer: never cached
-      set({ available: undefined, prefs: null });
-      if (getSession()?.token) scheduleRetry(g); // signed out: the next sign-in asks again
-    }
-  });
-  loading = p;
-  return p;
-}
+      document.addEventListener("visibilitychange", on);
+      return () => document.removeEventListener("visibilitychange", on);
+    },
+  },
+});
+const load = () => loader.load();
 
 window.addEventListener("jellytip-session", () => {
-  gen++;
-  failures = 0;
-  blockedUntil = 0;
-  window.clearTimeout(retryTimer);
-  loading = null;
+  loader.reset();
   follows = null;
   set({ available: undefined, prefs: null });
 });
@@ -130,8 +107,7 @@ export async function savePrefs(patch: Record<string, unknown>): Promise<string 
     const cur = a.data && typeof a.data === "object" ? (a.data as { prefs?: unknown }).prefs : undefined;
     if (cur) set({ available: true, prefs: parsePrefs(cur) });
     else {
-      loading = null;
-      await load();
+      await loader.reload();
     }
     return "These settings changed on another device: they're reloaded, try again.";
   }
