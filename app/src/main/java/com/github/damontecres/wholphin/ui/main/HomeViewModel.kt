@@ -235,8 +235,12 @@ class HomeViewModel
                 // Without a copy the app-added rows are fetched too (a few spare requests); HomePage loads the companion
                 // rows itself and merges them in without moving the focused row (HomeRefreshPolicy.focusWouldMove).
                 val serverRows = jellytipRows.peek(JELLYTIP_HOME_PAGE)
+                // Jellytip Home Movies: a saved "Recently added in <home videos>" row is skipped (empty) too
+                val homeVideoLibraryIds: Set<Any> =
+                    libraries.filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }.map { it.itemId }.toSet()
                 val skipRow: (HomeRowConfig) -> Boolean = { config ->
-                    serverRows != null && JellytipCarouselRows.isAppRow(config, serverRows.carouselIds)
+                    (serverRows != null && JellytipCarouselRows.isAppRow(config, serverRows.carouselIds)) ||
+                        (config is HomeRowConfig.RecentlyAdded && com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideosRow(config.parentId, homeVideoLibraryIds))
                 }
 
                 // Continue Watching / Next Up change most: queue them first (the semaphore is FIFO)

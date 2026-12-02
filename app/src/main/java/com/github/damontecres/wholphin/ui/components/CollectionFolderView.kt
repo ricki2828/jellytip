@@ -500,12 +500,17 @@ class CollectionFolderViewModel
             filter: GetItemsFilter,
         ): GetItemsRequest {
             val item = state.value.item.successValue
+            // Jellytip Home Movies: a home-videos page lists its folders, videos and photos (upstream sent PHOTO_ALBUM only)
             val includeItemTypes =
-                item
-                    ?.data
-                    ?.collectionType
-                    ?.baseItemKinds
-                    .orEmpty()
+                com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.browseItemKinds(
+                    item?.data?.collectionType,
+                    recursive,
+                    item
+                        ?.data
+                        ?.collectionType
+                        ?.baseItemKinds
+                        .orEmpty(),
+                )
             val request =
                 filter.applyTo(
                     GetItemsRequest(

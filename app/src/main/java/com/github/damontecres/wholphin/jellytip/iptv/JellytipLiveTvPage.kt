@@ -611,6 +611,10 @@ fun JellytipLiveTvPage(
     // Focus key of the row that takes over when a channel is hidden (the next row, else the one above)
     var afterHideKey by remember { mutableStateOf<String?>(null) }
     val selectedTabReq = remember { FocusRequester() }
+    val loginHealth = rememberLoginHealth()
+    val loginBlocked = JellytipLoginHealth.blocked(loginHealth)
+    // The card replaces the guide: focus must not be left on a cell that is gone
+    LaunchedEffect(loginBlocked) { if (loginBlocked) selectedTabReq.tryRequestFocus() }
     // After the Undo toast: the neighbouring row, else (the tab's only channel was hidden) the selected tab chip
     val backToGuide = {
         val k = afterHideKey
@@ -675,7 +679,7 @@ fun JellytipLiveTvPage(
     // channel's programme on now. Never while the tabs have focus, never again on reloads.
     LaunchedEffect(state.channels) {
         val chans = state.channels ?: return@LaunchedEffect
-        if (chans.isEmpty() || placed || headerFocused) return@LaunchedEffect
+        if (chans.isEmpty() || placed || headerFocused || loginBlocked) return@LaunchedEffect
         placed = true
         val back = playback.lastFullScreenChannel
         playback.lastFullScreenChannel = null
@@ -904,6 +908,8 @@ fun JellytipLiveTvPage(
             }
         }
         Spacer(Modifier.height(6.dp))
+        // IPTV login health (from the providers answer the app already read): a card instead of a guide whose streams will fail
+        JellytipLoginNote(JellytipLoginHealth.downText(loginHealth))
         if (state.tab == JellytipLiveTvViewModel.RECORDINGS) {
             RecordingsList(
                 state = state,
@@ -917,6 +923,8 @@ fun JellytipLiveTvPage(
                 onCancel = viewModel::cancelRecording,
                 onDelete = viewModel::deleteRecording,
             )
+        } else if (loginBlocked) {
+            JellytipLoginCard(loginHealth)
         } else BoxWithConstraints(Modifier.fillMaxSize()) {
             val timelineW = maxWidth - CHANNEL_W
             val dpPerSec = timelineW / IptvRules.WINDOW_SECS.toFloat()
