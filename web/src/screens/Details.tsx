@@ -159,8 +159,8 @@ export function Details({ id }: { id: string }) {
     setClaim(null);
     setSeasonsDone(false);
     seasonPicked.current = false;
-    getItem(id)
-      .then((it) => {
+    getItem(id).then(
+      (it) => {
         if (!alive) return;
         if (it.Type === "Season" && it.SeriesId) {
           go(`/item/${it.SeriesId}?season=${it.Id}`, true);
@@ -242,13 +242,15 @@ export function Details({ id }: { id: string }) {
           getEpisodes(it.SeriesId).then((all) => alive && setSiblings(presentEpisodes(all)));
         }
         setTimeout(() => focusFirst(document.querySelector(".details") ?? document), 0);
-      })
-      .catch((e) => {
+      },
+      // the fetch only: a throw in the success handler above is a bug to see, not a "load failed" to retry
+      (e) => {
         if (!alive) return;
-        if (e instanceof HttpError && e.status === 404) return setError(NOT_FOUND);
+        if (e instanceof HttpError && (e.status === 404 || e.status === 400)) return setError(NOT_FOUND); // missing / malformed id: final
         setError(LOAD_FAILED);
         retryTimer = setTimeout(() => setAttempt((n) => n + 1), backoffMs(++loadFails.current.n));
-      });
+      },
+    );
     return () => {
       alive = false;
       clearTimeout(retryTimer);
