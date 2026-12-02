@@ -26,6 +26,10 @@ object JellytipRecommendRules {
     /** Only a signed-in adult sees the feature; kids and not-yet-known rules never do, and make no request. */
     fun mayUse(rules: KidsRules): Boolean = rules == KidsRules.Adult
 
+    /** The TMDB id of a library item from its provider ids (key case varies); null = it can't be recommended. */
+    fun tmdbOf(providerIds: Map<String, String?>?): Int? =
+        providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull()?.takeIf { it > 0 }
+
     fun sentText(name: String) = "Sent to $name"
 
     fun fromLine(name: String) = "From $name"

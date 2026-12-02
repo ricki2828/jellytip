@@ -127,4 +127,13 @@ class JellytipRecommendRulesTest {
         assertEquals("Recommend to a friend", R.PICKER_TITLE)
         assertEquals("Add a note (optional)", R.NOTE_HINT)
     }
+
+    @Test
+    fun tmdbIdFromProviderIds() {
+        assertEquals(603, R.tmdbOf(mapOf("Imdb" to "tt1", "Tmdb" to "603")))
+        assertEquals(603, R.tmdbOf(mapOf("tmdb" to "603")))
+        assertNull(R.tmdbOf(mapOf("Imdb" to "tt1")))
+        assertNull(R.tmdbOf(mapOf("Tmdb" to "x")))
+        assertNull(R.tmdbOf(null))
+    }
 }
