@@ -49,7 +49,6 @@ class TvProviderSchedulerService
             var hadUser = false
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.collectLatestIn(activity.lifecycleScope) { rules ->
                 if (rules == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Kids) {
-                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.noteKid(context, serverRepository.current.value?.user?.id?.toString())
                     com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
                 }
             }
