@@ -33,7 +33,7 @@ object JellytipRecommendRules {
 
     fun sentText(name: String) = "Sent to $name"
 
-    fun alreadySentText(name: String) = "Already sent to $name"
+    fun alreadySentText(name: String) = "You already sent this to $name."
 
     fun fromLine(name: String) = "From $name"
 
