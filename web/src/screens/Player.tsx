@@ -1,5 +1,7 @@
 // Player: direct play when the browser can, else Jellyfin HLS via hls.js (one automatic retry as a plain H.264 transcode).
 // Reports start / progress (10 s) / stop so resume works with the TV; text subtitles with a delay control; next episode.
+import { LoadError } from "../components/LoadError";
+import { failureMessage, statusOf } from "../lib/loadError";
 import { Scrubber } from "../components/Scrubber";
 import { getSeekMeta, trickplaySource, type SeekMeta } from "../api/seekMeta";
 import { stopPositionSec } from "../lib/retry";
@@ -249,7 +251,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       try {
         attach(await negotiate(id, Math.round(at * TICKS_PER_SECOND)), at);
       } catch (e) {
-        setError(navigator.onLine ? String((e as Error).message ?? e) : "The downloaded file won't play, and you're offline.");
+        setError(navigator.onLine ? failureMessage(statusOf(e)) : "The downloaded file won't play, and you're offline.");
       }
       return;
     }
@@ -259,7 +261,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       const p = await negotiate(id, Math.round(at * TICKS_PER_SECOND), { h264Only: true, audioStreamIndex: audioIndex ?? undefined });
       attach(p, at);
     } catch (e) {
-      setError(String((e as Error).message ?? e));
+      setError(failureMessage(statusOf(e)));
     }
   }, [id, attach, abandonPlan, audioIndex]);
   fallbackRef.current = fallback;
@@ -288,7 +290,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       const p = await negotiate(id, Math.round(at * TICKS_PER_SECOND), { audioStreamIndex: index, allowDirectPlay: index === def });
       attach(p, at);
     } catch (e) {
-      setError(String((e as Error).message ?? e));
+      setError(failureMessage(statusOf(e)));
     }
   };
 
@@ -397,7 +399,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           });
         }
       } catch (e) {
-        if (alive) setError(String((e as Error).message ?? e));
+        if (alive) setError(failureMessage(statusOf(e)));
       }
     })();
     return () => {
@@ -939,10 +941,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       )}
       {error && (
         <div className="player-error">
-          <p>{error}</p>
-          <button className="btn" data-nav data-autofocus onClick={exit}>
-            Back
-          </button>
+          <LoadError inline title="Couldn't play this" message={error} onBack={exit} />
         </div>
       )}
 

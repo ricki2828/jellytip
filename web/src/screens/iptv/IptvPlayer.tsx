@@ -2,6 +2,7 @@
 // for a 4 h stream link, plays .ts through mpegts.js, .m3u8 through hls.js and files natively. A link answering 410
 // stale or 403 expired gets one fresh /play and a retry; 409 shows who holds the connection. Leaving tears the stream
 // down at once (the provider may allow a single connection).
+import { LoadError } from "../../components/LoadError";
 import { BackArrow } from "../../components/BackArrow";
 import { flashNote } from "../../components/TasteButtons";
 import { CatchUpChoice, CatchUpRecap, FullTimeCard } from "../../components/Companion/CatchUp";
@@ -1448,27 +1449,18 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       {state.kind === "full" && state.blocker && <StreamBusy blocker={state.blocker} onRetry={() => start(true)} onClose={exit} />}
       {(state.kind === "error" || (state.kind === "full" && !state.blocker)) && (
         <div className="player-error">
-          <p>{state.text}</p>
-          {state.kind === "full" && state.connection?.active?.length ? (
-            <ul className="iptv-holders">
-              {state.connection.active.map((h, i) => (
-                <li key={i}>
-                  {h.kind === "recording" ? "Recording" : "Watching"} {h.label ?? ""}
-                  {h.userName || h.user ? ` · ${h.userName ?? h.user}` : ""}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <div className="buttons">
-            {(state.kind === "full" || state.kind === "error") && (
-              <button className="btn primary" data-nav data-autofocus onClick={() => void start()}>
-                Try again
-              </button>
-            )}
-            <button className="btn" data-nav onClick={exit}>
-              Back
-            </button>
-          </div>
+          <LoadError inline title="Couldn't play this" message={state.text} onRetry={state.kind === "full" || state.kind === "error" ? () => void start() : undefined} onBack={exit}>
+            {state.kind === "full" && state.connection?.active?.length ? (
+              <ul className="iptv-holders">
+                {state.connection.active.map((h, i) => (
+                  <li key={i}>
+                    {h.kind === "recording" ? "Recording" : "Watching"} {h.label ?? ""}
+                    {h.userName || h.user ? ` · ${h.userName ?? h.user}` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </LoadError>
         </div>
       )}
       <PlayerNote />

@@ -1,6 +1,6 @@
 // The one "couldn't load" screen: a plain message, Try again, Back where there is somewhere to go back to, and a quiet
 // line when a retry is already scheduled. Only a 404 is "not found" (notFound: no Try again). See lib/loadError.ts.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { retryLine, secondsUntil } from "../lib/loadError";
 import "./LoadError.css";
 
@@ -13,9 +13,10 @@ interface Props {
   onBack?: () => void;
   /** Rendered inside another screen's overlay instead of as a page. */
   inline?: boolean;
+  children?: ReactNode;
 }
 
-export function LoadError({ title, message, retryAt, onRetry, onBack, inline }: Props) {
+export function LoadError({ title, message, retryAt, onRetry, onBack, inline, children }: Props) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (retryAt == null) return;
@@ -29,6 +30,7 @@ export function LoadError({ title, message, retryAt, onRetry, onBack, inline }: 
       <h2>{title}</h2>
       <p className="load-error-msg">{message}</p>
       {line && <p className="load-error-retry">{line}</p>}
+      {children}
       <div className="load-error-actions">
         {onRetry && (
           <button className="btn primary" data-nav data-autofocus onClick={onRetry}>
