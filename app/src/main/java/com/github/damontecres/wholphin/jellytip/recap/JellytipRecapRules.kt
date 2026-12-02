@@ -178,6 +178,13 @@ object JellytipRecapRules {
             r.hoursText,
         ).joinToString(" · ")
 
+    /** "1 film", "2 films", "0 films". */
+    fun count(
+        n: Int,
+        one: String,
+        many: String,
+    ): String = "$n ${if (n == 1) one else many}"
+
     private fun plural(
         n: Int,
         one: String,
@@ -206,10 +213,10 @@ object JellytipRecapRules {
             plural(r.episodes, "episode", "episodes")?.let { add(Fact("Watched", it)) }
             r.hoursText?.let { add(Fact("Time", it.replaceFirstChar { c -> c.uppercase() })) }
             r.topShow?.let {
-                add(Fact("Most-watched show", "${it.title} (${it.episodes} episodes)", it.itemId?.let { id -> OpenRef("series", id, it.tmdbId, it.title, null) }))
+                add(Fact("Most-watched show", "${it.title} (${count(it.episodes, "episode", "episodes")})", it.itemId?.let { id -> OpenRef("series", id, it.tmdbId, it.title, null) }))
             }
             r.topGenre?.let { add(Fact("Top genre", it)) }
-            r.topDirector?.let { add(Fact("Most-watched director", "${it.first} (${it.second} films)")) }
+            r.topDirector?.let { add(Fact("Most-watched director", "${it.first} (${count(it.second, "film", "films")})")) }
             if (r.thumbsUp > 0 || r.thumbsDown > 0) add(Fact("Your thumbs", "${r.thumbsUp} up, ${r.thumbsDown} down"))
             if (r.journeysFinished > 0) add(Fact("Journeys finished", r.journeysFinished.toString()))
             r.favourite?.let {

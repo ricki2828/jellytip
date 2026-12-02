@@ -106,6 +106,15 @@ class JellytipRecapRulesTest {
     }
 
     @Test
+    fun singularInParentheses() {
+        val r = recap().copy(topShow = R.Show("S", 1, "abc", null), topDirector = "D" to 1)
+        val f = R.facts(r)
+        assertEquals("S (1 episode)", f.first { it.label == "Most-watched show" }.value)
+        assertEquals("D (1 film)", f.first { it.label == "Most-watched director" }.value)
+        assertEquals("1 film", R.facts(r.copy(films = 1)).first().value)
+    }
+
+    @Test
     fun hoursAlwaysAbout() {
         val r = recap().copy(hoursText = "less than an hour")
         assertEquals("Less than an hour", R.facts(r).first { it.label == "Time" }.value)
