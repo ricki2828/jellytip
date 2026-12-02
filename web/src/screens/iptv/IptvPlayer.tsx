@@ -64,6 +64,7 @@ import { useFullscreen } from "../../lib/useFullscreen";
 import { isFullscreenKey } from "../../lib/fullscreenPlan";
 import { useLiveBuffer } from "./useLiveBuffer";
 import { initialRecovery, isRetryable, permanentReason, recoveryCopy, shouldSurfaceLiveStall, step as recoveryStep, HIDDEN_STOP_MS, QUIET_MS, STABLE_MS, VOD_IDLE_MS, beginExclusive, claimEngine, type RecoveryEvent } from "../../lib/streamRecovery";
+import { busyClosingDelay, isBusyClosing } from "../../lib/retry";
 import { back, go } from "../../lib/router";
 import { hlsChoices, nativeChoices, nativeSubtitlesOff, makePick, matchPick, pickIptvTracks, type SubtitlePick, type TrackChoice, type TrackPick } from "../../lib/iptvTracks";
 import { getAlwaysSubs } from "../../lib/trackMemory";
@@ -545,8 +546,21 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     } catch {
       return loadFailed();
     }
-    const a = await play(playQuery(target, iptvDevice(), fmtRef.current, false, target.vod || target.episode ? seekTo.current : 0));
+    const query = playQuery(target, iptvDevice(), fmtRef.current, false, target.vod || target.episode ? seekTo.current : 0);
+    let a = await play(query);
     if (!alive.current || g !== gen.current) return false;
+    // 503 busy_closing = the server is still closing the previous stream (the provider allows ONE connection). Wait and ask
+    // again, 1 s / 2 s / 4 s. Strictly one request at a time: the next is only sent after this one answered, and a start
+    // superseded or unmounted while waiting (gen moved) never sends it. After the last wait the ordinary error UI shows.
+    for (let i = 0; !recovering && isBusyClosing(a.status, a.data); i++) {
+      const wait = busyClosingDelay(i);
+      if (wait == null) break;
+      debugEvent("iptv-player", "busy_closing: waiting before asking again", { attempt: i + 1, waitMs: wait }, "info");
+      await new Promise<void>((r) => (openTimer.current = window.setTimeout(r, wait)));
+      if (!alive.current || g !== gen.current) return false;
+      a = await play(query);
+      if (!alive.current || g !== gen.current) return false;
+    }
     if (a.status === 200 && a.data?.url) {
       // A remuxed title began at startAt (the resume point or the seek that reloaded it): nothing left to seek to
       const off = remuxOffset(a.data);
@@ -1460,12 +1474,12 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
             </ul>
           ) : null}
           <div className="buttons">
-            {state.kind === "full" && (
+            {(state.kind === "full" || state.kind === "error") && (
               <button className="btn primary" data-nav data-autofocus onClick={() => void start()}>
                 Try again
               </button>
             )}
-            <button className="btn" data-nav data-autofocus={state.kind === "error" || undefined} onClick={exit}>
+            <button className="btn" data-nav onClick={exit}>
               Back
             </button>
           </div>
