@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { holdLeftMs, MAX_REST_TRAILERS, mayAutoplay, REST_MS, restRemainingMs, startOffsetMs, TRAILER_HOLD_MS, trailerUrlAllowed } from "../src/lib/heroRest.ts";
-import { heroPlaying, heroRestTrailers, heroSubscribe, noteHeroInput, noteRestTrailer, resetHeroTrailer, setHeroPlaying, setHeroSound } from "../src/lib/heroTrailer.ts";
+import { holdLeftFor, holdLeftMs, libraryTrailerUrl, soundHoldDeadline, MAX_REST_TRAILERS, mayAutoplay, REST_MS, restRemainingMs, startOffsetMs, TRAILER_HOLD_MS, trailerUrlAllowed } from "../src/lib/heroRest.ts";
+import { heroLastInputAt, heroPlaying, resetHeroTrailer, resetHeroTrailerForTest, heroRestTrailers, heroSubscribe, noteHeroInput, noteRestTrailer, setHeroPlaying, setHeroSound } from "../src/lib/heroTrailer.ts";
 
 test("hold: 20 s from the trailer's start, only for the slide it plays for", () => {
   assert.equal(TRAILER_HOLD_MS, 20_000);
@@ -51,7 +51,7 @@ test("rest: quiet for REST_MS after the last input", () => {
 });
 
 test("store: input resets the at-rest count and wakes listeners; playing is cleared only by its own owner", () => {
-  resetHeroTrailer();
+  resetHeroTrailerForTest();
   let n = 0;
   heroSubscribe(() => n++);
   noteRestTrailer();
@@ -62,9 +62,9 @@ test("store: input resets the at-rest count and wakes listeners; playing is clea
   assert.equal(n, 1);
   noteHeroInput(6); // nothing to lift: no wake-up
   assert.equal(n, 1);
-  const a = setHeroPlaying("a", 100);
-  assert.deepEqual(heroPlaying(), { itemId: "a", startedAt: 100, sound: false });
-  const b = setHeroPlaying("b", 200);
+  const a = setHeroPlaying("a", { now: 100 });
+  assert.deepEqual(heroPlaying(), { itemId: "a", startedAt: 100, sound: false, deadline: 100 + 60_000 });
+  const b = setHeroPlaying("b", { now: 200 });
   a(); // the old one ending must not clear the new one
   assert.equal(heroPlaying()?.itemId, "b");
   setHeroSound("a", true); // not the playing one: ignored
@@ -73,5 +73,60 @@ test("store: input resets the at-rest count and wakes listeners; playing is clea
   assert.equal(heroPlaying()?.sound, true);
   b();
   assert.equal(heroPlaying(), null);
-  resetHeroTrailer();
+  resetHeroTrailerForTest();
+});
+
+test("rest path: library clips only, under the Jellyfin base", () => {
+  assert.equal(libraryTrailerUrl("/jellyfin/Videos/t1/stream?Static=true", "/jellyfin"), true);
+  assert.equal(libraryTrailerUrl("https://seed.example/jellyfin/Videos/t1/stream", "https://seed.example/jellyfin"), true);
+  for (const bad of ["/jellytip-api/v1/iptv/img/trailer/movie-1.s.mp4", "/jellytip-api/v1/iptv/play?x=1", "https://prov.example/t.mp4", "/jellyfinx/Videos/t1", "/jellyfin/../v1/iptv/play", "https://www.youtube.com/watch?v=1"])
+    assert.equal(libraryTrailerUrl(bad, "/jellyfin"), false, bad);
+});
+
+test("sound hold backstop: clip length past the offset plus 10 s, 60 s when unknown", () => {
+  assert.equal(soundHoldDeadline(1000, 40_000, 6_000), 1000 + 34_000 + 10_000);
+  assert.equal(soundHoldDeadline(1000, 12_000, 0), 1000 + 12_000 + 10_000);
+  assert.equal(soundHoldDeadline(1000, NaN, 0), 1000 + 60_000);
+  assert.equal(soundHoldDeadline(1000, Infinity, 0), 1000 + 60_000);
+  const mute = { startedAt: 1000, sound: false, deadline: 50_000 };
+  assert.equal(holdLeftFor(mute, 11_000), 10_000); // muted: the 20 s hold
+  assert.equal(holdLeftFor({ ...mute, sound: true }, 11_000), 39_000); // sound: until the backstop
+  assert.equal(holdLeftFor({ ...mute, sound: true }, 60_000), 0);
+});
+
+test("store: a subscriber that re-subscribes itself during emit does not loop", () => {
+  resetHeroTrailerForTest();
+  let calls = 0;
+  let off = () => {};
+  const again = () => {
+    calls++;
+    off();
+    off = heroSubscribe(again); // what Home's hold does on every wake-up
+  };
+  off = heroSubscribe(again);
+  noteRestTrailer();
+  noteHeroInput(1); // emits once
+  assert.equal(calls, 1);
+  const c = setHeroPlaying("x", { now: 5 });
+  assert.equal(calls, 2);
+  c();
+  assert.equal(calls, 3);
+  off();
+  resetHeroTrailerForTest();
+});
+
+test("session reset: playing, count and input are cleared and listeners told", () => {
+  resetHeroTrailerForTest();
+  let n = 0;
+  heroSubscribe(() => n++);
+  noteRestTrailer();
+  noteHeroInput(7);
+  setHeroPlaying("x", { now: 9 });
+  const before = n;
+  resetHeroTrailer(true); // what the jellytip-session event runs
+  assert.equal(heroPlaying(), null);
+  assert.equal(heroRestTrailers(), 0);
+  assert.equal(heroLastInputAt(), 0);
+  assert.equal(n, before + 1);
+  resetHeroTrailerForTest();
 });

@@ -1,13 +1,13 @@
 // Browser side of trailer previews: waits out the debounce, checks the gate, resolves the source (cached per
 // session), and hands back a playable URL. Pure rules live in trailerPreview.ts.
 import { useEffect, useState } from "react";
-import { jf, uid, type Item } from "../api/jellyfin";
+import { JF_BASE, jf, uid, type Item } from "../api/jellyfin";
 import { prefsNow } from "../api/me";
 import { streamUrl, vodItem } from "../api/iptv";
 import { trailerStreamUrl } from "../api/playback";
 import { acquirePreview, previewGate, readEnv, settle, type PreviewTarget, type Trigger } from "./trailerPreview";
 import { createResolver } from "./trailerResolve";
-import { mayAutoplay, restRemainingMs, trailerUrlAllowed, REST_MS } from "./heroRest";
+import { libraryTrailerUrl, mayAutoplay, restRemainingMs, REST_MS } from "./heroRest";
 import { heroLastInputAt, heroRestTrailers, heroSubscribe, installHeroInput, noteRestTrailer } from "./heroTrailer";
 
 export const TRAILER_DELAY_MS = 2500;
@@ -38,7 +38,7 @@ type Connection = EventTarget & { saveData?: boolean };
  * input for REST_MS, is never an IPTV URL, and at most MAX_REST_TRAILERS start per input (the count starts again on any
  * key, pointer or touch). The carousel keeps turning meanwhile; holding it for the trailer is the caller's (lib/heroTrailer).
  */
-export function useTrailerPreview(target: PreviewTarget | null, o: { trigger: Trigger; rest?: boolean; delay?: number } = { trigger: "focus" }): string | null {
+export function useTrailerPreview(target: PreviewTarget | null, o: { trigger: Trigger; rest?: boolean; rotating?: boolean; delay?: number } = { trigger: "focus" }): string | null {
   const [url, setUrl] = useState<string | null>(null);
   const key = target ? (target.kind === "direct" ? `direct:${target.key}` : `${target.kind}:${target.id}`) : null;
   useEffect(() => {
@@ -50,10 +50,15 @@ export function useTrailerPreview(target: PreviewTarget | null, o: { trigger: Tr
     let rested = false;
     let cancelFetch: (() => void) | null = null;
     let cancelRest: (() => void) | null = null;
-    const gate = () => previewGate({ autoplayPref: prefsNow()?.playback.trailerAutoplay, env: readEnv(), trigger: o.trigger, restTrailers: rest ? heroRestTrailers() : undefined });
+    const gate = () => previewGate({ autoplayPref: prefsNow()?.playback.trailerAutoplay, env: readEnv(), trigger: o.trigger, restTrailers: rest ? heroRestTrailers() : undefined, rotating: o.rotating });
     // The resolved address: never an IPTV one for the hero, and the cap counts it only once it really starts
     const give = (u: string | null) => {
-      if (u && rest && (!trailerUrlAllowed(u) || !mayAutoplay(heroRestTrailers()))) u = null;
+      // Library clips only on the rest path (an address under the Jellyfin base); a hidden tab has not started anything (no count, no URL)
+      if (u && rest && (!libraryTrailerUrl(u, JF_BASE) || !mayAutoplay(heroRestTrailers()))) u = null;
+      if (u && typeof document !== "undefined" && document.visibilityState === "hidden") {
+        started = false; // the tab's return starts it (recheck)
+        return;
+      }
       if (u && rest) noteRestTrailer();
       setUrl(u);
     };
@@ -105,7 +110,7 @@ export function useTrailerPreview(target: PreviewTarget | null, o: { trigger: Tr
       conn?.removeEventListener?.("change", recheck);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, o.rest, o.trigger]);
+  }, [key, o.rest, o.rotating, o.trigger]);
   return url;
 }
 

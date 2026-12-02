@@ -14,15 +14,30 @@ test("source selection: Jellyfin items use their own or their series' trailer", 
   assert.notEqual(targetKey({ kind: "jf", id: "x" }), targetKey({ kind: "iptv", id: "x" }));
 });
 
-test("source selection: IPTV trailer must be a playable video, not a web page", () => {
-  assert.equal(iptvPlayable("v1/trailers/abc.mp4", rel), "https://c.example/v1/trailers/abc.mp4");
-  assert.equal(iptvPlayable("/v1/trailers/abc", rel), "https://c.example/v1/trailers/abc");
-  assert.equal(iptvPlayable("https://cdn.example/t.webm?x=1", rel), "https://cdn.example/t.webm?x=1");
-  assert.equal(iptvPlayable("https://www.youtube.com/watch?v=1", rel), null);
-  assert.equal(iptvPlayable("javascript:alert(1)", rel), null);
-  assert.equal(iptvPlayable("//evil.example/t.mp4", rel), null);
+test("source selection: only the companion's cached trailer clip is playable (allowlist)", () => {
+  const ok = "v1/iptv/img/trailer/movie-603.aB3_x-9.mp4";
+  assert.equal(iptvPlayable(ok, rel), `https://c.example/${ok}`);
+  assert.equal(iptvPlayable(`/${ok}`, rel), `https://c.example/${ok}`);
+  assert.equal(iptvPlayable("v1/iptv/img/trailer/series-12.sig.mp4", rel), "https://c.example/v1/iptv/img/trailer/series-12.sig.mp4");
+  for (const bad of [
+    "v1/trailers/abc.mp4",
+    "/v1/iptv/play?x=1",
+    "/s/abc123/live.m3u8",
+    "https://cdn.example/t.webm?x=1",
+    "https://prov.example/movie/u/p/42.mp4",
+    "https://prov.example/live/1.m3u8",
+    "/v1/iptv/img/trailer/../play",
+    "v1/iptv/img/trailer/movie-603.sig.mp4/../../play",
+    "v1/iptv/img/trailer/movie-603.sig.m3u8",
+    "v1/iptv/img/trailer/episode-603.sig.mp4",
+    "v1/iptv/img/trailer/movie-.sig.mp4",
+    "https://www.youtube.com/watch?v=1",
+    "javascript:alert(1)",
+    "//evil.example/t.mp4",
+    "",
+  ])
+    assert.equal(iptvPlayable(bad, rel), null, bad);
   assert.equal(iptvPlayable(null, rel), null);
-  assert.equal(iptvPlayable("", rel), null);
 });
 
 test("gate: allowed when calm; each blocker blocks with its reason", () => {
@@ -31,6 +46,9 @@ test("gate: allowed when calm; each blocker blocks with its reason", () => {
   assert.deepEqual(previewGate({ autoplayPref: false, env: calm, trigger: "focus" }), { ok: false, reason: "pref" });
   assert.deepEqual(previewGate({ env: calm, trigger: "focus", restTrailers: 3 }), { ok: false, reason: "rest-cap" });
   assert.deepEqual(previewGate({ env: calm, trigger: "focus", restTrailers: 2 }), { ok: true });
+  assert.deepEqual(previewGate({ env: { ...calm, touch: true }, trigger: "focus", rotating: true }), { ok: false, reason: "touch-rotating" });
+  assert.deepEqual(previewGate({ env: calm, trigger: "focus", rotating: true }), { ok: true });
+  assert.deepEqual(previewGate({ env: { ...calm, touch: true }, trigger: "focus", rotating: false }), { ok: true });
   assert.deepEqual(previewGate({ env: { ...calm, reducedMotion: true }, trigger: "focus" }), { ok: false, reason: "reduced-motion" });
   assert.deepEqual(previewGate({ env: { ...calm, saveData: true }, trigger: "focus" }), { ok: false, reason: "save-data" });
   assert.deepEqual(previewGate({ env: { ...calm, hidden: true }, trigger: "focus" }), { ok: false, reason: "hidden" });

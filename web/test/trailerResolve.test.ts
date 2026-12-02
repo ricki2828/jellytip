@@ -67,8 +67,8 @@ test("iptv: 429, 5xx and throws are transient and do not spend the budget", asyn
 });
 
 test("iptv: a playable path resolves and caches; a web link is final", async () => {
-  const s = setup({ iptv: async () => ({ status: 200, trailer: "v1/t.mp4" }) });
-  assert.equal(await s.r.resolve(IP), "https://c.example/v1/t.mp4");
+  const s = setup({ iptv: async () => ({ status: 200, trailer: "v1/iptv/img/trailer/movie-1.sig.mp4" }) });
+  assert.equal(await s.r.resolve(IP), "https://c.example/v1/iptv/img/trailer/movie-1.sig.mp4");
   await s.r.resolve(IP);
   assert.equal(s.calls.iptv, 1);
   const w = setup({ iptv: async () => ({ status: 200, trailer: "https://youtube.com/watch?v=1" }) });

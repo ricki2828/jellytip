@@ -34,7 +34,7 @@ import { go, isRestoring } from "../lib/router";
 import { useActiveJourney, type ActiveJourney } from "../api/journeysV1";
 import { heroSlots, keepSlide, nextSlide } from "../lib/homeHero";
 import { JourneyHero } from "../components/JourneyHero";
-import { holdLeftMs } from "../lib/heroRest";
+import { holdLeftFor } from "../lib/heroRest";
 import { heroPlaying, heroSubscribe } from "../lib/heroTrailer";
 
 const MAX_CAROUSEL_ROWS = 10;
@@ -139,15 +139,15 @@ function HomeHero({ focused, focusedIptv, slides, engaged, journey }: { focused:
       const id = s?.kind === "mix" ? s.key.slice(2) : undefined; // mix keys are "t:<item id>"
       const p = heroPlaying();
       const mine = !!id && p?.itemId === id;
-      const left = holdLeftMs(mine, p?.startedAt ?? 0, Date.now());
-      if (left <= 0 && !(mine && p?.sound)) return turn();
+      const left = mine && p ? holdLeftFor(p, Date.now()) : 0;
+      if (left <= 0) return turn();
       const again = () => {
         hold?.();
         hold = null;
         due();
       };
       const off = heroSubscribe(again);
-      const t = mine && p?.sound ? undefined : window.setTimeout(again, left);
+      const t = window.setTimeout(again, left);
       hold = () => {
         off();
         window.clearTimeout(t);
@@ -170,7 +170,7 @@ function HomeHero({ focused, focusedIptv, slides, engaged, journey }: { focused:
     );
   else {
     const s = slot?.kind === "mix" && slot.index != null ? slides[slot.index] ?? null : null;
-    body = focusedIptv && !s ? <IptvHero tile={focusedIptv} /> : <Hero item={s?.item ?? focused} kicker={s?.kicker} />;
+    body = focusedIptv && !s ? <IptvHero tile={focusedIptv} /> : <Hero item={s?.item ?? focused} kicker={s?.kicker} rotating={!!s} />;
   }
   return (
     <div

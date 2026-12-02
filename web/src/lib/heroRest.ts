@@ -32,3 +32,24 @@ export const holdLeftMs = (playingForThisSlide: boolean, startedAt: number, now:
  * route is never autoplayed, so a hero can never open an IPTV provider stream.
  */
 export const trailerUrlAllowed = (url: string): boolean => !url.includes("/v1/iptv/") && !url.includes("/iptv/play");
+
+/**
+ * The at-rest / rotating hero trailer is allowed only for a library clip: its address starts with the Jellyfin base. (trailerUrlAllowed
+ * stays as an extra guard.) A companion, provider or absolute address never autoplays from the hero's rest path.
+ */
+export const libraryTrailerUrl = (url: string, jfBase: string): boolean => url.startsWith(`${jfBase}/`) && trailerUrlAllowed(url);
+
+/** Slack added to the clip's remaining length for the sound-on hold's backstop. */
+export const SOUND_HOLD_SLACK_MS = 10_000;
+/** The backstop when the clip's length is unknown. */
+export const SOUND_HOLD_UNKNOWN_MS = 60_000;
+/** A video that stalls (waiting / stalled, no progress) this long lets the carousel go on. */
+export const STALL_RELEASE_MS = 10_000;
+
+/** When a sound-on hold gives up: the clip's remaining length (past the start offset) plus slack; 60 s when the length is unknown. */
+export const soundHoldDeadline = (startedAt: number, durationMs: number, offsetMs: number): number =>
+  startedAt + (isFinite(durationMs) && durationMs > 0 ? Math.max(0, durationMs - offsetMs) + SOUND_HOLD_SLACK_MS : SOUND_HOLD_UNKNOWN_MS);
+
+/** How much longer the carousel holds for the playing trailer: 20 s from its start, or until the backstop when it has sound. */
+export const holdLeftFor = (p: { startedAt: number; sound: boolean; deadline: number }, now: number): number =>
+  p.sound ? Math.max(0, p.deadline - now) : holdLeftMs(true, p.startedAt, now);
