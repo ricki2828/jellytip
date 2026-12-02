@@ -11,6 +11,8 @@ let feature: Feature | null = null; // null = not asked yet this session
 let friendsCache: Friend[] | null = null;
 let ask: Promise<void> | null = null;
 let who = "";
+let askedAt = 0;
+const UNKNOWN_RETRY_MS = 5 * 60_000; // an unknown answer (network, 5xx, 401) is not asked again by every details page
 
 const reset = () => {
   box = null;
@@ -18,6 +20,7 @@ const reset = () => {
   boxAt = 0;
   boxP = null;
   boxGen++;
+  askedAt = 0;
   feature = null;
   friendsCache = null;
   ask = null;
@@ -38,8 +41,10 @@ export function loadFriends(force = false): Promise<FriendsReply> {
     who = me;
   }
   if (!force && feature && feature !== "unknown" && friendsCache) return Promise.resolve({ feature, status: 200, friends: friendsCache });
+  if (!force && feature === "unknown" && Date.now() - askedAt < UNKNOWN_RETRY_MS) return Promise.resolve({ feature, status: 0, friends: [] });
   if (!force && feature === "off") return Promise.resolve({ feature, status: 403, friends: [] });
   if (ask && !force) return ask.then(() => ({ feature: feature ?? "unknown", status: feature === "on" ? 200 : 0, friends: friendsCache ?? [] }));
+  askedAt = Date.now();
   const run = companionCall("GET", "v1/me/friends", undefined, { timeoutMs: 15_000 }).then((a) => {
     if (who !== me) return;
     feature = featureOf(a.status);

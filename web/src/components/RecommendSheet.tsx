@@ -21,7 +21,7 @@ export const RecommendButton = ({ item }: { item: Item }) => <RecommendSubjectBu
 export function RecommendSubjectButton({ subject }: { subject: ReturnType<typeof recommendSubject> }) {
   const feature = useRecommendFeature(!!subject);
   const [open, setOpen] = useState(false);
-  if (!subject || feature === "off" || feature === null) return null;
+  if (!subject || feature !== "on") return null; // unknown (network, 5xx, signed out) is hidden too
   return (
     <>
       <button className="btn" data-nav aria-haspopup="dialog" onClick={() => setOpen(true)}>
