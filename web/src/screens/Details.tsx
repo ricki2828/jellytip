@@ -37,6 +37,7 @@ import { DownloadButton, SeasonDownloadButton } from "../components/DownloadButt
 import { fileBadges, infoLine, TitleLogo } from "../components/TitleBlock";
 import { DetailsQuote, ReviewsRow } from "../components/Reviews";
 import { TasteButtons } from "../components/TasteButtons";
+import { RecommendButton } from "../components/RecommendSheet";
 import { HttpError, runtimeText } from "../api/jellyfin";
 import { detailBadges, hasVideoTech, techOf } from "../lib/techBadges";
 import { companionCall } from "../api/companionCall";
@@ -543,6 +544,7 @@ export function Details({ id }: { id: string }) {
             )}
             {getSession()?.isAdmin && ["Movie", "Series", "Season", "Episode"].includes(item.Type) && <button className="btn" data-nav onClick={() => go(`/manage?item=${item.Id}`)}>Manage</button>}
             {item.Type !== "Episode" && <TasteButtons item={item} />}
+            <RecommendButton item={item} />
             {["Movie", "Series", "Episode"].includes(item.Type) && (
               <DeleteFromServer id={item.Id} afterDelete={item.Type === "Episode" ? () => go(`/item/${item.SeriesId}`, true) : undefined} />
             )}

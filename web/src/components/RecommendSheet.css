@@ -1,0 +1,136 @@
+/* Recommend to a friend: the picker sheet and the Inbox sections */
+.rec-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+.rec-sheet {
+  width: min(460px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 18px;
+  border-radius: 12px;
+  background: #171717;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rec-title {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.rec-friends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rec-label,
+.rec-count,
+.rec-note {
+  font-size: 13px;
+  color: var(--dim);
+}
+.rec-count {
+  align-self: flex-end;
+  margin-top: -6px;
+}
+.rec-count.warn {
+  color: var(--warm);
+}
+.rec-text {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.rec-sent {
+  margin: 0;
+  font-size: 16px;
+}
+.rec-fail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--warm);
+}
+.rec-inbox {
+  margin-top: 16px;
+}
+.rec-h {
+  margin: 14px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.rec-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.rec-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.rec-item.unread {
+  box-shadow: inset 3px 0 0 var(--accent, #e5a00d);
+}
+.rec-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rec-name,
+.rec-quote {
+  overflow-wrap: anywhere;
+}
+.rec-from,
+.rec-av {
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.rec-av.yes {
+  color: rgba(242, 242, 240, 0.9);
+}
+.rec-quote {
+  margin: 0;
+  font-size: 13.5px;
+  font-style: italic;
+  white-space: pre-wrap;
+}
+.rec-acts {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 760px) {
+  .rec-scrim {
+    place-items: end stretch;
+  }
+  .rec-sheet {
+    width: auto;
+    border-radius: 14px 14px 0 0;
+    padding: 18px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .rec-item {
+    flex-direction: column;
+  }
+  .rec-acts {
+    width: 100%;
+  }
+}
