@@ -3,6 +3,8 @@
 // leaves `available` false and every personalisation control stays hidden.
 import { useEffect, useState } from "react";
 import { companionCall } from "./companionCall";
+import { getSession } from "./jellyfin";
+import { backoffMs, classifyStatus } from "../lib/retry";
 import { afterStartup } from "../lib/startup";
 import { parseFollows, parsePrefs, parseReactions, parseTaste, type Prefs, type Taste } from "../lib/prefs";
 
@@ -21,18 +23,64 @@ function set(s: PrefsState) {
   window.dispatchEvent(new Event(EVENT));
 }
 
+// One transient failure (503, 401 with a session, unreachable) must not turn personalisation off for the session: only
+// 404/501 is final. Anything else is not remembered; it asks again with backoff (5 s doubling to 5 min). `gen` moves
+// on every sign-in/out, so an old user's answer or timer can never land on the new user.
+let gen = 0;
+let failures = 0;
+let retryTimer: number | undefined;
+let blockedUntil = 0;
+
+function scheduleRetry(g: number) {
+  failures++;
+  const wait = backoffMs(failures);
+  blockedUntil = Date.now() + wait;
+  window.clearTimeout(retryTimer);
+  const fire = () => {
+    if (g !== gen) return;
+    if (document.hidden) {
+      const back = () => {
+        if (document.hidden) return;
+        document.removeEventListener("visibilitychange", back);
+        if (g === gen) fire();
+      };
+      document.addEventListener("visibilitychange", back);
+      return;
+    }
+    blockedUntil = 0;
+    void load();
+  };
+  retryTimer = window.setTimeout(fire, wait);
+}
+
 function load(): Promise<void> {
-  return (loading ??= companionCall("GET", "v1/me/prefs").then((a) => {
-    if (a.status === 200) {
+  if (!loading && Date.now() < blockedUntil) return Promise.resolve(); // backing off: the timer asks next
+  const g = gen;
+  const p: Promise<void> = companionCall("GET", "v1/me/prefs").then((a) => {
+    if (g !== gen) return; // the person changed while this was in flight
+    const c = classifyStatus(a.status);
+    if (c === "ok") {
+      failures = 0;
       set({ available: true, prefs: parsePrefs(a.data) });
       void loadReactions();
+    } else if (c === "missing") {
+      failures = 0;
+      set({ available: false, prefs: null });
+    } else {
+      loading = null; // not an answer: never cached
+      set({ available: undefined, prefs: null });
+      if (getSession()?.token) scheduleRetry(g); // signed out: the next sign-in asks again
     }
-    else set({ available: a.status === 0 ? undefined : false, prefs: null });
-    if (a.status === 0) loading = null; // offline: ask again next time
-  }));
+  });
+  loading = p;
+  return p;
 }
 
 window.addEventListener("jellytip-session", () => {
+  gen++;
+  failures = 0;
+  blockedUntil = 0;
+  window.clearTimeout(retryTimer);
   loading = null;
   follows = null;
   set({ available: undefined, prefs: null });
@@ -168,7 +216,14 @@ export async function setNotInterested(itemId: string, on: boolean): Promise<str
 
 let follows: Promise<Set<string> | null> | null = null;
 export function followed(): Promise<Set<string> | null> {
-  return (follows ??= companionCall("GET", "v1/me/follows").then((a) => (a.status === 200 ? new Set(parseFollows(a.data)) : null)));
+  if (follows) return follows;
+  const p: Promise<Set<string> | null> = companionCall("GET", "v1/me/follows").then((a) => {
+    if (a.status === 200) return new Set(parseFollows(a.data));
+    if (follows === p && classifyStatus(a.status) !== "missing") follows = null; // not an answer: don't remember it, ask again next time
+    return null;
+  });
+  follows = p;
+  return p;
 }
 
 export async function setFollow(personId: string, on: boolean): Promise<string | null> {
