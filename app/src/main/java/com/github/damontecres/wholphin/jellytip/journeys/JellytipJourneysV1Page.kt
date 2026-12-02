@@ -97,6 +97,8 @@ data class JvPageState(
     /** The hero's journey (with steps): null = loading or none. */
     val hero: JvJourney? = null,
     val heroFailed: Boolean = false,
+    /** The tonight step's own library Backdrop, when it is a library film: the last art fallback ([JourneysV1.heroArt]). */
+    val heroLibraryBackdrop: String? = null,
     val retrying: Boolean = false,
     /** "Get it" answer to show under the buttons. */
     val note: String? = null,
@@ -131,8 +133,17 @@ class JellytipJourneysV1ViewModel
         private val service: JellytipJourneysV1Service,
         private val api: JellytipApi,
         val navigationManager: NavigationManager,
+        private val images: com.github.damontecres.wholphin.services.ImageUrlService,
     ) : ViewModel(),
         JvActions {
+        /** The tonight step's library Backdrop URL (copied from JellytipMovieNightPage.kt:225), null for IPTV / no step. */
+        private fun libraryBackdrop(j: JvJourney): String? {
+            val st = JourneysV1.nowIndex(j.steps)?.let { j.steps.getOrNull(it) } ?: return null
+            if (st.source != JvSource.LIBRARY) return null
+            val uuid = st.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return null
+            return images.getItemImageUrl(uuid, org.jellyfin.sdk.model.api.ImageType.BACKDROP, maxWidth = 1920)
+        }
+
         private val _state = MutableStateFlow(JvPageState())
         val state: StateFlow<JvPageState> = _state
         private var loadJob: Job? = null
@@ -216,7 +227,7 @@ class JellytipJourneysV1ViewModel
                             return _state.update {
                                 // asks are per step index of THIS hero: another journey starts clean
                                 val same = it.hero?.summary?.id == id
-                                it.copy(hero = r.value, heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
+                                it.copy(hero = r.value, heroLibraryBackdrop = libraryBackdrop(r.value), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
                             }
 
                         JvLoad.NotFound, JvLoad.NoRoute -> break
@@ -357,7 +368,7 @@ internal fun JourneysV1Content(
     val heroStep = heroNow?.let { hero?.steps?.getOrNull(it) }
     Box(modifier.fillMaxSize().background(JellytipPalette.Night)) {
         // Backdrop of tonight's film, full width behind the hero
-        val backdrop = heroStep?.backdrop ?: heroStep?.iptv?.backdrop ?: hero?.summary?.backdrop
+        val backdrop = JourneysV1.heroArt(heroStep, hero?.summary, state.heroLibraryBackdrop)
         if (backdrop != null) {
             Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).fillFullBleed()) {
                 AsyncImage(model = backdrop, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())

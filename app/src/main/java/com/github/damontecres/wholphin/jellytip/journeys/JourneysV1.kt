@@ -477,6 +477,16 @@ object JourneysV1 {
 
     // ---------- events ----------
 
+    /**
+     * The hero's backdrop: the step's art, the IPTV copy's, the journey's, and last the library item's own Backdrop image
+     * (web JourneyHero.heroArt), so a step without TMDB art still has a picture. A built URL makes no request until it is drawn.
+     */
+    fun heroArt(
+        step: JvStep?,
+        summary: JvSummary?,
+        libraryBackdrop: String?,
+    ): String? = step?.backdrop ?: step?.iptv?.backdrop ?: summary?.backdrop ?: libraryBackdrop
+
     /** Playing step [i] while tonight's is [now] (earlier, unseen): that one was passed over, a skip. */
     fun skipFor(
         steps: List<JvStep>,

@@ -318,4 +318,14 @@ class JourneysV1Test {
         assertEquals("dropped", JourneysV1.statusAfter("drop"))
         assertEquals("Couldn't save that. Try again.", JourneysV1.TOAST_NOT_SAVED)
     }
+
+    @Test
+    fun heroArtFallsBackToTheLibraryBackdropLast() {
+        val st = journey().steps[0].copy(backdrop = null, iptv = null)
+        val sum = journey().summary.copy(backdrop = null)
+        assertEquals("lib", JourneysV1.heroArt(st, sum, "lib"))
+        assertEquals("the journey's own art wins over the library's", "sum", JourneysV1.heroArt(st, sum.copy(backdrop = "sum"), "lib"))
+        assertEquals("step", JourneysV1.heroArt(st.copy(backdrop = "step"), sum.copy(backdrop = "sum"), "lib"))
+        assertNull(JourneysV1.heroArt(null, null, null))
+    }
 }
