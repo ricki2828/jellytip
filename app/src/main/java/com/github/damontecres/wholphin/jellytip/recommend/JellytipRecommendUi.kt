@@ -76,7 +76,7 @@ fun rememberJellytipRecommend(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val visible = usable && R.buttonVisible(rules, friends)
-    val button = if (visible) JellytipButton(R.BUTTON, { open = true }) else null
+    val button = if (visible) JellytipButton(R.BUTTON, { open = true }, trailing = true) else null
     return JellytipRecommendHandle(button) {
         // The person may have changed (or become a kid) while the picker was open: it draws nothing then
         if (open && visible && tmdbId != null && svc != null) {
