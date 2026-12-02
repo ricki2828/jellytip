@@ -108,6 +108,9 @@ class NavDrawerViewModel
         val jellytipApi: JellytipApi,
         /** Jellytip lane B: built here so the rail's unread badge has a store from the first frame. */
         val inbox: com.github.damontecres.wholphin.jellytip.inbox.JellytipInboxService,
+        /** Built here so their `shared` handle exists before any page asks for it (Recommend buttons, the Home recap card). */
+        val recommend: com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendService,
+        val recap: com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService,
     ) : ViewModel() {
         val serviceState = navDrawerService.state
 

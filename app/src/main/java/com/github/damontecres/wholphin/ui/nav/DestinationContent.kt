@@ -456,6 +456,11 @@ fun DestinationContent(
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             com.github.damontecres.wholphin.jellytip.inbox.JellytipInboxPage(modifier = modifier)
         }
+
+        Destination.JellytipRecap -> {
+            LaunchedEffect(Unit) { onClearBackdrop.invoke() }
+            com.github.damontecres.wholphin.jellytip.recap.JellytipRecapPage(modifier = modifier)
+        }
         // ---- Jellytip lane B (tvparity-library): end ----
 
         Destination.JellytipUpcomingSport -> {

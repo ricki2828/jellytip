@@ -198,6 +198,10 @@ sealed class Destination(
     /** Jellytip: availability inbox (new episodes, requests that arrived; web de17f4d4). */
     @Serializable
     data object JellytipInbox : Destination(false)
+
+    /** Jellytip: "Your month on Jellytip" recap page (last complete month by default). */
+    @Serializable
+    data object JellytipRecap : Destination(false)
     // ---- Jellytip lane B (tvparity-library) destinations: end ----
 
     /** Jellytip personalisation: hub (settings that follow the person), taste, Home edit. */

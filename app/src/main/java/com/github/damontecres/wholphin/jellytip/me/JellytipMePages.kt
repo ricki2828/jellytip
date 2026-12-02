@@ -216,6 +216,14 @@ fun JellytipMePage(
                     }
                 }
                 item {
+                    // "Your month on Jellytip": shown once this server has answered a recap (404 = no line, no error)
+                    if (com.github.damontecres.wholphin.jellytip.recap.rememberRecapAvailable()) {
+                        SettingRow(com.github.damontecres.wholphin.jellytip.recap.JellytipRecapRules.MENU_ENTRY, "Last month and earlier") {
+                            viewModel.navigationManager.navigateTo(Destination.JellytipRecap, "personalise: your month")
+                        }
+                    }
+                }
+                item {
                     // Live TV buffer (this TV only; web 76e062ea): OK cycles Auto / Low / Normal / High / Max
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     var mode by remember { mutableStateOf(com.github.damontecres.wholphin.jellytip.iptv.LiveBuffer.loadMode(ctx)) }

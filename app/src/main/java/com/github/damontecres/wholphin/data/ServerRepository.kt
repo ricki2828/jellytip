@@ -89,6 +89,7 @@ class ServerRepository
             _current.value = null
             _currentUserDto.value = null
             com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
+            com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService.shared?.clear()
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
             mostRecentServerProvider.clearUser()
         }
@@ -211,6 +212,7 @@ class ServerRepository
                     _currentUserDto.value = null
                     JellytipAdmin.set(false)
                     com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
+                    com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService.shared?.clear()
                     com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
                     com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
                     null
@@ -295,6 +297,7 @@ class ServerRepository
                 HomeSnapshotStore.clear(context)
                 JellytipAdmin.set(false)
                 com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
+                com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService.shared?.clear()
                 com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
                 com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
             }
@@ -314,6 +317,7 @@ class ServerRepository
                 HomeSnapshotStore.clear(context)
                 JellytipAdmin.set(false)
                 com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
+                com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService.shared?.clear()
                 com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
                 com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
             }
@@ -326,6 +330,7 @@ class ServerRepository
             HomeSnapshotStore.clear(context)
             JellytipAdmin.set(false)
             com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = ""
+            com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService.shared?.clear()
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
             com.github.damontecres.wholphin.jellytip.me.JellytipMe.reset()
             mostRecentServerProvider.clear()
