@@ -125,7 +125,7 @@ class ServerRepository
                 val currentUser = CurrentUser(updatedServer, updatedUser)
                 mostRecentServerProvider.save(currentUser)
                 // Jellytip Kids: decided from the policy BEFORE the user is published, so a kid never sees one adult frame
-                com.github.damontecres.wholphin.jellytip.kids.JellytipKids.set(userDto.policy)
+                com.github.damontecres.wholphin.jellytip.kids.JellytipKids.set(userDto.policy, userId = userDto.id.toString())
                 _current.value = currentUser
                 _currentUserDto.value = ServerUserConfig(userDto)
                 JellytipAdmin.set(userDto.policy?.isAdministrator == true)
@@ -372,7 +372,7 @@ class ServerRepository
             }
             if (currentUser?.id == userDto.id) {
                 JellytipAdmin.set(userDto.policy?.isAdministrator == true)
-                com.github.damontecres.wholphin.jellytip.kids.JellytipKids.set(userDto.policy, newUser = false)
+                com.github.damontecres.wholphin.jellytip.kids.JellytipKids.set(userDto.policy, newUser = false, userId = userDto.id.toString())
             }
         }
     }

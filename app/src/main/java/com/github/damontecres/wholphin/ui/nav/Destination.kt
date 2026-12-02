@@ -66,8 +66,10 @@ sealed class Destination(
         val itemId: UUID,
         val type: BaseItemKind,
         val seasonEpisode: SeasonEpisodeIds? = null,
+        /** Jellytip: stack-entry identity (see JellytipEntryNonce); 0 = not stamped. */
+        val entry: Int = 0,
     ) : Destination() {
-        override fun toString(): String = "SeriesOverview(itemId=$itemId, type=$type, seasonEpisode=$seasonEpisode)"
+        override fun toString(): String = "SeriesOverview(itemId=$itemId, type=$type, seasonEpisode=$seasonEpisode, entry=$entry)"
     }
 
     @Serializable
@@ -81,6 +83,8 @@ sealed class Destination(
          * that episode's tile focused. Null = the page opens normally (hero first).
          */
         val openAt: SeasonEpisodeIds? = null,
+        /** Jellytip: stack-entry identity (see JellytipEntryNonce); 0 = not stamped. */
+        val entry: Int = 0,
     ) : Destination() {
         constructor(item: BaseItem) : this(item.id, item.type, item.data.collectionType)
     }

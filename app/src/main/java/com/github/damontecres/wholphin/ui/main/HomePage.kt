@@ -130,6 +130,7 @@ import com.github.damontecres.wholphin.ui.util.ScrollToTopBringIntoViewSpec
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
@@ -672,6 +673,24 @@ fun HomePageContent(
     LaunchedEffect(carouselActive, carouselPaused, slideIndex, heroSlides.size, heroButtonsFocused) {
         if (!carouselActive || carouselPaused || heroSlides.size < 2) return@LaunchedEffect
         delay(com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.SLIDE_MS)
+        // A hero trailer playing for this slide holds the turn for 20 s from its start (owner 2-Dec), then rotation goes on
+        val slideItemId = (slide as? com.github.damontecres.wholphin.jellytip.home.HeroSlide.Title)?.item?.id
+        val playingForSlide = {
+            JellytipTrailerControl.isHeroPlaying && slideItemId != null && JellytipTrailerControl.itemId == slideItemId
+        }
+        while (playingForSlide()) {
+            val left =
+                com.github.damontecres.wholphin.jellytip.home.JellytipHeroRest.holdLeftMs(
+                    true,
+                    JellytipTrailerControl.startedAt,
+                    android.os.SystemClock.uptimeMillis(),
+                )
+            if (left <= 0L) break
+            // The hold ends early when the trailer does (ended, stopped, another item): rotation goes on at once
+            kotlinx.coroutines.withTimeoutOrNull(left) {
+                androidx.compose.runtime.snapshotFlow { playingForSlide() }.first { !it }
+            }
+        }
         latestGoSlide(com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.step(slideIndex, latestSlides.size, 1), "auto")
     }
     val onHeroEdge: ((Boolean) -> Boolean)? =
@@ -838,9 +857,17 @@ fun HomePageContent(
     LaunchedEffect(onUpdateBackdrop, focusedItem) {
         focusedItem?.let { onUpdateBackdrop.invoke(it) }
     }
-    Box(modifier = modifier.onFocusChanged { hasFocus = it.hasFocus }) {
-        // Hero trailers wait while the carousel turns by itself (each would start, then be cut at the next slide); once
-        // he holds the buttons the slide stays and its trailer plays (Sound pauses the carousel)
+    Box(
+        modifier =
+            modifier
+                .onPreviewKeyEvent {
+                    // Any key press: Home is not at rest (the hero trailer waits for quiet); never consumed here
+                    com.github.damontecres.wholphin.jellytip.home.JellytipHeroRest.touch()
+                    false
+                }.onFocusChanged { hasFocus = it.hasFocus },
+    ) {
+        // Owner 2-Dec: the trailer no longer waits for the buttons; it plays muted at rest, and the carousel holds 20 s for it
+        // (the rotation effect above). holdAutoplay now only marks "the carousel is turning by itself" for the muted preview.
         val holdAutoplay = carouselActive && heroSlides.size > 1 && !heroButtonsHeld
         DisposableEffect(holdAutoplay) {
             com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.holdAutoplay = holdAutoplay

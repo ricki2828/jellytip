@@ -97,6 +97,13 @@ fun AppScreensaver(
     viewModel: ScreensaverViewModel = hiltViewModel(),
 ) {
     val currentItem by viewModel.currentItem.collectAsState(null)
+    // Jellytip: while the profile's kids policy is unknown, no library art (it could be adult art on a kid's profile): plain black
+    val rules by com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow
+        .collectAsState()
+    if (rules == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Unknown) {
+        Box(modifier.background(Color.Black))
+        return
+    }
     // Jellytip (t5n): a favourite's game on now takes the screensaver (ambient scoreboard), else the stock stills
     com.github.damontecres.wholphin.jellytip.iptv.JellytipSportAmbientOr(
         showClock = prefs.interfacePreferences.screensaverPreference.showClock,

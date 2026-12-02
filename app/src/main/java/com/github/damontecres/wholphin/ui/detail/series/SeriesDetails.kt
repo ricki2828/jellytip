@@ -684,6 +684,7 @@ fun SeriesDetailsContent(
         modifier = modifier,
         state = scaffoldState,
         openAt = if (returned) EPISODES_SECTION else null,
+        pageKey = series.id,
         backdrop = { buttonRowFocused, dimmed ->
             JellytipDetailsBackground(series, trailers, buttonRowFocused, dimmed = dimmed)
         },

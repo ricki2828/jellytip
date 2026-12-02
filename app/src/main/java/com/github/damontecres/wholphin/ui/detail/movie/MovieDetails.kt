@@ -404,6 +404,7 @@ fun MovieDetailsContent(
     JellytipDetailsScaffold(
         modifier = modifier,
         state = scaffoldState,
+        pageKey = movie.id,
         backdrop = { buttonRowFocused, dimmed ->
             JellytipDetailsBackground(movie, state.trailers, buttonRowFocused, dimmed = dimmed)
         },

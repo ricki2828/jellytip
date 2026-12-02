@@ -167,6 +167,11 @@ object JellytipTrailerControl {
 
     private var muteOnUp = false
 
+    /** When the hero trailer started (uptime ms): the carousel holds its rotation from here. */
+    @Volatile
+    var startedAt = 0L
+        private set
+
     fun start(
         item: BaseItem,
         url: String,
@@ -178,6 +183,7 @@ object JellytipTrailerControl {
         this.trailerItemId = trailerItemId
         this.sound = sound
         this.owner = null
+        this.startedAt = android.os.SystemClock.uptimeMillis()
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("hero", "start ${item.id} ${item.name} sound=$sound")
     }
 
