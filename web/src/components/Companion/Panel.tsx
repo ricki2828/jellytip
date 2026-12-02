@@ -50,6 +50,8 @@ export function Panel(props: {
   spoilers: boolean;
   reveal: (atSec?: number) => boolean;
   source?: LiveSource;
+  /** Behind the live edge: the drawer hides the scorecard / box sheet. */
+  replay?: boolean;
   onClose: () => void;
   /** Small dismissible note above the drawer (e.g. the match was guessed from the guide). */
   hint?: string;
@@ -86,7 +88,7 @@ export function Panel(props: {
           <p className="iptv-hint">Replay · live updates off</p>
         </aside>
       ) : (
-      <LiveDrawer embedded matchId={props.matchId} liveNow={props.liveNow} spoilers={props.spoilers} reveal={props.reveal} source={props.source} onClose={props.onClose} />
+      <LiveDrawer embedded matchId={props.matchId} liveNow={props.liveNow} spoilers={props.spoilers} reveal={props.reveal} source={props.source} replay={props.replay} onClose={props.onClose} />
       )}
     </div>
   );

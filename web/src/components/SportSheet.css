@@ -1,0 +1,39 @@
+/* Full scorecard / box score sheet: an overlay over the live panel. Wide tables scroll inside the sheet body, never the page. */
+.sportsheet-scrim { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; background: rgba(0, 0, 0, 0.72); }
+.sportsheet { position: relative; display: flex; flex-direction: column; width: min(980px, 100%); max-height: 94vh; height: 90vh; padding: 16px 20px 12px; border-radius: 14px; background: rgba(13, 16, 21, 0.98); border: 1px solid #232833; color: #f5f6f8; font-family: Barlow, system-ui, sans-serif; overflow: hidden; }
+.sportsheet-head { display: flex; align-items: baseline; gap: 12px; padding-right: 48px; }
+.sportsheet-head h3 { margin: 0; flex: 1; font-family: "Barlow Condensed", system-ui, sans-serif; font-size: 24px; letter-spacing: 0.06em; text-transform: uppercase; color: #ffc72c; }
+.sportsheet-head small { font-size: 13px; color: #9aa0ab; }
+.sportsheet .sheet-x { position: absolute; top: 10px; right: 12px; min-width: 44px; min-height: 44px; }
+.sportsheet-tabs { display: flex; gap: 18px; margin-top: 8px; overflow-x: auto; border-bottom: 1px solid #232833; flex: none; }
+.sportsheet-tab { flex: none; min-height: 44px; padding: 3px 0 0; border: 0; border-bottom: 3px solid transparent; background: transparent; color: #9aa0ab; font: inherit; font-family: "Barlow Condensed", system-ui, sans-serif; font-size: 17px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.sportsheet-tab.on { color: #fff; border-bottom-color: #ffc72c; }
+.sportsheet-tab:focus-visible, .sheet-entry:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.sportsheet-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 2px 8px; }
+.sportsheet-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; font-size: 21px; font-weight: 600; }
+.sportsheet-title b { color: #ffc72c; font-weight: 700; }
+.sportsheet-title span { font-size: 15px; color: #9aa0ab; font-weight: 500; }
+.sportsheet h4 { margin: 14px 0 4px; font-family: "Barlow Condensed", system-ui, sans-serif; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; color: #ffc72c; }
+.sportsheet table { width: 100%; min-width: max-content; border-collapse: collapse; font-size: 17px; font-variant-numeric: tabular-nums; }
+.sportsheet th { padding: 3px 8px; font-size: 13px; font-weight: 600; color: #9aa0ab; text-align: right; white-space: nowrap; }
+.sportsheet td { padding: 5px 8px; border-top: 1px solid #1c212a; text-align: right; white-space: nowrap; }
+.sportsheet th:first-child, .sportsheet td:first-child { text-align: left; position: sticky; left: 0; background: rgb(13, 16, 21); min-width: 150px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.sportsheet td.out { text-align: left; color: #9aa0ab; font-size: 15px; }
+.sportsheet td.out.no { color: #5fd18a; }
+.sportsheet tr.strong td { font-weight: 700; color: #fff; }
+.sportsheet tr.muted td { color: #9aa0ab; }
+.sportsheet tr.total td { font-weight: 700; color: #ffc72c; }
+.sportsheet td .pos { margin-left: 6px; font-size: 12px; color: #9aa0ab; }
+.sportsheet p.note { margin: 8px 0; font-size: 15px; color: #9aa0ab; line-height: 1.4; }
+.sportsheet p.fow { color: #d9dce2; }
+.sportsheet .cmp { display: grid; grid-template-columns: minmax(70px, 1fr) minmax(90px, 2fr) minmax(70px, 1fr); align-items: center; padding: 6px 0; border-top: 1px solid #1c212a; font-size: 20px; font-variant-numeric: tabular-nums; }
+.sportsheet .cmp span { text-align: center; font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: #9aa0ab; }
+.sportsheet .cmp b:last-child { text-align: right; }
+.sportsheet .cmp.head { border-top: 0; font-size: 21px; font-weight: 700; }
+.sheet-entry { display: block; width: 100%; min-height: 44px; margin: 8px 0; padding: 10px 14px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 8px; background: rgba(13, 16, 21, 0.85); color: #ffc72c; font: inherit; font-family: "Barlow Condensed", system-ui, sans-serif; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-align: left; cursor: pointer; }
+@media (max-width: 720px) {
+  .sportsheet-scrim { padding: 0; align-items: stretch; }
+  .sportsheet { width: 100%; height: 100%; max-height: none; border-radius: 0; padding: 12px 12px 8px; }
+  .sportsheet-head h3 { font-size: 21px; }
+  .sportsheet table { font-size: 16px; }
+}

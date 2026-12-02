@@ -75,3 +75,9 @@ export function similarPath(q: SimilarQuery): string | null {
   if (q.jfId) p.set("jfId", q.jfId);
   return p.has("tmdb") || p.has("iptvId") || p.has("jfId") ? `v1/similar?${p}` : null;
 }
+
+/** Cache only a definite answer: a 200, or a 404 (the route has nothing for this title = none). A 5xx, 401, 429, a network
+ *  error (status 0) or anything else is a failure to load and is retried, never remembered (TV 7d62fbbe). */
+export function isDefiniteSimilarReply(status: number): boolean {
+  return status === 200 || status === 404;
+}

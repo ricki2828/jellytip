@@ -5,16 +5,17 @@
 import { LoadError } from "../components/LoadError";
 import { failureMessage } from "../lib/loadError";
 import { useEffect, useRef, useState } from "react";
-import { getStep, journeyAction, journeyEvent, useJourney } from "../api/journeysV1";
+import { journeyAction, journeyEvent, useJourney } from "../api/journeysV1";
 import { flashNote } from "../components/TasteButtons";
 import { Backdrop } from "../components/Backdrop";
 import { heroArt } from "../components/JourneyHero";
 import { back, go } from "../lib/router";
 import {
-  askLabel, askText, btnLabel, canAsk, dot, facts, isCurrent, kicker, missingReason, nowIndex, pathButtons, progressLabel, sourceBadge, stepAction, stepDetailsPath, TOAST_ADDED,
-  TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvAsk, type JvBtn, type JvJourney, type JvStep,
+  askLabel, askText, btnLabel, canAsk, dot, facts, getButtonLabel, getIndex, kicker, missingReason, nowIndex, pathButtons, pathInfo, sourceBadge, stepAction, stepDetailsPath, TOAST_ADDED,
+  TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
 import { playStep, warmIptvResume } from "./journeyPlay";
+import { askKey, useAsks } from "./useAsks";
 import "./Journeys.css";
 
 const KIND = { curated: "Curated journey", list: "From a list", director: "A director's films", franchise: "A series in order" } as Record<string, string>;
@@ -45,9 +46,7 @@ function Path({ j }: { j: JvJourney }) {
   const now = nowIndex(j.steps);
   const nowStep = now != null ? j.steps[now] : null;
   const [confirming, setConfirming] = useState(false);
-  const [asks, setAsks] = useState<Record<string, JvAsk>>({});
-  const showing = useRef(id);
-  showing.current = id;
+  const { asks, ask } = useAsks(id, j.steps);
   const btnBox = useRef<HTMLDivElement>(null);
   // The button a press swaps in takes the focus (Remove -> Add back, Drop -> Keep it, Keep it -> Drop, Yes -> Add back), so a
   // keyboard / remote user is never left on nothing
@@ -93,18 +92,6 @@ function Path({ j }: { j: JvJourney }) {
     }
   };
 
-  // Get it: one ask per step at a time; an answer for another journey (navigated away and back) is dropped
-  const ask = (i: number) => {
-    const st = j.steps[i];
-    const key = `${i}:${st.tmdbId ?? st.title}`;
-    if (!canAsk(asks[key])) return;
-    setAsks((a) => ({ ...a, [key]: { state: "asking" } }));
-    void getStep(id, j.steps, i)
-      .catch((): JvAsk => ({ state: "error", reason: "Couldn't reach the server. Try again." }))
-      .then((r) => {
-        if (isCurrent(id, showing.current)) setAsks((a) => ({ ...a, [key]: r }));
-      });
-  };
   const skip = (st: JvStep) => {
     if (!st.tmdbId) return;
     void journeyEvent(id, "skip", st.tmdbId).then(saved);
@@ -112,7 +99,9 @@ function Path({ j }: { j: JvJourney }) {
   };
 
   const line = yourJourneyLine(s.title, s.status, now, j.steps.length) ?? (now != null ? kicker(KIND[s.kind] ?? "Journey", now, j.steps.length) : "Every step seen");
-  const info = [j.maxRating ? `Rated ${j.maxRating}` : null, `${j.steps.length} films`, `${progressLabel(s)} seen`].filter(Boolean).join(" · ");
+  const info = pathInfo(s, j.steps.length, j.maxRating);
+  const getAt = getIndex(j.steps);
+  const getA = getAt != null ? asks[askKey(j.steps[getAt], getAt)] : undefined;
   const art = heroArt(s, nowStep);
   return (
     <div className="jv-path">
@@ -142,14 +131,20 @@ function Path({ j }: { j: JvJourney }) {
                 {btnLabel(b, nowStep?.title ?? null)}
               </button>
             ))}
+            {!confirming && getAt != null && (
+              <button className={`btn jv-btn jv-get${getA ? ` st-${getA.state}` : ""}`} data-btn="get" data-nav disabled={!canAsk(getA)} onClick={() => ask(getAt)}>
+                {getButtonLabel(j.steps[getAt].title, getA)}
+              </button>
+            )}
           </div>
+          {getA && getA.state !== "asking" && <p className={`jv-ask st-${getA.state}`}>{askText(getA)}</p>}
         </div>
       </div>
       <ol className="jv-steps">
         {j.steps.map((st, i) => {
           const d = dot(j.steps, i, now);
           const act = stepAction(st);
-          const key = `${i}:${st.tmdbId ?? st.title}`;
+          const key = askKey(st, i);
           const a = asks[key];
           const details = stepDetailsPath(st);
           const reason = missingReason(st);
