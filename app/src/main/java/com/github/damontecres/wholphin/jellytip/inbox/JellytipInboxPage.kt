@@ -91,8 +91,26 @@ class JellytipInboxViewModel
                 when (val t = RR.openTarget(r)) {
                     is RR.OpenTarget.Library -> {
                         val id = runCatching { java.util.UUID.fromString(t.itemId) }.getOrNull()
-                        val item = id?.let { runCatching { BaseItem(api.userLibraryApi.getItem(itemId = it).content) }.getOrNull() }
-                        if (item != null) navigationManager.navigateTo(item.destination(), "inbox recommendation") else toast(RR.NOT_AVAILABLE)
+                        // Only a 404 means "not in your library"; any other failure is "try again" (never cached)
+                        var gone = id == null
+                        val item =
+                            id?.let {
+                                try {
+                                    BaseItem(api.userLibraryApi.getItem(itemId = it).content)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: org.jellyfin.sdk.api.client.exception.InvalidStatusException) {
+                                    if (e.status == 404) gone = true
+                                    null
+                                } catch (e: Exception) {
+                                    null
+                                }
+                            }
+                        if (item != null) {
+                            navigationManager.navigateTo(item.destination(), "inbox recommendation")
+                        } else {
+                            toast(if (gone) RR.NOT_AVAILABLE else RR.COULDNT_OPEN)
+                        }
                     }
                     RR.OpenTarget.Iptv -> {
                         // The companion's own catalogue (as the inbox's title check): no provider request, no stream
@@ -109,7 +127,7 @@ class JellytipInboxViewModel
                         if (hit != null) {
                             navigationManager.navigateTo(Destination.JellytipIptvDetails(hit.id, hit.title), "inbox recommendation IPTV")
                         } else {
-                            toast("Couldn't open it right now. Try again.")
+                            toast(RR.COULDNT_OPEN)
                         }
                     }
                     RR.OpenTarget.None -> RR.availabilityText(r.available)?.let { toast(it) }

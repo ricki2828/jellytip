@@ -20,6 +20,7 @@ object JellytipRecommendRules {
     const val FAILED = "This may not have sent. Try again."
     const val RATE_LIMITED = "You've sent a lot today. Try again tomorrow."
     const val PICK_AGAIN = "Pick someone else."
+    const val COULDNT_OPEN = "Couldn't open it right now. Try again."
     const val OPEN = "Open"
     const val DISMISS = "Dismiss"
 
