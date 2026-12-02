@@ -96,16 +96,28 @@ export function LiveTv() {
 
   // ---- data ----
   // A failed load keeps whatever guide is on screen and asks again by itself (5 s doubling to 5 min while mounted)
-  const [tick, setTick] = useState(0);
+  const [gTick, setGTick] = useState(0);
+  const [cTick, setCTick] = useState(0);
   const fails = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const retryPending = useRef(false);
   const bad = useRef({ groups: false, channels: false });
-  const failed = useCallback((what: "groups" | "channels", text: string) => {
-    bad.current[what] = true;
-    setErr(text);
-    clearTimeout(retryTimer.current);
-    retryTimer.current = setTimeout(() => setTick((n) => n + 1), backoffMs(++fails.current));
+  /** Ask again for only what failed. */
+  const retryBad = useCallback(() => {
+    retryPending.current = false;
+    if (bad.current.groups) setGTick((n) => n + 1);
+    if (bad.current.channels) setCTick((n) => n + 1);
   }, []);
+  const failed = useCallback(
+    (what: "groups" | "channels", text: string) => {
+      bad.current[what] = true;
+      setErr(text);
+      if (retryPending.current) return; // two failures in one round: one timer, one step of backoff
+      retryPending.current = true;
+      retryTimer.current = setTimeout(retryBad, backoffMs(++fails.current));
+    },
+    [retryBad],
+  );
   const loaded = useCallback((what: "groups" | "channels") => {
     bad.current[what] = false;
     if (bad.current.groups || bad.current.channels) return; // the other one is still failing: keep the message and the backoff
@@ -115,7 +127,7 @@ export function LiveTv() {
   useEffect(() => () => clearTimeout(retryTimer.current), []);
   const tryAgain = () => {
     clearTimeout(retryTimer.current);
-    setTick((n) => n + 1);
+    retryBad();
   };
   useEffect(() => {
     let live = true;
@@ -132,7 +144,7 @@ export function LiveTv() {
     return () => {
       live = false;
     };
-  }, [tick, failed, loaded]);
+  }, [gTick, failed, loaded]);
 
   useEffect(() => {
     if (!group) return;
@@ -162,7 +174,7 @@ export function LiveTv() {
     return () => {
       alive = false;
     };
-  }, [group, tick, failed, loaded]);
+  }, [group, cTick, failed, loaded]);
 
   // A new window needs new guide data
   useEffect(() => {
