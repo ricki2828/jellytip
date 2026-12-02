@@ -28,10 +28,15 @@ class JellytipSleepTimerTest {
     @Test
     fun minutesCountDownAndNoticeAtSixtySeconds() {
         val m = t.arm(Choice.Min(30), 1_000)
-        assertEquals(Tick.None, t.tick(m, 1_000 + 29 * 60_000))
-        assertEquals(Tick.Notice(60), t.tick(m, 1_000 + 30 * 60_000 - 60_000))
-        assertEquals(Tick.Notice(1), t.tick(m, 1_000 + 30 * 60_000 - 1))
-        assertEquals(Tick.Stop, t.tick(m, 1_000 + 30 * 60_000))
+        val end = 1_000 + 30 * 60_000L
+        // The notice appears AT 60 s remaining and counts 60 down to 1; never 61, never 0 (0 is the stop)
+        assertEquals(Tick.None, t.tick(m, end - 60_001))
+        assertEquals(Tick.Notice(60), t.tick(m, end - 60_000))
+        assertEquals(Tick.Notice(60), t.tick(m, end - 59_999))
+        assertEquals(Tick.Notice(59), t.tick(m, end - 59_000))
+        assertEquals(Tick.Notice(1), t.tick(m, end - 1))
+        assertEquals(Tick.Stop, t.tick(m, end))
+        assertEquals(Tick.Stop, t.tick(m, end + 1))
         assertEquals(Tick.None, t.tick(Mode.Off, 5))
         assertEquals(Tick.None, t.tick(Mode.EndOfItem, 5))
     }
