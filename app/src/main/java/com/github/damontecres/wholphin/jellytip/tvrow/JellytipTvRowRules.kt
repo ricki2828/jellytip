@@ -32,6 +32,12 @@ object JellytipTvRowRules {
             else -> Gate.Publish
         }
 
+    /** At the end of a run (any exit): rows this run wrote must go if writing is no longer allowed (a clear / switch / kid happened meanwhile). */
+    fun mustClear(
+        wrote: Boolean,
+        canWrite: Boolean,
+    ): Boolean = wrote && !canWrite
+
     /**
      * Re-checked immediately before EVERY write of a worker run: the gate still says publish, the signed-in profile is still the
      * one the run is for, and no clear ran since the run started ([generationNow] == [generationAtStart]).

@@ -113,6 +113,8 @@ class TvProviderWorker
                     com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.generation,
                 )
             }
+            // Set before each write that can land rows; the finally below takes them back out if a clear ran meanwhile
+            var wrote = false
             try {
                 val prefs = preferences.data.firstOrNull() ?: AppPreferences.getDefaultInstance()
                 val potentialItemsToAdd =
@@ -161,6 +163,7 @@ class TvProviderWorker
 
                 // Add new ones
                 if (!canWrite()) return Result.success()
+                wrote = true
                 val addedCount =
                     context.contentResolver.bulkInsert(
                         WatchNextPrograms.CONTENT_URI,
@@ -171,17 +174,25 @@ class TvProviderWorker
                 Timber.v("Added %s", addedCount)
 
                 if (!canWrite()) return Result.success()
+                wrote = true
                 addOtherChannels(userId, canWrite)
                 if (!canWrite()) return Result.success()
+                wrote = true
                 addTonight(userId.toString())
-                // A clear that ran between the last check and the last write: take what this run wrote back out
-                if (!canWrite()) com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
 
                 Timber.d("Completed successfully")
             } catch (_: ApiClientException) {
                 return Result.retry()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e // sign-out cancels this work: never swallowed (the finally still runs)
             } catch (_: Exception) {
                 return Result.failure()
+            } finally {
+                // Every exit (early return, failure, cancellation): a clear that ran after a write took effect must not leave rows behind.
+                // Does not suspend, so it also runs when cancelled.
+                if (com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.mustClear(wrote, canWrite())) {
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
+                }
             }
             return Result.success()
         }

@@ -121,4 +121,12 @@ class JellytipTvRowRulesTest {
         assertFalse(r.mayWrite(Gate.Publish, "u2", "u1", 3, 3)) // another profile
         assertFalse(r.mayWrite(Gate.Publish, "u1", "u1", 3, 4)) // a clear ran since the run started (even if an adult is back)
     }
+
+    @Test
+    fun finallyClearsAfterAnyWriteWhenNoLongerAllowed() {
+        // after the Watch Next write, the Recently added write, or the Tonight write: a clear ran meanwhile -> clear again
+        repeat(3) { assertTrue("write $it then a clear", JellytipTvRowRules.mustClear(wrote = true, canWrite = false)) }
+        assertFalse("nothing written yet", JellytipTvRowRules.mustClear(wrote = false, canWrite = false))
+        assertFalse("still allowed", JellytipTvRowRules.mustClear(wrote = true, canWrite = true))
+    }
 }
