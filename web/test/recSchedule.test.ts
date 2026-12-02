@@ -12,15 +12,17 @@ function deps(over: Partial<SchedDeps> & { space0?: typeof OK }) {
   let posts = 0;
   let t = 1000;
   let who = "u1";
-  let list: { channelId: string; start: number; state: string }[] | null = [];
-  const d: SchedDeps & { posts(): number; as(p: string): void; setList(l: { channelId: string; start: number; state: string }[] | null): void; set(s: typeof OK, bump?: boolean): void; tick(ms: number): void } = {
+  let list: { id: string }[] | null = [];
+  const d: SchedDeps & { posts(): number; as(p: string): void; setList(l: { id: string }[] | null): void; set(s: typeof OK, bump?: boolean): void; tick(ms: number): void } = {
     space: () => space,
     spaceAt: () => at,
-    refresh: async () => {},
+    refresh: async () => {
+      at++; // a refresh that worked (the list is current as of now)
+    },
     post: async () => {
       posts++;
       await new Promise((r) => setTimeout(r, 5));
-      return { status: 201, data: null };
+      return { status: 201, data: { recording: { id: "r1" } } };
     },
     now: () => t,
     person: () => who,
@@ -44,18 +46,15 @@ test("two concurrent calls for one programme make one POST and share the answer"
   assert.ok(a.ok);
 });
 
-test("a repeat tap right after success is held; after the hold or for another programme it posts", async () => {
+test("a repeat tap right after success is held; another programme posts", async () => {
   const d = deps({});
   const s = createScheduler(d).schedule;
   await s("p1:5", 100);
-  d.setList([{ channelId: "p1:5", start: 100, state: "scheduled" }]); // the refreshed list shows it
+  d.setList([{ id: "r1" }]); // the refreshed list shows the id the POST returned (its start is irrelevant)
   await s("p1:5", 100);
   assert.equal(d.posts(), 1);
   await s("p1:5", 200);
   assert.equal(d.posts(), 2);
-  d.tick(HOLD_MS + 1);
-  await s("p1:5", 100);
-  assert.equal(d.posts(), 3);
 });
 
 test("a failure is not held: the next tap tries again", async () => {
@@ -117,7 +116,7 @@ test("our own server failing is not the provider's refusal", () => {
   assert.equal(refusedText(403), "The provider refused the stream.");
 });
 
-const REC = [{ channelId: "p1:5", start: 100, state: "scheduled" }];
+const REC = [{ id: "r1" }];
 
 test("record, cancel, record again inside the hold: two POSTs", async () => {
   const d = deps({});
@@ -161,14 +160,45 @@ test("a double tap while the POST is in flight is one POST; once the list shows 
   assert.equal(d.posts(), 1);
 });
 
-test("expired holds are pruned", async () => {
+test("held by id for as long as the recording is in the list, however its stored start differs", async () => {
   const d = deps({});
   const sch = createScheduler(d);
   await sch.schedule("p1:5", 100);
-  d.setList(REC);
-  d.tick(HOLD_MS + 1);
-  await sch.schedule("p1:6", 100); // any call prunes
-  d.set(OK as never, false);
+  d.setList(REC); // the server stored it 20 min earlier: we never compare starts
+  d.tick(HOLD_MS * 10);
   await sch.schedule("p1:5", 100);
-  assert.equal(d.posts(), 3);
+  assert.equal(d.posts(), 1);
+});
+
+test("the list could not be loaded: held for the window (the safer direction), then it may post", async () => {
+  const d = deps({});
+  d.refresh = async () => {}; // unreachable: nothing updates
+  const sch = createScheduler(d);
+  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", 100);
+  assert.equal(d.posts(), 1);
+  d.tick(HOLD_MS + 1);
+  await sch.schedule("p1:5", 100);
+  assert.equal(d.posts(), 2);
+});
+
+test("no id in the answer: held for the window only", async () => {
+  let n = 0;
+  const d = deps({ post: async () => ((n++), { status: 201, data: null }) });
+  const sch = createScheduler(d);
+  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", 100);
+  assert.equal(n, 1);
+  d.tick(HOLD_MS + 1);
+  await sch.schedule("p1:5", 100);
+  assert.equal(n, 2);
+});
+
+test("cancelled elsewhere (id gone from a fresh list): the next tap posts", async () => {
+  const d = deps({});
+  const sch = createScheduler(d);
+  await sch.schedule("p1:5", 100);
+  d.setList([]);
+  await sch.schedule("p1:5", 100);
+  assert.equal(d.posts(), 2);
 });

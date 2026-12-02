@@ -7,7 +7,8 @@ export interface SpaceInfo {
   usedGb: number | null;
   quotaGb: number | null;
   minFreeGb: number | null;
-  canRecord: boolean;
+  /** null = the server could not tell (quota unavailable). */
+  canRecord: boolean | null;
   needGb: number | null;
 }
 export interface Candidate {
@@ -37,14 +38,14 @@ export interface SpaceData {
   other: OtherSpace[];
   refreshing: boolean;
 }
-export type SpaceReply = { kind: "ok"; data: SpaceData } | { kind: "pending" } | { kind: "denied" } | { kind: "error"; status: number };
+export type SpaceReply = { kind: "ok"; data: SpaceData } | { kind: "pending" } | { kind: "denied" } | { kind: "signedout" } | { kind: "error"; status: number };
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const numOrNull = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
 
 export function parseSpaceInfo(raw: unknown): SpaceInfo {
   const s = obj(raw) ?? {};
-  return { freeGb: numOrNull(s.freeGb), usedGb: numOrNull(s.usedGb), quotaGb: numOrNull(s.quotaGb), minFreeGb: numOrNull(s.minFreeGb), canRecord: s.canRecord === true, needGb: numOrNull(s.needGb) };
+  return { freeGb: numOrNull(s.freeGb), usedGb: numOrNull(s.usedGb), quotaGb: numOrNull(s.quotaGb), minFreeGb: numOrNull(s.minFreeGb), canRecord: typeof s.canRecord === "boolean" ? s.canRecord : null, needGb: numOrNull(s.needGb) };
 }
 
 function parseCandidate(raw: unknown): Candidate | null {
@@ -71,7 +72,8 @@ function parseCandidate(raw: unknown): Candidate | null {
 }
 
 export function parseSpace(status: number, data: unknown): SpaceReply {
-  if (status === 403 || status === 401) return { kind: "denied" };
+  if (status === 401) return { kind: "signedout" };
+  if (status === 403) return { kind: "denied" };
   const d = obj(data);
   if (status === 202 || (status === 200 && d?.pending === true)) return { kind: "pending" };
   if (status !== 200 || !d) return { kind: "error", status };
@@ -96,6 +98,10 @@ export function parseSpace(status: number, data: unknown): SpaceReply {
 
 // ---------- words ----------
 
+/** The server's freeGb / needGb / minFreeGb come from the seedbox quota command in binary units (1024-based), so a "GB"
+ *  is a GiB everywhere on this page; sizeBytes are plain bytes. Using one unit keeps the running total honest. */
+export const GIB = 1024 ** 3;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2024-03-03" -> "3 Mar 2024" (no locale: the same everywhere); null when not a date. */
 export function dateText(iso: string | null): string | null {
@@ -105,7 +111,7 @@ export function dateText(iso: string | null): string | null {
 }
 
 export const gbText = (bytes: number) => {
-  const gb = bytes / 1e9;
+  const gb = bytes / GIB;
   return gb >= 10 ? `${Math.round(gb)} GB` : `${gb.toFixed(1)} GB`;
 };
 
@@ -160,8 +166,8 @@ export function totals(cs: Candidate[], ticked: ReadonlySet<string>, space: Spac
   let count = 0;
   let bytes = 0;
   for (const c of cs) if (ticked.has(c.key)) (count++, (bytes += c.sizeBytes));
-  const projected = space.freeGb == null ? null : space.freeGb + bytes / 1e9;
-  const enough = space.needGb != null ? bytes / 1e9 >= space.needGb : space.minFreeGb != null && projected != null ? projected >= space.minFreeGb : false;
+  const projected = space.freeGb == null ? null : space.freeGb + bytes / GIB;
+  const enough = space.needGb != null ? bytes / GIB >= space.needGb : space.minFreeGb != null && projected != null ? projected >= space.minFreeGb : false;
   return { count, bytes, projectedFreeGb: projected, enough };
 }
 export const filmsText = (n: number) => `${n} film${n === 1 ? "" : "s"}`;
@@ -182,6 +188,8 @@ export function floorShare(s: SpaceInfo, extraGb = 0): number {
 
 export type RowState = "queued" | "deleting" | "deleted" | "failed";
 export interface RunState {
+  /** The run was cut short (page left, tab hidden) rather than finished or failed. */
+  halted?: boolean;
   order: string[]; // keys, snapshotted when the person confirmed
   rows: Record<string, { state: RowState; error?: string; freedBytes?: number }>;
   phase: "running" | "done" | "stopped";
@@ -215,10 +223,15 @@ export function applyResult(r: RunState, key: string, res: DeleteResult): RunSta
 export const deletedKeys = (r: RunState) => r.order.filter((k) => r.rows[k].state === "deleted");
 
 /** Run it: strictly one delete at a time. `del` throwing counts as an unexpected failure. `onState` sees every step. */
-export async function runSequential(keys: string[], del: (key: string) => Promise<DeleteResult>, onState: (r: RunState) => void): Promise<RunState> {
+export async function runSequential(keys: string[], del: (key: string) => Promise<DeleteResult>, onState: (r: RunState) => void, shouldStop: () => boolean = () => false): Promise<RunState> {
   let r = startRun(keys);
   onState(r);
   for (let k = nextKey(r); k !== null; k = nextKey(r)) {
+    if (shouldStop()) {
+      r = { ...r, phase: "stopped", halted: true }; // checked before each next delete: the one in flight finishes, nothing new starts
+      onState(r);
+      break;
+    }
     r = markDeleting(r, k);
     onState(r);
     let res: DeleteResult;
@@ -231,6 +244,11 @@ export async function runSequential(keys: string[], del: (key: string) => Promis
     onState(r);
   }
   return r;
+}
+
+/** Words for a run that ended: "A delete run was stopped. 2 films were deleted." */
+export function runSummaryText(deleted: number): string {
+  return `A delete run was stopped. ${deleted === 1 ? "1 film was" : `${deleted} films were`} deleted.`;
 }
 
 /** Wait before asking again while the first scan runs: 3 s, doubling to 30 s. */

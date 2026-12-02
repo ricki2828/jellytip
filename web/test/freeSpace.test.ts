@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyResult, cautionText, dateText, floorShare, headline, keepKnown, nextKey, parseSpace, pendingDelayMs, reasonLine, runSequential, safestKeys, startRun, totals, toggle, type Candidate, type SpaceInfo } from "../src/lib/freeSpace.ts";
+import { GIB, applyResult, runSummaryText, cautionText, dateText, floorShare, headline, keepKnown, nextKey, parseSpace, pendingDelayMs, reasonLine, runSequential, safestKeys, startRun, totals, toggle, type Candidate, type SpaceInfo } from "../src/lib/freeSpace.ts";
 
 const id = (n: number) => n.toString(16).padStart(32, "0");
-const raw = (n: number, over: Record<string, unknown> = {}) => ({ key: "tmdb:" + n, itemId: id(n), title: "Film " + n, year: 2001, sizeBytes: n * 1e9, resolution: "4K", hdr: null, rules: ["watched"], lastPlayed: "2024-03-03", playedDateUnknown: false, playedByUsers: 1, iptvBest: null, cautions: [], addedAt: "2025-08-24", ...over });
+const raw = (n: number, over: Record<string, unknown> = {}) => ({ key: "tmdb:" + n, itemId: id(n), title: "Film " + n, year: 2001, sizeBytes: n * 1024 ** 3, resolution: "4K", hdr: null, rules: ["watched"], lastPlayed: "2024-03-03", playedDateUnknown: false, playedByUsers: 1, iptvBest: null, cautions: [], addedAt: "2025-08-24", ...over });
 const SPACE = { freeGb: 14, usedGb: 3711, quotaGb: 3725, minFreeGb: 40, canRecord: false, needGb: 32 };
 
 test("parse: sorted largest first, junk rows dropped, totals read", () => {
-  const r = parseSpace(200, { space: SPACE, candidates: [raw(2), raw(9), { title: "no id", sizeBytes: 5 }, raw(5, { sizeBytes: 0 })], totals: { allBytes: 11e9, safestBytes: 0 }, other: [{ kind: "trailer_cache", bytes: 5, note: "x" }, { kind: "x", bytes: 0 }] });
+  const r = parseSpace(200, { space: SPACE, candidates: [raw(2), raw(9), { title: "no id", sizeBytes: 5 }, raw(5, { sizeBytes: 0 })], totals: { allBytes: 11 * 1024 ** 3, safestBytes: 0 }, other: [{ kind: "trailer_cache", bytes: 5, note: "x" }, { kind: "x", bytes: 0 }] });
   assert.equal(r.kind, "ok");
   if (r.kind !== "ok") return;
   assert.deepEqual(r.data.candidates.map((c) => c.title), ["Film 9", "Film 2"]);
@@ -19,6 +19,7 @@ test("parse: pending, denied, errors", () => {
   assert.equal(parseSpace(202, { pending: true }).kind, "pending");
   assert.equal(parseSpace(200, { pending: true }).kind, "pending");
   assert.equal(parseSpace(403, { error: "admin only" }).kind, "denied");
+  assert.equal(parseSpace(401, {}).kind, "signedout"); // signed out is not "admins only"
   assert.deepEqual(parseSpace(503, {}), { kind: "error", status: 503 });
   assert.deepEqual(parseSpace(0, null), { kind: "error", status: 0 });
 });
@@ -135,4 +136,45 @@ test("applyResult never touches a row it was not asked about", () => {
 
 test("poll delay backs off and caps", () => {
   assert.deepEqual([0, 1, 2, 3, 4, 9].map(pendingDelayMs), [3000, 6000, 12000, 24000, 30000, 30000]);
+});
+
+test("a unit is a GiB everywhere: sizes in bytes are divided by 1024^3 against the server's GB", () => {
+  const cs = cands(); // 20, 10, 5 GiB
+  const t = totals(cs, new Set(["tmdb:20"]), SPACE as SpaceInfo);
+  assert.equal(t.bytes, 20 * GIB);
+  assert.equal(t.projectedFreeGb, 34);
+});
+
+test("quota unavailable: canRecord and needGb stay null, never 0", () => {
+  const r = parseSpace(200, { space: { freeGb: null, usedGb: null, quotaGb: null, minFreeGb: 40, canRecord: null, needGb: null, error: "quota unavailable" }, candidates: [] });
+  assert.equal(r.kind, "ok");
+  if (r.kind !== "ok") return;
+  assert.equal(r.data.space.canRecord, null);
+  assert.equal(r.data.space.needGb, null);
+  assert.equal(totals([], new Set(), r.data.space).enough, false);
+});
+
+test("runner: stop is checked before each next delete; the one in flight finishes", async () => {
+  let stop = false;
+  const calls: string[] = [];
+  const r = await runSequential(["a", "b", "c"], async (k) => {
+    calls.push(k);
+    if (k === "a") stop = true; // the page is left while "a" is being deleted
+    return { ok: true, freedBytes: 1 };
+  }, () => {}, () => stop);
+  assert.deepEqual(calls, ["a"]);
+  assert.equal(r.rows.a.state, "deleted");
+  assert.equal(r.rows.b.state, "queued");
+  assert.equal(r.phase, "stopped");
+  assert.equal(r.halted, true);
+  assert.equal(nextKey(r), null);
+  assert.equal(runSummaryText(1), "A delete run was stopped. 1 film was deleted.");
+  assert.equal(runSummaryText(2), "A delete run was stopped. 2 films were deleted.");
+});
+
+test("runner: stop before the very first delete deletes nothing", async () => {
+  const calls: string[] = [];
+  const r = await runSequential(["a"], async (k) => (calls.push(k), { ok: true, freedBytes: 1 }), () => {}, () => true);
+  assert.deepEqual(calls, []);
+  assert.equal(r.halted, true);
 });
