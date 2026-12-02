@@ -1,7 +1,13 @@
 package com.github.damontecres.wholphin.jellytip.sleep
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Sleep timer / "stop after this episode". Pure rules (clock passed in, unit tested) plus one process-wide holder.
@@ -80,9 +86,35 @@ object JellytipSleepTimer {
 
     data class State(
         val mode: Mode = Mode.Off,
-        /** When the last player page went away (null while one is attached). */
-        val detachedAtMs: Long? = null,
     )
+
+    /**
+     * How many player pages (hosts) are attached. An episode hand-over can run the old page's dispose AFTER the new page's attach,
+     * so leaving is "the count reached zero and stayed there for the grace", never a timestamp.
+     */
+    class HostCount {
+        var count = 0
+            private set
+
+        fun attach() {
+            count++
+        }
+
+        /** True when that was the last host: the caller starts the one grace timer. */
+        fun detach(): Boolean {
+            count = (count - 1).coerceAtLeast(0)
+            return count == 0
+        }
+
+        /** The grace ran out: cancel only if nobody came back. */
+        fun cancelAfterGrace(): Boolean = count == 0
+    }
+
+    /** A minutes deadline already in the past when a player opens: it is stale (left armed earlier), drop it without stopping anything. */
+    fun stale(
+        m: Mode,
+        now: Long,
+    ): Boolean = m is Mode.Minutes && m.deadlineMs <= now
 
     sealed interface Tick {
         data object None : Tick
@@ -162,12 +194,6 @@ object JellytipSleepTimer {
             else -> m to false
         }
 
-    /** True once the timer has been without a player page for longer than the grace (the person left the player). */
-    fun abandoned(
-        s: State,
-        now: Long,
-    ): Boolean = s.mode != Mode.Off && s.detachedAtMs != null && now - s.detachedAtMs > GRACE_MS
-
     // ---- the process-wide holder (one timer for the person at the TV) ----
 
     private val _state = MutableStateFlow(State())
@@ -181,20 +207,35 @@ object JellytipSleepTimer {
     }
 
     fun off() {
-        _state.value = State(detachedAtMs = _state.value.detachedAtMs)
+        graceJob?.cancel()
+        graceJob = null
+        _state.value = State()
     }
 
-    fun attach() {
-        _state.value = _state.value.copy(detachedAtMs = null)
+    private val hosts = HostCount()
+    private var graceJob: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** A player page mounted. A deadline already past (armed earlier, left behind) is dropped, never acted on. */
+    @Synchronized
+    fun attach(now: Long = System.currentTimeMillis()) {
+        hosts.attach()
+        graceJob?.cancel()
+        graceJob = null
+        if (stale(_state.value.mode, now)) _state.value = State()
     }
 
-    fun detach(now: Long = System.currentTimeMillis()) {
-        _state.value = _state.value.copy(detachedAtMs = now)
-    }
-
-    /** Cancel when no player page came back within the grace. */
-    fun dropIfAbandoned(now: Long = System.currentTimeMillis()) {
-        if (abandoned(_state.value, now)) _state.value = State(detachedAtMs = _state.value.detachedAtMs)
+    /** A player page went. The last one gone starts ONE process-scope grace timer; if no page came back, the timer is off. */
+    @Synchronized
+    fun detach() {
+        if (hosts.detach() && _state.value.mode != Mode.Off) {
+            graceJob?.cancel()
+            graceJob =
+                scope.launch {
+                    delay(GRACE_MS)
+                    synchronized(this@JellytipSleepTimer) { if (hosts.cancelAfterGrace()) _state.value = State() }
+                }
+        }
     }
 
     fun extendNow(now: Long = System.currentTimeMillis()) {
@@ -213,6 +254,8 @@ object JellytipSleepTimer {
 
     /** Test hook. */
     internal fun reset() {
+        graceJob?.cancel()
+        graceJob = null
         _state.value = State()
     }
 }

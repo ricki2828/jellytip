@@ -87,17 +87,37 @@ class JellytipSleepTimerTest {
     }
 
     @Test
-    fun leavingThePlayerCancelsButAHandOverDoesNot() {
+    fun handOverOrderNewAttachBeforeOldDetachKeepsTheTimer() {
+        val h = JellytipSleepTimer.HostCount()
+        h.attach() // old page
+        h.attach() // new page attaches first
+        assertFalse(h.detach()) // old page's dispose runs after: not the last host, no grace timer
+        assertFalse(h.cancelAfterGrace())
+    }
+
+    @Test
+    fun lastHostGoneStartsGraceAndCancelsOnlyIfNobodyCameBack() {
+        val h = JellytipSleepTimer.HostCount()
+        h.attach()
+        assertTrue(h.detach())
+        assertTrue(h.cancelAfterGrace())
+        h.attach() // a page came back inside the grace
+        assertFalse(h.cancelAfterGrace())
+        assertFalse(h.detach().not()) // detach again: last one
+        assertEquals(0, h.count)
+        assertEquals(0, JellytipSleepTimer.HostCount().also { it.detach() }.count) // never negative
+    }
+
+    @Test
+    fun staleDeadlineIsDroppedWhenAPlayerOpens() {
         t.set(Choice.Min(30), 0)
-        t.detach(1_000)
-        t.dropIfAbandoned(1_000 + JellytipSleepTimer.GRACE_MS) // not past the grace
-        assertTrue(t.state.value.mode is Mode.Minutes)
-        t.attach() // the next episode's page
-        t.dropIfAbandoned(1_000 + 60_000)
-        assertTrue(t.state.value.mode is Mode.Minutes)
-        t.detach(10_000)
-        t.dropIfAbandoned(10_000 + JellytipSleepTimer.GRACE_MS + 1)
+        t.attach(31 * 60_000L) // opened long after the deadline
         assertEquals(Mode.Off, t.state.value.mode)
+        t.set(Choice.End(false), 0)
+        t.attach(99 * 60_000L) // end-of-item has no deadline: kept
+        assertEquals(Mode.EndOfItem, t.state.value.mode)
+        assertTrue(t.stale(t.arm(Choice.Min(30), 0), 30 * 60_000L))
+        assertFalse(t.stale(Mode.EndOfItem, 10))
     }
 
     @Test
