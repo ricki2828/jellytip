@@ -131,6 +131,22 @@ test("Home Next Up hides Jellyfin's episode when the merged next says otherwise"
   assert.equal(parseSeriesNext({ items: [] }).size, 0);
 });
 
+test("Home Next Up never drops a show for a library claim it cannot replace", () => {
+  const claims = parseSeriesNext({
+    seriesNext: {
+      dddddddddddddddddddddddddddddddd: { source: "library", id: "00000000000000000000000000000002", season: 2, episode: 2 }, // another library episode
+      eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee: { source: "library", id: null, season: 2, episode: 2 }, // no id
+    },
+  });
+  const e6 = "00000000-0000-0000-0000-000000000006";
+  assert.equal(keepLibraryNext("dddddddd-dddd-dddd-dddd-dddddddddddd", e6, 0, claims), true);
+  assert.equal(keepLibraryNext("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", e6, 0, claims), true);
+  // the two cases that do hand over still hide it: an IPTV claim, and a finished show
+  const other = parseSeriesNext({ seriesNext: { ffffffffffffffffffffffffffffffff: { source: "iptv", id: "pp000001:e:3", season: 2, episode: 3 }, "99999999999999999999999999999999": { source: null } } });
+  assert.equal(keepLibraryNext("ffffffffffffffffffffffffffffffff", e6, 0, other), false);
+  assert.equal(keepLibraryNext("99999999999999999999999999999999", e6, 0, other), false);
+});
+
 test("an unaired placeholder takes no IPTV copy (the page draws Airs …, no IPTV button), a missing one does", () => {
   const v = (e: number): VodEpisode => ({ id: `pp000001:e:${e}`, episode: e, title: `Episode ${e}` }) as unknown as VodEpisode;
   const eps = splitEpisodes(
