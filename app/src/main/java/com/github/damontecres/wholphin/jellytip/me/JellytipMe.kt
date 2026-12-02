@@ -7,6 +7,8 @@ import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
@@ -199,6 +201,7 @@ object JellytipMe {
      * After sign-in: ask the server. 200 switches the features on; 404 (no such route) is the only "missing" answer.
      * Anything else (timeout, 5xx, 401...) is not an answer: ask again with backoff (5 s up to 5 min) until [reset].
      */
+    @Synchronized
     fun refresh() {
         refreshJob?.cancel()
         refreshJob =
@@ -225,17 +228,25 @@ object JellytipMe {
 
     private suspend fun applyPrefsAnswer(body: String) {
         val p = runCatching { MeParse.prefs(body) }.getOrNull()
+        // A cancelled refresh (sign-out / new person) must not write the old person's answer
+        currentCoroutineContext().ensureActive()
         p?.let { _prefs.value = it }
         _available.value = true
         // Intro / trailer settings follow the person: write them into this device's settings
         p?.let {
-            runCatching { api?.applyPlaybackPrefs(it.intro, it.trailerAutoplay, it.trailerSound) }
+            try {
+                api?.applyPlaybackPrefs(it.intro, it.trailerAutoplay, it.trailerSound)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+            }
             JellytipTrace.log("me", "device settings from prefs: intro=${it.intro} trailers=${it.trailerAutoplay} sound=${it.trailerSound}")
         }
         loadReactions()
         loadFollows()
     }
 
+    @Synchronized
     fun reset() {
         refreshJob?.cancel()
         refreshJob = null
