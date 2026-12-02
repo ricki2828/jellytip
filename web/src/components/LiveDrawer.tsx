@@ -27,13 +27,17 @@ import { useFantasy } from "../api/fantasy";
 import { isNfl } from "../lib/fantasy";
 import { announceFlips } from "./FlipAlerts";
 import { SheetClose, useEscapeClose } from "./BackArrow";
+import { sheetFor } from "../lib/sportSheets";
+import { FullScorecardSheet } from "./FullScorecard";
+import { BoxScoreSheet } from "./BoxScore";
 import "../screens/iptv/iptv.css";
 import "./LiveDrawerState.css";
 
 type Tab = "stats" | "plays" | "odds" | "chat" | "fantasy";
 const REFRESH_MS = 15_000;
 const NOOP_SUB = () => () => undefined;
-const NOOP_GET = () => ({ raw: null, shown: null, fixture: null, state: "loading" as const });
+const NOOP_SNAPSHOT = { raw: null, shown: null, fixture: null, state: "loading" as const }; // one object: useSyncExternalStore loops on a fresh one per call
+const NOOP_GET = () => NOOP_SNAPSHOT;
 const OUT_MS = 200;
 const FLASH_MS = 3200;
 
@@ -605,7 +609,9 @@ export const LiveDrawer = memo(function LiveDrawer({ matchId, liveNow, spoilers,
     setLeaving(true);
     window.setTimeout(onClose, OUT_MS);
   };
-  useEscapeClose(close, !embedded);
+  // The full scorecard / box score sheet is open: its own Escape handler runs first (and the drawer stays)
+  const [sheetOpen, setSheetOpen] = useState(false);
+  useEscapeClose(close, !embedded && !sheetOpen);
   const multi = fixture?.kind === "multi";
   // Odds and win probability spoil blowouts: they exist only with spoilers on
   let tabs = tabsFor(liveTabs(!!d?.chat, showFantasy), spoilers) as [Tab, string][];
@@ -735,6 +741,12 @@ export const LiveDrawer = memo(function LiveDrawer({ matchId, liveNow, spoilers,
     return card.length ? card : situationBlocks(d.layout, d.situation, { home, away });
   }, [d?.layout, d?.situation, d?.scorecard, home, away]);
   const blocks = useMemo(() => (decide.length ? withoutCovered(blocks0, decide) : blocks0), [blocks0, decide]);
+  // Offered only for a live view, in the released answer; gone at full time (box) or when the summary card is held (cricket)
+  const sheet = useMemo(() => (d && !multi ? sheetFor(d, !liveNow) : null), [d, multi, liveNow]);
+  const sheetKind = sheet?.kind ?? "none";
+  useEffect(() => {
+    if (sheetKind === "none") setSheetOpen(false);
+  }, [sheetKind]);
   const teamColor = (t: "home" | "away" | null) => (t === "away" ? ac : t === "home" ? hc : "rgba(255,255,255,0.5)");
 
   return (
@@ -772,6 +784,11 @@ export const LiveDrawer = memo(function LiveDrawer({ matchId, liveNow, spoilers,
                   {tab === "stats" && !multi && (kind !== "blowout" || full) && (
                     <>
                       <SituationView blocks={blocks} hc={hc} ac={ac} />
+                      {sheet && sheet.kind !== "none" && (
+                        <button type="button" className="sheet-entry" data-nav data-sheet-open onClick={() => setSheetOpen(true)}>
+                          {sheet.kind === "cricket" ? "Full scorecard" : "Box score"} ›
+                        </button>
+                      )}
                       {d.stats.length === 0 && d.leaders.length === 0 && blocks.length === 0 && <p className="iptv-hint">No stats yet.</p>}
                       {d.stats.length > 0 && (
                         <div className="ld-card">
@@ -870,6 +887,8 @@ export const LiveDrawer = memo(function LiveDrawer({ matchId, liveNow, spoilers,
           </>
         )}
       </aside>
+      {sheetOpen && sheet?.kind === "cricket" && sheet.card && <FullScorecardSheet card={sheet.card} onClose={() => setSheetOpen(false)} />}
+      {sheetOpen && sheet?.kind === "box" && sheet.box && <BoxScoreSheet box={sheet.box} onClose={() => setSheetOpen(false)} />}
     </div>
   );
 });

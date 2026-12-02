@@ -1,6 +1,7 @@
 // In-event "Live" panel (plan: ~/ai/plans/jellytip-live-sport.md "In-event panel"). GET /v1/sport/match/{id}/live. Every block is
 // optional: a source that failed is simply missing. Pure; tested in web/test/iptv.test.ts.
 import { parseStartsAt } from "./preGame.ts";
+import { boxScoreAtStatus, parseBoxScore, parseFullCard, releasedFullCard, type BoxScore, type FullCard } from "./sportSheets.ts";
 
 /** The Polymarket favourite changed (server: hysteresis at 53%, at least $10k traded, 5 min cool-down; kept on the answer for 2 min). */
 export interface Flip {
@@ -82,6 +83,9 @@ export interface LiveStats {
   situation: Record<string, unknown> | null;
   /** Cricket scorecard (innings, batters, bowler, partnership, target/lead, recent overs). Null when the server sent none. */
   scorecard: Record<string, unknown> | null;
+  /** Cricket full scorecard (every innings) and NFL / basketball box score; null when the server sent none (the box is dropped at full time). */
+  fullCard: FullCard | null;
+  boxScore: BoxScore | null;
   /** Rugby league scoring / sin-bin entries, oldest first. Empty when the server sent none. */
   timeline: TimelineEntry[];
   /** Multi (RedZone): every live game of the league, red-zone games first. */
@@ -205,6 +209,8 @@ export function parseLive(raw: unknown): LiveStats | null {
     layout: str(r.layout)?.toLowerCase() ?? null,
     situation: obj(r.situation),
     scorecard: obj(r.scorecard),
+    fullCard: parseFullCard(r.fullCard),
+    boxScore: boxScoreAtStatus(parseBoxScore(r.boxScore), str(r.status)),
     timeline: arr(r.timeline).flatMap((x): TimelineEntry[] => {
       const o = obj(x);
       const id = str(o?.id);
@@ -579,11 +585,15 @@ export function applyReveal(d: LiveStats, reveal: Reveal): LiveStats {
   const overOk = (o: Record<string, unknown>) => (typeof o.at === "number" ? reveal(o.at) : true);
   const scorecard = !snap ? null : overs && !overs.every(overOk) ? { ...d.scorecard, overs: overs.filter(overOk) } : d.scorecard;
   const comments = d.chat ? d.chat.comments.filter((c) => reveal(c.at ?? undefined)) : null;
-  if (snap && plays && scorecard === d.scorecard && timeline.length === d.timeline.length && moments.length === d.moments.length && (!d.chat || comments!.length === d.chat.comments.length)) return d;
+  // The full scorecard needs the released summary card; the box score rides in the released snapshot
+  const fullCard = releasedFullCard(d.fullCard, scorecard);
+  if (snap && plays && scorecard === d.scorecard && fullCard === d.fullCard && timeline.length === d.timeline.length && moments.length === d.moments.length && (!d.chat || comments!.length === d.chat.comments.length)) return d;
   return {
     ...d,
     ...(snap ? {} : { hidden: true, status: null, score: null, clock: null, period: null, stats: [], leaders: [], situation: null, games: [], winProb: null, market: null }),
     scorecard,
+    fullCard,
+    boxScore: snap ? d.boxScore : null,
     timeline,
     plays: plays ? d.plays : [],
     moments,
