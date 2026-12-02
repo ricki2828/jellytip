@@ -48,7 +48,11 @@ class JellytipHomeViewModel
         val inbox: com.github.damontecres.wholphin.jellytip.inbox.JellytipInboxService,
         /** Journeys v1: the active journey is one slide of the hero carousel. */
         val journeys: com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service,
+        screensaverService: com.github.damontecres.wholphin.services.ScreensaverService,
     ) : ViewModel() {
+        /** The in-app screensaver (or its dim) is up: the hero trailer must not play behind it. */
+        val screensaverUp: Flow<Boolean> = screensaverService.state.map { it.show || it.showDim }.distinctUntilChanged()
+
         val settings: Flow<JellytipSettings> =
             preferences.data
                 .map {

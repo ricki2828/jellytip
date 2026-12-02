@@ -36,4 +36,21 @@ class JellytipHeroRestTest {
         assertTrue(JellytipHeroRest.trailerUrlAllowed("https://jf.example/Videos/abc/stream?static=true"))
         assertFalse(JellytipHeroRest.trailerUrlAllowed("https://api.example/v1/iptv/play?movie=1"))
     }
+
+    @Test
+    fun idleHomeStopsAfterThreeAtRestTrailersAndNeverUnderTheScreensaver() {
+        assertTrue(JellytipHeroRest.mayAutoplay(0, screensaverUp = false))
+        assertTrue(JellytipHeroRest.mayAutoplay(JellytipHeroRest.MAX_REST_TRAILERS - 1, screensaverUp = false))
+        assertFalse(JellytipHeroRest.mayAutoplay(JellytipHeroRest.MAX_REST_TRAILERS, screensaverUp = false))
+        assertFalse(JellytipHeroRest.mayAutoplay(0, screensaverUp = true))
+    }
+
+    @Test
+    fun aKeyPressResetsTheRestTrailerCount() {
+        JellytipHeroRest.noteRestTrailer()
+        JellytipHeroRest.noteRestTrailer()
+        assertTrue(JellytipHeroRest.restTrailers >= 2)
+        JellytipHeroRest.touch(now = 1L)
+        assertEquals(0, JellytipHeroRest.restTrailers)
+    }
 }

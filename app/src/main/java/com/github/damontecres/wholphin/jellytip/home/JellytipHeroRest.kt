@@ -17,14 +17,34 @@ object JellytipHeroRest {
     /** A trailer shorter than this is played from the start (the offset would eat most of it). */
     const val TRAILER_SKIP_MIN_DURATION_MS = 30_000L
 
+    /** After this many at-rest trailers in a row with no key press, autoplay stops until the next key press (idle Home all night). */
+    const val MAX_REST_TRAILERS = 3
+
     @Volatile
     var lastKeyAt = 0L
+        private set
+
+    /** At-rest trailers started since the last key press. */
+    @Volatile
+    var restTrailers = 0
         private set
 
     /** Any key press on Home (called from the page's key preview; never consumes). */
     fun touch(now: Long = SystemClock.uptimeMillis()) {
         lastKeyAt = now
+        restTrailers = 0
     }
+
+    /** Record an at-rest (autoplayed) trailer start. */
+    fun noteRestTrailer() {
+        restTrailers++
+    }
+
+    /** May another at-rest trailer start: the cap is not reached and no screensaver is up. */
+    fun mayAutoplay(
+        restTrailersSoFar: Int,
+        screensaverUp: Boolean,
+    ): Boolean = !screensaverUp && restTrailersSoFar < MAX_REST_TRAILERS
 
     /** How much longer Home must stay quiet before it counts as at rest (0 = at rest now). */
     fun restRemainingMs(

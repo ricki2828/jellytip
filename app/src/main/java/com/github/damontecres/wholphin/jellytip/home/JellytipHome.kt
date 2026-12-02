@@ -248,11 +248,13 @@ fun JellytipHomeHero(
     // Owner 2-Dec: the carousel no longer blocks the hero trailer; it plays muted once Home has rested (see JellytipHeroRest).
     // That at-rest preview (carousel turning by itself) is skipped under system "reduce motion"; the autoplay setting still rules.
     val reducedMotion = remember { com.github.damontecres.wholphin.jellytip.JellytipSession.reducedMotion(appContext) }
+    // The in-app screensaver covers Home: nothing plays behind it (and a playing trailer stops, see canKeep)
+    val screensaverUp by viewModel.screensaverUp.collectAsState(false)
     val trailerWanted =
-        hasFocus && resumed && settings.trailerAutoplay && !JellytipTrailerControl.specialVideoFocused &&
+        hasFocus && resumed && !screensaverUp && settings.trailerAutoplay && !JellytipTrailerControl.specialVideoFocused &&
             (!JellytipHeroCarousel.holdAutoplay || !reducedMotion)
-    // Home hidden, focus off the page (drawer) or a video special: the hero trailer stops, whatever else holds
-    val canKeep = JellytipTrailerControl.heroMayPlay(hasFocus, resumed, JellytipTrailerControl.specialVideoFocused)
+    // Home hidden, focus off the page (drawer), a video special or the screensaver: the hero trailer stops, whatever else holds
+    val canKeep = JellytipTrailerControl.heroMayPlay(hasFocus, resumed, JellytipTrailerControl.specialVideoFocused) && !screensaverUp
     LaunchedEffect(canKeep) { if (!canKeep) JellytipTrailerControl.stopIfOwner(null) }
     LaunchedEffect(item?.id, trailerWanted, canKeep) {
         // This item's trailer with sound (Trailer button, Sound) outlives only the carousel's autoplay hold
@@ -279,6 +281,8 @@ fun JellytipHomeHero(
         if (!trailerWanted || JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
         // One connection: a hero trailer is a library clip, never an IPTV provider stream
         if (!JellytipHeroRest.trailerUrlAllowed(found.first)) return@LaunchedEffect
+        // Idle Home must not chain trailers all night: a few at rest, then nothing until the next key press
+        if (!JellytipHeroRest.mayAutoplay(JellytipHeroRest.restTrailers, screensaverUp)) return@LaunchedEffect
         // The carousel is turning by itself (Home at rest on the top row): a MUTED preview, whatever the sound setting says (only
         // the Sound button's explicit choice turns it on). Otherwise as before: the ui.heroSound / trailer-sound settings.
         val sound =
@@ -287,6 +291,7 @@ fun JellytipHomeHero(
             } else {
                 JellytipTrailerControl.heroSoundChoice ?: JellytipTrailerControl.heroSoundSetting
             }
+        JellytipHeroRest.noteRestTrailer()
         JellytipTrailerControl.start(item, found.first, found.second, sound = sound)
     }
     // The Trailer button (an explicit OK): this item's trailer with sound, whatever the autoplay rule says
