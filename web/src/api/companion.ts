@@ -11,27 +11,14 @@ import { registerLogoStyles } from "../lib/logoStyle";
 import { registerTechs } from "../lib/techBadges";
 import { parseGenres, parseTitles, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
 import { isNotFound } from "../lib/journeysV1";
+import { makeCached, type Job, type RequestOptions } from "../lib/cachedLookup";
 export type { Collection, CollectionPart, RowLayout, ServerRow } from "../lib/rows";
 
 export const COMPANION_BASE = `${SERVER_ORIGIN}/jellytip-api`;
 const BASE = COMPANION_BASE;
-const FAILURE_TTL_MS = 60_000;
 // Server allows 15 req/s per IP with a burst of 60; stay well under it so a screen full of cards never trips 429.
 const MAX_CONCURRENT = 4;
 const MIN_GAP_MS = 90;
-
-/** One queued companion request. Higher priority starts first; a cancelled job that hasn't started is dropped. */
-interface Job {
-  priority: number;
-  cancelled: boolean;
-}
-
-export interface RequestOptions {
-  /** Details / hero lookups jump ahead of the tile rankings queued for a screen full of cards. */
-  priority?: "high";
-  /** Abort when the caller goes away (an unmounted card); the request is dropped once no caller still wants it. */
-  signal?: AbortSignal;
-}
 
 const CANCELLED = Symbol("cancelled");
 const PRIORITY_HIGH = 1;
@@ -112,75 +99,14 @@ window.addEventListener("jellytip-session", () => {
   resetters.forEach((r) => r());
 });
 
-interface Entry<T> {
-  job: Job;
-  refs: number;
-  pinned: boolean;
-  promise: Promise<T | null>;
-}
-
-/**
- * Per-key cache: values kept for the session, failures retried after a minute, one request in flight per key
- * (shared by every caller; dropped from the queue only when all callers that passed a signal have aborted).
- */
-function cached<T>(fetcher: (key: string, job: Job) => Promise<T | null | typeof CANCELLED>) {
-  const values = new Map<string, T>();
-  const failedAt = new Map<string, number>();
-  const inFlight = new Map<string, Entry<T>>();
-  resetters.push(() => {
-    values.clear();
-    failedAt.clear();
-    inFlight.forEach((e) => (e.job.cancelled = true));
-    inFlight.clear();
-  });
-  return {
-    /** Forget answers (in-flight ones still land): the next get asks the server again. */
-    clear: () => {
-      values.clear();
-      failedAt.clear();
-    },
-    peek: (key: string): T | undefined => values.get(key),
-    /** Drop the remembered failure for one key so the next get asks the server again. */
-    forget: (key: string) => void failedAt.delete(key),
-    get(key: string, opts: RequestOptions = {}): Promise<T | null> {
-      if (values.has(key)) return Promise.resolve(values.get(key)!);
-      const f = failedAt.get(key);
-      if (f && Date.now() - f < FAILURE_TTL_MS) return Promise.resolve(null);
-      if (opts.signal?.aborted) return Promise.resolve(null);
-      let e = inFlight.get(key);
-      if (!e) {
-        const job: Job = { priority: 0, cancelled: false };
-        const gen = generation;
-        const entry: Entry<T> = { job, refs: 0, pinned: false, promise: Promise.resolve(null) };
-        entry.promise = fetcher(key, job).then((v) => {
-          if (inFlight.get(key) === entry) inFlight.delete(key);
-          if (v === CANCELLED || gen !== generation) return null; // dropped, or answered for a previous session
-          if (v == null) failedAt.set(key, Date.now());
-          else values.set(key, v);
-          return v;
-        });
-        inFlight.set(key, entry);
-        e = entry;
-      }
-      const entry = e;
-      if (opts.priority === "high") entry.job.priority = PRIORITY_HIGH;
-      if (opts.signal) {
-        entry.refs++;
-        opts.signal.addEventListener(
-          "abort",
-          () => {
-            if (--entry.refs > 0 || entry.pinned) return;
-            entry.job.cancelled = true;
-            if (inFlight.get(key) === entry) inFlight.delete(key);
-            pump();
-          },
-          { once: true },
-        );
-      } else entry.pinned = true; // a caller without a signal always wants the answer
-      return entry.promise;
-    },
-  };
-}
+const cached = makeCached({
+  generation: () => generation,
+  onReset: (fn) => resetters.push(fn),
+  pump: () => pump(),
+  cancelled: CANCELLED,
+  priorityHigh: PRIORITY_HIGH,
+  now: () => Date.now(),
+});
 
 // ---------- types ----------
 
