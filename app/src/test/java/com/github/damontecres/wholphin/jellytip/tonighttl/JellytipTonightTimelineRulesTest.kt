@@ -86,10 +86,10 @@ class JellytipTonightTimelineRulesTest {
 
     @Test
     fun chipsExpireAtTheirOwnEnd() {
-        val t = ok()
+        val t = R.Timeline(false, ok().slots.take(3)) // game, film A, film B
         // game 19:40 +13 (start + 3 h = 22:40 beats endsAtApprox 21:20); film A ends 23:22, film B 23:00
         assertEquals(3, R.live(t, at("2026-12-02T22:00:00+13:00")).slots.size)
-        assertEquals("game over at 22:40", listOf("Film A", "Film B"), R.live(t, at("2026-12-02T22:41:00+13:00")).slots.map { (it as R.Slot.Film).title })
+        assertEquals("game over at 22:40", listOf("Film A", "Film B"), R.films(R.live(t, at("2026-12-02T22:41:00+13:00"))).map { it.title })
         assertEquals("film B over at 23:00", listOf("Film A"), R.films(R.live(t, at("2026-12-02T23:01:00+13:00"))).map { it.title })
         assertTrue(R.visible(true, t, at("2026-12-02T23:01:00+13:00")))
         assertFalse("everything over", R.visible(true, t, at("2026-12-02T23:30:00+13:00")))
