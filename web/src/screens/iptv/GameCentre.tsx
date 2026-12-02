@@ -1,6 +1,7 @@
 // #/games: Game Centre. Followed teams' games from today and recent days, each with its ways to watch. Spoiler-safe by
 // default: no scores, results, art or programme descriptions; scores only behind a two-press reveal (or when "Show scores
 // (spoilers)" is on in Settings). Logic in lib/gameCentre.ts.
+import { getSession } from "../../api/jellyfin";
 import { recPause, type RecPause } from "../../lib/recPause";
 import { failureMessage } from "../../lib/loadError";
 import { RecPauseNote } from "../../components/RecPauseNote";
@@ -422,7 +423,7 @@ function FixtureGameCentre({ items, degraded, more, expanded, focusFid }: { item
         />
         </div>
       )}
-      {pause && <RecPauseNote pause={pause} action={{ label: "Free up space", onClick: () => go("/recordings") }} />}
+      {pause && <RecPauseNote pause={pause} action={getSession()?.isAdmin ? { label: "Free up space", onClick: () => go("/freespace") } : undefined} />}
       <p className="iptv-hint">{pref ? "Scores are on (Settings → Live sport)." : "Spoiler-safe: no scores or results on this screen."}</p>
       {degraded && <p className="iptv-hint">Some sport data is unavailable right now, so this list may be incomplete.</p>}
       {items.length === 0 && <p className="iptv-hint">No games to show right now.</p>}

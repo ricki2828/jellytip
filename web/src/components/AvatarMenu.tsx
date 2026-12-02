@@ -83,6 +83,7 @@ export function AvatarMenu({ active }: { active: boolean }) {
               <div className="avatar-sep" role="separator" />
               <a role="menuitem" href="#/discover" data-nav>Add titles</a>
               <a role="menuitem" href="#/manage" data-nav>Library tools</a>
+              <a role="menuitem" href="#/freespace" data-nav>Free up space</a>
             </>
           )}
           <div className="avatar-sep" role="separator" />

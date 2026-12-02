@@ -1,4 +1,5 @@
 // Recordings: storage against the cap, then each recording with play / cancel / delete.
+import { getSession } from "../../api/jellyfin";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelRecording, deleteRecording, errorText, recordings as getRecordings, type Answer, type Recording, type Space } from "../../api/iptv";
 import { StopRecordingSheet } from "../../components/StopRecordingSheet";
@@ -90,7 +91,7 @@ export function Recordings() {
           </span>
         </div>
       )}
-      {pause && <RecPauseNote pause={pause} />}
+      {pause && <RecPauseNote pause={pause} action={getSession()?.isAdmin ? { label: "Free up space", onClick: () => go("/freespace") } : undefined} />}
       {loadFail && data && (
         <p className="iptv-hint warn">
           {failureMessage(loadFail.status)} Showing the last list.{" "}
