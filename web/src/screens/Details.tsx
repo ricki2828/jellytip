@@ -23,6 +23,8 @@ import { libraryTarget } from "../lib/signals";
 import { heroItemId, heroPick, type ImagePick } from "../lib/art";
 import { back, go } from "../lib/router";
 import { backoffMs } from "../lib/retry";
+import { failureMessage, statusOf } from "../lib/loadError";
+import { LoadError } from "../components/LoadError";
 import { focusFirst } from "../lib/spatial";
 import { useIsPhone } from "../lib/device";
 import { jfTarget } from "../lib/trailerPreview";
@@ -84,15 +86,15 @@ function libraryOnlyPrimary(all: Item[]): Primary | null {
   return { ep, resume: ep.inProgress, next: false };
 }
 
-const NOT_FOUND = "This title isn't on the server any more.";
-const LOAD_FAILED = "Couldn't load this title. Trying again...";
+/** A failed load: "missing" = a 404 (final); otherwise the status, and when the automatic retry fires. */
+type LoadFail = { kind: "missing" } | { kind: "retry"; status: number; retryAt: number };
 
 /** How long the series page's primary button waits for the episodes, the IPTV lookup and the server's next */
 const SPLIT_WAIT_MS = 6000;
 
 export function Details({ id }: { id: string }) {
   const [item, setItem] = useState<Item | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadFail | null>(null);
   // A failed load asks again by itself (5 s doubling to 5 min while mounted); only a 404 is "not found"
   const [attempt, setAttempt] = useState(0);
   const loadFails = useRef({ id, n: 0 });
@@ -246,9 +248,10 @@ export function Details({ id }: { id: string }) {
       // the fetch only: a throw in the success handler above is a bug to see, not a "load failed" to retry
       (e) => {
         if (!alive) return;
-        if (e instanceof HttpError && (e.status === 404 || e.status === 400)) return setError(NOT_FOUND); // missing / malformed id: final
-        setError(LOAD_FAILED);
-        retryTimer = setTimeout(() => setAttempt((n) => n + 1), backoffMs(++loadFails.current.n));
+        if (e instanceof HttpError && (e.status === 404 || e.status === 400)) return setError({ kind: "missing" }); // missing / malformed id: final
+        const wait = backoffMs(++loadFails.current.n);
+        setError({ kind: "retry", status: statusOf(e), retryAt: Date.now() + wait });
+        retryTimer = setTimeout(() => setAttempt((n) => n + 1), wait);
       },
     );
     return () => {
@@ -376,19 +379,11 @@ export function Details({ id }: { id: string }) {
   if (error)
     return (
       <div className="details">
-        <p className="empty" style={{ paddingTop: 120 }}>
-          {error}
-        </p>
-        <p className="empty">
-          {error !== NOT_FOUND && (
-            <button className="btn" data-nav data-autofocus onClick={() => setAttempt((n) => n + 1)}>
-              Try again
-            </button>
-          )}{" "}
-          <button className="btn ghost" data-nav data-autofocus={error === NOT_FOUND ? true : undefined} onClick={() => back()}>
-            Back
-          </button>
-        </p>
+        {error.kind === "missing" ? (
+          <LoadError title="Not found" message="This title isn't on the server any more." onBack={() => back()} />
+        ) : (
+          <LoadError title="Couldn't load this title" message={failureMessage(error.status)} retryAt={error.retryAt} onRetry={() => setAttempt((n) => n + 1)} onBack={() => back()} />
+        )}
       </div>
     );
   if (!item) return <div className="details loading" />;

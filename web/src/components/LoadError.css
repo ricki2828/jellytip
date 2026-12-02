@@ -1,0 +1,31 @@
+.load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 120px var(--pad) 40px;
+  gap: 6px;
+}
+.load-error.inline {
+  padding: 0;
+}
+.load-error h2 {
+  margin: 0;
+  font-size: clamp(22px, 3vw, 34px);
+  color: var(--vanilla);
+}
+.load-error-msg {
+  margin: 0;
+  color: var(--dim);
+  font-size: 16px;
+}
+.load-error-retry {
+  margin: 0;
+  color: var(--faint);
+  font-size: 13px;
+}
+.load-error-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
