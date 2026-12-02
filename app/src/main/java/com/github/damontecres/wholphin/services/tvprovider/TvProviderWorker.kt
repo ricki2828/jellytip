@@ -94,6 +94,7 @@ class TvProviderWorker
                 }
                 com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Publish -> {}
             }
+            com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.migrateOnce(context)
             val generation = com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.generation
             // Before EVERY write: still an adult, still this profile, switch still on, and no clear since this run started
             val canWrite: () -> Boolean = {

@@ -60,6 +60,19 @@ object JellytipTvRows {
         if (!on) clearAll(context)
     }
 
+    /**
+     * Cards from before this version carry the old intent (no profile, no kids check) and Watch Next keeps ids it already has:
+     * once per version marker everything is cleared before the first publish, so every card is rebuilt with the new intent.
+     */
+    fun migrateOnce(context: Context) {
+        val p = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+        if (p.getInt("rows_version", 0) >= ROWS_VERSION) return
+        clearAll(context)
+        p.edit { putInt("rows_version", ROWS_VERSION) }
+    }
+
+    private const val ROWS_VERSION = 2
+
     /** A card whose item is gone: remove it now (Watch Next and the Recently added channel). */
     fun removeItemCard(
         context: Context,

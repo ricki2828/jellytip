@@ -36,6 +36,8 @@ class IntentService
                 // Kids mode: a sport takeover never opens a live channel for a kid
                 return if (ch.isNullOrBlank() || com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) IntentResult.NoOp else IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match)))
             }
+            // Jellytip: an item card without a profile stamp is from before the kids / profile checks: normal app start, never the item
+            if (intent.getStringExtra(INTENT_ITEM_TYPE) != null && intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) == null) return IntentResult.NoOp
             // Jellytip: a card from our launcher rows (Watch Next / Recently added / Tonight)
             if (intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) != null) return parseTvRowCard(intent)
             val action = intent.action ?: intent.data?.host
