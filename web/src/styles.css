@@ -2749,8 +2749,16 @@ button.overview.open {
 }
 
 /* ---------- IPTV login health (feature B) ---------- */
+.login-note-row {
+  display: block;
+  width: 100%;
+  flex: 0 0 100%;
+  clear: both;
+}
 .login-note {
   margin: 12px var(--pad);
+  color: var(--dim);
+  font-size: 14px;
 }
 .livetv > .load-error.inline {
   padding: 8px var(--pad) 16px;

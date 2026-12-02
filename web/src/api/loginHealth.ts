@@ -16,7 +16,17 @@ export function noteLogin(raw: unknown) {
 }
 export const loginNow = () => current;
 
+let askedAt = 0;
+const ASK_EVERY_MS = 30 * 60_000;
+/** Home asks the existing providers route at most once per 30 minutes when nothing else has (read-only: the server only reports what it already stored, it never calls the provider for this). */
+export function shouldAsk(now: number): boolean {
+  if (now - askedAt < ASK_EVERY_MS) return false;
+  askedAt = now;
+  return true;
+}
+
 window.addEventListener("jellytip-session", () => {
+  askedAt = 0;
   current = null;
   window.dispatchEvent(new Event(EVENT));
 });
