@@ -1,36 +1,42 @@
-// In-player Up next over a split show: the merged library + IPTV answer (lib/playerNext). Every failure or a show with no IPTV
-// copy answers null = "keep today's lookup" (no regression for normal shows); nothing here opens a stream or asks a provider.
-import { getItem, seasons, seriesEpisodesComplete, type Item } from "./jellyfin";
+// In-player Up next over a split show: the merged library + IPTV answer (lib/playerNext, flow + gates in lib/splitNextFlow).
+// A person with no IPTV or a limited (kid) profile asks nothing; any failure answers null = "keep today's lookup".
+import { getItem, getSession, jf, patchSession, seasons, seriesEpisodesComplete, type Item } from "./jellyfin";
+import { hasLiveTv } from "./iptv";
 import { iptvSeriesFor } from "./seasonIptv";
 import { episodeStatus } from "../lib/seasonEpisodes";
-import { pickNext, type LibEpisode, type NextTarget } from "../lib/playerNext";
+import { createSplitNextFor, isLimitedPolicy, type LimitPolicy, type SplitNextAnswer } from "../lib/splitNextFlow";
 
-export type SplitNextAnswer = { lib?: Item; iptv?: Extract<NextTarget, { kind: "iptv" }> };
+export type { SplitNextAnswer };
 
-/** null = no answer (use today's lookup); {} = nothing follows (end of the whole show); else the library Item or the IPTV target. */
-export async function splitNextFor(it: Item, todayItem: Item | null): Promise<SplitNextAnswer | null> {
-  if (!it.SeriesId) return null;
+/** Limited / kid profile: recorded at sign-in (Session.limited); a session from before that reads the policy once and keeps it. Unknown = limited (fail closed). */
+async function limited(): Promise<boolean> {
+  const s = getSession();
+  if (!s) return true;
+  if (typeof s.limited === "boolean") return s.limited;
   try {
-    const series = await getItem(it.SeriesId);
-    const vod = await iptvSeriesFor(series.Name, series.ProviderIds?.Tmdb);
-    if (!vod?.seasons?.length) return null; // no IPTV copy (the usual case): nothing more is asked
-    const [eps, seasonList] = await Promise.all([seriesEpisodesComplete(it.SeriesId), seasons(it.SeriesId)]);
-    const now = new Date();
-    const library: LibEpisode[] = eps.map((e) => {
-      const st = episodeStatus(e, now);
-      return { id: e.Id, season: e.ParentIndexNumber ?? null, episode: e.IndexNumber ?? null, name: e.Name, played: !!e.UserData?.Played, positionTicks: e.UserData?.PlaybackPositionTicks ?? 0, virtual: st !== "present", unaired: st === "unaired" };
-    });
-    const byId = new Map(eps.map((e) => [e.Id, e] as const));
-    const pick = pickNext(
-      { season: it.ParentIndexNumber ?? null, episode: it.IndexNumber ?? null },
-      todayItem ? { id: todayItem.Id, season: todayItem.ParentIndexNumber ?? null, episode: todayItem.IndexNumber ?? null, name: todayItem.Name } : null,
-      { library, iptv: vod.seasons, libSeasons: seasonList.flatMap((s) => (s.IndexNumber != null ? [s.IndexNumber] : [])), iptvSeriesId: vod.id, iptvSeriesTitle: vod.title },
-    );
-    if (!pick) return {};
-    if (pick.kind === "iptv") return { iptv: pick };
-    const item = byId.get(pick.id) ?? (todayItem?.Id === pick.id ? todayItem : undefined);
-    return item ? { lib: item } : null;
+    const u = await jf<{ Policy?: LimitPolicy }>(`/Users/${encodeURIComponent(s.userId)}`);
+    const v = isLimitedPolicy(u.Policy);
+    patchSession({ token: s.token, userId: s.userId }, { limited: v });
+    return v;
   } catch {
-    return null; // any failure: today's lookup stays
+    return true;
   }
 }
+
+const splitFor = createSplitNextFor<Item>({
+  hasIptv: () => hasLiveTv(),
+  limited,
+  series: async (id) => {
+    const s = await getItem(id);
+    return { Name: s.Name, tmdb: s.ProviderIds?.Tmdb };
+  },
+  iptvSeries: (name, tmdb) => iptvSeriesFor(name, tmdb),
+  episodes: (id) => seriesEpisodesComplete(id),
+  seasons: async (id) => (await seasons(id)).flatMap((s) => (s.IndexNumber != null ? [s.IndexNumber] : [])),
+  toLib: (e) => {
+    const st = episodeStatus(e, new Date());
+    return { id: e.Id, season: e.ParentIndexNumber ?? null, episode: e.IndexNumber ?? null, name: e.Name, played: !!e.UserData?.Played, positionTicks: e.UserData?.PlaybackPositionTicks ?? 0, virtual: st !== "present", unaired: st === "unaired" };
+  },
+});
+
+export const splitNextFor = (it: Item, todayItem: Item | null) => splitFor(it, todayItem);

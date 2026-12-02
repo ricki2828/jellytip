@@ -126,6 +126,8 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const [nextTv, setNextTv] = useState<Extract<NextTarget, { kind: "iptv" }> | null>(null);
   /** The episode ended and the next one is IPTV: it waits for a press (no provider stream opens by itself). */
   const [waitingNext, setWaitingNext] = useState(false);
+  /** The Up next card is on screen: a late split answer must not change what it names under a hand on the remote (see applyNext). */
+  const cardLockRef = useRef(false);
   const [audioIndex, setAudioIndex] = useState<number | null>(null);
   const memKeyRef = useRef<string | null>(null);
   const [needsTap, setNeedsTap] = useState(false);
@@ -329,7 +331,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       const todayItem = i >= 0 ? all[i + 1] ?? null : null;
       if (alive) setNext(todayItem);
       void splitNextFor(it, todayItem).then((r) => {
-        if (!alive || !r) return; // no answer: today's stays
+        if (!alive || !r || cardLockRef.current) return; // no answer: today's stays; the card is up: it keeps naming what it named
         setNext(r.lib ?? null);
         setNextTv(r.iptv ?? null);
       });
@@ -871,6 +873,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     setMenu(false);
   };
   const remaining = duration - time;
+  cardLockRef.current = (!!next || !!nextTv) && ((remaining > 0 && remaining < NEXT_UP_SECONDS) || waitingNext);
   const title = item ? (item.Type === "Episode" ? `${item.SeriesName} · S${item.ParentIndexNumber} E${item.IndexNumber} · ${item.Name}` : item.Name) : "";
 
   return (

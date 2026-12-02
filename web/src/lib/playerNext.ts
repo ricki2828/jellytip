@@ -2,7 +2,7 @@
 // episode list of lib/splitNext (splitEpisodes + nextAfter). A show with no IPTV copy, or a failed / empty split lookup, keeps
 // today's answer (the next library episode in Jellyfin's order). Pure; tested in test/playerNext.test.ts.
 import type { VodEpisode } from "./iptvVod.ts";
-import { nextAfter, splitEpisodes, type SplitLibEp } from "./splitNext.ts";
+import { iptvResumeAt, nextAfter, splitEpisodes, type SplitLibEp } from "./splitNext.ts";
 
 export type LibEpisode = SplitLibEp;
 
@@ -41,7 +41,6 @@ export function pickNext(playing: { season: number | null; episode: number | nul
   if (!n) return null;
   if (n.lib) return { kind: "lib", id: n.lib.id, season: n.season, episode: n.episode, name: n.lib.name ?? `Episode ${n.episode}` };
   if (n.iptv) {
-    const p = n.iptv.progress;
     return {
       kind: "iptv",
       seriesId: split.iptvSeriesId,
@@ -50,7 +49,7 @@ export function pickNext(playing: { season: number | null; episode: number | nul
       season: n.season,
       episode: n.episode,
       name: n.iptv.title ?? `Episode ${n.episode}`,
-      resumeAt: p && !p.played && p.position > 30 ? Math.floor(p.position) : 0,
+      resumeAt: iptvResumeAt(n.iptv),
     };
   }
   return plain();
