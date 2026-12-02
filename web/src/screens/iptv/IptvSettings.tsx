@@ -3,6 +3,7 @@
 // progress, refresh, sharing (admins pick users), recordings with storage against the cap.
 import { useLoginHealth } from "../../api/loginHealth";
 import { isBlocking, settingsText } from "../../lib/loginHealth";
+import { dupLoginWarning } from "../../lib/dupLogin";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   addProvider,
@@ -534,7 +535,7 @@ function DirectSwitch({ p, onChange }: { p: Provider; onChange: (p: Provider) =>
   );
 }
 
-function ProviderCard({ p, onChange, onRemoved }: { p: Provider; onChange: (p: Provider) => void; onRemoved: () => void }) {
+function ProviderCard({ p, all, onChange, onRemoved }: { p: Provider; all: readonly Provider[]; onChange: (p: Provider) => void; onRemoved: () => void }) {
   const [panel, setPanel] = useState<"groups" | "edit" | "share" | "delete" | null>(p.counts.opted_live || p.counts.opted_vod || p.counts.opted_series ? null : "groups");
   const [msg, setMsg] = useState<string | null>(null);
   const holders = p.connections?.active ?? [];
@@ -580,6 +581,7 @@ function ProviderCard({ p, onChange, onRemoved }: { p: Provider; onChange: (p: P
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [polling, p.id]);
+  const sameLogin = dupLoginWarning(p, all);
   const updated = lastUpdated(p.status.guide?.lastRun ?? p.sync.epg?.at, Date.now() / 1000);
 
   return (
@@ -602,6 +604,7 @@ function ProviderCard({ p, onChange, onRemoved }: { p: Provider; onChange: (p: P
         )}
       </div>
       <StatusLine p={p} />
+      {sameLogin && <p className="iptv-hint warn">{sameLogin}</p>}
       {p.owner && <DirectSwitch p={p} onChange={onChange} />}
       <p className="iptv-hint">
         {n(p.counts.opted_live)} live groups · {n(p.counts.opted_vod)} film groups · {n(p.counts.opted_series)} series groups picked · {n(p.counts.channels)} channels, {n(p.counts.movies)} films,{" "}
@@ -743,7 +746,8 @@ export function IptvSettings() {
   }, [syncing]);
 
   const replace = (np: Provider) => {
-    setList((l) => l?.map((x) => (x.id === np.id ? np : x)) ?? [np]);
+    // an answer without the marker (an edit / status reply) keeps the one the list already had
+    setList((l) => l?.map((x) => (x.id === np.id ? ("duplicateOf" in np ? np : { ...np, duplicateOf: x.duplicateOf }) : x)) ?? [np]);
     setKick(Date.now());
   };
 
@@ -761,7 +765,7 @@ export function IptvSettings() {
         </div>
       )}
       {list?.map((p) => (
-        <ProviderCard key={p.id} p={p} onChange={replace} onRemoved={() => (setList((l) => l?.filter((x) => x.id !== p.id) ?? null), iptvChanged())} />
+        <ProviderCard key={p.id} p={p} all={list} onChange={replace} onRemoved={() => (setList((l) => l?.filter((x) => x.id !== p.id) ?? null), iptvChanged())} />
       ))}
       {list && (
         <section className="iptv-card">
