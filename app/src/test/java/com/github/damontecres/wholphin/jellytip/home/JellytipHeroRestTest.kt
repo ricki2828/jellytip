@@ -18,9 +18,10 @@ class JellytipHeroRestTest {
         assertEquals(6_000L, JellytipHeroRest.startOffsetMs(120_000L))
         assertEquals(0L, JellytipHeroRest.startOffsetMs(20_000L))
         assertEquals(0L, JellytipHeroRest.startOffsetMs(-9_223_372_036_854_775_807L)) // C.TIME_UNSET
-        // never more than a quarter of the clip
-        assertEquals(7_500L / 1, minOf(6_000L, 30_000L / 4))
-        assertEquals(6_000L, JellytipHeroRest.startOffsetMs(30_000L).coerceAtMost(6_000L))
+        // 30 s is the shortest clip that is offset; 29.999 s plays from the start
+        assertEquals(6_000L, JellytipHeroRest.startOffsetMs(30_000L))
+        assertEquals(0L, JellytipHeroRest.startOffsetMs(29_999L))
+        assertEquals(0L, JellytipHeroRest.startOffsetMs(0L))
     }
 
     @Test
