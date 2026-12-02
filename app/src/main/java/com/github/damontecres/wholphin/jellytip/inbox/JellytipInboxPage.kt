@@ -21,6 +21,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -203,6 +204,13 @@ fun JellytipInboxPage(
     val recLoad = recState?.takeIf { it.user == me }?.value
     val recs = (recLoad as? RR.InboxLoad.Ok)?.inbox?.recs.orEmpty()
     val recError = recLoad is RR.InboxLoad.Error
+    // An older good list is still shown but the last refresh failed: a quiet retry line, not an empty or hidden list
+    val staleUser by viewModel.recommend.staleFlow.collectAsState()
+    val recStale = staleUser == me && recLoad is RR.InboxLoad.Ok
+    val showLine = recError || recStale
+    var lineFocused by remember { mutableStateOf(false) }
+    // The line is removed only after focus has moved off it (pressing it must not drop focus when the retry succeeds)
+    var lineShown by remember { mutableStateOf(showLine) }
     val first = remember { FocusRequester() }
     // One focus requester per recommendation row (so a dismissed row can hand focus to its neighbour)
     val recFocus = remember { mutableMapOf<String, FocusRequester>() }
@@ -220,12 +228,20 @@ fun JellytipInboxPage(
             (focusRecId?.let { recFocus[it] } ?: first).tryRequestFocus()
         }
     }
+    LaunchedEffect(showLine, lineFocused) {
+        if (!showLine && lineFocused) {
+            (recs.firstOrNull()?.let { recFocus[it.id] } ?: first).tryRequestFocus()
+            withFrameNanos { }
+        }
+        lineShown = showLine
+    }
     Column(verticalArrangement = Arrangement.spacedBy(JellytipLayout.TitleGap), modifier = modifier.fillMaxSize().padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd)) {
         Text("Inbox", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTitle)
-        if (recError) {
+        if (lineShown) {
             // Pressing the line tries again (after five failed tries it has stopped)
             Surface(
                 onClick = { viewModel.loadRecommendations() },
+                modifier = Modifier.onFocusChanged { lineFocused = it.isFocused },
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                 border = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.border(RoundedCornerShape(8.dp)),
                 colors =
@@ -237,7 +253,11 @@ fun JellytipInboxPage(
                     ),
             ) {
                 Text(
-                    if (viewModel.recGaveUp) "Couldn't check recommendations from friends. Press OK to try again." else "Couldn't check recommendations from friends. Trying again\u2026",
+                    when {
+                        !recError -> RR.REFRESH_FAILED
+                        viewModel.recGaveUp -> "Couldn't check recommendations from friends. Press OK to try again."
+                        else -> "Couldn't check recommendations from friends. Trying again\u2026"
+                    },
                     fontFamily = JellytipFontFamily,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

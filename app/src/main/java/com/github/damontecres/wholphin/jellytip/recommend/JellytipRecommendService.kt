@@ -39,6 +39,10 @@ class JellytipRecommendService
         private val _inbox = MutableStateFlow<Scoped<R.InboxLoad>?>(null)
         private val gate = R.SendGate()
 
+        /** The person whose last inbox refresh failed while an older good list is still shown (null = the list is current). */
+        private val _stale = MutableStateFlow<String?>(null)
+        val staleFlow: StateFlow<String?> = _stale.asStateFlow()
+
         val inboxFlow: StateFlow<Scoped<R.InboxLoad>?> = _inbox.asStateFlow()
         val friendsFlow: StateFlow<Scoped<R.Friends>?> = _friends.asStateFlow()
 
@@ -113,6 +117,8 @@ class JellytipRecommendService
             val had = (_inbox.value?.takeIf { it.user == user }?.value as? R.InboxLoad.Ok)
             // keep the last good list on a failure (the page says it could not refresh); never replace it by an empty one
             if (!(load is R.InboxLoad.Error && had != null)) _inbox.value = Scoped(user, load, System.currentTimeMillis())
+            // A failed refresh behind a good list is said quietly on the page (it has a retry line); any other answer clears it
+            _stale.value = if (load is R.InboxLoad.Error && had != null) user else null
             return load
         }
 

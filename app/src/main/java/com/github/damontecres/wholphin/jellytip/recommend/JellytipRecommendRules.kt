@@ -23,6 +23,7 @@ object JellytipRecommendRules {
     const val COULDNT_OPEN = "Couldn't open it right now. Try again."
     const val OPEN = "Open"
     const val DISMISS = "Dismiss"
+    const val REFRESH_FAILED = "Couldn't refresh. Try again."
 
     /** Only a signed-in adult sees the feature; kids and not-yet-known rules never do, and make no request. */
     fun mayUse(rules: KidsRules): Boolean = rules == KidsRules.Adult
