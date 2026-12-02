@@ -57,4 +57,12 @@ class JellytipMyChannelsEntryTest {
     fun recapCardWithNothingAfterTheLeadingBlockGoesLast() {
         assertEquals(listOf("row-0", "row-1", "recap-card"), keys(jellytipHomeEntries(listOf(cw, next), emptyList(), leadingRows = 2, recap = true)))
     }
+
+    @Test
+    fun tonightRowSitsInTheRecapSlotAndBeforeIt() {
+        val rows = listOf(cw, next, films, films)
+        assertEquals(listOf("row-0", "row-1", "row-2", "tonight-timeline", "row-3"), keys(jellytipHomeEntries(rows, emptyList(), leadingRows = 2, tonight = true)))
+        assertEquals(listOf("row-0", "row-1", "row-2", "recap-card", "tonight-timeline", "row-3"), keys(jellytipHomeEntries(rows, emptyList(), leadingRows = 2, recap = true, tonight = true)).let { it })
+        assertEquals(listOf("row-0", "row-1", "row-2", "row-3"), keys(jellytipHomeEntries(rows, emptyList(), leadingRows = 2)))
+    }
 }

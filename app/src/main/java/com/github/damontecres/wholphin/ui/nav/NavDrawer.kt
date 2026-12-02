@@ -111,6 +111,7 @@ class NavDrawerViewModel
         /** Built here so their `shared` handle exists before any page asks for it (Recommend buttons, the Home recap card). */
         val recommend: com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendService,
         val recap: com.github.damontecres.wholphin.jellytip.recap.JellytipRecapService,
+        val tonightTimeline: com.github.damontecres.wholphin.jellytip.tonighttl.JellytipTonightTimelineService,
     ) : ViewModel() {
         val serviceState = navDrawerService.state
 

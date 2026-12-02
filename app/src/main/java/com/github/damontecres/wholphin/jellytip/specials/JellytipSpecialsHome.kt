@@ -78,6 +78,11 @@ sealed interface JellytipHomeEntry {
         override val key get() = "recap-card"
     }
 
+    /** "Tonight" (Home: game chips, then the films that fit before bedtime; just under Tonight's pick, else below the first rows). */
+    data object TonightTimeline : JellytipHomeEntry {
+        override val key get() = "tonight-timeline"
+    }
+
     /** A server-built row (rows=1 manifest). */
     data class Server(
         val row: JellytipServerRow,
@@ -115,11 +120,25 @@ fun jellytipHomeEntries(
     myChannels: Boolean = false,
     /** Add the "Your month" recap card below the first rows (see [JellytipHomeEntry.Recap]). */
     recap: Boolean = false,
+    /** Add the "Tonight" row (see [JellytipHomeEntry.TonightTimeline]). */
+    tonight: Boolean = false,
 ): List<JellytipHomeEntry> {
     // His live games are hero carousel slides now (Ricki 22-Nov), not a row
     val out = homeEntriesNoHero(rows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
     val withChannels = if (myChannels) withMyChannels(out, rows) else out
-    return if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
+    val withTonight = if (tonight) withTonightTimeline(withChannels, rows, leadingRows) else withChannels
+    return if (recap) withRecapCard(withTonight, rows, leadingRows) else withTonight
+}
+
+/** "Tonight" goes right under Tonight's pick when that special is on the page; otherwise in the recap card's slot (below the leading block and the first ordinary row). */
+internal fun withTonightTimeline(
+    base: List<JellytipHomeEntry>,
+    rows: List<HomeRowLoadingState>,
+    leadingRows: Int?,
+): List<JellytipHomeEntry> {
+    val pick = base.indexOfFirst { it is JellytipHomeEntry.Special && it.special is JellytipSpecial.TonightsPick }
+    val at = if (pick >= 0) pick + 1 else belowFirstRowIndex(base, rows, leadingRows)
+    return base.subList(0, at) + JellytipHomeEntry.TonightTimeline + base.subList(at, base.size)
 }
 
 /** The recap card sits after the leading block (Continue / Next Up and the IPTV rows that follow it) and the first ordinary row. */
@@ -128,6 +147,16 @@ internal fun withRecapCard(
     rows: List<HomeRowLoadingState>,
     leadingRows: Int?,
 ): List<JellytipHomeEntry> {
+    val at = belowFirstRowIndex(base, rows, leadingRows)
+    return base.subList(0, at) + JellytipHomeEntry.Recap + base.subList(at, base.size)
+}
+
+/** Index just after the first entry that is not part of the leading block (Continue / Next Up, the IPTV rows, My Channels). */
+private fun belowFirstRowIndex(
+    base: List<JellytipHomeEntry>,
+    rows: List<HomeRowLoadingState>,
+    leadingRows: Int?,
+): Int {
     val lead = leadingRows ?: rows.indexOfFirst { !it.isContinueWatchingNextUp }.let { if (it < 0) rows.size else it }
     val firstOrdinary =
         base.indexOfFirst { e ->
@@ -137,8 +166,7 @@ internal fun withRecapCard(
                     e is JellytipHomeEntry.Recordings || e is JellytipHomeEntry.LiveSport || e is JellytipHomeEntry.UpcomingSport
             )
         }
-    val at = if (firstOrdinary < 0) base.size else firstOrdinary + 1
-    return base.subList(0, at) + JellytipHomeEntry.Recap + base.subList(at, base.size)
+    return if (firstOrdinary < 0) base.size else firstOrdinary + 1
 }
 
 /** "My Channels" right after the Continue Watching row (real, combined with Next Up, or IPTV-only); first when there is none. */
