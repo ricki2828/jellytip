@@ -255,7 +255,6 @@ fun JellytipRecapPage(
     // The status button (Loading / Try again) is gone once facts or a message replace it: focus moves to a button, not the drawer
     LaunchedEffect(load) {
         if (placed && lastFocused == "status" && load != null && load !is R.Load.Error) {
-            withFrameNanos { }
             fallbackRequester().tryRequestFocus()
         }
     }
