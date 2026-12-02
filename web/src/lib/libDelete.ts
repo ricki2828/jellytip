@@ -1,5 +1,7 @@
 // "Delete from server" for library titles: pure helpers (contract: ~/ai/state/jellytip-delete-contract.md). No DOM, no network.
 
+import { failureMessage } from "./loadError.ts";
+
 export type DeleteKind = "movie" | "series" | "season" | "episode";
 
 export interface DeleteInfo {
@@ -50,12 +52,12 @@ export function parseInfo(status: number, data: unknown): DeleteInfo | null {
   };
 }
 
-export function parseResult(status: number, data: unknown): { ok: true; freedBytes: number } | { ok: false; error: string } {
+export function parseResult(status: number, data: unknown): { ok: true; freedBytes: number } | { ok: false; error: string; status: number } {
   const d = (data && typeof data === "object" ? data : {}) as { ok?: boolean; freedBytes?: number; error?: string };
   if (status === 200 && d.ok) return { ok: true, freedBytes: Number(d.freedBytes) || 0 };
-  if (status === 403) return { ok: false, error: "Only admins can delete from the server." };
-  if (status === 0) return { ok: false, error: "The server can't be reached." };
-  return { ok: false, error: d.error || `Server said ${status}` };
+  if (status === 403) return { ok: false, error: "Only admins can delete from the server.", status };
+  if (status === 0) return { ok: false, error: "The server can't be reached.", status };
+  return { ok: false, error: d.error || failureMessage(status), status };
 }
 
 // Ids removed this session: rows drop them at once (the server drops them from its own lists too).
