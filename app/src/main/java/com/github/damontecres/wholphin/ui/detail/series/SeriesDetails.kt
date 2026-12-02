@@ -634,6 +634,15 @@ fun SeriesDetailsContent(
                 )
         }
     val split = seriesIsSplit(merged, tiles.orEmpty())
+    // Recommend to a friend: the last button, after More (null for kids / when the server says no); shares a title id only
+    val recommend =
+        com.github.damontecres.wholphin.jellytip.recommend.rememberJellytipRecommend(
+            "series",
+            com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules.tmdbOf(series.data.providerIds),
+            series.title ?: "",
+            series.data.productionYear,
+        )
+    recommend.Dialog()
 
     // Split series (library + IPTV episodes): next up over BOTH (Jellyfin's next up only knows library episodes, so after
     // library S2E2 it said E6 past IPTV-only E3-E5). Null = not split / not known yet / all watched: the library's answer.
@@ -746,6 +755,7 @@ fun SeriesDetailsContent(
                                 )
                             }),
                         )
+                        recommend.button?.let { add(it) }
                     },
                 trailers = trailers,
                 onTrailer = {

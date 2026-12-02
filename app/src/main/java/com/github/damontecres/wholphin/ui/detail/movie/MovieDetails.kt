@@ -373,6 +373,15 @@ fun MovieDetailsContent(
 
     // Page skeleton (backdrop, hero, Down-reveals-sections, focus, scroll, fade) lives in JellytipDetailsScaffold
     val scaffoldState = rememberJellytipDetailsScaffoldState()
+    // Recommend to a friend: the last button, after More (null for kids / when the server says no); shares a title id only
+    val recommend =
+        com.github.damontecres.wholphin.jellytip.recommend.rememberJellytipRecommend(
+            "movie",
+            com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules.tmdbOf(dto.providerIds),
+            movie.title ?: "",
+            dto.productionYear,
+        )
+    recommend.Dialog()
     // Jellytip taste signals: details dwell (8 s or more) when the page goes or moves to another title
     androidx.compose.runtime.DisposableEffect(movie.id) {
         val since = System.currentTimeMillis()
@@ -458,6 +467,7 @@ fun MovieDetailsContent(
                             ),
                         )
                         add(JellytipButton(stringResource(R.string.jellytip_more), moreOnClick))
+                        recommend.button?.let { add(it) }
                     },
                 trailers = state.trailers,
                 onTrailer = {

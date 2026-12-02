@@ -585,6 +585,15 @@ fun JellytipIptvDetailsContent(
     val trailerWord = stringResource(R.string.jellytip_trailer)
     val moreWord = stringResource(R.string.jellytip_more)
     val moreAvailable by com.github.damontecres.wholphin.jellytip.me.JellytipMe.available.collectAsState()
+    // Recommend to a friend (shares the title id only, never opens a stream): the last button, after More
+    val recommend =
+        com.github.damontecres.wholphin.jellytip.recommend.rememberJellytipRecommend(
+            if (item?.isSeries == true) "series" else "movie",
+            item?.tmdbId?.takeIf { it > 0 },
+            item?.title ?: title,
+            item?.year,
+        )
+    recommend.Dialog()
     // Opened from a Home double feature: this film, then the other half (library or IPTV)
     val partner = remember(item?.id) { item?.takeIf { !it.isSeries }?.let { com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.partnerAfterIptv(it.id) } }
     val buttons =
@@ -620,6 +629,7 @@ fun JellytipIptvDetailsContent(
                 if (d.trailer != null) add(JellytipButton(trailerWord, playTrailer))
                 // (More holds the taste actions; without the companion's account service it would be an empty menu)
                 if (moreAvailable) add(JellytipButton(moreWord, { moreOpen = true }))
+                recommend.button?.let { add(it) }
             }
         }
     val sections =
