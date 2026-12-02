@@ -15,6 +15,8 @@ object JellytipTrailerReelRules {
     const val ALREADY = "Already in My list"
     const val ADD_FAILED = "Couldn't add to My list. Try again."
     const val EMPTY = "No trailers for unwatched films right now."
+    const val LOAD_FAILED = "Couldn't load trailers. Try again."
+    const val STILL_WATCHING = "Still watching? Press OK for more trailers."
     const val LOADING = "Finding trailers…"
 
     /** What the queue needs to know about a film (all from the library list; nothing about the trailer yet). */
@@ -96,6 +98,34 @@ object JellytipTrailerReelRules {
 
     /** What a long-press on OK says: it adds, unless the film is already in My list. */
     fun addMessage(alreadyIn: Boolean): String = if (alreadyIn) ALREADY else ADDED
+
+    /** Nobody-watching stop: after this long without a key the reel pauses on [STILL_WATCHING]. */
+    const val IDLE_MS = 30 * 60_000L
+
+    /**
+     * Checked when a trailer ends (no timer, no polling): pause after one full pass of the queue ([started] trailers began),
+     * or when no key was pressed for [IDLE_MS]. A person pressing keys keeps the reel going through any number of passes.
+     */
+    fun needsConfirm(
+        started: Int,
+        queueSize: Int,
+        lastKeyAtMs: Long,
+        nowMs: Long,
+    ): Boolean = queueSize > 0 && (started >= queueSize || nowMs - lastKeyAtMs >= IDLE_MS)
+
+    /** What a failed lookup means: an empty trailer list is final for the session; an error (timeout, 5xx) is tried once more later. */
+    enum class Lookup { FOUND, NONE, ERROR }
+
+    /** After a lookup: whether the film is dropped for the session. [errorsBefore] = earlier errors for this film. */
+    fun dropAfter(
+        result: Lookup,
+        errorsBefore: Int,
+    ): Boolean =
+        when (result) {
+            Lookup.FOUND -> false
+            Lookup.NONE -> true
+            Lookup.ERROR -> errorsBefore >= 1
+        }
 
     /** The reel is for adults only; any other rule, including "not known yet", means nothing at all. */
     fun allowed(adultRule: Boolean): Boolean = adultRule

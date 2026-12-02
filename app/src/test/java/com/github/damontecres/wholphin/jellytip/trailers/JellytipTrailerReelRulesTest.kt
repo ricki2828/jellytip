@@ -71,4 +71,23 @@ class JellytipTrailerReelRulesTest {
         assertTrue(R.allowed(true))
         assertFalse("unknown or kids rule: nothing", R.allowed(false))
     }
+
+    @Test
+    fun nobodyWatchingStop() {
+        assertFalse(R.needsConfirm(started = 5, queueSize = 30, lastKeyAtMs = 0, nowMs = 60_000))
+        assertTrue("one full pass", R.needsConfirm(30, 30, 0, 60_000))
+        assertTrue("30 minutes without a key", R.needsConfirm(2, 30, 0, R.IDLE_MS))
+        assertFalse(R.needsConfirm(2, 30, 1, R.IDLE_MS))
+        assertFalse("empty queue never asks", R.needsConfirm(0, 0, 0, R.IDLE_MS * 2))
+        assertEquals("Still watching? Press OK for more trailers.", R.STILL_WATCHING)
+        assertEquals("Couldn't load trailers. Try again.", R.LOAD_FAILED)
+    }
+
+    @Test
+    fun noTrailerIsFinalButAnErrorGetsAnotherTry() {
+        assertTrue(R.dropAfter(R.Lookup.NONE, 0))
+        assertFalse("first error: retry later in the pass", R.dropAfter(R.Lookup.ERROR, 0))
+        assertTrue("second error: drop", R.dropAfter(R.Lookup.ERROR, 1))
+        assertFalse(R.dropAfter(R.Lookup.FOUND, 0))
+    }
 }
