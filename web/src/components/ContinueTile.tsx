@@ -98,6 +98,7 @@ export function ContinueTile({ entry, autoFocus, onFocusItem, onAction }: Props)
           tag={label}
           autoFocus={autoFocus}
           onOpen={() => go(continuePath(e.iptv!))}
+          hero={e.iptv!.kind === "episode" ? { seriesId: e.iptv!.seriesId, fallbackPath: continuePath(e.iptv!) } : undefined}
         />
       )}
       {/* Not a spatial-nav stop (left/right moves tile to tile): the menu opens with the menu key / M, long-press, right-click or this button for mouse and touch */}

@@ -33,8 +33,14 @@ const label = (t: Tile) => `${t.title}${t.year ? ` (${t.year})` : ""} · via IPT
 export const safeArt = (u: string | null | undefined, size?: 96 | 192 | 480 | 960) => (u && /^https:\/\/image\.tmdb\.org\//.test(u) ? u : logoSrc(u, size));
 
 /** Tells the Home hero which IPTV title the person is on (a no-op where nothing listens). */
-const announce = (t: Pick<VodItem, "id" | "title" | "year" | "poster" | "backdrop">) =>
-  announceIptvFocus({ id: t.id, title: t.title, year: t.year, art: safeArt(t.backdrop ?? t.poster, 960) });
+const announce = (t: Pick<VodItem, "id" | "title" | "year" | "poster" | "backdrop">, hero?: HeroExtra) =>
+  announceIptvFocus({ id: t.id, title: t.title, year: t.year, art: safeArt(t.backdrop ?? t.poster, 960), seriesId: hero?.seriesId ?? null, fallbackPath: hero?.fallbackPath ?? null });
+
+/** What an episode tile (Continue Watching / Next Up) tells the Home hero beyond its id. */
+export interface HeroExtra {
+  seriesId?: string | null;
+  fallbackPath?: string | null;
+}
 
 export function IptvDot() {
   return <span className="iptv-corner-dot" aria-hidden title="via IPTV" />;
@@ -62,7 +68,7 @@ export function IptvPoster({ item, width, tag, avail, autoFocus }: { item: Tile 
   );
 }
 
-export function IptvCard({ item, width: widthProp, tag, autoFocus, onOpen }: { item: Tile; width?: number; tag?: string; autoFocus?: boolean; onOpen?: () => void }) {
+export function IptvCard({ item, width: widthProp, tag, autoFocus, onOpen, hero }: { item: Tile; width?: number; tag?: string; autoFocus?: boolean; onOpen?: () => void; hero?: HeroExtra }) {
   const phone = useIsPhone();
   const width = widthProp ?? (phone ? PHONE_CARD_W : CARD_W);
   const art = tmdbSized(safeArt(item.backdrop ?? item.poster, 480), "w780");
@@ -81,8 +87,8 @@ export function IptvCard({ item, width: widthProp, tag, autoFocus, onOpen }: { i
       title={label(item)}
       aria-label={label(item)}
       onClick={() => !menu.swallowClick() && (onOpen ? onOpen() : go(vodPath(item.id)))}
-      onFocus={() => announce(item)}
-      onMouseEnter={() => announce(item)}
+      onFocus={() => announce(item, hero)}
+      onMouseEnter={() => announce(item, hero)}
       {...menu.props}
     >
       {art && !failed && <img className={`card-img${loaded ? " in" : ""}`} src={art} alt="" decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
