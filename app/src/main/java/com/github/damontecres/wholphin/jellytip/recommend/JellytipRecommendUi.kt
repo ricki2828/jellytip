@@ -94,23 +94,30 @@ fun rememberJellytipRecommend(
                     )
                     for (f in list) {
                         add(
-                            DialogItem(headlineContent = { Text(f.name) }, enabled = !sending, onClick = {
-                                scope.launch {
-                                    sending = true
+                            DialogItem(headlineContent = { Text(f.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, enabled = !sending, onClick = {
+                                // A second press while one is in flight does nothing (and cannot flip `sending` back to false)
+                                if (!sending) {
+                                  sending = true
+                                  scope.launch {
                                     failure = null
-                                    val res = svc.send(f, media, tmdbId, title, year, note)
-                                    sending = false
-                                    when (res) {
-                                        null -> Unit // the same send is already under way, or the person changed
-                                        is R.SendResult.Sent -> {
-                                            open = false
-                                            note = null
-                                            runCatching { com.github.damontecres.wholphin.ui.showToast(context, R.sentText(f.name)) }
+                                    try {
+                                        val res = svc.send(f, media, tmdbId, title, year, note)
+                                        when (res) {
+                                            null -> Unit // the person changed
+                                            is R.SendResult.Sent -> {
+                                                open = false
+                                                note = null
+                                                // `existing`: an earlier send stands (with its own note), whatever was typed since
+                                                runCatching { com.github.damontecres.wholphin.ui.showToast(context, if (res.existing) R.alreadySentText(f.name) else R.sentText(f.name)) }
+                                            }
+                                            R.SendResult.Hidden -> open = false
+                                            is R.SendResult.Refused -> failure = res.text
+                                            R.SendResult.MayNotHaveSent -> failure = R.FAILED
                                         }
-                                        R.SendResult.Hidden -> open = false
-                                        is R.SendResult.Refused -> failure = res.text
-                                        R.SendResult.MayNotHaveSent -> failure = R.FAILED
+                                    } finally {
+                                        sending = false
                                     }
+                                  }
                                 }
                             }),
                         )
@@ -179,7 +186,7 @@ fun JellytipRecommendRow(
             modifier = modifier.weight(1f),
         ) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text((if (!rec.read) "\u25CF " else "") + R.fromLine(rec.from.name), fontFamily = JellytipFontFamily, fontSize = 14.sp)
+                Text((if (!rec.read) "\u25CF " else "") + R.fromLine(rec.from.name), fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(R.titleLine(rec.title, rec.year), fontFamily = JellytipFontFamily, fontSize = 16.sp, maxLines = 2)
                 rec.note?.let { Text(it, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 3) }
                 R.availabilityText(rec.available)?.let { Text(it, fontFamily = JellytipFontFamily, fontSize = 12.sp) }

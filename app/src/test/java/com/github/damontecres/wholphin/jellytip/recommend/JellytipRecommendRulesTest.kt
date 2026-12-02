@@ -123,6 +123,7 @@ class JellytipRecommendRulesTest {
     @Test
     fun wording() {
         assertEquals("Sent to Sam", R.sentText("Sam"))
+        assertEquals("Already sent to Sam", R.alreadySentText("Sam"))
         assertEquals("Recommend to…", R.BUTTON)
         assertEquals("Recommend to a friend", R.PICKER_TITLE)
         assertEquals("Add a note (optional)", R.NOTE_HINT)

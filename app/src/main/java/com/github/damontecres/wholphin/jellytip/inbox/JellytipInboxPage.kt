@@ -95,8 +95,13 @@ class JellytipInboxViewModel
         }
 
         /** OK on a recommendation: marked read on the server, then its library item or IPTV details opens. */
+        private var openingRec = false
+
         fun openRecommendation(r: RR.Rec) {
+            if (openingRec) return // a second OK while the first is still resolving does nothing
+            openingRec = true
             viewModelScope.launch {
+              try {
                 if (!r.read) launch { recommend.act(r.id, "read") }
                 when (val t = RR.openTarget(r)) {
                     is RR.OpenTarget.Library -> {
@@ -142,11 +147,18 @@ class JellytipInboxViewModel
                     }
                     RR.OpenTarget.None -> RR.availabilityText(r.available)?.let { toast(it) }
                 }
+              } finally {
+                openingRec = false
+              }
             }
         }
 
-        fun dismissRecommendation(r: RR.Rec) {
-            viewModelScope.launch { if (!recommend.act(r.id, "dismiss")) toast("Couldn't dismiss that. Try again.") }
+        /** [onDone] runs after the server took the dismiss (the row is gone by then): the page moves focus off the removed row. */
+        fun dismissRecommendation(
+            r: RR.Rec,
+            onDone: () -> Unit = {},
+        ) {
+            viewModelScope.launch { if (recommend.act(r.id, "dismiss")) onDone() else toast("Couldn't dismiss that. Try again.") }
         }
 
         private suspend fun toast(text: String) {
@@ -192,10 +204,20 @@ fun JellytipInboxPage(
     val recs = (recLoad as? RR.InboxLoad.Ok)?.inbox?.recs.orEmpty()
     val recError = recLoad is RR.InboxLoad.Error
     val first = remember { FocusRequester() }
+    // One focus requester per recommendation row (so a dismissed row can hand focus to its neighbour)
+    val recFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var focusRecId by remember { mutableStateOf<String?>(null) }
+    var focusEvents by remember { mutableStateOf(0) }
     LaunchedEffect(events.isNotEmpty(), recs.isNotEmpty()) {
         if (events.isNotEmpty() || recs.isNotEmpty()) {
             withFrameNanos { }
-            first.tryRequestFocus()
+            (recs.firstOrNull()?.let { recFocus[it.id] } ?: first).tryRequestFocus()
+        }
+    }
+    LaunchedEffect(focusRecId, focusEvents) {
+        if (focusRecId != null || focusEvents > 0) {
+            withFrameNanos { }
+            (focusRecId?.let { recFocus[it] } ?: first).tryRequestFocus()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(JellytipLayout.TitleGap), modifier = modifier.fillMaxSize().padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd)) {
@@ -237,8 +259,14 @@ fun JellytipInboxPage(
                         com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRow(
                             rec = r,
                             onOpen = { viewModel.openRecommendation(r) },
-                            onDismiss = { viewModel.dismissRecommendation(r) },
-                            modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                            onDismiss = {
+                                // focus goes to the next row, else the one before, else the first event (never to the drawer)
+                                val nextId = recs.getOrNull(i + 1)?.id ?: recs.getOrNull(i - 1)?.id
+                                viewModel.dismissRecommendation(r) {
+                                    if (nextId != null) focusRecId = nextId else focusEvents++
+                                }
+                            },
+                            modifier = Modifier.focusRequester(recFocus.getOrPut(r.id) { FocusRequester() }),
                         )
                     }
                     itemsIndexed(events, key = { _, e -> e.id }) { i, e ->

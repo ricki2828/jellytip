@@ -33,6 +33,8 @@ object JellytipRecommendRules {
 
     fun sentText(name: String) = "Sent to $name"
 
+    fun alreadySentText(name: String) = "Already sent to $name"
+
     fun fromLine(name: String) = "From $name"
 
     /** "The Matrix (1999)" */
