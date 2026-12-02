@@ -29,3 +29,6 @@ export function stopPositionSec(live: number | null | undefined, last: number | 
   if (typeof last === "number" && isFinite(last)) return last;
   return null;
 }
+
+/** A channel pool is kept for the short time when it is incomplete: still filling, profile not settled, or the IPTV part failed. */
+export const shortLived = (o: { pending: number; settled: boolean; failed?: boolean }): boolean => o.pending > 0 || !o.settled || !!o.failed;

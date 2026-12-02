@@ -231,3 +231,6 @@ export function pruneHidden(hidden: ReadonlyMap<string, number>, present: readon
   for (const [k, at] of hidden) if (present.some((e) => e.key === k && e.at <= at)) out.set(k, at);
   return out;
 }
+
+/** Continue Watching's sources are remembered for 10 min only when every part really answered; a failure is never kept. */
+export const continueRemembered = (partsOk: readonly boolean[]): boolean => partsOk.every(Boolean);

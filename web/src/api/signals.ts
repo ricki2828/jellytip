@@ -6,6 +6,8 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { isNative } from "../lib/native";
 import { BATCH_MAX, WatchSession, createQueue, detailSignal, trailerSignal, type Signal, type WatchMeta } from "../lib/signals";
+import { classifyStatus } from "../lib/retry";
+import { sameOwner } from "../lib/signalsStore";
 
 const FLUSH_MS = 30_000;
 const queue = createQueue();
@@ -41,12 +43,12 @@ export async function flushSignals(leaving = false): Promise<void> {
       const status = await post(batch, leaving);
       if (status === 0) return; // unreachable: keep them for the next flush
       queue.done(batch);
-      if (status === 404 || status === 501 || status === 403) {
-        off = true;
+      if (classifyStatus(status) === "missing") {
+        off = true; // no such route on this server: stop for the session (a 403 is not that: it drops this batch only)
         queue.clear();
         return;
       }
-      if (status === 401) return queue.clear();
+      if (status === 401 || status === 403) return queue.clear();
     }
   } finally {
     sending = false;
@@ -59,9 +61,10 @@ function arm() {
 }
 
 /** Queue one event for the signed-in person. */
-export function emitSignal(s: Signal | null): void {
+export function emitSignal(s: Signal | null, startedBy?: string): void {
   const u = getSession()?.userId ?? "";
   if (!s || !u || off) return;
+  if (startedBy !== undefined && !sameOwner(startedBy, u)) return; // the action began under another person: not theirs to send
   if (owner !== u) {
     queue.clear();
     owner = u;

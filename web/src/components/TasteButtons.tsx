@@ -1,7 +1,7 @@
 // Thumbs up / down and "Not interested" for a title: on details, and in the tile menu (right-click / long-press on a
 // tile). Only shown when the server has personalisation (usePrefs().available).
 import { useEffect, useRef, useState } from "react";
-import type { Item } from "../api/jellyfin";
+import { getSession, type Item } from "../api/jellyfin";
 import { personalOn, setNotInterested, setThumb, usePrefs, useSignal } from "../api/me";
 import { go } from "../lib/router";
 import { emitSignal } from "../api/signals";
@@ -64,9 +64,10 @@ export function TasteButtons({ item, compact = false }: { item: Item; compact?: 
   };
   const thumb = (v: 1 | -1) =>
     run(async () => {
+      const started = getSession()?.userId ?? "";
       const e = await setThumb(item.Id, sig.thumb === v ? 0 : v);
       const tg = libraryTarget(item);
-      if (!e && tg && sig.thumb !== v) emitSignal({ ...tg, type: v === 1 ? "thumbUp" : "thumbDown", at: Date.now() });
+      if (!e && tg && sig.thumb !== v) emitSignal({ ...tg, type: v === 1 ? "thumbUp" : "thumbDown", at: Date.now() }, started);
       return e;
     }, sig.thumb === v ? "Rating cleared" : v === 1 ? "More like this" : "Fewer like this");
   return (

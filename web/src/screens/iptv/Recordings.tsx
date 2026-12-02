@@ -5,6 +5,7 @@ import { StopRecordingSheet } from "../../components/StopRecordingSheet";
 import { targetPath } from "../../lib/iptvPlay";
 import { resumeAt } from "../../lib/recs";
 import { go } from "../../lib/router";
+import { startVisiblePoll } from "../../lib/visiblePoll";
 
 const STATE: Record<Recording["state"], string> = {
   scheduled: "Scheduled",
@@ -43,8 +44,7 @@ export function Recordings() {
   const live = !!data?.recordings.some((r) => r.state === "recording");
   useEffect(() => {
     if (!live) return;
-    const t = setInterval(load, 15000);
-    return () => clearInterval(t);
+    return startVisiblePoll(load, 15000);
   }, [live, load]);
 
   const act = async (fn: () => Promise<Answer<unknown>>) => {

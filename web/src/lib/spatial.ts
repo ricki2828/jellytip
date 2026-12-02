@@ -2,13 +2,14 @@
 // Esc goes back. Screens that need the keys themselves (player) listen on document and call preventDefault.
 
 import { back } from "./router";
+import { MODAL_SELECTOR, topmost } from "./spatialScope";
 
 type Dir = "left" | "right" | "up" | "down";
 const KEYS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 function candidates(): HTMLElement[] {
-  // An open sheet ([data-modal]) owns the arrow keys: nothing behind it can be reached
-  const scope = document.querySelector("[data-modal]") ?? document;
+  // An open sheet owns the arrow keys: nothing behind it can be reached
+  const scope = topmost(Array.from(document.querySelectorAll(MODAL_SELECTOR))) ?? document;
   return Array.from(scope.querySelectorAll<HTMLElement>("[data-nav]")).filter((el) => {
     if ((el as HTMLButtonElement).disabled) return false;
     const r = el.getBoundingClientRect();

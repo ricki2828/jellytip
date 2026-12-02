@@ -7,6 +7,7 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { isNative } from "../lib/native";
 import { SHOWN_AFTER_MS, SPORT_BATCH_MAX, createSportQueue, wireEvent, type SportEvent, type SportEventType, type SportSurface } from "../lib/sportEvents";
+import { classifyStatus } from "../lib/retry";
 
 const FLUSH_MS = 30_000;
 const PATH = "v1/me/sport/events";
@@ -48,12 +49,12 @@ export async function flushSportEvents(leaving = false): Promise<void> {
       const status = await post(batch, leaving);
       if (status === 0) return; // unreachable: keep them for the next flush
       queue.done(batch);
-      if (status === 404 || status === 501 || status === 403) {
-        off = true; // no route on this server: stop for the session
+      if (classifyStatus(status) === "missing") {
+        off = true; // no route on this server: stop for the session (a 403 drops this batch only)
         queue.clear();
         return;
       }
-      if (status === 401) return queue.clear();
+      if (status === 401 || status === 403) return queue.clear();
     }
   } finally {
     sending = false;
