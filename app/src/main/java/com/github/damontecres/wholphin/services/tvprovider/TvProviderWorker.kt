@@ -63,6 +63,8 @@ class TvProviderWorker
         private val imageUrlService: ImageUrlService,
         private val iptvService: com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvService,
     ) : CoroutineWorker(context, workerParams) {
+        private var publishUser: String = ""
+
         override suspend fun doWork(): Result {
             Timber.d("Start")
             val serverId =
@@ -95,6 +97,7 @@ class TvProviderWorker
                 com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.Gate.Publish -> {}
             }
             com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.migrateOnce(context)
+            publishUser = userId.toString() // the profile this run is for (cards are stamped with it, not with whoever is current at write time)
             val generation = com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.generation
             // Before EVERY write: still an adult, still this profile, switch still on, and no clear since this run started
             val canWrite: () -> Boolean = {
@@ -268,7 +271,7 @@ class TvProviderWorker
                         Intent(context, MainActivity::class.java)
                             .putExtra(IntentService.INTENT_ITEM_ID, item.id.toString())
                             .putExtra(IntentService.INTENT_ITEM_TYPE, item.type.serialName)
-                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, serverRepository.current.value?.user?.id?.toString())
+                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, publishUser)
                             .apply {
                                 // A continue card resumes (library file: no provider); a next card opens the page
                                 com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules
@@ -418,7 +421,7 @@ class TvProviderWorker
                         Intent(context, MainActivity::class.java)
                             .putExtra(IntentService.INTENT_ITEM_ID, item.id.toString())
                             .putExtra(IntentService.INTENT_ITEM_TYPE, item.type.serialName)
-                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, serverRepository.current.value?.user?.id?.toString())
+                            .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, publishUser)
                             .apply {
                                 if (item.type == BaseItemKind.EPISODE) {
                                     putExtra(
