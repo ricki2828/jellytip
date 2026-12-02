@@ -1,6 +1,7 @@
 // Jellyfin REST client. The token is only ever sent to the Jellyfin server and its companion API (same origin on the
 // website; the seedbox origin in the Android app).
 
+import { limitedFromSignIn } from "../lib/splitNextFlow";
 import { SERVER_ORIGIN } from "../lib/native";
 import { versionString } from "../lib/buildInfo";
 import { applySessionPatch, SESSION_META_EVENT } from "../lib/sessionPatch";
@@ -20,6 +21,8 @@ export interface Session {
   isAdmin?: boolean;
   /** Policy.EnableSubtitleManagement (undefined on sessions stored before this was recorded). */
   canManageSubtitles?: boolean;
+  /** A limited / kid profile (a parental ceiling, blocked tags or no unrated: the server's own test); undefined on older sessions. */
+  limited?: boolean;
 }
 
 export interface UserData {
@@ -160,7 +163,7 @@ export function setSession(s: Session | null) {
 
 /** Update fields of the CURRENT session (same token and user) without announcing a session change: a person
  * switching accounts is "jellytip-session" and resets every per-user cache; this is "jellytip-session-meta". */
-export function patchSession(expect: { token: string; userId: string }, patch: Partial<Pick<Session, "isAdmin" | "canManageSubtitles">>): boolean {
+export function patchSession(expect: { token: string; userId: string }, patch: Partial<Pick<Session, "isAdmin" | "canManageSubtitles" | "limited">>): boolean {
   const next = applySessionPatch(session, expect, patch);
   if (!next) return false;
   session = next;
@@ -216,11 +219,11 @@ export function uid(): string {
 
 interface AuthResult {
   AccessToken: string;
-  User: { Id: string; Name: string; Policy?: { IsAdministrator?: boolean; EnableSubtitleManagement?: boolean } };
+  User: { Id: string; Name: string; Policy?: { IsAdministrator?: boolean; EnableSubtitleManagement?: boolean; MaxParentalRating?: number | null; BlockedTags?: string[] | null; BlockUnratedItems?: string[] | null } };
 }
 
 function storeAuth(r: AuthResult) {
-  setSession({ token: r.AccessToken, userId: r.User.Id, userName: r.User.Name, isAdmin: !!r.User.Policy?.IsAdministrator, canManageSubtitles: !!r.User.Policy?.EnableSubtitleManagement });
+  setSession({ token: r.AccessToken, userId: r.User.Id, userName: r.User.Name, isAdmin: !!r.User.Policy?.IsAdministrator, canManageSubtitles: !!r.User.Policy?.EnableSubtitleManagement, limited: limitedFromSignIn(r.User.Policy) });
 }
 
 export async function login(username: string, password: string) {
