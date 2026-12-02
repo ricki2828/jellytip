@@ -92,6 +92,7 @@ export function parseHash(hash: string): Route {
     case "inbox":
     case "discover":
     case "manage":
+    case "freespace":
     case "search":
     case "tonight":
     case "channels":

@@ -186,6 +186,11 @@ export function Manage({ itemId }: { itemId?: string | null }) {
   return (
     <div className="manage">
       <h1>Manage library</h1>
+      <p>
+        <button className="btn small" data-nav onClick={() => go("/freespace")}>
+          Free up space
+        </button>
+      </p>
       {err && <p className="manage-err" role="alert">{err}</p>}
       {msg && <p className="manage-msg" role="status">{msg}</p>}
       <Tasks />
