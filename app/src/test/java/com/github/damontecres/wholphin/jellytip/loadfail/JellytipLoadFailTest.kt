@@ -26,6 +26,8 @@ class JellytipLoadFailTest {
     fun copyIsPlainAndNeverRawText() {
         val k = JellytipLoadFail.Kind.Retryable
         assertEquals("Couldn't load this title", JellytipLoadFail.heading(k, "this title"))
+        assertEquals("Couldn't load this page", JellytipLoadFail.heading(k))
+        assertEquals("Not found", JellytipLoadFail.heading(JellytipLoadFail.Kind.NotFound))
         assertEquals("The server is busy.", JellytipLoadFail.message(k, 503))
         assertEquals("The server isn't answering.", JellytipLoadFail.message(k, null))
         assertEquals("Trying again in 5 s...", JellytipLoadFail.retryLine(k, 5))

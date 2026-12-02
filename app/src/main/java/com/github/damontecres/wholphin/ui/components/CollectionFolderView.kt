@@ -998,7 +998,7 @@ fun CollectionFolderViewContent(
             }
 
             is DataLoadingState.Error -> {
-                ErrorMessage(st, Modifier.fillMaxSize())
+                ErrorMessage(st, Modifier.fillMaxSize(), pageLevel = true)
             }
 
             is DataLoadingState.Success<BaseItem?> -> {

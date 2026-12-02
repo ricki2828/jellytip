@@ -29,11 +29,16 @@ object JellytipLoadFail {
 
     fun kindOf(error: Throwable?): Kind = kindOf(statusOf(error))
 
-    /** Heading: "Couldn't load this title" / "This title wasn't found". [what] is e.g. "this title", "the guide". */
+    /** Heading: "Couldn't load this title" / "Not found: this title". [what] names the thing ("this title", "the guide"); null = "this page". */
     fun heading(
         kind: Kind,
-        what: String,
-    ): String = if (kind == Kind.NotFound) "Not found: $what" else "Couldn't load $what"
+        what: String? = null,
+    ): String =
+        if (kind == Kind.NotFound) {
+            if (what == null) "Not found" else "Not found: $what"
+        } else {
+            "Couldn't load ${what ?: "this page"}"
+        }
 
     /** One plain sentence for the person; never an exception name or a status dump. */
     fun message(
@@ -43,7 +48,7 @@ object JellytipLoadFail {
         when {
             kind == Kind.NotFound -> "It isn't on the server any more."
             status != null && status >= 500 -> "The server is busy."
-            status == 401 || status == 403 -> "The server said no. Try again, or switch profile."
+            status == 401 || status == 403 -> "The server said no. You may need to sign in again."
             else -> "The server isn't answering."
         }
 

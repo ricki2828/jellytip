@@ -192,7 +192,7 @@ fun StudioCardGrid(
         }
 
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier.focusable())
+            ErrorMessage(st, modifier.focusable(), pageLevel = true)
         }
 
         is DataLoadingState.Success<BaseItem> -> {

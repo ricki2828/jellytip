@@ -157,7 +157,7 @@ fun SeerrRequestsPage(
 
     when (val state = state.requests) {
         is DataLoadingState.Error -> {
-            ErrorMessage(state.message, state.exception, modifier.focusable())
+            ErrorMessage(state.message, state.exception, modifier.focusable(), pageLevel = true)
         }
 
         DataLoadingState.Loading,

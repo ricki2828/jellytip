@@ -159,7 +159,7 @@ fun CollectionDetails(
 
     when (val s = state.loadingState) {
         is LoadingState.Error -> {
-            ErrorMessage(s, modifier)
+            ErrorMessage(s, modifier, pageLevel = true)
         }
 
         LoadingState.Loading,

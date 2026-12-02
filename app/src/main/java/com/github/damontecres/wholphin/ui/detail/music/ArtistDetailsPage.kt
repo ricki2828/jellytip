@@ -384,7 +384,7 @@ fun ArtistDetailsPage(
 
     when (val loading = state.loading) {
         is LoadingState.Error -> {
-            ErrorMessage(loading, modifier)
+            ErrorMessage(loading, modifier, pageLevel = true)
         }
 
         LoadingState.Loading,
