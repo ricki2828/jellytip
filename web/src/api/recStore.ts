@@ -77,6 +77,8 @@ export function useRecSpace(soon = true): Space | null {
 
 /** Schedule a recording. While the recorder is paused for space it says so (plain words) instead of calling and failing. */
 export async function scheduleRecording(channel: string, start: number): Promise<{ ok: boolean; message: string }> {
+  // A cached pause may be stale (space was freed since): ask the server again before refusing. The server stays the authority.
+  if (recPause(spaceState)) await refreshRecs(true);
   const pause = recPause(spaceState);
   if (pause) return { ok: false, message: pause.line };
   const a = await addRecording(channel, start);
@@ -84,6 +86,7 @@ export async function scheduleRecording(channel: string, start: number): Promise
     void refreshRecs(true);
     return { ok: true, message: [a.data?.warning, "Recording scheduled. It'll appear on Home."].filter(Boolean).join(" ") };
   }
-  void refreshRecs(true); // the answer may have been "no space": learn it so the pause shows next time
-  return { ok: false, message: a.data?.error || failureMessage(a.status) };
+  await refreshRecs(true); // the refusal may be "no space": if the server now says paused, use the same wording
+  const now = recPause(spaceState);
+  return { ok: false, message: now ? now.line : a.data?.error || failureMessage(a.status) };
 }

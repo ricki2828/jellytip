@@ -8,6 +8,7 @@ import { go } from "../../lib/router";
 import { startVisiblePoll } from "../../lib/visiblePoll";
 import { backoffMs } from "../../lib/retry";
 import { failureMessage } from "../../lib/loadError";
+import { refreshRecs } from "../../api/recStore";
 import { recPause } from "../../lib/recPause";
 import { RecPauseNote } from "../../components/RecPauseNote";
 import { LoadError } from "../../components/LoadError";
@@ -68,6 +69,7 @@ export function Recordings() {
     if (a.status !== 200) setErr(errorText(a));
     setConfirm(null);
     load();
+    void refreshRecs(true); // freed space (or a cancel) must reach the shared pause state too
   };
 
   const space = data?.space;
