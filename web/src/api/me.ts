@@ -6,6 +6,7 @@ import { companionCall } from "./companionCall";
 import { getSession } from "./jellyfin";
 import { backoffMs, classifyStatus } from "../lib/retry";
 import { createLoader } from "../lib/prefsLoader";
+import { dropLegacySignals, readSignals, writeSignals, type Signal as SignalT } from "../lib/signalsStore";
 import { afterStartup } from "../lib/startup";
 import { parseFollows, parsePrefs, parseReactions, parseTaste, type Prefs, type Taste } from "../lib/prefs";
 
@@ -128,19 +129,19 @@ function errText(status: number, data: unknown): string {
 // ---------- signals on titles ----------
 
 /** Thumbs and "not interested" have no read route: what this browser said is remembered locally for the buttons. */
-const SIGNALS_KEY = "jellytip.signals";
-type Signal = { thumb?: 1 | -1; notInterested?: boolean };
-const signals: Record<string, Signal> = (() => {
-  try {
-    return JSON.parse(localStorage.getItem(SIGNALS_KEY) ?? "{}") as Record<string, Signal>;
-  } catch {
-    return {};
-  }
-})();
+type Signal = SignalT;
+// Kept per person (lib/signalsStore): the reactions of whoever signed in before are never shown to the next person on this
+// browser. The in-memory map is rebuilt from the new person's own key on every sign-in / sign-out.
+dropLegacySignals(localStorage);
+const signals: Record<string, Signal> = readSignals(localStorage, getSession()?.userId);
+const signalsUid = () => getSession()?.userId ?? "";
+window.addEventListener("jellytip-session", () => {
+  for (const k of Object.keys(signals)) delete signals[k];
+  Object.assign(signals, readSignals(localStorage, signalsUid()));
+  window.dispatchEvent(new Event("jellytip-signals"));
+});
 const keepSignals = () => {
-  const keys = Object.keys(signals);
-  for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete signals[k]; // bounded
-  localStorage.setItem(SIGNALS_KEY, JSON.stringify(signals));
+  writeSignals(localStorage, signalsUid(), signals);
   window.dispatchEvent(new Event("jellytip-signals"));
 };
 /** Remember a signal under a non-library key (IPTV titles: see api/iptvTaste.ts) so the buttons show it at once. */
@@ -153,8 +154,9 @@ export const signalOf = (itemId: string): Signal => signals[itemId] ?? {};
 
 /** The person's reactions from the server (they follow the person); this device's cache stays as the fallback. */
 async function loadReactions() {
+  const uid = signalsUid();
   const a = await companionCall("GET", "v1/me/reactions");
-  if (a.status !== 200) return;
+  if (a.status !== 200 || uid !== signalsUid()) return; // another person signed in meanwhile: this answer is not theirs
   const r = parseReactions(a.data);
   for (const k of Object.keys(signals)) delete signals[k];
   for (const [id, v] of Object.entries(r.thumbs)) signals[id] = { thumb: v };
@@ -173,16 +175,20 @@ export function useSignal(itemId: string): Signal {
 }
 
 export async function setThumb(itemId: string, value: 1 | -1 | 0): Promise<string | null> {
+  const uid = signalsUid();
   const a = await companionCall("POST", "v1/me/thumbs", { itemId, value });
   if (a.status !== 200 && a.status !== 201 && a.status !== 204) return errText(a.status, a.data);
+  if (uid !== signalsUid()) return null; // signed out / switched while it was in flight: don't write into the next person's map
   signals[itemId] = { ...signals[itemId], thumb: value === 0 ? undefined : value };
   keepSignals();
   return null;
 }
 
 export async function setNotInterested(itemId: string, on: boolean): Promise<string | null> {
+  const uid = signalsUid();
   const a = await companionCall(on ? "POST" : "DELETE", "v1/me/not-interested", { itemId });
   if (a.status !== 200 && a.status !== 201 && a.status !== 204) return errText(a.status, a.data);
+  if (uid !== signalsUid()) return null;
   signals[itemId] = { ...signals[itemId], notInterested: on || undefined };
   keepSignals();
   return null;
