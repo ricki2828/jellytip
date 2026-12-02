@@ -2,7 +2,7 @@
 // mixed, parsed into a ServerRow so the existing row/tile code draws it. Any failure or empty answer = null (callers
 // fall back or hide the row).
 import { companionCall } from "./companionCall";
-import { parseSimilar, similarPath, type SimilarQuery } from "../lib/similar";
+import { isDefiniteSimilarReply, parseSimilar, similarPath, type SimilarQuery } from "../lib/similar";
 import type { ServerRow } from "../lib/rows";
 import { getSession } from "./jellyfin";
 
@@ -22,7 +22,14 @@ export function similarRow(q: SimilarQuery): Promise<ServerRow | null> {
   const key = `${user}|${path}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.p;
-  const p = companionCall("GET", path).then((r) => (r.status === 200 ? parseSimilar(r.data, q.kind) : null)).catch(() => null);
-  cache.set(key, { at: Date.now(), p });
-  return p;
+  const p = companionCall("GET", path)
+    .then((r) => ({ definite: isDefiniteSimilarReply(r.status), row: r.status === 200 ? parseSimilar(r.data, q.kind) : null }))
+    .catch(() => ({ definite: false, row: null as ServerRow | null }));
+  const entry = { at: Date.now(), p: p.then((x) => x.row) };
+  cache.set(key, entry);
+  // a failed answer is not remembered: the next ask goes to the server again (and a newer entry is left alone)
+  void p.then((x) => {
+    if (!x.definite && cache.get(key) === entry) cache.delete(key);
+  });
+  return entry.p;
 }

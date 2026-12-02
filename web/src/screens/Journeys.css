@@ -412,3 +412,24 @@
     flex-wrap: wrap;
   }
 }
+
+/* hero: load failure line, Get it, ask feedback; Get chips on the strip (admin) */
+.jv-hero-failed {
+  color: var(--vanilla);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+}
+.jv-step-chip.jv-get-chip {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+}
+.jv-step-chip.jv-get-chip:disabled {
+  opacity: 0.8;
+  cursor: default;
+}
+.jv-hero .jv-ask {
+  margin-top: 6px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+}
+.jv-page > .jv-empty-retry {
+  margin: -20px 0 0 calc(var(--pad) * 2); /* under the .empty text, which carries its own pad inside the margin */
+}
