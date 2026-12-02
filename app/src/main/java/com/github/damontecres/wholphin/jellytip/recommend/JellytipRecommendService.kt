@@ -49,6 +49,14 @@ class JellytipRecommendService
         val inboxFlow: StateFlow<Scoped<R.InboxLoad>?> = _inbox.asStateFlow()
         val friendsFlow: StateFlow<Scoped<R.Friends>?> = _friends.asStateFlow()
 
+        /** Every user change (ServerRepository): nothing of the previous person stays in memory. */
+        fun clear() {
+            _friends.value = null
+            _inbox.value = null
+            _outbox.value = null
+            _stale.value = null
+        }
+
         fun friendsFor(user: String): R.Friends? = _friends.value?.takeIf { it.user == user }?.value
 
         fun inboxFor(user: String): R.InboxLoad? = _inbox.value?.takeIf { it.user == user }?.value
@@ -147,7 +155,14 @@ class JellytipRecommendService
             beforeRemove: () -> Unit,
         ): Boolean {
             val user = api.currentUserKey()
-            val r = runCatching { api.userCall("v1/me/recommendations/${URLEncoder.encode(id, "UTF-8")}/retract", body = "{}") }.getOrNull()
+            val r =
+                try {
+                    api.userCall("v1/me/recommendations/${URLEncoder.encode(id, "UTF-8")}/retract", body = "{}")
+                } catch (e: CancellationException) {
+                    throw e // a cancelled request is not a failed one (as in JellytipRecommendService.send above)
+                } catch (e: Exception) {
+                    null
+                }
             if (!R.takeBackGone(r?.first)) return false
             if (R.stillSamePerson(user, api.currentUserKey())) {
                 beforeRemove()

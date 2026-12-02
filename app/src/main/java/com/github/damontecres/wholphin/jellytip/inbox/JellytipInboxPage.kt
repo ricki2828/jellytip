@@ -97,8 +97,11 @@ class JellytipInboxViewModel
         }
 
         /** The Sent list: loaded once on open (a failure keeps an older good list; with none, the page shows a retry line). */
+        private var sentJob: kotlinx.coroutines.Job? = null
+
         fun loadSent() {
-            viewModelScope.launch { recommend.refreshOutbox() }
+            if (sentJob?.isActive == true) return // one read at a time
+            sentJob = viewModelScope.launch { recommend.refreshOutbox() }
         }
 
         /** Sent ids whose "Take back" is in flight (a second press does nothing). */
@@ -247,6 +250,7 @@ fun JellytipInboxPage(
     val sent = (outLoad as? RR.OutboxLoad.Ok)?.sent.orEmpty()
     val sentError = outLoad is RR.OutboxLoad.Error
     val sentFocus = remember { mutableMapOf<String, FocusRequester>() }
+    val sentLineReq = remember { FocusRequester() }
     var sentLineFocused by remember { mutableStateOf(false) }
     var sentLineShown by remember { mutableStateOf(sentError) }
     LaunchedEffect(sentError, sentLineFocused) {
@@ -366,7 +370,7 @@ fun JellytipInboxPage(
                                             contentColor = JellytipPalette.Vanilla.copy(alpha = 0.6f),
                                             focusedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
                                         ),
-                                    modifier = Modifier.onFocusChanged { sentLineFocused = it.isFocused },
+                                    modifier = Modifier.focusRequester(sentLineReq).onFocusChanged { sentLineFocused = it.isFocused },
                                 ) {
                                     Text(RR.SENT_LOAD_FAILED, fontFamily = JellytipFontFamily, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                                 }
@@ -382,7 +386,14 @@ fun JellytipInboxPage(
                             onTakeBack = {
                                 // focus goes to the next sent row, else the one before, else the first recommendation / event, BEFORE the row leaves
                                 val target = sent.getOrNull(i + 1)?.id?.let { sentFocus[it] } ?: sent.getOrNull(i - 1)?.id?.let { sentFocus[it] }
-                                viewModel.takeBack(r) { (target ?: recs.firstOrNull()?.let { recFocus[it.id] } ?: first).tryRequestFocus() }
+                                viewModel.takeBack(r) {
+                                    // the next Sent row, else the one before, else the first recommendation / event, else the Sent line: the first that takes focus
+                                    val ok = target?.tryRequestFocus() == true ||
+                                        recs.firstOrNull()?.let { recFocus[it.id] }?.tryRequestFocus() == true ||
+                                        first.tryRequestFocus() ||
+                                        sentLineReq.tryRequestFocus()
+                                    if (!ok) focusEvents++ // last resort: the focus effect above retries the first row after the removal
+                                }
                             },
                             modifier = Modifier.focusRequester(sentFocus.getOrPut(r.id) { FocusRequester() }),
                         )
