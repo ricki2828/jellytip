@@ -116,7 +116,7 @@ fun EpisodeDetails(
                 what = "this episode",
                 error = st.exception,
                 retryKey = "episode:${destination.itemId}",
-                onRetry = { viewModel.init() },
+                onRetry = { viewModel.retry() },
                 modifier = modifier,
             )
         }
@@ -128,6 +128,7 @@ fun EpisodeDetails(
         }
 
         is DataLoadingState.Success<BaseItem> -> {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.shared.reset("episode:${destination.itemId}") }
             val ep = st.data
             LifecycleResumeEffect(ep) {
                 ep.data.seriesId?.let { seriesId ->

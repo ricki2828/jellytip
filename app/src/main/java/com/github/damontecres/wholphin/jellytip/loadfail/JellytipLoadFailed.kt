@@ -22,6 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
@@ -42,7 +45,7 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun JellytipLoadFailed(
-    what: String,
+    what: String?,
     error: Throwable?,
     retryKey: String,
     onRetry: () -> Unit,
@@ -56,16 +59,28 @@ fun JellytipLoadFailed(
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val back: () -> Unit = onBack ?: { dispatcher?.onBackPressed() }
     var secondsLeft by remember(retryKey) { mutableIntStateOf(JellytipLoadFail.retryInSeconds(JellytipLoadFail.shared.next(retryKey))) }
+    val gate = remember(retryKey) { JellytipLoadFail.Gate() }
+    // One request at a time: the button and the timer share the gate, and either one restarts the countdown
+    val retryNow: () -> Unit = {
+        if (gate.allow()) {
+            retry()
+            secondsLeft = JellytipLoadFail.retryInSeconds(JellytipLoadFail.shared.next(retryKey))
+        }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     if (kind == JellytipLoadFail.Kind.Retryable && autoRetry) {
-        // Keeps going while this screen stays up (a retry that fails again leaves the error in place): each round waits longer
-        LaunchedEffect(retryKey) {
-            while (true) {
-                while (secondsLeft > 0) {
-                    delay(1_000L)
-                    secondsLeft--
+        // Keeps going while this screen stays up (a retry that fails again leaves the error in place): each round waits
+        // longer. Only while the app is in front: the countdown pauses in the background and resumes with the screen.
+        LaunchedEffect(retryKey, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    while (secondsLeft > 0) {
+                        delay(1_000L)
+                        secondsLeft--
+                    }
+                    retryNow()
+                    delay(1_000L) // never spin if the gate turned this round down
                 }
-                retry()
-                secondsLeft = JellytipLoadFail.retryInSeconds(JellytipLoadFail.shared.next(retryKey))
             }
         }
     }
@@ -107,7 +122,7 @@ fun JellytipLoadFailed(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 10.dp)) {
             if (kind == JellytipLoadFail.Kind.Retryable) {
-                FailButton("Try again", onClick = { retry() }, modifier = Modifier.focusRequester(primary))
+                FailButton("Try again", onClick = retryNow, modifier = Modifier.focusRequester(primary))
                 FailButton("Back", onClick = back)
             } else {
                 FailButton("Back", onClick = back, modifier = Modifier.focusRequester(primary))

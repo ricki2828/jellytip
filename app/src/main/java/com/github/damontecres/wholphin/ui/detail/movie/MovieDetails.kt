@@ -164,7 +164,7 @@ fun MovieDetails(
                 what = "this title",
                 error = s.exception,
                 retryKey = "movie:${destination.itemId}",
-                onRetry = { viewModel.init() },
+                onRetry = { viewModel.retry() },
                 modifier = modifier,
             )
         }
@@ -176,6 +176,7 @@ fun MovieDetails(
         }
 
         is DataLoadingState.Success -> {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.shared.reset("movie:${destination.itemId}") }
             val unknownStr = stringResource(R.string.unknown)
             val movie by rememberUpdatedState(s.data)
             val chosenStreams by rememberUpdatedState(state.chosenStreams)

@@ -53,4 +53,15 @@ class JellytipLoadFailTest {
         a.reset("movie")
         assertEquals(0, a.next("movie"))
     }
+
+    @Test
+    fun onlyOneTryAgainPerGap() {
+        var t = 10_000L
+        val g = JellytipLoadFail.Gate(1_500L) { t }
+        assertEquals(true, g.allow())
+        t += 200
+        assertEquals(false, g.allow())
+        t += 1_400
+        assertEquals(true, g.allow())
+    }
 }

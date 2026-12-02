@@ -89,6 +89,22 @@ object JellytipLoadFail {
         }
     }
 
+    /** One Try again at a time: a second press inside [minGapMs] of the last accepted one is ignored. */
+    class Gate(
+        private val minGapMs: Long = 1_500L,
+        private val now: () -> Long = { System.currentTimeMillis() },
+    ) {
+        private var last = Long.MIN_VALUE / 2
+
+        @Synchronized
+        fun allow(): Boolean {
+            val t = now()
+            if (t - last < minGapMs) return false
+            last = t
+            return true
+        }
+    }
+
     const val FORGET_MS = 10 * 60_000L
 
     val shared = Attempts()

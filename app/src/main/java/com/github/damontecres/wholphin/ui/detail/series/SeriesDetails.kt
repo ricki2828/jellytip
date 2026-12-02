@@ -239,7 +239,7 @@ fun SeriesDetails(
                 what = "this series",
                 error = st.exception,
                 retryKey = "series:${destination.itemId}",
-                onRetry = { viewModel.loadSeries() },
+                onRetry = { viewModel.retry() },
                 modifier = modifier,
             )
         }
@@ -251,6 +251,7 @@ fun SeriesDetails(
         }
 
         is DataLoadingState.Success<BaseItem> -> {
+            androidx.compose.runtime.LaunchedEffect(Unit) { com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.shared.reset("series:${destination.itemId}") }
             // Shows of the page: the first one uses the cached IPTV copy, every later one (back from playback) asks again
             var shows by remember(destination.itemId) { mutableIntStateOf(0) }
             LifecycleResumeEffect(destination.itemId) {

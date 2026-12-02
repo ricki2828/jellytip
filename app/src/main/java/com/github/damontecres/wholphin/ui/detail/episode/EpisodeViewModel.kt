@@ -100,6 +100,13 @@ class EpisodeViewModel
             }
         }
 
+        /** The failed-load screen's Try again: back to Loading first (the screen leaves, its timer stops), then fetch. */
+        fun retry() {
+            if (_state.value.episode !is DataLoadingState.Error) return
+            _state.update { it.copy(episode = DataLoadingState.Loading) }
+            init()
+        }
+
         fun init(): Job =
             viewModelScope.launchIO {
                 try {
