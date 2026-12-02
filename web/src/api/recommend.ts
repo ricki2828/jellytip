@@ -24,7 +24,7 @@ const reset = () => {
   feature = null;
   friendsCache = null;
   ask = null;
-  who = "";
+  who = getSession()?.userId ?? ""; // the person now signed in (a listener that re-asks must not reset again)
   sender.reset();
   window.dispatchEvent(new Event(EVENT));
 };
@@ -61,7 +61,12 @@ export function useRecommendFeature(enabled = true): Feature | null {
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const on = () => alive && setF(feature);
+    const on = () => {
+      if (!alive) return;
+      setF(feature);
+      // A person switch cleared it: ask again for the new person (kids / signed out still end as "off", so nothing shows)
+      if (feature === null) void loadFriends().then((r) => alive && setF(r.feature));
+    };
     window.addEventListener(EVENT, on);
     void loadFriends().then((r) => alive && setF(r.feature));
     return () => {
