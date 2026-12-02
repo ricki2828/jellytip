@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * Pure rules (no Android classes, unit tested) for what the player does when a stream link answers an HTTP error.
  * Mirrors the TV's IptvRules.linkFailure and the web's streamRecovery: 410 stale and 403 expired/stale mean "ask for a
  * fresh link for the same channel"; 503 busy_closing means "the previous stream is still closing: wait, retry the
- * same link"; 409 / max_connections means every connection is taken (closing is final, another channel would not help).
+ * same link". Anything else (409 / max_connections included) keeps the base behaviour: FAILOVER.
  */
 final class IptvLinkRules {
     private IptvLinkRules() {}
@@ -19,9 +19,22 @@ final class IptvLinkRules {
         /** Wait and retry the SAME link (bounded backoff); never a failover, never a channel failure. */
         RETRY_SAME,
         /** An ordinary failure: the existing path (the event's next channel, else close with the error). */
-        FAILOVER,
-        /** Final: close with the status so the web app can explain. */
-        FATAL
+        FAILOVER
+    }
+
+    enum Wait {
+        /** No stream data source is open: the next stream may start. */
+        OPEN,
+        /** Some are still open (a stalled read can hold its socket until the read timeout): check again shortly. */
+        WAIT,
+        /** Still open after the bound: do NOT open another stream. */
+        GIVE_UP
+    }
+
+    /** Never open a stream while one is open; after the bound give up instead of opening anyway. */
+    static Wait waitDecision(int openStreams, long remainingMs) {
+        if (openStreams <= 0) return Wait.OPEN;
+        return remainingMs <= 0 ? Wait.GIVE_UP : Wait.WAIT;
     }
 
     /** Waits before each same-link retry after busy_closing; its length is the retry bound. */
@@ -34,7 +47,6 @@ final class IptvLinkRules {
         if (status <= 0) return Action.FAILOVER;
         if (status == 503 && "busy_closing".equals(code)) return Action.RETRY_SAME;
         if (status == 410 || (status == 403 && ("expired".equals(code) || "stale".equals(code)))) return Action.RENEW;
-        if (status == 409 || "max_connections".equals(code)) return Action.FATAL;
         return Action.FAILOVER;
     }
 

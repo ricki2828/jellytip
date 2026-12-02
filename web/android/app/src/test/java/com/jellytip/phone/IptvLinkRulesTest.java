@@ -24,12 +24,22 @@ public class IptvLinkRulesTest {
     }
 
     @Test
-    public void fullIsFinalAndOthersFailOver() {
-        assertEquals(IptvLinkRules.Action.FATAL, IptvLinkRules.classify(409, null));
-        assertEquals(IptvLinkRules.Action.FATAL, IptvLinkRules.classify(503, "max_connections"));
+    public void fullAndOthersFailOver() {
+        assertEquals(IptvLinkRules.Action.FAILOVER, IptvLinkRules.classify(409, null));
+        assertEquals(IptvLinkRules.Action.FAILOVER, IptvLinkRules.classify(503, "max_connections"));
         assertEquals(IptvLinkRules.Action.FAILOVER, IptvLinkRules.classify(404, null));
         assertEquals(IptvLinkRules.Action.FAILOVER, IptvLinkRules.classify(500, null));
         assertEquals(IptvLinkRules.Action.FAILOVER, IptvLinkRules.classify(0, null));
+    }
+
+    @Test
+    public void neverOpensWhileAStreamIsOpen() {
+        assertEquals(IptvLinkRules.Wait.OPEN, IptvLinkRules.waitDecision(0, 5_000));
+        assertEquals(IptvLinkRules.Wait.OPEN, IptvLinkRules.waitDecision(0, 0));
+        assertEquals(IptvLinkRules.Wait.WAIT, IptvLinkRules.waitDecision(1, 5_000));
+        assertEquals(IptvLinkRules.Wait.WAIT, IptvLinkRules.waitDecision(2, 1));
+        assertEquals(IptvLinkRules.Wait.GIVE_UP, IptvLinkRules.waitDecision(1, 0));
+        assertEquals(IptvLinkRules.Wait.GIVE_UP, IptvLinkRules.waitDecision(3, -10));
     }
 
     @Test
