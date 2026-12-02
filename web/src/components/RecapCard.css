@@ -1,0 +1,28 @@
+.recap-card-row {
+  padding: 8px var(--pad) 32px;
+}
+.recap-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  max-width: 760px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.recap-card-title {
+  font-size: 16px;
+}
+.recap-card-acts {
+  display: flex;
+  gap: 8px;
+}
+
+/* Phone: the bottom tab bar covers the end of the page, so the card keeps clear of it (it is the last thing on Home) */
+@media (max-width: 760px) {
+  .recap-card-row {
+    padding-bottom: calc(var(--tabbar-h, 64px) + var(--safe-b, 0px) + 16px);
+  }
+}

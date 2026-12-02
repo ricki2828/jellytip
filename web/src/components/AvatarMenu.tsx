@@ -4,6 +4,7 @@ import { isNative } from "../lib/native";
 import { useAvatarUrl } from "../lib/avatar";
 import { ProfilePhotoSheet } from "./ProfilePhotoSheet";
 import { useHomeMovieEntries } from "../api/homeVideos";
+import { useRecapAvailable } from "../api/recap";
 import "./HomeMoviesNav.css";
 
 /** The avatar button and its menu: Settings, Taste, Live TV setup, Downloads (app), Admin tools, Sign out. */
@@ -13,6 +14,7 @@ export function AvatarMenu({ active }: { active: boolean }) {
   const [photo, setPhoto] = useState(false);
   const photoUrl = useAvatarUrl(72);
   const homeMovies = useHomeMovieEntries();
+  const recap = useRecapAvailable(); // no entry until the server has answered, none when it has no such route
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
 
@@ -81,6 +83,7 @@ export function AvatarMenu({ active }: { active: boolean }) {
           ))}
           <a role="menuitem" href="#/settings" data-nav>Settings</a>
           <a role="menuitem" href="#/taste" data-nav>Taste</a>
+          {recap && <a role="menuitem" href="#/recap" data-nav>Your month</a>}
           <a role="menuitem" href="#/iptv" data-nav>Live TV setup</a>
           <button role="menuitem" data-nav onClick={() => setPhoto(true)}>Profile photo</button>
           {isNative && <a role="menuitem" href="#/downloads" data-nav>Downloads</a>}

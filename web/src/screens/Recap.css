@@ -1,0 +1,85 @@
+.recap {
+  padding: 84px var(--pad) 48px;
+  max-width: 760px;
+}
+.recap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.recap-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recap-pick-label {
+  font-size: 13px;
+  color: var(--dim);
+}
+.recap-pick select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1b1b1b;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.recap-h {
+  margin: 18px 0 8px;
+  font-size: 18px;
+}
+.recap-list {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.recap-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.recap-row dt {
+  font-size: 13px;
+  color: var(--dim);
+  flex: none;
+}
+.recap-row dd {
+  margin: 0;
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recap-row dd .btn {
+  text-align: right;
+  height: auto;
+  white-space: normal;
+}
+.recap-notes {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--dim);
+  line-height: 1.45;
+}
+.recap-notes p {
+  margin: 0 0 4px;
+}
+@media (max-width: 760px) {
+  .recap-pick select {
+    min-height: 44px;
+  }
+  .recap-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .recap-row dd {
+    text-align: left;
+  }
+}
