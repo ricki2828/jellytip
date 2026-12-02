@@ -195,8 +195,7 @@ fun JellytipLiveTvPlayerPage(
         playback.attach(playerOwner)
         playback.setVolume(1f)
         onDispose {
-            // After a sleep stop the guide must not land on (and preview) this channel
-            playback.lastFullScreenChannel = if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.streamsHeld) null else (fallback ?: lineup[index]).id
+            playback.lastFullScreenChannel = (fallback ?: lineup[index]).id
             playback.detach(playerOwner)
         }
     }
