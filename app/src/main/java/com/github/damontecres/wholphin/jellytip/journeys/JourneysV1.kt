@@ -73,7 +73,8 @@ enum class JvStepAction { PLAY, GET, NONE }
 
 enum class JvBtn { PLAY, REMOVE, ADD_BACK, DROP, DROP_CONFIRM, DROP_CANCEL }
 
-enum class JvAskState { ASKING, QUEUED, BLOCKED }
+/** ERROR = the ask did not get through (network / 5xx): tap again, never shown as Blocked (web journeysV1.ts:81). */
+enum class JvAskState { ASKING, QUEUED, BLOCKED, ERROR }
 
 /** A "Get it" for one step: where it stands, and the server's reason when blocked (the 409 text: daily cap, 30 GB floor...). */
 data class JvAsk(
@@ -332,6 +333,7 @@ object JourneysV1 {
             JvAskState.ASKING -> "Asking for it…"
             JvAskState.QUEUED -> "On its way. It shows up here when it's downloaded."
             JvAskState.BLOCKED -> a.reason ?: "Can't get it right now."
+            JvAskState.ERROR -> a.reason ?: "Couldn't ask for it. Try again."
         }
 
     /** The card's small label for a gettable step. */
@@ -341,12 +343,17 @@ object JourneysV1 {
             JvAskState.ASKING -> "Asking…"
             JvAskState.QUEUED -> "On its way"
             JvAskState.BLOCKED -> "Blocked"
+            JvAskState.ERROR -> "Try again"
         }
+
+    /** A step can be asked for unless an ask is in flight or already queued (web canAsk). */
+    fun canAsk(a: JvAsk?): Boolean = a == null || a.state == JvAskState.BLOCKED || a.state == JvAskState.ERROR
 
     fun ask(r: JvGet): JvAsk =
         when (r) {
             is JvGet.Queued -> JvAsk(JvAskState.QUEUED)
             is JvGet.Refused -> JvAsk(JvAskState.BLOCKED, r.reason)
+            is JvGet.Failed -> JvAsk(JvAskState.ERROR, r.reason)
         }
 
     fun dot(

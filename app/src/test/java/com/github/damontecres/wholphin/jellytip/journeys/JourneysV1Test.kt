@@ -297,4 +297,17 @@ class JourneysV1Test {
         assertEquals(listOf(JourneysV1.Signal.Skip(skipId), JourneysV1.Signal.Play(playId)), JourneysV1.playSignals("active", steps, later))
         assertEquals("finished: no start", listOf(JourneysV1.Signal.Play(steps[now].tmdbId!!)), JourneysV1.playSignals("done", steps, now))
     }
+
+    @Test
+    fun getFailureIsTryAgainAndQueuedIsNotAskedTwice() {
+        val e = JourneysV1.ask(JvGet.Failed("Couldn't reach the server. Try again."))
+        assertEquals(JvAskState.ERROR, e.state)
+        assertEquals("Try again", JourneysV1.askLabel(e))
+        assertEquals("Couldn't reach the server. Try again.", JourneysV1.askText(e))
+        assertTrue(JourneysV1.canAsk(null))
+        assertTrue(JourneysV1.canAsk(e))
+        assertTrue(JourneysV1.canAsk(JvAsk(JvAskState.BLOCKED, "cap")))
+        assertFalse(JourneysV1.canAsk(JvAsk(JvAskState.ASKING)))
+        assertFalse("already queued: no re-ask", JourneysV1.canAsk(JvAsk(JvAskState.QUEUED)))
+    }
 }

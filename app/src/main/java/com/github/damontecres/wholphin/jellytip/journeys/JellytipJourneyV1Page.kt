@@ -147,7 +147,7 @@ class JellytipJourneyV1ViewModel
         ) {
             if (!JellytipAdmin.isAdmin) return
             val i = index ?: JourneysV1.getIndex(j.steps) ?: return
-            if (_state.value.asks[i]?.state == JvAskState.ASKING) return
+            if (!JourneysV1.canAsk(_state.value.asks[i])) return
             val asking = JvAsk(JvAskState.ASKING)
             _state.update { it.copy(note = JourneysV1.askText(asking), asks = it.asks + (i to asking)) }
             viewModelScope.launch {

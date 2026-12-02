@@ -40,6 +40,11 @@ sealed interface JvGet {
     data class Refused(
         val reason: String,
     ) : JvGet
+
+    /** The ask did not get through (network / 5xx / 429): "Try again", not a refusal. */
+    data class Failed(
+        val reason: String,
+    ) : JvGet
 }
 
 /*
@@ -159,14 +164,14 @@ class JellytipJourneysV1Service
             id: String,
             body: String = "{}",
         ): JvGet {
-            val r = api.userCall("v1/journeys/${enc(id)}/get", body = body, timeoutMs = 20_000) ?: return JvGet.Refused("Couldn't reach the server. Try again.")
+            val r = api.userCall("v1/journeys/${enc(id)}/get", body = body, timeoutMs = 20_000) ?: return JvGet.Failed("Couldn't reach the server. Try again.")
             val o = runCatching { JSONObject(r.second) }.getOrNull()
             return when (r.first) {
                 200 -> JvGet.Queued(o?.optInt("tmdbId", 0)?.takeIf { it > 0 })
                 403 -> JvGet.Refused("Only an admin can get films.")
                 409 -> JvGet.Refused(o?.optString("reason")?.takeIf { it.isNotBlank() } ?: "Can't get it right now.")
                 404 -> JvGet.Refused("That step isn't in this journey any more. Go back and open it again.")
-                else -> JvGet.Refused("Couldn't ask for it (${r.first}). Try again.")
+                else -> JvGet.Failed("Couldn't ask for it (${r.first}). Try again.")
             }
         }
 
