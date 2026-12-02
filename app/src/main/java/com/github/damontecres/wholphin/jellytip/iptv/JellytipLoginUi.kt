@@ -86,7 +86,7 @@ fun JellytipLoginNotice(modifier: Modifier = Modifier) {
     val health = rememberLoginHealth()
     val context = LocalContext.current
     // Keyed by the Jellyfin user id (stable across sign-ins), not the token
-    val me = JellytipApi.shared?.currentUserId().orEmpty()
+    val me = JellytipLoginHealthStore.userId
     var shownLine by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(health?.state, rules, me) {
         shownLine = null

@@ -644,9 +644,6 @@ class JellytipApi
         suspend fun libraryResumeMs(id: UUID): Long = libraryResumeMsOrNull(id) ?: 0L
 
         /** Cache key part for per-person answers: the signed-in Jellyfin user (by token), "" when signed out. */
-        /** The signed-in Jellyfin user id (stable across sign-ins, unlike the token hash); "" when signed out. */
-        fun currentUserId(): String = api.userId?.toString().orEmpty()
-
         fun currentUserKey(): String = api.accessToken?.hashCode()?.toString() ?: ""
 
         /** The companion base URL (no trailing slash); stream links and image paths from IPTV answers are relative to it. */

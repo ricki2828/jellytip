@@ -153,6 +153,10 @@ object JellytipLoginHealth {
 
 /** The last answer per signed-in person, fed by every existing read of `/v1/iptv/providers` (never by a request of its own). */
 object JellytipLoginHealthStore {
+    /** The signed-in Jellyfin user id, set by ServerRepository where the kids rules are set ("" = nobody: nothing is shown or remembered). */
+    @Volatile
+    var userId: String = ""
+
     private val _health = MutableStateFlow<JellytipLoginHealth.Health?>(null)
     val health: StateFlow<JellytipLoginHealth.Health?> = _health
 
