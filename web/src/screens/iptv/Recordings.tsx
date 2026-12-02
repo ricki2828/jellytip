@@ -1,11 +1,14 @@
 // Recordings: storage against the cap, then each recording with play / cancel / delete.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelRecording, deleteRecording, errorText, recordings as getRecordings, type Answer, type Recording, type Space } from "../../api/iptv";
 import { StopRecordingSheet } from "../../components/StopRecordingSheet";
 import { targetPath } from "../../lib/iptvPlay";
 import { resumeAt } from "../../lib/recs";
 import { go } from "../../lib/router";
 import { startVisiblePoll } from "../../lib/visiblePoll";
+import { backoffMs } from "../../lib/retry";
+import { failureMessage } from "../../lib/loadError";
+import { LoadError } from "../../components/LoadError";
 
 const STATE: Record<Recording["state"], string> = {
   scheduled: "Scheduled",
@@ -27,6 +30,9 @@ const gb = (bytes?: number) => (bytes ? `${(bytes / 1e9).toFixed(bytes > 1e10 ? 
 export function Recordings() {
   const [data, setData] = useState<{ space: Space; recordings: Recording[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // The first load failed (nothing to show yet): the shared screen, retried by itself with backoff while this page is up
+  const [loadFail, setLoadFail] = useState<{ status: number; retryAt: number } | null>(null);
+  const loadFails = useRef(0);
   const [stopping, setStopping] = useState<Recording | null>(null);
   const [confirm, setConfirm] = useState<Recording["id"] | null>(null);
 
@@ -35,8 +41,16 @@ export function Recordings() {
     if (a.status === 200 && a.data) {
       setData(a.data);
       setErr(null);
-    } else setErr(errorText(a));
+      setLoadFail(null);
+      loadFails.current = 0;
+    } else if (a.status === 404 || a.status === 501) setErr(errorText(a));
+    else setLoadFail({ status: a.status, retryAt: Date.now() + backoffMs(++loadFails.current) });
   }, []);
+  useEffect(() => {
+    if (!loadFail || data) return;
+    const t = window.setTimeout(() => void load(), Math.max(0, loadFail.retryAt - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [loadFail, data, load]);
   useEffect(() => {
     load();
   }, [load]);
@@ -56,6 +70,7 @@ export function Recordings() {
 
   const space = data?.space;
   const pct = space ? Math.min(100, Math.round((space.usedGb / Math.max(space.capGb, 1)) * 100)) : 0;
+  if (loadFail && !data) return <LoadError title="Couldn't load your recordings" message={failureMessage(loadFail.status)} retryAt={loadFail.retryAt} onRetry={() => void load()} />;
   return (
     <section className="iptv-card">
       <h2>Recordings</h2>

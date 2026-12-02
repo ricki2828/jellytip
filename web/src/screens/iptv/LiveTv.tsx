@@ -17,6 +17,8 @@ import { useUpcoming } from "../../api/upcomingStore";
 import { SportBadges } from "../../components/SportBadges";
 import { go } from "../../lib/router";
 import { backoffMs } from "../../lib/retry";
+import { failureMessage } from "../../lib/loadError";
+import { LoadError } from "../../components/LoadError";
 import "./iptv.css";
 
 const ROW_H = 56;
@@ -108,13 +110,16 @@ export function LiveTv() {
     if (bad.current.groups) setGTick((n) => n + 1);
     if (bad.current.channels) setCTick((n) => n + 1);
   }, []);
+  const [errInfo, setErrInfo] = useState<{ status: number; retryAt: number }>({ status: 0, retryAt: 0 });
   const failed = useCallback(
-    (what: "groups" | "channels", text: string) => {
+    (what: "groups" | "channels", text: string, status = 0) => {
       bad.current[what] = true;
       setErr(text);
       if (retryPending.current) return; // two failures in one round: one timer, one step of backoff
       retryPending.current = true;
-      retryTimer.current = setTimeout(retryBad, backoffMs(++fails.current));
+      const wait = backoffMs(++fails.current);
+      setErrInfo({ status, retryAt: Date.now() + wait });
+      retryTimer.current = setTimeout(retryBad, wait);
     },
     [retryBad],
   );
@@ -133,7 +138,7 @@ export function LiveTv() {
     let live = true;
     liveGroups().then((a) => {
       if (!live) return;
-      if (a.status !== 200 || !a.data) return failed("groups", errorText(a));
+      if (a.status !== 200 || !a.data) return failed("groups", errorText(a), a.status);
       loaded("groups");
       // "Guide" (the server's default view) always stays; other groups only with channels in them
       const gs = a.data.groups.filter((g) => g.default || g.hidden || (g.count ?? 0) > 0);
@@ -164,7 +169,7 @@ export function LiveTv() {
       for (let off = 0; off < MAX_CHANNELS; off += 500) {
         const a = await liveChannels(group, off, 500);
         if (!alive) return;
-        if (a.status !== 200 || !a.data) return failed("channels", errorText(a));
+        if (a.status !== 200 || !a.data) return failed("channels", errorText(a), a.status);
         all.push(...a.data.channels);
         if (all.length >= a.data.total || a.data.channels.length === 0) break;
       }
@@ -443,9 +448,10 @@ export function LiveTv() {
           ))}
         </div>
       )}
-      {err && (
+      {err && !channels && <LoadError title="Couldn't load the guide" message={failureMessage(errInfo.status)} retryAt={errInfo.retryAt} onRetry={tryAgain} />}
+      {err && channels && (
         <p className="iptv-err iptv-pad">
-          {err}{" "}
+          {failureMessage(errInfo.status)} Showing the last guide.{" "}
           <button className="btn small" data-nav onClick={tryAgain}>
             Try again
           </button>
