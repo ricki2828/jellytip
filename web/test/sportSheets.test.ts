@@ -214,3 +214,32 @@ test("sheetFor: nothing in a replay, box gone at full time, card needs the summa
   assert.equal(sheetFor(n, true).kind, "none");
   assert.equal(sheetFor({ ...n, status: "post" }, false).kind, "none");
 });
+
+import { markSportSheetOpen, sheetScrollStep, sportSheetIsOpen, sportSheetSubscribe } from "../src/lib/sportSheetOpen.ts";
+
+test("sheet-open store: counts sheets, notifies, closes once", () => {
+  let n = 0;
+  const off = sportSheetSubscribe(() => n++);
+  assert.equal(sportSheetIsOpen(), false);
+  const a = markSportSheetOpen();
+  const b = markSportSheetOpen();
+  assert.equal(sportSheetIsOpen(), true);
+  a();
+  a(); // closing twice must not close the other
+  assert.equal(sportSheetIsOpen(), true);
+  b();
+  assert.equal(sportSheetIsOpen(), false);
+  assert.equal(n, 4);
+  off();
+});
+
+test("Up / Down page step: 80% of the body, never under 260 px", () => {
+  assert.equal(sheetScrollStep(1000), 800);
+  assert.equal(sheetScrollStep(200), 260);
+});
+
+test("sheetFor: behind the live edge (replay flag) hides the sheet at once", () => {
+  const n = parseLive(nba)!;
+  assert.equal(sheetFor(n, false).kind, "box");
+  assert.equal(sheetFor(n, true).kind, "none");
+});

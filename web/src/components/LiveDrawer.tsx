@@ -581,7 +581,7 @@ const FinalCard = memo(function FinalCard({ result, moments, plays }: { result: 
   );
 });
 
-export const LiveDrawer = memo(function LiveDrawer({ matchId, liveNow, spoilers, reveal, embedded = false, source, onClose }: { matchId: string; liveNow: boolean; spoilers: boolean; reveal?: Reveal; /** Hosted by the player's companion panel: no slide-in, no scrim, and Back is the player's to handle. */ embedded?: boolean; /** The player's own feed (one /live poll): the drawer shows what it has instead of polling. Without it the drawer polls itself. */ source?: LiveSource; onClose: () => void }) {
+export const LiveDrawer = memo(function LiveDrawer({ matchId, liveNow, spoilers, reveal, embedded = false, source, replay = false, onClose }: { matchId: string; liveNow: boolean; spoilers: boolean; reveal?: Reveal; /** Hosted by the player's companion panel: no slide-in, no scrim, and Back is the player's to handle. */ embedded?: boolean; /** The player's own feed (one /live poll): the drawer shows what it has instead of polling. Without it the drawer polls itself. */ source?: LiveSource; /** Watching behind the live edge (the reveal clock's replay): no scorecard / box sheet. */ replay?: boolean; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>("stats");
   const [raw, setRaw] = useState<LiveStats | null>(null);
   // Everything shown goes through `reveal` (the broadcast delay, T2.3): a new function identity means its answers may have changed
@@ -742,7 +742,7 @@ export const LiveDrawer = memo(function LiveDrawer({ matchId, liveNow, spoilers,
   }, [d?.layout, d?.situation, d?.scorecard, home, away]);
   const blocks = useMemo(() => (decide.length ? withoutCovered(blocks0, decide) : blocks0), [blocks0, decide]);
   // Offered only for a live view, in the released answer; gone at full time (box) or when the summary card is held (cricket)
-  const sheet = useMemo(() => (d && !multi ? sheetFor(d, !liveNow) : null), [d, multi, liveNow]);
+  const sheet = useMemo(() => (d && !multi ? sheetFor(d, !liveNow || replay) : null), [d, multi, liveNow, replay]);
   const sheetKind = sheet?.kind ?? "none";
   useEffect(() => {
     if (sheetKind === "none") setSheetOpen(false);
