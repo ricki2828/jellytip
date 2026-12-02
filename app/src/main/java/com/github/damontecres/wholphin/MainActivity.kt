@@ -498,6 +498,8 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Timber.v("onNewIntent")
+        // A notification tap / deep link / launcher start is a person acting: a sleep hold on streams ends
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userLaunched()
         setIntent(intent)
         viewModel.appStart(intent)
     }

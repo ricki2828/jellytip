@@ -177,6 +177,21 @@ class JellytipIptvPlayback
         private val owners: Set<String> get() = ownerPolicy.snapshot()
         private var releaseJob: Job? = null
 
+        /** The one play() a sleep hold refused, replayed once if its page is still on screen when the hold clears. */
+        private var heldPlay: Pair<IptvTarget, String>? = null
+
+        init {
+            scope.launch {
+                com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.held.collect { held ->
+                    if (held) return@collect
+                    val p = heldPlay ?: return@collect
+                    heldPlay = null
+                    // Only a page that is on screen (an owner is attached) and nothing newer is playing or opening
+                    if (owners.isNotEmpty() && _state.value is IptvPlayState.Idle) play(p.first, p.second + " (after sleep hold)")
+                }
+            }
+        }
+
         init {
             // Offline / online for stream recovery: a Wi-Fi drop waits for the network instead of spending attempts and
             // reporting a healthy channel as failing
@@ -456,6 +471,7 @@ class JellytipIptvPlayback
             // A sleep timer stopped the player: nothing opens a stream until the person presses a key
             if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.streamsHeld) {
                 JellytipTrace.player("iptv", "play ${target.channelId} refused: held after sleep stop ($reason)")
+                heldPlay = target to reason
                 return
             }
             val s = _state.value

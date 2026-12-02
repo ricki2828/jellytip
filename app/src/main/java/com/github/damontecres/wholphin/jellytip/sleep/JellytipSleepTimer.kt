@@ -258,7 +258,15 @@ object JellytipSleepTimer {
 
     /** A sleep timer just stopped the player: no stream may open until a key is pressed. */
     @Synchronized
-    fun stoppedBySleep() = hold.arm()
+    fun stoppedBySleep() {
+        hold.arm()
+        _held.value = true
+    }
+
+    private val _held = MutableStateFlow(false)
+
+    /** The hold as a flow: a page whose play() was refused plays once when it turns false. */
+    val held: StateFlow<Boolean> get() = _held
 
     /** True while a sleep stop is waiting for the person's first key. */
     val streamsHeld: Boolean @Synchronized get() = hold.held
@@ -266,8 +274,12 @@ object JellytipSleepTimer {
     /** Every key press (Activity level): releases the hold. */
     @Synchronized
     fun userKey() {
-        hold.onKey()
+        if (hold.onKey()) _held.value = false
     }
+
+    /** A user-launched intent (notification tap, deep link, launcher) is a user action too. Never call for anything the app schedules itself. */
+    @Synchronized
+    fun userLaunched() = userKey()
 
     private var graceJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -321,6 +333,7 @@ object JellytipSleepTimer {
         graceJob = null
         _state.value = State()
         hold.onKey()
+        _held.value = false
         while (hosts.count > 0) hosts.detach()
     }
 }

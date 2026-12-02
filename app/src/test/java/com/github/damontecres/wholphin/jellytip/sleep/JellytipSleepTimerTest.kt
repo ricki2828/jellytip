@@ -6,6 +6,7 @@ import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.Tick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
@@ -14,6 +15,9 @@ class JellytipSleepTimerTest {
 
     @Before
     fun clean() = t.reset()
+
+    @After
+    fun cleanUp() = t.reset() // cancels any grace job a test started
 
     @Test
     fun choicesPerAudience() {
@@ -177,6 +181,18 @@ class JellytipSleepTimerTest {
         assertTrue(h.onKey())
         assertFalse(h.held)
         assertFalse(h.onKey())
+    }
+
+    @Test
+    fun holdFlowTurnsFalseOnKeyOrUserLaunch() {
+        t.stoppedBySleep()
+        assertTrue(t.held.value)
+        t.userLaunched()
+        assertFalse(t.held.value)
+        assertFalse(t.streamsHeld)
+        t.stoppedBySleep()
+        t.userKey()
+        assertFalse(t.held.value)
     }
 
     @Test
