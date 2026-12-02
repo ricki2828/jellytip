@@ -31,20 +31,20 @@ object JellytipRecordPause {
         if (!paused(space)) return null
         val s = space!!
         return when {
-            s.capGb > 0 && s.usedGb >= s.capGb -> "Recording is paused: the recordings limit is reached"
-            s.freeGb == null -> "Recording is paused: the server can't tell how much space is left"
-            else -> "Recording is paused: the server is low on space"
+            s.capGb > 0 && s.usedGb >= s.capGb -> "Recording is paused. The recordings limit is reached."
+            s.freeGb == null -> "Recording is paused. The server can't tell how much space is left."
+            else -> "Recording is paused. The server is low on space."
         }
     }
 
-    /** "The server has 32 GB free and needs 40 GB." when both numbers are known and it is a space pause. */
+    /** "It has 32 GB free and needs 40 GB. Free up space to record again." when both numbers are known and it is a space pause. */
     fun detail(space: IptvSpace?): String? {
         if (!paused(space)) return null
         val s = space!!
         val free = s.freeGb ?: return null
         val need = s.minFreeGb ?: return null
         if (s.capGb > 0 && s.usedGb >= s.capGb) return null
-        return "The server has ${free.toInt()} GB free and needs ${need.toInt()} GB."
+        return "It has ${free.toInt()} GB free and needs ${need.toInt()} GB. Free up space to record again."
     }
 
     /** "9 auto-recordings skipped for space since 1 Nov" only when the server sends the optional count. */

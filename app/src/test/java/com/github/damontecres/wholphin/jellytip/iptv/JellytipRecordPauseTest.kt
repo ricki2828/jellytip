@@ -33,15 +33,15 @@ class JellytipRecordPauseTest {
     fun lowSpaceUsesPlainWordsNotTheServerReason() {
         val s = space(false)
         assertTrue(JellytipRecordPause.paused(s))
-        assertEquals("Recording is paused: the server is low on space", JellytipRecordPause.headline(s))
-        assertEquals("The server has 32 GB free and needs 40 GB.", JellytipRecordPause.detail(s))
+        assertEquals("Recording is paused. The server is low on space.", JellytipRecordPause.headline(s))
+        assertEquals("It has 32 GB free and needs 40 GB. Free up space to record again.", JellytipRecordPause.detail(s))
     }
 
     @Test
     fun otherPauseReasons() {
-        assertEquals("Recording is paused: the recordings limit is reached", JellytipRecordPause.headline(space(false, used = 50.0)))
+        assertEquals("Recording is paused. The recordings limit is reached.", JellytipRecordPause.headline(space(false, used = 50.0)))
         assertNull(JellytipRecordPause.detail(space(false, used = 50.0)))
-        assertEquals("Recording is paused: the server can't tell how much space is left", JellytipRecordPause.headline(space(false, free = null)))
+        assertEquals("Recording is paused. The server can't tell how much space is left.", JellytipRecordPause.headline(space(false, free = null)))
         assertNull(JellytipRecordPause.detail(space(false, min = null)))
     }
 
