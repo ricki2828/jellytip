@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -168,6 +169,9 @@ class JellytipRecapViewModel
         val state: StateFlow<RecapPageState> = _state
         private var job: Job? = null
 
+        /** Set by the page: hands focus from the status button to Earlier / Later (synchronously) just before an answer replaces it. */
+        var beforeAnswer: (() -> Unit)? = null
+
         /**
          * Page open: another person's state is dropped; a request is made only when this person has no answer (Back from a title
          * shows the state as it was, with no new GET).
@@ -200,6 +204,8 @@ class JellytipRecapViewModel
                         }
                     // no answer / the person changed: "Try again", never a stuck "Loading"
                     val r: R.Load = answer ?: R.Load.Error
+                    // Focus leaves the status button BEFORE the snapshot that removes it (Earlier / Later are always composed), so there is no frame without focus
+                    if (r !is R.Load.Error) beforeAnswer?.invoke()
                     _state.update { if (it.owner == owner && it.month == month) it.copy(load = r, loadedMonth = month, loading = false) else it }
                 }
         }
@@ -252,7 +258,12 @@ fun JellytipRecapPage(
         val ok = saved?.let { requesters[it] }?.tryRequestFocus() == true || fallbackRequester().tryRequestFocus()
         placed = ok
     }
-    // The status button (Loading / Try again) is gone once facts or a message replace it: focus moves to a button, not the drawer
+    var statusFocused by remember { mutableStateOf(false) }
+    DisposableEffect(viewModel) {
+        viewModel.beforeAnswer = { if (statusFocused) fallbackRequester().tryRequestFocus() }
+        onDispose { viewModel.beforeAnswer = null }
+    }
+    // Backup: the status button (Loading / Try again) is gone once facts or a message replace it: focus moves to a button, not the drawer
     LaunchedEffect(load) {
         if (placed && lastFocused == "status" && load != null && load !is R.Load.Error) {
             fallbackRequester().tryRequestFocus()
@@ -286,7 +297,10 @@ fun JellytipRecapPage(
         when {
             // ONE status slot for Loading and Try again: a focused element is never removed in the frame of its own press
             load == null || load is R.Load.Error ->
-                RecapButton(if (load == null) "Loading\u2026" else R.LOAD_FAILED, true, Modifier.focusRequester(requesterFor("status")).onFocusChanged { if (it.isFocused) lastFocused = "status" }) {
+                RecapButton(if (load == null) "Loading\u2026" else R.LOAD_FAILED, true, Modifier.focusRequester(requesterFor("status")).onFocusChanged {
+                        statusFocused = it.isFocused
+                        if (it.isFocused) lastFocused = "status"
+                    }) {
                     if (load != null) viewModel.load()
                 }
             load is R.Load.NotFound -> Text(R.NOT_ON_SERVER, color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily)
