@@ -117,6 +117,42 @@ export function chips(t: Timeline, zone = true): Chip[] {
 /** The row shows only with something in it. */
 export const showRow = (r: TimelineReply | null): r is { kind: "ok"; t: Timeline } => r?.kind === "ok" && !r.t.empty && chips(r.t).length > 0;
 
+// ---------- staleness (no polling: the caller sets ONE timeout at nextChange) ----------
+const GAME_MAX_MS = 3 * 3600_000; // a game with no better end is shown for 3 h after it starts
+export const STALE_ASK_MS = 10 * 60_000; // re-ask on becoming visible again when the answer is older than this
+
+const maxOf = (xs: (number | null)[]): number | null => {
+  const k = xs.filter((x): x is number => x != null);
+  return k.length ? Math.max(...k) : null;
+};
+/** When a game's chip is over: max(endsAtApprox, startsAt + 3 h). */
+export const gameEnd = (g: GameSlot): number | null => maxOf([g.endsAtApprox, g.startsAt != null ? g.startsAt + GAME_MAX_MS : null]);
+/** When a film's chip is over: endsBy, else (no end given) suggested start + 3 h. */
+export const filmEnd = (f: FilmSlot): number | null => f.endsBy ?? (f.startsAtSuggested != null ? f.startsAtSuggested + GAME_MAX_MS : null);
+
+/** The whole row is over once every slot's time has passed: now > max(endsBy, endsAtApprox, startsAt + 3 h). No times at all = never by time. */
+export function rowExpired(now: number, t: Pick<Timeline, "games" | "films">): boolean {
+  const end = maxOf([...t.games.map(gameEnd), ...t.films.map(filmEnd)]);
+  return end != null && now > end;
+}
+
+/** What to show at `now`: chips whose own time passed drop out; a game that has started reads "On now" even when the server's flag is old; null when nothing is left. */
+export function liveAt(now: number, t: Timeline): Timeline | null {
+  if (rowExpired(now, t)) return null;
+  const games = t.games
+    .filter((g) => (gameEnd(g) ?? Infinity) >= now)
+    .map((g) => (g.startsAt != null && now >= g.startsAt && !g.inProgress ? { ...g, inProgress: true } : g));
+  const films = t.films.filter((f) => (filmEnd(f) ?? Infinity) >= now);
+  const r = { ...t, games, films };
+  return r.empty || games.length + films.length === 0 ? null : r;
+}
+
+/** The next moment the picture changes (a game starts, a chip ends); null = nothing more by time. Always > now. */
+export function nextChange(now: number, t: Timeline): number | null {
+  const times = [...t.games.flatMap((g) => [g.startsAt, gameEnd(g)]), ...t.films.map(filmEnd)].filter((x): x is number => x != null && x >= now);
+  return times.length ? Math.min(...times) : null;
+}
+
 // ---------- opening ----------
 /** A game opens its match info (when the server names the match) else Game Centre: never a player, never a stream. A film opens its details page. */
 export type Target = { kind: "matchinfo"; id: string } | { kind: "games" } | { kind: "item"; id: string };

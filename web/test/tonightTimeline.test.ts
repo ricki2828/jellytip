@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chips, clock, gameWhen, openTarget, parseTimeline, runtimeText, showRow, S, type Chip } from "../src/lib/tonightTimeline.ts";
+import { chips, clock, liveAt, nextChange, rowExpired, gameWhen, openTarget, parseTimeline, runtimeText, showRow, S, type Chip } from "../src/lib/tonightTimeline.ts";
 
 const at = (h: number, m: number) => new Date(2026, 11, 2, h, m).toISOString();
 const GAME = { kind: "game", title: "Home v Away", startsAt: at(19, 40), endsAtApprox: at(21, 20), channelRef: "1:12345", timeNote: "Guide says 7:40 pm (times can move)", timeSource: "guide", inProgress: false };
@@ -87,4 +87,47 @@ test("no browser zone: server note only, no client-computed clock, no 'ends by'"
   assert.deepEqual(chips(r.t, false).map((c) => c.text), ["Home v Away · Guide says 7:40 pm (times can move)", "Home v Away", "Then: Example Film (2001) · 1 h 52 m"]);
   assert.equal(gameWhen(r.t.games[1], false), null);
   assert.equal(gameWhen({ ...r.t.games[1], inProgress: true }, false), "On now");
+});
+
+// GAME 19:40-21:20 (start + 3 h = 22:40), F1 ends 23:22, F2 ends 23:00
+const T = (h: number, m = 0) => new Date(2026, 11, 2, h, m).getTime();
+const tl = (slots: object[]) => (ok(slots) as any).t;
+
+test("rowExpired: now > max(endsBy, endsAtApprox, startsAt + 3 h)", () => {
+  const t = tl([GAME, F1, F2]);
+  assert.equal(rowExpired(T(23, 22), t), false);
+  assert.equal(rowExpired(T(23, 23), t), true);
+  assert.equal(rowExpired(T(23, 59), tl([GAME])), true); // game alone: 22:40
+  assert.equal(rowExpired(T(22, 39), tl([GAME])), false);
+  assert.equal(rowExpired(T(22, 41), tl([GAME])), true);
+  assert.equal(rowExpired(T(23, 59), tl([{ kind: "film", itemId: "x", title: "T" }])), false); // no times at all: not by time
+  // a late endsAtApprox beats start + 3 h
+  assert.equal(rowExpired(T(23, 0), tl([{ ...GAME, endsAtApprox: at(23, 30) }])), false);
+});
+
+test("liveAt: a chip whose own time passed drops out; the order of the rest is unchanged", () => {
+  const t = tl([GAME, F1, F2]);
+  assert.deepEqual(chips(liveAt(T(20, 0), t)!).map((c) => c.kind), ["game", "film", "or", "film"]);
+  const late = liveAt(T(23, 10), t)!; // game over (22:40), F2 over (23:00)
+  assert.deepEqual(late.games, []);
+  assert.deepEqual(chips(late).map((c) => c.kind), ["film"]);
+  assert.equal(liveAt(T(23, 30), t), null);
+  assert.equal(liveAt(T(20, 0), { ...tl([GAME]), empty: true }), null);
+});
+
+test("liveAt: a started game reads 'On now' even when the server flag is old; before start it does not", () => {
+  const t = tl([GAME, F1]);
+  assert.equal(liveAt(T(19, 0), t)!.games[0].inProgress, false);
+  assert.equal(liveAt(T(19, 40), t)!.games[0].inProgress, true);
+  assert.deepEqual(chips(liveAt(T(20, 30), t)!)[0].text, "Home v Away · On now");
+});
+
+test("nextChange: earliest future boundary, strictly something to wait for; null when none", () => {
+  const t = tl([GAME, F1, F2]);
+  assert.equal(nextChange(T(18, 0), t), T(19, 40)); // game starts
+  assert.equal(nextChange(T(19, 41), t), T(22, 40)); // game chip ends
+  assert.equal(nextChange(T(22, 41), t), T(23, 0)); // F2 ends
+  assert.equal(nextChange(T(23, 1), t), T(23, 22));
+  assert.equal(nextChange(T(23, 23), t), null);
+  assert.equal(nextChange(T(10, 0), tl([{ kind: "film", itemId: "x", title: "T" }])), null);
 });
