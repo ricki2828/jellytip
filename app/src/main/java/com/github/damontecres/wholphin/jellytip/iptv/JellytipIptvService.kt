@@ -135,7 +135,8 @@ class JellytipIptvService
             val b = base()
             val who = own.start()
             val (code, body) = get("v1/iptv/live/onnow?limit=$limit") ?: return emptyList()
-            if (code != 200) return emptyList<IptvOnNow>().also { if (own.still(who)) onNowCache = System.currentTimeMillis() to it }
+            // Only a definite answer is cached (403 = no IPTV, 404 = no route); a 5xx / other failure is asked again next time
+            if (code != 200) return emptyList<IptvOnNow>().also { if ((code == 403 || code == 404) && own.still(who)) onNowCache = System.currentTimeMillis() to it }
             val list = runCatching { IptvParse.onNow(body, System.currentTimeMillis() / 1000) { resolve(b, it) } }.getOrDefault(emptyList())
             if (own.still(who)) onNowCache = System.currentTimeMillis() to list
             return list
