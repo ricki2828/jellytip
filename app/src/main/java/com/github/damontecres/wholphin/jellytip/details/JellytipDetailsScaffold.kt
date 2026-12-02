@@ -221,6 +221,8 @@ fun JellytipDetailsScaffold(
                     }
                 }
             }
+            // The person moved on while the restore waited: if they are on the hero, the sections must not stay open under it
+            if (abandoned && state.topFocused) state.sectionsActive = false
             // Nothing took focus: fall back to the hero so Down is not swallowed forever
             if (!focused && !abandoned) {
                 state.sectionsActive = false
