@@ -117,6 +117,8 @@ export interface Provider {
   syncing: boolean;
   counts: Partial<Record<"channels" | "movies" | "series" | "programmes" | "opted_live" | "opted_vod" | "opted_series", number>>;
   connections?: { max?: number; active?: Holder[] };
+  /** The id of the earliest row sharing this row's login (they share one connection); absent / null on older servers (lib/dupLogin). */
+  duplicateOf?: string | number | null;
 }
 
 export type CatType = "live" | "vod" | "series";
