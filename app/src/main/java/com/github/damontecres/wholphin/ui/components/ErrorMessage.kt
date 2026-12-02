@@ -2,10 +2,13 @@ package com.github.damontecres.wholphin.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.github.damontecres.wholphin.ui.tryRequestFocus
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -41,45 +44,42 @@ fun ErrorMessage(
     modifier: Modifier = Modifier,
     viewModel: ErrorViewModel = hiltViewModel(),
 ) {
+    // Jellytip: no exception dump on the TV; the detail goes to the log, the screen says it plainly and offers Back
+    // (screens that can reload use JellytipLoadFailed with Try again instead)
+    androidx.compose.runtime.LaunchedEffect(message, exception) {
+        timber.log.Timber.w(exception, "Load failed: %s", message)
+    }
+    val status = com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.statusOf(exception)
+    val kind = com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.kindOf(status)
+    val back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val backFocus = androidx.compose.runtime.remember { FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        backFocus.tryRequestFocus()
+    }
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier.padding(16.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp, androidx.compose.ui.Alignment.CenterVertically),
+        modifier = modifier.fillMaxSize().padding(48.dp),
     ) {
         Text(
-            text = stringResource(R.string.compose_error_message_title),
-            color = MaterialTheme.colorScheme.error,
+            text = com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.heading(kind, "this"),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.headlineMedium,
+        )
+        Text(
+            text = com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.message(kind, status),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.titleMedium,
         )
-        TextButton(
-            stringRes = R.string.send_app_logs,
-            onClick = {
-                viewModel.sendLogs()
-            },
-        )
-        message?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
-        exception?.localizedMessage?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-        var cause = exception?.cause
-        while (cause != null) {
-            cause.localizedMessage?.let {
-                Text(
-                    text = "Caused by: $it",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.titleSmall,
-                )
+        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Button(onClick = { back?.onBackPressed() }, modifier = Modifier.focusRequester(backFocus)) {
+                Text(text = "Back")
             }
-            cause = cause.cause
+            TextButton(
+                stringRes = R.string.send_app_logs,
+                onClick = { viewModel.sendLogs() },
+            )
         }
     }
 }
