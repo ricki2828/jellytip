@@ -2,6 +2,7 @@
 // (components/DetailsScaffold) fed from the VOD detail (parity #7, "the same irrespective of source"). Same hero, button
 // order and sections; the source shows only as the "IPTV" badge. Slots IPTV has no data for (age rating, IMDb/RT/Letterboxd,
 // reviews, chapters, extras) are left out. Plays go through the IPTV player, skipping a copy that failed lately.
+import { vodIdKind } from "../../lib/vodId";
 import { useEffect, useState } from "react";
 import { errorText, streamUrl, vodFavourite, vodItem } from "../../api/iptv";
 import { dropPersonalCaches } from "../../api/companion";
@@ -43,6 +44,7 @@ function playPath(t: PlayTarget, title: string, resume = 0) {
 const markEp = (e: VodEpisode, played: boolean): VodEpisode => ({ ...e, played, progress: played ? { position: 0, duration: e.progress?.duration ?? 1, played: true } : null });
 
 const GONE = "This title is no longer on your IPTV provider.";
+const EPISODE_LINK = "That link is to a single episode, which has no page of its own. Open its show instead.";
 
 export function IptvDetails({ id }: { id: string }) {
   const [d, setD] = useState<VodDetail | null>(null);
@@ -70,6 +72,11 @@ export function IptvDetails({ id }: { id: string }) {
     setTrailerUrl(null);
     setOverviewOpen(false);
     // Only a 404 means the title is gone; errors and 5xx are tried again with backoff, then shown with Try again
+    // An episode id (an old link, history) has no detail route: say so, never "no longer on your provider", and ask nothing
+    if (vodIdKind(id) === "episode") {
+      setErr(EPISODE_LINK);
+      return;
+    }
     const load = (n: number) => {
       const failed = (status: number, text: string) => {
         if (!alive) return;
@@ -128,7 +135,9 @@ export function IptvDetails({ id }: { id: string }) {
   if (err)
     return (
       <div className="details">
-        {err === GONE ? (
+        {err === EPISODE_LINK ? (
+          <LoadError title="Not a title page" message={EPISODE_LINK} onBack={() => back()} />
+        ) : err === GONE ? (
           <LoadError title="Not found" message={GONE} onBack={() => back()} />
         ) : (
           <LoadError title="Couldn't load this title" message={failureMessage(errStatus)} onRetry={() => setAttempt((n) => n + 1)} onBack={() => back()} />

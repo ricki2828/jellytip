@@ -1,11 +1,11 @@
 // Home hero: follows the focused/hovered tile (debounced), shows the companion's hero backdrop (≠ tile art),
 // then a muted local trailer after a short rest. Click / Enter on the hero turns the sound on.
+import { heroDetailsPath, heroTrailerId } from "../lib/vodId";
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../api/jellyfin";
 import { backdropInfo, extras, type Extras } from "../api/companion";
 import { heroItemId, heroPick, type ImagePick } from "../lib/art";
 import { go } from "../lib/router";
-import { vodPath } from "../lib/iptvVod";
 import { useVideoBlocked } from "../lib/videoFocus";
 import { useSoundBack } from "../lib/soundBack";
 import { jfTarget, type PreviewTarget } from "../lib/trailerPreview";
@@ -106,6 +106,8 @@ export interface IptvHeroTile {
   title: string;
   year?: number | null;
   art: string | null;
+  /** An episode tile: the IPTV series it belongs to (its Continue entry's seriesId), when it has one. */
+  seriesId?: string | null;
 }
 
 /** Hero for an IPTV title: its art, then the companion's cached trailer (if any) after a short rest. */
@@ -118,14 +120,17 @@ export function IptvHero({ tile: wanted }: { tile: IptvHeroTile }) {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted.id]);
-  const target: PreviewTarget = { kind: "iptv", id: tile.id };
+  // An episode has no trailer of its own: its series' (or none); never a lookup of the episode id
+  const trailerId = heroTrailerId(tile);
+  const target: PreviewTarget | null = trailerId ? { kind: "iptv", id: trailerId } : null;
   const url = useTrailerPreview(target, { trigger: "focus" });
+  const open = heroDetailsPath(tile); // null (an episode with no series id): no Details button, a click does nothing; never the player
   const v = useHeroVideo("hero", url);
   const onClick = () => {
     if (v.live && !v.sound) {
       v.soundOn();
       v.showHint();
-    } else go(vodPath(tile.id));
+    } else if (open) go(open);
   };
   return (
     <div className="hero">
@@ -140,9 +145,11 @@ export function IptvHero({ tile: wanted }: { tile: IptvHeroTile }) {
         <div className="line strong">{tile.title}</div>
         {tile.year ? <div className="line">{tile.year}</div> : null}
         <div className="buttons">
-          <button className="btn primary" data-nav onClick={() => go(vodPath(tile.id))}>
-            Details
-          </button>
+          {open && (
+            <button className="btn primary" data-nav onClick={() => go(open)}>
+              Details
+            </button>
+          )}
           {v.live && (
             <button className="btn" data-nav onClick={() => (v.sound ? v.mute() : v.soundOn())}>
               {v.sound ? "Mute" : "Sound on"}

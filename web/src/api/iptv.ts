@@ -12,6 +12,7 @@ import { isNative, nativeGetJson, nativePostJson } from "../lib/native";
 import { parseTeams, type TeamHit } from "../lib/teams";
 import { parsePrune, type Policy, type PruneList } from "../lib/channelPrune";
 import { parseCredits, parseVodDetail, type VodDetail, type VodItem } from "../lib/iptvVod";
+import { vodIdKind } from "../lib/vodId";
 import { parseContinue, type ContinueEntry } from "../lib/continue";
 import { classifyStatus } from "../lib/retry";
 import { dashless, parseSeriesNext, type SeriesNextClaim } from "../lib/splitNext";
@@ -335,6 +336,8 @@ export const logoSrc = (logo?: string | null, size?: 96 | 192 | 480 | 960) =>
 // ---------- IPTV films / series ----------
 
 export async function vodItem(id: string): Promise<Answer<VodDetail>> {
+  // An episode id has no detail route (it always 404s there): never asked, and never read as "gone". Anything else goes to the server as before.
+  if (vodIdKind(id) === "episode") return { status: 400, data: { error: "An episode has no page of its own." } as VodDetail & IptvError };
   const a = await iptvGet<unknown>(`v1/iptv/vod/${encodeURIComponent(id)}`);
   if (a.status !== 200) return a as Answer<VodDetail>;
   const d = parseVodDetail(a.data);

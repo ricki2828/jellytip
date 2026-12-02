@@ -1,3 +1,4 @@
+import { vodIdKind } from "./lib/vodId";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { getSession } from "./api/jellyfin";
 import { useRoute } from "./lib/router";
@@ -153,7 +154,7 @@ export function App() {
           {route.name === "upcoming" && <UpcomingPage />}
           {route.name === "games" && <GameCentre />}
           {route.name === "reminders" && <RemindersPage />}
-          {route.name === "iptvitem" && VOD_ID_RE.test(route.query.get("id") ?? "") && <IptvDetails key={route.query.get("id")} id={route.query.get("id")!} />}
+          {route.name === "iptvitem" && (VOD_ID_RE.test(route.query.get("id") ?? "") || vodIdKind(route.query.get("id")) === "episode") && <IptvDetails key={route.query.get("id")} id={route.query.get("id")!} />}
         </Suspense>
       </main>
     </>
