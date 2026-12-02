@@ -114,4 +114,15 @@ class JellytipLoginHealthTest {
         JellytipLoginHealthStore.clear("a")
         assertNull(JellytipLoginHealthStore.forUser("a"))
     }
+
+    @Test
+    fun ledgerDropsOldEntriesAndDayIsLocal() {
+        val l = JellytipLoginHealth.Ledger(mutableMapOf("u|Expired" to 99L, "u|Expiring" to 100L))
+        assertEquals(listOf("u|Expired"), l.staleKeys(100))
+        // 23:30 UTC on day 10 is already day 11 in UTC+2, still day 10 in UTC
+        val t = 10 * 86_400_000L + 23 * 3_600_000L + 30 * 60_000L
+        assertEquals(10L, JellytipLoginHealth.localDay(t, 0))
+        assertEquals(11L, JellytipLoginHealth.localDay(t, 2 * 3_600_000))
+        assertEquals(9L, JellytipLoginHealth.localDay(10 * 86_400_000L + 60_000L, -3_600_000))
+    }
 }
