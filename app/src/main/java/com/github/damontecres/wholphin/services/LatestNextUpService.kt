@@ -80,6 +80,42 @@ class LatestNextUpService
             return items
         }
 
+        /**
+         * Ids of the newest items inside the user's home-videos libraries, for the launcher's Recently added row. Unlike the resume
+         * lookup this THROWS when the lookup fails: the caller then publishes nothing rather than a row that might hold home videos.
+         */
+        suspend fun homeVideoLatestIds(userId: UUID): Set<UUID> {
+            val known =
+                navDrawerService
+                    .get()
+                    .state.value.allLibraries
+                    .takeIf { it.isNotEmpty() }
+            val libraryIds =
+                known
+                    ?.filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
+                    ?.map { it.itemId }
+                    ?: api.userViewsApi
+                        .getUserViews(userId = userId)
+                        .content.items
+                        .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.isHomeVideos(it.collectionType) }
+                        .map { it.id }
+            return libraryIds
+                .flatMap { libId ->
+                    api.userLibraryApi
+                        .getLatestMedia(
+                            org.jellyfin.sdk.model.api.request.GetLatestMediaRequest(
+                                parentId = libId,
+                                limit = com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.HOME_RESUME_CAP,
+                                fields = emptyList(),
+                                enableImages = false,
+                                enableUserData = false,
+                                groupItems = false,
+                            ),
+                        ).content
+                        .map { it.id }
+                }.toSet()
+        }
+
         /** Ids of part-watched items inside the user's home-videos libraries (none, or the lookup failed: empty). */
         private suspend fun homeVideoResumeIds(userId: UUID): Set<UUID> =
             try {
