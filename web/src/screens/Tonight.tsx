@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getItems, imageUrl, LIST_FIELDS, nextUp, resumeItems, uid, type Item } from "../api/jellyfin";
 import { manifest, serverRows } from "../api/companion";
 import { iptvContinue, iptvNextAll } from "../api/iptv";
-import { keepLibraryNext } from "../lib/splitNext";
+import { settleNextTiles } from "../api/nextTiles";
 import { signalOf } from "../api/me";
 import { buildContinue, readDismissed } from "../lib/continueRow";
 import type { ContinueEntry } from "../lib/continue";
@@ -52,8 +52,9 @@ export async function load(): Promise<Raw> {
     manifest().catch(() => null),
   ]);
   // Split series: Jellyfin's next-up episode the server's merged next disagrees with is left out (TV eeba1b39)
-  const next = nextAll.filter((i) => keepLibraryNext(i.SeriesId, i.Id, i.UserData?.PlaybackPositionTicks ?? 0, nx.claims));
-  const inx = nx.items;
+  const st = await settleNextTiles(nextAll, nx.items, nx.claims).catch(() => ({ next: nextAll, inx: nx.items, ok: false }));
+  const next = st.next;
+  const inx = st.inx;
   const from = new Map<string, { title: string; list?: string | null }>();
   const order: string[] = [];
   const take = (ids: string[], f: { title: string; list?: string | null }) => {

@@ -22,7 +22,8 @@ import { useHubTick } from "../api/collections";
 import { iptvContinueChecked, iptvNextAllChecked } from "../api/iptv";
 import { backoffMs } from "../lib/retry";
 import { continueRemembered } from "../lib/continueRow";
-import { keepLibraryNext, type SeriesNextClaim } from "../lib/splitNext";
+import type { SeriesNextClaim } from "../lib/splitNext";
+import { settleNextTiles } from "../api/nextTiles";
 import type { ContinueEntry } from "../lib/continue";
 import { actionsFor, buildContinue, optimisticHide, pruneHidden, readDismissed, writeDismissed, type ActionId, type RowEntry } from "../lib/continueRow";
 import { markWatched } from "../api/continueActions";
@@ -224,13 +225,13 @@ interface ContinueSrc {
   next: Item[];
   ic: ContinueEntry[];
   inx: ContinueEntry[];
-  /** The server's merged next per split series: Jellyfin's next-up episode it disagrees with is left out (lib/splitNext). */
+  /** The server's merged next per split series (kept for reference; `next` / `inx` are already settled against it, lib/nextTile). */
   claims?: ReadonlyMap<string, SeriesNextClaim>;
 }
 
 const NO_CLAIMS: ReadonlyMap<string, SeriesNextClaim> = new Map();
-/** Jellyfin's Next Up minus the split-series episodes the merged next disagrees with (Celebrity Traitors: E6 when IPTV E3 is next). */
-const libraryNext = (src: ContinueSrc): Item[] => (src.claims?.size ? src.next.filter((i) => keepLibraryNext(i.SeriesId, i.Id, i.UserData?.PlaybackPositionTicks ?? 0, src.claims!)) : src.next);
+/** Jellyfin's Next Up, already settled against the server's claimed next (Celebrity Traitors: E6 when IPTV E3 is next). */
+const libraryNext = (src: ContinueSrc): Item[] => src.next;
 
 export function Home() {
   useHubTick();
@@ -338,20 +339,25 @@ export function Home() {
       const ic = icA.items;
       const inx = nx.items;
       const claims = nx.claims;
-      if (ic.length || inx.length || claims.size) apply({ resume, next, ic, inx, claims });
+      const st = await settleNextTiles(next, inx, claims).catch(() => ({ next, inx, ok: false }));
+      if (ic.length || inx.length || claims.size) apply({ resume, next: st.next, ic, inx: st.inx, claims });
       if (!alive || uid() !== me || seq.current !== mine) return;
-      if (continueRemembered([!libFailed, icA.ok, nx.ok])) continueMemo = { uid: me, at: Date.now(), v: { resume, next, ic, inx, claims } };
+      if (continueRemembered([!libFailed, icA.ok, nx.ok, st.ok])) continueMemo = { uid: me, at: Date.now(), v: { resume, next: st.next, ic, inx: st.inx, claims } };
       else scheduleRetry(1);
     });
     // Not remembered, asked again with the shared backoff (5 s doubling to 5 min) while Home is up; Back lands on what is there
     const scheduleRetry = (n: number) => {
       retryTimer = window.setTimeout(() => {
         if (!alive || uid() !== me || seq.current !== mine) return;
-        void Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinueChecked().catch(() => null), iptvNextAllChecked().catch(() => null)]).then(([resume, next, ic, nx]) => {
+        void Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinueChecked().catch(() => null), iptvNextAllChecked().catch(() => null)]).then(async ([resume, next, ic, nx]) => {
           if (!alive || uid() !== me || seq.current !== mine) return;
           if (!resume || !next || !ic?.ok || !nx?.ok) return scheduleRetry(n + 1);
-          const v: ContinueSrc = { resume, next, ic: ic.items, inx: nx.items, claims: nx.claims };
+          const st = await settleNextTiles(next, nx.items, nx.claims).catch(() => null);
+          if (!alive || uid() !== me || seq.current !== mine) return;
+          if (!st) return scheduleRetry(n + 1);
+          const v: ContinueSrc = { resume, next: st.next, ic: ic.items, inx: st.inx, claims: nx.claims };
           setSrc(v);
+          if (!st.ok) return scheduleRetry(n + 1); // shown, but not remembered: the claimed episode could not be fetched
           continueMemo = { uid: me, at: Date.now(), v };
         });
       }, backoffMs(n));
@@ -395,11 +401,13 @@ export function Home() {
         });
       const refresh = () => {
         const mine = ++seq.current;
-        return Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinueChecked().catch(() => null), iptvNextAllChecked().catch(() => null)]).then(([resume, next, ic, nx]) => {
+        return Promise.all([resumeItems().catch(() => null), nextUp().catch(() => null), iptvContinueChecked().catch(() => null), iptvNextAllChecked().catch(() => null)]).then(async ([resume, next, ic, nx]) => {
           if (uid() !== me || seq.current !== mine || !resume || !next) return;
-          const v: ContinueSrc = { resume, next, ic: ic?.items ?? [], inx: nx?.items ?? [], claims: nx?.claims ?? NO_CLAIMS };
+          const st = await settleNextTiles(next, nx?.items ?? [], nx?.claims ?? NO_CLAIMS).catch(() => ({ next, inx: nx?.items ?? [], ok: false }));
+          if (uid() !== me || seq.current !== mine) return;
+          const v: ContinueSrc = { resume, next: st.next, ic: ic?.items ?? [], inx: st.inx, claims: nx?.claims ?? NO_CLAIMS };
           setSrc(v);
-          if (continueRemembered([!!ic?.ok, !!nx?.ok])) continueMemo = { uid: me, at: Date.now(), v }; // a failed part is never remembered
+          if (continueRemembered([!!ic?.ok, !!nx?.ok, st.ok])) continueMemo = { uid: me, at: Date.now(), v }; // a failed part is never remembered
           // Hides for items the server no longer returns, or has since seen played again, are done with
           const present = buildContinue(resume, libraryNext(v), v.ic, v.inx);
           setHidden((h) => pruneHidden(h, present));
