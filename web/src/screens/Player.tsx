@@ -2,6 +2,7 @@
 // Reports start / progress (10 s) / stop so resume works with the TV; text subtitles with a delay control; next episode.
 import { Scrubber } from "../components/Scrubber";
 import { getSeekMeta, trickplaySource, type SeekMeta } from "../api/seekMeta";
+import { stopPositionSec } from "../lib/retry";
 import { advanceSeek, commitDue, SETTLE_MS, type SeekRamp } from "../lib/seekRamp";
 import { chapterMarks, nextChapter, prevChapter } from "../lib/chapters";
 import { useLibrarySkips } from "../lib/useLibrarySkips";
@@ -126,7 +127,10 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const subIndexRef = useRef(-1);
   subIndexRef.current = subIndex;
 
-  const position = () => (videoRef.current?.currentTime ?? 0) * TICKS_PER_SECOND;
+  // The last position the video reported. On browser Back / unmount React has already detached the element when the
+  // cleanup reports "stopped", so currentTime would read as 0 and wipe the resume point (lib/retry stopPositionSec).
+  const lastSecRef = useRef<number | null>(null);
+  const position = () => (stopPositionSec(videoRef.current?.currentTime, lastSecRef.current) ?? 0) * TICKS_PER_SECOND;
   const report = useCallback(
     () => ({ itemId: id, plan: planRef.current!, positionTicks: position(), paused: videoRef.current?.paused, subtitleStreamIndex: reportedSubtitle(subIndexRef.current, replayRef.current) }),
     [id],
@@ -303,6 +307,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     stoppedRef.current = false;
     retriedRef.current = false;
     fallbackDone.current = false;
+    lastSecRef.current = null; // a new title: the previous one's position is not this one's
     setError(null);
     setNext(null);
     if (thenId && /^[0-9a-f]{32}$/i.test(thenId)) getItem(thenId).then((t) => setNext(t), () => undefined);
@@ -881,6 +886,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         }}
         onTimeUpdate={(e) => {
           const t = e.currentTarget.currentTime;
+          lastSecRef.current = t;
           setTime(t);
           watch.tick(t);
           const r = replayRef.current;
