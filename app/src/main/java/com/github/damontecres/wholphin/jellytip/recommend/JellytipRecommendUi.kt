@@ -85,13 +85,14 @@ fun rememberJellytipRecommend(
         if (open && visible && tmdbId != null && svc != null) {
             val list = (friends as? R.Friends.Ok)?.friends.orEmpty()
             val noteNow = note
+            val noteSupport: @Composable (() -> Unit)? = if (noteNow != null) ({ Text(noteNow, maxLines = 2) }) else null
             val items =
                 buildList {
                     failure?.let { add(DialogItem(headlineContent = { Text(it) }, onClick = {})) }
                     add(
                         DialogItem(
                             headlineContent = { Text(R.NOTE_HINT) },
-                            supportingContent = if (noteNow != null) ({ Text(noteNow, maxLines = 2) }) else null,
+                            supportingContent = noteSupport,
                             onClick = { noteOpen = true },
                         ),
                     )
@@ -158,6 +159,18 @@ fun rememberJellytipRecommend(
     }
 }
 
+/** The row surface colours (ClickableSurfaceDefaults.colors is composable: called from a composable function, not a local fun). */
+@Composable
+private fun recRowColors(read: Boolean) =
+    ClickableSurfaceDefaults.colors(
+        containerColor = Color.White.copy(alpha = if (read) 0.04f else 0.09f),
+        focusedContainerColor = JellytipSurfaceFocus.Pastel,
+        contentColor = JellytipPalette.Vanilla,
+        focusedContentColor = JellytipSurfaceFocus.Ink,
+        pressedContainerColor = JellytipSurfaceFocus.Pastel,
+        pressedContentColor = JellytipSurfaceFocus.Ink,
+    )
+
 /**
  * One friend's recommendation in the Inbox: "From <name>", the title and year, their note, and whether it is available for
  * the person. OK opens it; Right reaches Dismiss. Title and note are the sender's text: drawn as plain text, never parsed.
@@ -170,22 +183,15 @@ fun JellytipRecommendRow(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(8.dp)
-    fun colors(read: Boolean) =
-        ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = if (read) 0.04f else 0.09f),
-            focusedContainerColor = JellytipSurfaceFocus.Pastel,
-            contentColor = JellytipPalette.Vanilla,
-            focusedContentColor = JellytipSurfaceFocus.Ink,
-            pressedContainerColor = JellytipSurfaceFocus.Pastel,
-            pressedContentColor = JellytipSurfaceFocus.Ink,
-        )
+    val unreadColors = recRowColors(read = false)
+    val readColors = recRowColors(read = true)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().focusGroup()) {
         Surface(
             onClick = onOpen,
             shape = ClickableSurfaceDefaults.shape(shape),
             border = JellytipSurfaceFocus.border(shape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-            colors = colors(rec.read),
+            colors = if (rec.read) readColors else unreadColors,
             modifier = modifier.weight(1f),
         ) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -200,7 +206,7 @@ fun JellytipRecommendRow(
             shape = ClickableSurfaceDefaults.shape(shape),
             border = JellytipSurfaceFocus.border(shape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-            colors = colors(true),
+            colors = readColors,
         ) {
             Text(R.DISMISS, fontFamily = JellytipFontFamily, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
         }
