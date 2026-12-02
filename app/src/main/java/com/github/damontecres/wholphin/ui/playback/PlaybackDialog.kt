@@ -63,6 +63,7 @@ enum class PlaybackDialogType {
     PLAYBACK_SPEED,
     VIDEO_SCALE,
     SUBTITLE_DELAY,
+    SLEEP,
 }
 
 data class PlaybackSettings(
@@ -76,6 +77,8 @@ data class PlaybackSettings(
     val subtitleDelay: Duration,
     val hasSubtitleDownloadPermission: Boolean,
     val playbackSpeedEnabled: Boolean,
+    /** Sleep timer wording: a film (else an episode). */
+    val sleepFilm: Boolean = false,
 )
 
 /**
@@ -182,6 +185,13 @@ fun PlaybackDialog(
                     }
                     add(
                         BottomDialogItem(
+                            data = PlaybackDialogType.SLEEP,
+                            headline = "Sleep timer",
+                            supporting = com.github.damontecres.wholphin.jellytip.sleep.sleepMenuValue(settings.sleepFilm),
+                        ),
+                    )
+                    add(
+                        BottomDialogItem(
                             data = PlaybackDialogType.DEBUG,
                             headline = stringResource(if (settings.showDebugInfo) R.string.hide_debug_info else R.string.show_debug_info),
                             supporting = null,
@@ -261,6 +271,17 @@ fun PlaybackDialog(
                     onPlaybackActionClick.invoke(PlaybackAction.Scale(choice.data))
                 },
                 gravity = leftGravity,
+            )
+        }
+
+        PlaybackDialogType.SLEEP -> {
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepDialog(
+                live = false,
+                film = settings.sleepFilm,
+                onDismissRequest = {
+                    onControllerInteraction.invoke()
+                    onDismissRequest.invoke()
+                },
             )
         }
 

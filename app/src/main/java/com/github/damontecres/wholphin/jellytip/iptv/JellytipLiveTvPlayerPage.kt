@@ -427,7 +427,11 @@ fun JellytipLiveTvPlayerPage(
     val subtitleTracks = remember(trackSnapshot, trackTarget, current, trackItem) {
         if (trackTarget == current && trackItem != null) trackSnapshot.choices(C.TRACK_TYPE_TEXT) else emptyList()
     }
-    val trackRows = audioTracks.size + 1 + subtitleTracks.size
+    // Sleep timer (adults; live has minutes only): the last row of the Audio & subtitles sheet, OK steps Off / 30 / 60 / 90
+    val sleepRules by com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.collectAsState()
+    val sleepRow = sleepRules == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult
+    val sleepState by com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.state.collectAsState()
+    val trackRows = audioTracks.size + 1 + subtitleTracks.size + (if (sleepRow) 1 else 0)
     LaunchedEffect(trackMessage) {
         if (trackMessage != null) {
             delay(3_000)
@@ -445,6 +449,11 @@ fun JellytipLiveTvPlayerPage(
         bannerTick++
     }
     fun selectTrack() {
+        if (sleepRow && trackCursor == trackRows - 1) {
+            val c = com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.nextLiveChoice(sleepState.mode)
+            com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.set(c)
+            return
+        }
         val player = trackPlayer ?: return
         if (playback.state.value.target != current || player.currentMediaItem != trackItem) return
         val choice = when {
@@ -1164,6 +1173,8 @@ fun JellytipLiveTvPlayerPage(
             .background(Color.Black)
             .focusRequester(focus)
             .onPreviewKeyEvent { e ->
+                // Sleep timer notice: OK keeps watching
+                if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(e)) return@onPreviewKeyEvent true
                 if (e.type == KeyEventType.KeyUp && (fullOpen || fullSwallowUp[0]) && (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter || e.key == Key.Back || e.key == Key.Escape)) {
                     fullSwallowUp[0] = false
                     return@onPreviewKeyEvent true
@@ -1766,6 +1777,14 @@ fun JellytipLiveTvPlayerPage(
             val shown = if (cu != null) IptvNowNext(IptvProg(cu.start!!, cu.stop!!, cu.label, null, true), null) else nowNext
             NowNextBanner(channel, shown, now, Modifier.align(Alignment.BottomStart), catchUp = cu != null)
         }
+        // Sleep timer at expiry: stop THIS stream (closes it, frees the lease, cancels recovery / failover jobs through the
+        // player's stop), then leave to the page before. Nothing is opened or retried.
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(
+            onStop = {
+                playback.stop("sleep timer")
+                viewModel.navigationManager.goBack()
+            },
+        )
         if (trackSheetOpen) {
             Column(
                 // 48 dp from the right: the safe area (audit P2)
@@ -1781,6 +1800,14 @@ fun JellytipLiveTvPlayerPage(
                 Text("Subtitles", color = Broadcast.Gold, fontFamily = JellytipFontFamily, fontSize = 15.sp)
                 TrackSheetRow("Off", subtitleTracks.none { it.selected }, trackCursor == audioTracks.size)
                 subtitleTracks.forEachIndexed { i, choice -> TrackSheetRow(choice.label(), choice.selected, trackCursor == audioTracks.size + 1 + i) }
+                if (sleepRow) {
+                    Text("Sleep timer", color = Broadcast.Gold, fontFamily = JellytipFontFamily, fontSize = 15.sp)
+                    TrackSheetRow(
+                        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.status(sleepState.mode, System.currentTimeMillis(), false) + "  (OK to change)",
+                        sleepState.mode != com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.Mode.Off,
+                        trackCursor == trackRows - 1,
+                    )
+                }
             }
         }
     }

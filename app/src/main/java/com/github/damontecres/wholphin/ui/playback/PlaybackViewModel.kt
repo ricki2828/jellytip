@@ -1209,6 +1209,13 @@ class PlaybackViewModel
                 viewModelScope.launchDefault {
                     // Jellytip: a split series whose next episode is on IPTV (the shared split list, not Jellyfin's next up,
                     // which skips IPTV episodes): offer that one instead of the playlist's next or leaving
+                    // Sleep timer: "end of this episode" / the kids count stops here, through the normal exit (progress already ended above)
+                    if (currentItem !is PlaylistItem.Intro && com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onItemEnded()) {
+                        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
+                        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
+                        navigationManager.goBack()
+                        return@launchDefault
+                    }
                     if (currentItem !is PlaylistItem.Intro && jellytipOfferIptvNext()) return@launchDefault
                     when (val nextItem = state.value.nextItem()) {
                         is PlaylistItem.Intro -> {
@@ -1323,7 +1330,9 @@ class PlaybackViewModel
                                 ) {
                                     val nextItem = state.nextItem()
                                     // Jellytip: not the library's next when the split series' next is on IPTV (offered at the end)
-                                    if (nextItem is PlaylistItem.Media && jellytipIptvPending == null) {
+                                    if (nextItem is PlaylistItem.Media && jellytipIptvPending == null &&
+                                        !com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.suppressAutoNext()
+                                    ) {
                                         Timber.v("Setting next up during outro to ${nextItem?.id}")
                                         _state.update { it.copy(nextUp = nextItem.item) }
                                     }
@@ -1428,6 +1437,9 @@ class PlaybackViewModel
 //            Timber.v("reportInteraction")
             lastInteractionDate = Date()
         }
+
+        /** Sleep timer: the item being played is a film (else an episode). */
+        fun jellytipSleepIsFilm(): Boolean = runCatching { currentItem.item.type == BaseItemKind.MOVIE }.getOrDefault(false)
 
         fun shouldAutoPlayNextUp(): Boolean =
             preferences.appPreferences.playbackPreferences.let {
