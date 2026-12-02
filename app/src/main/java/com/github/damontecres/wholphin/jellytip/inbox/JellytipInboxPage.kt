@@ -34,6 +34,7 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules as RR
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
@@ -51,6 +52,9 @@ class JellytipInboxViewModel
         val inbox: JellytipInboxService,
         private val api: ApiClient,
         val navigationManager: NavigationManager,
+        val recommend: com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendService,
+        private val companion: com.github.damontecres.wholphin.jellytip.JellytipApi,
+        @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     ) : ViewModel() {
         var refreshing by mutableStateOf(true)
             private set
@@ -58,9 +62,107 @@ class JellytipInboxViewModel
         init {
             viewModelScope.launch {
                 inbox.current()
+                loadRecommendations()
                 inbox.refresh(force = true)
                 refreshing = false
             }
+        }
+
+        /** Friends' recommendations come from the server (not the local diff): refetched on open, retried with backoff on a failure. */
+        private var recJob: kotlinx.coroutines.Job? = null
+
+        /** Five tries, then it stops (a server that is down is not polled once a minute); the line then says OK tries again. */
+        var recGaveUp by mutableStateOf(false)
+            private set
+
+        fun loadRecommendations() {
+            if (recJob?.isActive == true) return
+            recGaveUp = false
+            recJob =
+                viewModelScope.launch {
+                    var attempt = 0
+                    while (true) {
+                        val r = recommend.refreshInbox() ?: return@launch // kids / unknown rules / another person: nothing to do
+                        if (r !is RR.InboxLoad.Error) return@launch
+                        attempt++
+                        if (attempt >= REC_TRIES) {
+                            recGaveUp = true
+                            return@launch
+                        }
+                        kotlinx.coroutines.delay(com.github.damontecres.wholphin.jellytip.journeys.JourneysV1.backoffMs(attempt - 1))
+                    }
+                }
+        }
+
+        /** OK on a recommendation: marked read on the server, then its library item or IPTV details opens. */
+        private var openingRec = false
+
+        fun openRecommendation(r: RR.Rec) {
+            if (openingRec) return // a second OK while the first is still resolving does nothing
+            openingRec = true
+            viewModelScope.launch {
+              try {
+                if (!r.read) launch { recommend.act(r.id, "read") }
+                when (val t = RR.openTarget(r)) {
+                    is RR.OpenTarget.Library -> {
+                        val id = runCatching { java.util.UUID.fromString(t.itemId) }.getOrNull()
+                        // Only a 404 means "not in your library"; any other failure is "try again" (never cached)
+                        var gone = id == null
+                        val item =
+                            id?.let {
+                                try {
+                                    BaseItem(api.userLibraryApi.getItem(itemId = it).content)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: org.jellyfin.sdk.api.client.exception.InvalidStatusException) {
+                                    if (e.status == 404) gone = true
+                                    null
+                                } catch (e: Exception) {
+                                    null
+                                }
+                            }
+                        if (item != null) {
+                            navigationManager.navigateTo(item.destination(), "inbox recommendation")
+                        } else {
+                            toast(if (gone) RR.NOT_AVAILABLE else RR.COULDNT_OPEN)
+                        }
+                    }
+                    RR.OpenTarget.Iptv -> {
+                        // The companion's own catalogue (as the inbox's title check): no provider request, no stream
+                        val kind = if (r.media == "series") "series" else "movie"
+                        val res = runCatching { companion.userCall("v1/iptv/vod?kind=$kind&q=${java.net.URLEncoder.encode(r.title, "UTF-8")}&limit=50") }.getOrNull()
+                        val base = companion.companionBase()
+                        val hit =
+                            res?.takeIf { it.first == 200 }?.let {
+                                runCatching {
+                                    com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse
+                                        .items(org.json.JSONObject(it.second).optJSONArray("items"), base)
+                                }.getOrNull()
+                            }?.firstOrNull { it.kind == kind && it.tmdbId == r.tmdbId }
+                        if (hit != null) {
+                            navigationManager.navigateTo(Destination.JellytipIptvDetails(hit.id, hit.title), "inbox recommendation IPTV")
+                        } else {
+                            toast(RR.COULDNT_OPEN)
+                        }
+                    }
+                    RR.OpenTarget.None -> RR.availabilityText(r.available)?.let { toast(it) }
+                }
+              } finally {
+                openingRec = false
+              }
+            }
+        }
+
+        /** [onDone] runs after the server took the dismiss (the row is gone by then): the page moves focus off the removed row. */
+        fun dismissRecommendation(
+            r: RR.Rec,
+            onDone: () -> Unit = {},
+        ) {
+            viewModelScope.launch { if (recommend.act(r.id, "dismiss")) onDone() else toast("Couldn't dismiss that. Try again.") }
+        }
+
+        private suspend fun toast(text: String) {
+            runCatching { com.github.damontecres.wholphin.ui.showToast(context, text) }
         }
 
         fun open(e: Inbox.Event) {
@@ -74,6 +176,10 @@ class JellytipInboxViewModel
                 e.link.startsWith("iptv:") -> navigationManager.navigateTo(Destination.JellytipIptvDetails(e.link.removePrefix("iptv:"), e.title), "inbox IPTV")
                 else -> navigationManager.goToHome()
             }
+        }
+
+        private companion object {
+            const val REC_TRIES = 5
         }
 
         override fun onCleared() {
@@ -91,18 +197,57 @@ fun JellytipInboxPage(
     val store by viewModel.inbox.store.collectAsState()
     val now = remember { System.currentTimeMillis() }
     val events = store?.events.orEmpty().filter { now - it.at <= Inbox.EXPIRY_MS }
+    // Friends' recommendations (server): only the signed-in person's own answer; an error is never shown as "nothing"
+    val recState by viewModel.recommend.inboxFlow.collectAsState()
+    val me = com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty()
+    val recLoad = recState?.takeIf { it.user == me }?.value
+    val recs = (recLoad as? RR.InboxLoad.Ok)?.inbox?.recs.orEmpty()
+    val recError = recLoad is RR.InboxLoad.Error
     val first = remember { FocusRequester() }
-    LaunchedEffect(events.isNotEmpty()) {
-        if (events.isNotEmpty()) {
+    // One focus requester per recommendation row (so a dismissed row can hand focus to its neighbour)
+    val recFocus = remember { mutableMapOf<String, FocusRequester>() }
+    var focusRecId by remember { mutableStateOf<String?>(null) }
+    var focusEvents by remember { mutableStateOf(0) }
+    LaunchedEffect(events.isNotEmpty(), recs.isNotEmpty()) {
+        if (events.isNotEmpty() || recs.isNotEmpty()) {
             withFrameNanos { }
-            first.tryRequestFocus()
+            (recs.firstOrNull()?.let { recFocus[it.id] } ?: first).tryRequestFocus()
+        }
+    }
+    LaunchedEffect(focusRecId, focusEvents) {
+        if (focusRecId != null || focusEvents > 0) {
+            withFrameNanos { }
+            (focusRecId?.let { recFocus[it] } ?: first).tryRequestFocus()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(JellytipLayout.TitleGap), modifier = modifier.fillMaxSize().padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd)) {
         Text("Inbox", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTitle)
+        if (recError) {
+            // Pressing the line tries again (after five failed tries it has stopped)
+            Surface(
+                onClick = { viewModel.loadRecommendations() },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+                border = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.border(RoundedCornerShape(8.dp)),
+                colors =
+                    ClickableSurfaceDefaults.colors(
+                        containerColor = Color.Transparent,
+                        focusedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
+                        contentColor = JellytipPalette.Vanilla.copy(alpha = 0.6f),
+                        focusedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
+                    ),
+            ) {
+                Text(
+                    if (viewModel.recGaveUp) "Couldn't check recommendations from friends. Press OK to try again." else "Couldn't check recommendations from friends. Trying again\u2026",
+                    fontFamily = JellytipFontFamily,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
         when {
-            events.isEmpty() && viewModel.refreshing -> Text("Looking for anything new…", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
-            events.isEmpty() ->
+            events.isEmpty() && recs.isEmpty() && viewModel.refreshing -> Text("Looking for anything new…", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily)
+            events.isEmpty() && recs.isEmpty() && recError -> Unit // the line above says what happened; "nothing new" would be untrue
+            events.isEmpty() && recs.isEmpty() ->
                 Text(
                     "Nothing new yet. New episodes of your favourite and in-progress shows, and titles you asked for, show up here.",
                     color = JellytipPalette.Vanilla.copy(alpha = 0.6f),
@@ -110,6 +255,20 @@ fun JellytipInboxPage(
                 )
             else ->
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 48.dp), modifier = Modifier.focusGroup()) {
+                    itemsIndexed(recs, key = { _, r -> "rec:" + r.id }) { i, r ->
+                        com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRow(
+                            rec = r,
+                            onOpen = { viewModel.openRecommendation(r) },
+                            onDismiss = {
+                                // focus goes to the next row, else the one before, else the first event (never to the drawer)
+                                val nextId = recs.getOrNull(i + 1)?.id ?: recs.getOrNull(i - 1)?.id
+                                viewModel.dismissRecommendation(r) {
+                                    if (nextId != null) focusRecId = nextId else focusEvents++
+                                }
+                            },
+                            modifier = Modifier.focusRequester(recFocus.getOrPut(r.id) { FocusRequester() }),
+                        )
+                    }
                     itemsIndexed(events, key = { _, e -> e.id }) { i, e ->
                         Surface(
                             onClick = { viewModel.open(e) },
@@ -125,7 +284,7 @@ fun JellytipInboxPage(
                                     pressedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
                                     pressedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
                                 ),
-                            modifier = Modifier.fillMaxWidth().let { if (i == 0) it.focusRequester(first) else it },
+                            modifier = Modifier.fillMaxWidth().let { if (i == 0 && recs.isEmpty()) it.focusRequester(first) else it },
                         ) {
                             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text((if (!e.read) "● " else "") + Inbox.text(e), fontFamily = JellytipFontFamily, fontSize = 16.sp)

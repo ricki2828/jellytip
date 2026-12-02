@@ -186,6 +186,15 @@ fun MovieDetails(
                     viewModel.release()
                 }
             }
+            // Recommend to a friend: a line of the More menu (nothing for kids / when the server says no); shares a title id only
+            val recommend =
+                com.github.damontecres.wholphin.jellytip.recommend.rememberJellytipRecommend(
+                    "movie",
+                    com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules.tmdbOf(movie.data.providerIds),
+                    movie.title ?: "",
+                    movie.data.productionYear,
+                )
+            recommend.Dialog()
             MovieDetailsContent(
                 preferences = preferences,
                 movie = movie,
@@ -244,6 +253,7 @@ fun MovieDetails(
                             canRemoveContinueWatching = false,
                             canRemoveNextUp = false,
                             actions = contextActions,
+                            trailingItems = listOfNotNull(recommend.menuItem),
                         )
                 },
                 watchOnClick = {

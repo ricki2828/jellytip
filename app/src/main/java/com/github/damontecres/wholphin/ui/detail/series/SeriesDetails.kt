@@ -634,6 +634,15 @@ fun SeriesDetailsContent(
                 )
         }
     val split = seriesIsSplit(merged, tiles.orEmpty())
+    // Recommend to a friend: a line of the More menu (nothing for kids / when the server says no); shares a title id only
+    val recommend =
+        com.github.damontecres.wholphin.jellytip.recommend.rememberJellytipRecommend(
+            "series",
+            com.github.damontecres.wholphin.jellytip.recommend.JellytipRecommendRules.tmdbOf(series.data.providerIds),
+            series.title ?: "",
+            series.data.productionYear,
+        )
+    recommend.Dialog()
 
     // Split series (library + IPTV episodes): next up over BOTH (Jellyfin's next up only knows library episodes, so after
     // library S2E2 it said E6 past IPTV-only E3-E5). Null = not split / not known yet / all watched: the library's answer.
@@ -737,11 +746,13 @@ fun SeriesDetailsContent(
                                         actions = actions,
                                         // "Discover" (open in Seerr) lives here; the Discover row below keeps the name to itself
                                         trailingItems =
-                                            if (discoverSeries != null) {
-                                                listOf(DialogItem(discoverLabel, dismissOnClick = true) { onClickDiscoverSeries() })
-                                            } else {
-                                                emptyList()
-                                            },
+                                            (
+                                                if (discoverSeries != null) {
+                                                    listOf(DialogItem(discoverLabel, dismissOnClick = true) { onClickDiscoverSeries() })
+                                                } else {
+                                                    emptyList()
+                                                }
+                                            ) + listOfNotNull(recommend.menuItem),
                                     ),
                                 )
                             }),
