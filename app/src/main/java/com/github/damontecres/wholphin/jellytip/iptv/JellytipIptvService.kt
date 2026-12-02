@@ -288,8 +288,9 @@ class JellytipIptvService
 
         /** The person's own providers (owner only; plan "Refresh guide on demand"); null = no answer / no route. */
         suspend fun ownProviderIds(): List<String>? {
+            val who = api.currentUserKey()
             val (code, body) = get("v1/iptv/providers") ?: return null
-            noteLoginHealth(code, body)
+            noteLoginHealth(who, code, body)
             if (code != 200) return null
             return runCatching {
                 val a = JSONObject(body).optJSONArray("providers") ?: return@runCatching emptyList<String>()
@@ -299,18 +300,19 @@ class JellytipIptvService
 
         /** Own providers with their Direct switch (gap row 8); null = no answer / no route. */
         suspend fun directPrefs(): List<IptvDirectPref>? {
+            val who = api.currentUserKey()
             val (code, body) = get("v1/iptv/providers") ?: return null
-            noteLoginHealth(code, body)
+            noteLoginHealth(who, code, body)
             if (code != 200) return null
             return runCatching { IptvDirectLogic.parse(body) }.getOrNull()
         }
 
         /** Remember the `login` health of a providers answer we already have (no request of its own); 403 / 404 = no IPTV, nothing to show. */
         private fun noteLoginHealth(
+            who: String,
             code: Int,
             body: String,
         ) {
-            val who = api.currentUserKey()
             when (code) {
                 200 -> JellytipLoginHealthStore.feed(who, body)
                 403, 404 -> JellytipLoginHealthStore.clear(who)

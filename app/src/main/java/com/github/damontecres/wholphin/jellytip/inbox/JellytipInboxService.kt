@@ -212,8 +212,9 @@ class JellytipInboxService
                 if (pick.isEmpty() || companion == null) {
                     null
                 } else {
+                    val who = companion.currentUserKey() // before the call: a late answer is filed under who asked
                     companion.userCall("v1/iptv/providers")?.takeIf { it.first == 200 }?.let { (_, b) ->
-                        com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.feed(companion.currentUserKey(), b)
+                        com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.feed(who, b)
                         val a = JSONObject(b).optJSONArray("providers")
                         (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.optString("id")?.takeIf { x -> x.isNotBlank() } }
                     }
