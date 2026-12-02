@@ -168,23 +168,17 @@ class JellytipReminders
         /** While the banner shows: OK = Watch, Back = dismiss (both swallowed, down and up); other keys pass. */
         fun onKey(e: android.view.KeyEvent): Boolean {
             val n = _nudge.value ?: return false
-            when (e.keyCode) {
-                android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (e.action == android.view.KeyEvent.ACTION_DOWN) {
-                        keyGuard.down(e.keyCode, e.repeatCount)
-                    } else if (e.action == android.view.KeyEvent.ACTION_UP && keyGuard.up(e.keyCode)) {
-                        _nudge.value = null
-                        watch(n.item)
-                    }
-                    return true
-                }
-
-                android.view.KeyEvent.KEYCODE_BACK -> {
-                    if (e.action == android.view.KeyEvent.ACTION_DOWN) {
-                        keyGuard.down(e.keyCode, e.repeatCount)
-                    } else if (e.action == android.view.KeyEvent.ACTION_UP && keyGuard.up(e.keyCode)) {
-                        _nudge.value = null
-                    }
+            val isOk =
+                e.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+                    e.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (!isOk && e.keyCode != android.view.KeyEvent.KEYCODE_BACK) return false
+            // Only a press the banner saw start is consumed; a stale UP / repeat (the press began before) goes on to its owner
+            when (e.action) {
+                android.view.KeyEvent.ACTION_DOWN -> return keyGuard.down(e.keyCode, e.repeatCount)
+                android.view.KeyEvent.ACTION_UP -> {
+                    if (!keyGuard.up(e.keyCode)) return false
+                    _nudge.value = null
+                    if (isOk) watch(n.item)
                     return true
                 }
             }
@@ -287,12 +281,19 @@ class NudgeKeyGuard {
         pressed = null
     }
 
-    /** A DOWN of [keyCode]; [repeat] is the event's repeatCount. Only a first press (repeat 0) is remembered. */
+    /**
+     * A DOWN of [keyCode]; [repeat] is the event's repeatCount. A first press (repeat 0) is remembered. True = the
+     * banner owns this press (consume it); false = it began before the banner (let it through).
+     */
     fun down(
         keyCode: Int,
         repeat: Int,
-    ) {
-        if (repeat == 0) pressed = keyCode
+    ): Boolean {
+        if (repeat == 0) {
+            pressed = keyCode
+            return true
+        }
+        return pressed == keyCode
     }
 
     /** An UP of [keyCode]: true when its DOWN was seen (and consumes it). */

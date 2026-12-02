@@ -25,8 +25,8 @@ class NudgeKeyGuardTest {
     @Test
     fun heldKeyRepeatsFromBeforeTheBannerDoNotCount() {
         val g = NudgeKeyGuard()
-        g.down(ok, 3)
-        g.down(ok, 4)
+        assertFalse(g.down(ok, 3))
+        assertFalse(g.down(ok, 4))
         assertFalse(g.up(ok))
     }
 
@@ -43,5 +43,13 @@ class NudgeKeyGuardTest {
         g.down(ok, 0)
         g.reset()
         assertFalse(g.up(ok))
+    }
+
+    @Test
+    fun ownedPressIsConsumedIncludingItsRepeats() {
+        val g = NudgeKeyGuard()
+        assertTrue(g.down(ok, 0))
+        assertTrue(g.down(ok, 1))
+        assertTrue(g.up(ok))
     }
 }
