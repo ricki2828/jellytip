@@ -30,7 +30,17 @@ export function Journeys() {
   if (home && seed.current === null) seed.current = seedGone(cands, (c) => !!peekJourney(c)?.gone);
   const heroId = pickHero(cands, [...gone, ...(seed.current ?? [])]);
   useEffect(() => {
-    for (const c of seed.current ?? []) void fetchJourney(c).catch(() => undefined);
+    // Re-ask seeded gone candidates once per visit, only while the tab is visible (no requests from a hidden tab).
+    const ids = seed.current ?? [];
+    if (!ids.length) return;
+    const go = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", go);
+      for (const c of ids) void fetchJourney(c).catch(() => undefined);
+    };
+    if (document.hidden) document.addEventListener("visibilitychange", go);
+    else go();
+    return () => document.removeEventListener("visibilitychange", go);
   }, [!!home]); // eslint-disable-line react-hooks/exhaustive-deps
   const hj = useJourney(heroId);
   useEffect(() => {
