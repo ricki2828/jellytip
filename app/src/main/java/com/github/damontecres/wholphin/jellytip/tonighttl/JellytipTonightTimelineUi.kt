@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -140,13 +142,26 @@ fun JellytipTonightTimelineRow(
     // What is drawn now: it only changes in step with focus (see the effect below)
     var shown by remember { mutableStateOf(cand) }
     var shownNow by remember { mutableLongStateOf(tick) }
-    LaunchedEffect(cand, tick, focusedKey) {
+    var shownUser by remember { mutableStateOf(user) }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(cand, tick, focusedKey, user) {
+        // Another person: the old row goes at once, whatever has focus (privacy before focus)
+        if (shownUser != user) {
+            shown = null
+            shownUser = user
+            return@LaunchedEffect
+        }
         val newKeys = cand?.let { R.live(it, tick).slots.map(R::chipKey) }.orEmpty()
         val fk = focusedKey
         if (fk != null && fk !in newKeys) {
             val oldKeys = shown?.let { R.live(it, shownNow).slots.map(R::chipKey) }.orEmpty()
-            val next = R.neighbour(oldKeys, fk, newKeys) ?: return@LaunchedEffect // none stays: keep the row until focus leaves
-            requesters[next]?.tryRequestFocus()
+            val next = R.neighbour(oldKeys, fk, newKeys)
+            if (next != null) {
+                requesters[next]?.tryRequestFocus()
+            } else {
+                // Nothing stays (expired / emptied): focus goes up to the row above first (as PlaylistDetails.kt:487); an expired row is never kept for focus
+                focusManager.moveFocus(FocusDirection.Up)
+            }
             withFrameNanos { }
         }
         shown = cand

@@ -90,10 +90,10 @@ object JellytipTonightTimelineRules {
         nowMs: Long = Long.MIN_VALUE,
     ): Boolean = adultRule && t != null && !t.empty && live(t, nowMs).slots.isNotEmpty()
 
-    fun games(t: Timeline): List<Slot.Game> = t.slots.filterIsInstance<Slot.Game>()
+    fun games(t: Timeline): List<Slot.Game> = t.slots.filterIsInstance<Slot.Game>().distinctBy { chipKey(it) }
 
     /** The films are ALTERNATIVES: at most two. */
-    fun films(t: Timeline): List<Slot.Film> = t.slots.filterIsInstance<Slot.Film>().take(2)
+    fun films(t: Timeline): List<Slot.Film> = t.slots.filterIsInstance<Slot.Film>().distinctBy { chipKey(it) }.take(2)
 
     private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 

@@ -137,4 +137,13 @@ class JellytipTonightTimelineRulesTest {
         assertNull("nothing stays", R.neighbour(old, "f1", emptyList()))
         assertEquals("chip keys are stable", "f:abc", R.chipKey(R.Slot.Film("abc", "T", null, null, null)))
     }
+
+    @Test
+    fun duplicateChipKeysAreDropped() {
+        val g = R.Slot.Game("Home v Away", "2026-12-02T19:40:00+13:00", null, false)
+        val f = R.Slot.Film("abc", "F", null, 90, null)
+        val t = R.Timeline(false, listOf(g, g.copy(timeNote = "other channel"), f, f.copy(title = "F again"), R.Slot.Film("def", "G", null, 90, null)))
+        assertEquals(1, R.games(t).size)
+        assertEquals(listOf("abc", "def"), R.films(t).map { it.itemId })
+    }
 }
