@@ -519,6 +519,22 @@ class JellytipIptvService
             api.userCall("v1/iptv/progress", body)
         }
 
+        /**
+         * Direct live heartbeat: POST /v1/iptv/direct/ping {id} (30 s) and /direct/stop {id} (every end). Best effort: the routes
+         * may not exist yet (404), the login may be refused, the server may be away; none of it is ever shown or retried.
+         */
+        suspend fun directBeat(
+            action: HeartbeatAction,
+        ) {
+            val path = if (action is HeartbeatAction.Ping) "v1/iptv/direct/ping" else "v1/iptv/direct/stop"
+            try {
+                api.userCall(path, JSONObject().put("id", action.id).toString(), timeoutMs = 5_000)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+
         suspend fun play(query: String): IptvPlayResult {
             val res = api.userCall(query) ?: return IptvPlayResult.Failed("network", "The server can't be reached.")
             return IptvParse.play(res.first, res.second)

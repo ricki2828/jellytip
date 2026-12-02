@@ -836,6 +836,9 @@ class JellytipIptvPlayback
             job?.cancel()
             okJob?.cancel()
             val gen = ownerPolicy.bump()
+            // A zap: the old Direct hold stops as the new open starts (a reopen of the same item keeps it)
+            sendBeat(beat.opening(DirectHeartbeatRules.holdId(target)))
+            if (beat.current == null) beatJob?.cancel()
             setState(IptvPlayState.Opening(target), reason)
             JellytipTrace.player("iptv", "open ${target.channelId} ${target.label} start=${target.start} format=$format ($reason)")
             job =
@@ -852,6 +855,13 @@ class JellytipIptvPlayback
                             // Direct answers carry the provider's own absolute link (credentials inside: not traced)
                             val direct = r.answer.direct && Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(r.answer.url)
                             val url = if (direct) r.answer.url else service.streamUrl(r.answer.url)
+                            val holdId = DirectHeartbeatRules.holdId(target)
+                            if (direct && holdId != null) {
+                                sendBeat(beat.begun(DirectHold(holdId, HoldRenew.of(r.answer.holdRenew, target))))
+                                startBeat()
+                            } else {
+                                endBeat()
+                            }
                             if (direct) {
                                 JellytipTrace.player("iptv", "direct from provider ${target.channelId}")
                                 android.widget.Toast
@@ -920,6 +930,34 @@ class JellytipIptvPlayback
 
         private var okJob: kotlinx.coroutines.Job? = null
 
+        // ---------- Direct heartbeat (server /v1/iptv/direct/ping + /stop): a Direct play holds the login's one connection ----------
+        private val beat = DirectHeartbeat()
+        private var beatJob: Job? = null
+
+        /** Best effort, never blocks or surfaces anything: the routes may be missing, refused or slow. */
+        private fun sendBeat(actions: List<HeartbeatAction>) {
+            if (actions.isEmpty()) return
+            scope.launch { actions.forEach { service.directBeat(it) } }
+        }
+
+        private fun startBeat() {
+            beatJob?.cancel()
+            beatJob =
+                scope.launch {
+                    while (true) {
+                        delay(DirectHeartbeatRules.PING_MS)
+                        sendBeat(beat.tick())
+                    }
+                }
+        }
+
+        /** The play ended or the answer was not Direct: stop the hold once, quietly. */
+        private fun endBeat() {
+            beatJob?.cancel()
+            beatJob = null
+            sendBeat(beat.ended())
+        }
+
         private fun fail(
             target: IptvTarget,
             message: String,
@@ -949,6 +987,7 @@ class JellytipIptvPlayback
         val offline: Boolean get() = rec.offline
 
         private fun stopPlayer() {
+            endBeat()
             loadedTarget = null
             loadedContainer = null
             player?.run {

@@ -170,6 +170,8 @@ data class IptvPlayAnswer(
     val startAt: Long = 0,
     /** Whole item length (s) for a remux (the stream itself only knows what's left); null = unknown. */
     val durationSec: Long? = null,
+    /** Direct only: how the server keeps the hold ("ping" live / "progress" films); null = no `hold` in the answer. */
+    val holdRenew: String? = null,
 )
 
 /** A server-side recording (ffmpeg copy on the seedbox). Times are epoch seconds. */
@@ -779,6 +781,7 @@ object IptvParse {
                     remux = o.optBoolean("remux", false),
                     startAt = o.longOrNull("startAt") ?: 0L,
                     durationSec = o.longOrNull("duration"),
+                    holdRenew = o.optJSONObject("hold")?.str("renew"),
                 ),
             )
         }
