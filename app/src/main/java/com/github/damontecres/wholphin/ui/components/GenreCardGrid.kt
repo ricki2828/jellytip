@@ -300,7 +300,7 @@ fun GenreCardGrid(
         }
 
         is DataLoadingState.Error -> {
-            ErrorMessage(st, modifier.focusable(), pageLevel = true)
+            ErrorMessage(st, modifier.focusable())
         }
 
         is DataLoadingState.Success<BaseItem> -> {

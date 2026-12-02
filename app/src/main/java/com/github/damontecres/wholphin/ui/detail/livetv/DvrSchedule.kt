@@ -147,7 +147,7 @@ fun DvrSchedule(
     val state by viewModel.state.collectAsState()
     when (val st = state.loading) {
         is LoadingState.Error -> {
-            ErrorMessage(st, modifier, pageLevel = true)
+            ErrorMessage(st, modifier)
         }
 
         LoadingState.Loading,

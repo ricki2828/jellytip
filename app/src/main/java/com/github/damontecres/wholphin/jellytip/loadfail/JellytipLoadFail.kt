@@ -40,6 +40,28 @@ object JellytipLoadFail {
             "Couldn't load ${what ?: "this page"}"
         }
 
+    /** A server or network failure: an HTTP status, or an I/O failure (offline, timeout, DNS) anywhere in the cause chain. */
+    fun isServerFailure(error: Throwable?): Boolean {
+        if (statusOf(error) != null) return true
+        var e = error
+        var hops = 0
+        while (e != null && hops < 8) {
+            if (e is java.io.IOException) return true
+            e = e.cause
+            hops++
+        }
+        return false
+    }
+
+    /** The sentence for [error]: server wording only for a server/network failure, else a neutral one. */
+    fun sentence(
+        error: Throwable?,
+        status: Int? = statusOf(error),
+    ): String {
+        if (error != null && !isServerFailure(error)) return "Something went wrong."
+        return message(kindOf(status), status)
+    }
+
     /** One plain sentence for the person; never an exception name or a status dump. */
     fun message(
         kind: Kind,

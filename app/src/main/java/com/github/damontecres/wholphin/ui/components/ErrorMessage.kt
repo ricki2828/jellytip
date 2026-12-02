@@ -135,12 +135,18 @@ private fun PageErrorMessage(
                 style = MaterialTheme.typography.headlineMedium,
             )
             Text(
-                text = com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.message(kind, status),
+                text = com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.sentence(exception, status),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.titleMedium,
             )
-            message?.takeIf { it.isNotBlank() }?.let {
-                Text(text = it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            (message ?: exception?.localizedMessage)?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = it,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
             }
         }
         androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -64,4 +64,13 @@ class JellytipLoadFailTest {
         t += 1_400
         assertEquals(true, g.allow())
     }
+
+    @Test
+    fun serverWordingOnlyForServerOrNetworkFailures() {
+        assertEquals("The server is busy.", JellytipLoadFail.sentence(InvalidStatusException(503, null)))
+        assertEquals("The server isn't answering.", JellytipLoadFail.sentence(IOException("offline")))
+        assertEquals("The server isn't answering.", JellytipLoadFail.sentence(RuntimeException("x", IOException("t"))))
+        assertEquals("Something went wrong.", JellytipLoadFail.sentence(IllegalStateException("bad state")))
+        assertEquals("The server isn't answering.", JellytipLoadFail.sentence(null))
+    }
 }
