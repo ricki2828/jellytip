@@ -1,0 +1,29 @@
+.tl {
+  margin-top: 12px;
+  width: 100%;
+  flex: 0 0 100%;
+}
+.tl-h {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dim);
+}
+.tl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tl-chip {
+  height: auto;
+  min-height: 36px;
+  padding: 8px 14px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tl-or {
+  font-size: 13px;
+  color: var(--dim);
+}
