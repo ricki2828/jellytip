@@ -119,20 +119,15 @@ class JellytipJourneysV1Service
             what: String,
         ): Boolean {
             JellytipTrace.log("journeys", "$what $id")
-            val r = runCatching { api.userCall("v1/journeys/${enc(id)}/$what", body = "{}") }.getOrNull()
+            val r =
+                try {
+                    api.userCall("v1/journeys/${enc(id)}/$what", body = "{}")
+                } catch (e: CancellationException) {
+                    throw e // Back before the answer: no rollback, no toast; the next load shows the truth
+                } catch (e: Exception) {
+                    null
+                }
             return r != null && r.first in 200..299
-        }
-
-        /** play | skip of a step (server: journey event + taste signal). */
-        fun event(
-            id: String,
-            type: String,
-            tmdbId: Int?,
-        ) {
-            tmdbId ?: return
-            JellytipTrace.log("journeys", "$type $id tmdb=$tmdbId")
-            val body = JSONObject().put("type", type).put("tmdbId", tmdbId).toString()
-            scope.launch { runCatching { api.userCall("v1/journeys/${enc(id)}/event", body = body) } }
         }
 
         /** start / skip / play of one play, strictly in order (the server clears skips on start, so a late start would undo a skip). */
@@ -144,13 +139,16 @@ class JellytipJourneysV1Service
             JellytipTrace.log("journeys", "signals $id ${list.size}")
             scope.launch {
                 for (sig in list) {
-                    runCatching {
-                        when (sig) {
-                            JourneysV1.Signal.Start -> api.userCall("v1/journeys/${enc(id)}/start", body = "{}")
-                            is JourneysV1.Signal.Skip -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("skip", sig.tmdbId))
-                            is JourneysV1.Signal.Play -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("play", sig.tmdbId))
-                        }
-                    }.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                    val r =
+                        runCatching {
+                            when (sig) {
+                                JourneysV1.Signal.Start -> api.userCall("v1/journeys/${enc(id)}/start", body = "{}")
+                                is JourneysV1.Signal.Skip -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("skip", sig.tmdbId))
+                                is JourneysV1.Signal.Play -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("play", sig.tmdbId))
+                            }
+                        }.also { res -> res.exceptionOrNull()?.let { if (it is CancellationException) throw it } }.getOrNull()
+                    // "Added to your journeys" only once the server took the start
+                    if (sig == JourneysV1.Signal.Start && r != null && r.first in 200..299) toast(JourneysV1.TOAST_ADDED)
                 }
             }
         }
@@ -169,6 +167,7 @@ class JellytipJourneysV1Service
             val o = runCatching { JSONObject(r.second) }.getOrNull()
             return when (r.first) {
                 200 -> JvGet.Queued(o?.optInt("tmdbId", 0)?.takeIf { it > 0 })
+                401 -> JvGet.Refused("You're signed out. Sign in again to get films.")
                 403 -> JvGet.Refused("Only an admin can get films.")
                 409 -> JvGet.Refused(o?.optString("reason")?.takeIf { it.isNotBlank() } ?: "Can't get it right now.")
                 404 -> JvGet.Refused("That step isn't in this journey any more. Go back and open it again.")
