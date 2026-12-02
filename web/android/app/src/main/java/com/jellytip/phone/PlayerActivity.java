@@ -781,8 +781,8 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         // Live: a fatal error moves to the event's next channel before giving up
-        // (not for a busy answer that outlasted its retries, nor a full provider: another channel would not help)
-        boolean mayFailover = action == IptvLinkRules.Action.FAILOVER;
+        // (not for a busy answer that outlasted its retries: the same provider connection is still closing; an exhausted renew does fall back here)
+        boolean mayFailover = action != IptvLinkRules.Action.RETRY_SAME;
         if (live && !fromKickOff && mayFailover && failover("error " + error.getErrorCodeName())) return;
         close("error", error);
     }
