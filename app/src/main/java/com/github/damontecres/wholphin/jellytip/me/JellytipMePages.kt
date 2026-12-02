@@ -224,7 +224,8 @@ fun JellytipMePage(
                         com.github.damontecres.wholphin.jellytip.iptv.LiveBuffer.saveMode(ctx, mode)
                     }
                 }
-                item {
+                // Adults only: not shown (so not changeable) in the kids shell or while the rules are not known
+                if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult) item {
                     // Launcher rows (Android TV home screen): per TV; default ON only while no kids profile is known on this TV
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     var on by remember { mutableStateOf(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.isEnabled(ctx)) }

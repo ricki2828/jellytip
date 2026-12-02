@@ -47,14 +47,20 @@ class TvProviderSchedulerService
             // Jellytip: the launcher rows are for a signed-in adult only. A kids profile clears them at once (not at the next
             // hourly run); signing out clears them too, but only after a user was seen (the null at a cold start is not a sign-out)
             var hadUser = false
+            var lastUserId: String? = null
             com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.collectLatestIn(activity.lifecycleScope) { rules ->
                 if (rules == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Kids) {
                     com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
                 }
             }
             serverRepository.current.collectLatestIn(activity.lifecycleScope) { user ->
+                val id = user?.user?.id?.toString()
                 if (user != null) hadUser = true
-                if (user == null && hadUser) com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
+                // Signed out, or a different profile (adult to adult too): the previous person's rows (Tonight included) go first
+                if ((user == null && hadUser) || (id != null && lastUserId != null && id != lastUserId)) {
+                    com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.clearAll(context)
+                }
+                if (id != null) lastUserId = id
                 workManager.cancelUniqueWork(TvProviderWorker.WORK_NAME)
                 if (supportsTvProvider) {
                     if (user != null) {
