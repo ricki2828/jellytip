@@ -4,23 +4,19 @@ import { getItem, getSession, jf, patchSession, seasons, seriesEpisodesComplete,
 import { hasLiveTv } from "./iptv";
 import { iptvSeriesFor } from "./seasonIptv";
 import { episodeStatus } from "../lib/seasonEpisodes";
-import { createSplitNextFor, isLimitedPolicy, type LimitPolicy, type SplitNextAnswer } from "../lib/splitNextFlow";
+import { createSplitNextFor, resolveLimited, type LimitPolicy, type SplitNextAnswer } from "../lib/splitNextFlow";
 
 export type { SplitNextAnswer };
 
-/** Limited / kid profile: recorded at sign-in (Session.limited); a session from before that reads the policy once and keeps it. Unknown = limited (fail closed). */
+/** Limited / kid profile: recorded at sign-in (Session.limited); a session without it reads the policy once and keeps it. Unknown = limited (fail closed). */
 async function limited(): Promise<boolean> {
   const s = getSession();
   if (!s) return true;
-  if (typeof s.limited === "boolean") return s.limited;
-  try {
-    const u = await jf<{ Policy?: LimitPolicy }>(`/Users/${encodeURIComponent(s.userId)}`);
-    const v = isLimitedPolicy(u.Policy);
-    patchSession({ token: s.token, userId: s.userId }, { limited: v });
-    return v;
-  } catch {
-    return true;
-  }
+  return resolveLimited(
+    s.limited,
+    async () => (await jf<{ Policy?: LimitPolicy }>(`/Users/${encodeURIComponent(s.userId)}`)).Policy,
+    (v) => void patchSession({ token: s.token, userId: s.userId }, { limited: v }),
+  );
 }
 
 const splitFor = createSplitNextFor<Item>({

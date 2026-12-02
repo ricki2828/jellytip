@@ -55,3 +55,20 @@ export function createSplitNextFor<I extends FlowItem>(d: FlowDeps<I>) {
     }
   };
 }
+
+/** What sign-in records: a policy that is absent says nothing (undefined = unknown, read once later), never "not limited". */
+export const limitedFromSignIn = (p: LimitPolicy | null | undefined): boolean | undefined => (p ? isLimitedPolicy(p) : undefined);
+
+/** The limited flag for the split lookup: the recorded value, else one policy read (kept via [keep]); a failed read or no session = limited. */
+export async function resolveLimited(recorded: boolean | undefined, read: () => Promise<LimitPolicy | null | undefined>, keep: (v: boolean) => void): Promise<boolean> {
+  if (typeof recorded === "boolean") return recorded;
+  try {
+    const p = await read();
+    if (!p) return true; // the read answered with no policy: still unknown, so limited
+    const v = isLimitedPolicy(p);
+    keep(v);
+    return v;
+  } catch {
+    return true;
+  }
+}

@@ -1,7 +1,7 @@
 // The split-next flow's gates: who may ask, and what is asked (requests counted through injected deps).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createSplitNextFor, isLimitedPolicy, type FlowDeps, type FlowItem } from "../src/lib/splitNextFlow.ts";
+import { createSplitNextFor, isLimitedPolicy, limitedFromSignIn, resolveLimited, type FlowDeps, type FlowItem } from "../src/lib/splitNextFlow.ts";
 import type { LibEpisode } from "../src/lib/playerNext.ts";
 
 const it = (season: number, episode: number): FlowItem => ({ Id: `l${season}x${episode}`, SeriesId: "S", ParentIndexNumber: season, IndexNumber: episode, Name: `Episode ${episode}` });
@@ -59,4 +59,28 @@ test("a limited policy is a parental ceiling, blocked tags or no-unrated; an ope
   assert.equal(isLimitedPolicy({ BlockUnratedItems: ["Movie"] }), true);
   assert.equal(isLimitedPolicy({ MaxParentalRating: null, BlockedTags: [], BlockUnratedItems: [] }), false);
   assert.equal(isLimitedPolicy(undefined), false);
+});
+
+test("sign-in answer without a Policy: limited is undefined (unknown), never false", () => {
+  assert.equal(limitedFromSignIn(undefined), undefined);
+  assert.equal(limitedFromSignIn(null), undefined);
+  assert.equal(limitedFromSignIn({}), false); // a policy that says nothing limiting
+  assert.equal(limitedFromSignIn({ MaxParentalRating: 7 }), true);
+});
+
+test("unknown is limited until the one-time read answers; the read's answer is kept; a failed or empty read stays limited", async () => {
+  let reads = 0;
+  const kept: boolean[] = [];
+  // the lookup is skipped (limited) while unknown and the read has not answered
+  const d = deps({ limited: await resolveLimited(undefined, () => Promise.reject(new Error("net")), (v) => kept.push(v)) });
+  assert.equal(await createSplitNextFor(d.d)(it(2, 2), it(2, 6)), null);
+  assert.deepEqual(d.calls, ["hasIptv", "limited"]);
+  assert.deepEqual(kept, []);
+  assert.equal(await resolveLimited(undefined, async () => undefined, (v) => kept.push(v)), true);
+  assert.deepEqual(kept, []);
+  // an answer: open profile -> not limited, kept; recorded value wins without a read
+  assert.equal(await resolveLimited(undefined, async () => (reads++, {}), (v) => kept.push(v)), false);
+  assert.deepEqual(kept, [false]);
+  assert.equal(await resolveLimited(true, async () => (reads++, {}), () => undefined), true);
+  assert.equal(reads, 1);
 });

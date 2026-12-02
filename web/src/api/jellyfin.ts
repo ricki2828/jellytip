@@ -1,7 +1,7 @@
 // Jellyfin REST client. The token is only ever sent to the Jellyfin server and its companion API (same origin on the
 // website; the seedbox origin in the Android app).
 
-import { isLimitedPolicy } from "../lib/splitNextFlow";
+import { limitedFromSignIn } from "../lib/splitNextFlow";
 import { SERVER_ORIGIN } from "../lib/native";
 import { versionString } from "../lib/buildInfo";
 import { applySessionPatch, SESSION_META_EVENT } from "../lib/sessionPatch";
@@ -223,7 +223,7 @@ interface AuthResult {
 }
 
 function storeAuth(r: AuthResult) {
-  setSession({ token: r.AccessToken, userId: r.User.Id, userName: r.User.Name, isAdmin: !!r.User.Policy?.IsAdministrator, canManageSubtitles: !!r.User.Policy?.EnableSubtitleManagement, limited: isLimitedPolicy(r.User.Policy) });
+  setSession({ token: r.AccessToken, userId: r.User.Id, userName: r.User.Name, isAdmin: !!r.User.Policy?.IsAdministrator, canManageSubtitles: !!r.User.Policy?.EnableSubtitleManagement, limited: limitedFromSignIn(r.User.Policy) });
 }
 
 export async function login(username: string, password: string) {
