@@ -41,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -90,9 +91,16 @@ class JellytipKickoff
                     var primed = false
                     while (true) {
                         val r = service.fixtures(maxAgeMs = 55_000)
-                        if (r?.first == 404 || r?.first == 403) {
+                        if (r?.first == 404) {
                             JellytipTrace.log("iptv", "kick-off takeover off (fixtures ${r.first})")
                             return@launch
+                        }
+                        if (r?.first == 403) {
+                            // No IPTV for THIS person: idle (no polling) until the signed-in person changes, then ask again
+                            JellytipTrace.log("iptv", "kick-off takeover idle (fixtures 403) until the person changes")
+                            val who = service.user.value
+                            service.user.first { it != who }
+                            continue
                         }
                         val items = r?.second?.items
                         if (items != null) {
