@@ -36,6 +36,7 @@ import { ListPage } from "./screens/ListPage";
 import { Taste } from "./screens/Taste";
 import { Inbox } from "./screens/Inbox";
 import { Journeys } from "./screens/Journeys";
+import { HomeMovies } from "./screens/HomeMovies";
 import { Journey } from "./screens/Journey";
 import { TileMenuHost } from "./components/TasteButtons";
 import { parseLiveExtras, parseTarget } from "./lib/iptvPlay";
@@ -139,6 +140,7 @@ export function App() {
         {route.name === "settings" && <Settings />}
         {route.name === "taste" && <Taste />}
         {route.name === "inbox" && <Inbox />}
+        {route.name === "homevideos" && <HomeMovies key={`${session?.userId}:${route.params.lib}:${route.params.folder ?? ""}`} lib={route.params.lib} folder={route.params.folder ?? null} photo={route.query.get("photo")} />}
         {route.name === "journeys" && <Journeys key={session?.userId} />}
         {route.name === "journey" && <Journey key={`${session?.userId}:${route.params.id}`} id={route.params.id} />}
         {route.name === "list" && <ListPage key={route.params.id} slug={route.params.id} />}
