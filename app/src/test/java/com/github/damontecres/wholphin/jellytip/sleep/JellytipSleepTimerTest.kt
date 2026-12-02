@@ -149,4 +149,16 @@ class JellytipSleepTimerTest {
         assertFalse(t.onManualNext())
         assertEquals(Mode.Episodes(1), t.state.value.mode)
     }
+
+    @Test
+    fun liveRowStepsThroughMinutesAndBackToOff() {
+        var m: Mode = Mode.Off
+        val seen = ArrayList<String>()
+        repeat(4) {
+            val c = t.nextLiveChoice(m)
+            seen += c.label
+            m = t.arm(c, 0)
+        }
+        assertEquals(listOf("30 minutes", "60 minutes", "90 minutes", "Off"), seen)
+    }
 }

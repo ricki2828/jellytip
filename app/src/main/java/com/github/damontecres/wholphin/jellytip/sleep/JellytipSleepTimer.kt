@@ -194,6 +194,15 @@ object JellytipSleepTimer {
             else -> m to false
         }
 
+    /** Live channels have no sheet of choices: OK on the row steps Off, 30, 60, 90, Off. */
+    fun nextLiveChoice(m: Mode): Choice =
+        when ((m as? Mode.Minutes)?.minutes) {
+            null -> Choice.Min(30)
+            30 -> Choice.Min(60)
+            60 -> Choice.Min(90)
+            else -> Choice.Off
+        }
+
     /**
      * The person pressed Next / picked the next episode themselves: a kids count goes down by one (at zero the next one is not
      * allowed: stop). Minutes and end-of-episode carry on. A convenience for little ones, not a parental lock.
