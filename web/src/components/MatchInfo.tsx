@@ -3,10 +3,9 @@
 import { RemindControl } from "./TeamRemind";
 import { fixtureSides } from "../lib/teamReminders";
 import { useEffect, useState } from "react";
-import { addRecording } from "../api/iptv";
 import { addReminderFor } from "../api/reminderStore";
 import { matchDetail, matchInfoAvailable, onMatchInfoAvailability } from "../api/matchInfo";
-import { refreshRecs } from "../api/recStore";
+import { scheduleRecording } from "../api/recStore";
 import { livePath } from "../lib/iptvPlay";
 import { go } from "../lib/router";
 import { flagOf, formTone, heroColors, matchupTitle, oddsSplit, startsIn, tint, venueLine, type Fixture, type MatchDetail, type Player, type Side } from "../lib/matchInfo";
@@ -329,11 +328,9 @@ export function MatchInfoHost() {
                   className="btn"
                   data-nav
                   onClick={async () => {
-                    const a = await addRecording(best.id, f.startsAt!);
-                    if (a.status === 200 || a.status === 201) {
-                      void refreshRecs(true);
-                      flashNote("Recording scheduled. It'll appear on Home.");
-                    } else setMsg(a.data?.error ?? `Server said ${a.status}`);
+                    const a = await scheduleRecording(best.id, f.startsAt!);
+                    if (a.ok) flashNote(a.message);
+                    else setMsg(a.message);
                   }}
                 >
                   Record

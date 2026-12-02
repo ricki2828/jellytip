@@ -4,7 +4,7 @@
 // row's menu (menu key / M, long-press, the "⋯" on a mouse, right-click on a programme): Hide this channel for the provider's
 // owner (TV 7a58289c), with an 8 s Undo.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addRecording, epg, errorText, liveChannels, liveGroups, logoSrc, providers, saveGroupChannels, setFavourite, type Channel, type LiveGroup } from "../../api/iptv";
+import { epg, errorText, liveChannels, liveGroups, logoSrc, providers, saveGroupChannels, setFavourite, type Channel, type LiveGroup } from "../../api/iptv";
 import { hideTarget, neighbourOf, restoreHidden, UNDO_MS, type HiddenChannel } from "../../lib/hideChannel";
 import { chunks, layoutRow, ticks, visibleRows, windowStart, type Prog } from "../../lib/epg";
 import { isPre, parsePhase, parseStartsAt } from "../../lib/preGame";
@@ -12,7 +12,7 @@ import { SheetClose, useEscapeClose } from "../../components/BackArrow";
 import { liveExtrasQuery, targetPath, type LiveExtras, type PlayTarget } from "../../lib/iptvPlay";
 import { useIsPhone } from "../../lib/device";
 import { OnNowStrip } from "../../components/OnNowStrip";
-import { refreshRecs } from "../../api/recStore";
+import { scheduleRecording } from "../../api/recStore";
 import { useUpcoming } from "../../api/upcomingStore";
 import { SportBadges } from "../../components/SportBadges";
 import { go } from "../../lib/router";
@@ -259,12 +259,11 @@ export function LiveTv() {
   }, []);
   const record = async (s: Sheet) => {
     if (!s.prog) return;
-    const a = await addRecording(s.ch.id, s.prog.start);
+    const a = await scheduleRecording(s.ch.id, s.prog.start);
     closeSheet();
-    const ok = a.status === 201 || a.status === 200;
-    setToast(ok ? [a.data?.warning, "Recording scheduled. It'll appear on Home."].filter(Boolean).join(" ") : errorText(a));
+    const ok = a.ok;
+    setToast(a.message);
     setToastView(ok);
-    if (ok) void refreshRecs(true);
     window.setTimeout(() => setToast(null), 7000);
   };
   const fav = async (ch: Channel) => {

@@ -44,11 +44,11 @@ import { deviceId, getSession } from "../../api/jellyfin";
 import { COMPANION_BASE } from "../../api/companion";
 import { openMatchInfo } from "../../components/MatchInfo";
 import { matchDetailCached } from "../../api/matchInfo";
-import { refreshRecs } from "../../api/recStore";
+import { scheduleRecording } from "../../api/recStore";
 import { matchupTitle } from "../../lib/matchInfo";
 import { nextChannelPath, rejoinPlan } from "../../api/channels";
 import { RecordingDelete } from "../../components/RecordingDelete";
-import { addRecording, play, recordingById, saveProgress, streamUrl, type Connection, type PlayAnswer } from "../../api/iptv";
+import { play, recordingById, saveProgress, streamUrl, type Connection, type PlayAnswer } from "../../api/iptv";
 import { FailNote } from "../../components/FailNote";
 import { clampSeek, clockText, recordingLength, type RecMeta } from "../../lib/recPlay";
 import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline } from "../../lib/vodRemux";
@@ -1833,11 +1833,8 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
               const err = await addReminderFor({ key: f.id, title: matchupTitle(f), start: f.startsAt, stop: f.startsAt + 3 * 3600, channelId: channel, channelName: title, matchId: f.id });
               flashNote(err ?? "We'll remind you before it starts");
             } else {
-              const a = await addRecording(channel, f.startsAt);
-              if (a.status === 200 || a.status === 201) {
-                void refreshRecs(true);
-                flashNote("Recording scheduled. It'll appear on Home.");
-              } else flashNote(a.data?.error ?? `Server said ${a.status}`);
+              const a = await scheduleRecording(channel, f.startsAt);
+              flashNote(a.message);
             }
           })();
         }),

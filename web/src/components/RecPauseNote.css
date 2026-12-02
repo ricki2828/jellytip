@@ -1,0 +1,21 @@
+.rec-pause {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 12px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--warm);
+  border-radius: 10px;
+  background: rgba(255, 183, 77, 0.1);
+  color: var(--vanilla);
+}
+.rec-pause p {
+  margin: 0;
+}
+.rec-pause strong {
+  color: var(--warm);
+}
+.rec-pause-advice {
+  color: var(--dim);
+}

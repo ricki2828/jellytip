@@ -8,6 +8,8 @@ import { go } from "../../lib/router";
 import { startVisiblePoll } from "../../lib/visiblePoll";
 import { backoffMs } from "../../lib/retry";
 import { failureMessage } from "../../lib/loadError";
+import { recPause } from "../../lib/recPause";
+import { RecPauseNote } from "../../components/RecPauseNote";
 import { LoadError } from "../../components/LoadError";
 
 const STATE: Record<Recording["state"], string> = {
@@ -69,6 +71,7 @@ export function Recordings() {
   };
 
   const space = data?.space;
+  const pause = recPause(space);
   const pct = space ? Math.min(100, Math.round((space.usedGb / Math.max(space.capGb, 1)) * 100)) : 0;
   if (loadFail && !data) return <LoadError title="Couldn't load your recordings" message={failureMessage(loadFail.status)} retryAt={loadFail.retryAt} onRetry={() => void load()} />;
   return (
@@ -82,10 +85,10 @@ export function Recordings() {
           <span className="iptv-hint">
             {space.usedGb.toFixed(1)} of {space.capGb} GB used
             {space.freeGb != null ? ` · ${Math.round(space.freeGb)} GB free on the server` : ""}
-            {!space.canRecord && space.reason ? ` · ${space.reason}` : ""}
           </span>
         </div>
       )}
+      {pause && <RecPauseNote pause={pause} />}
       {err && <p className="iptv-err">{err}</p>}
       {data && data.recordings.length === 0 && <p className="iptv-hint">Nothing recorded yet. Record a programme from the guide.</p>}
       <ul className="iptv-recs">
@@ -97,6 +100,7 @@ export function Recordings() {
                 {[r.channel, when(r.start, r.stop), STATE[r.state], gb(r.bytes), r.watched ? "watched" : null].filter(Boolean).join(" · ")}
               </span>
               {r.error && <span className="iptv-hint warn">{r.error}</span>}
+              {pause && r.state === "scheduled" && <span className="iptv-hint warn">Won't start while recording is paused.</span>}
             </div>
             <div className="buttons">
               {r.playable && (

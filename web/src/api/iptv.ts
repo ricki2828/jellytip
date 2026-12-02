@@ -173,6 +173,9 @@ export interface Space {
   minFreeGb?: number;
   canRecord: boolean;
   reason?: string | null;
+  /** OPTIONAL, NOT SENT BY THE SERVER TODAY: auto-recordings the recorder skipped for lack of space (count, since when,
+   *  epoch seconds). The web shows "N skipped" only when this is present. See the sweep-UI report for the server change. */
+  skippedForSpace?: { count: number; since?: number } | null;
 }
 
 export interface JfUser {
