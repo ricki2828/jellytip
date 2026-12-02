@@ -24,6 +24,7 @@ object JellytipTonightTimelineRules {
             val startsAt: String?,
             val timeNote: String?,
             val inProgress: Boolean,
+            val endsAtApprox: String? = null,
         ) : Slot
 
         data class Film(
@@ -74,7 +75,7 @@ object JellytipTonightTimelineRules {
                 val s = arr.optJSONObject(i) ?: return@mapNotNull null
                 val title = str(s, "title") ?: return@mapNotNull null
                 when (s.optString("kind")) {
-                    "game" -> Slot.Game(title, str(s, "startsAt"), str(s, "timeNote"), s.optBoolean("inProgress", false))
+                    "game" -> Slot.Game(title, str(s, "startsAt"), str(s, "timeNote"), s.optBoolean("inProgress", false), str(s, "endsAtApprox"))
                     "film" -> str(s, "itemId")?.let { Slot.Film(it, title, int(s, "year"), int(s, "runtimeMin"), str(s, "endsBy")) }
                     else -> null // episodes (and kinds this build does not know) are left out
                 }
@@ -86,7 +87,8 @@ object JellytipTonightTimelineRules {
     fun visible(
         adultRule: Boolean,
         t: Timeline?,
-    ): Boolean = adultRule && t != null && !t.empty && t.slots.isNotEmpty()
+        nowMs: Long = Long.MIN_VALUE,
+    ): Boolean = adultRule && t != null && !t.empty && live(t, nowMs).slots.isNotEmpty()
 
     fun games(t: Timeline): List<Slot.Game> = t.slots.filterIsInstance<Slot.Game>()
 
@@ -117,10 +119,13 @@ object JellytipTonightTimelineRules {
     fun gameText(
         g: Slot.Game,
         zone: ZoneId,
+        nowMs: Long = Long.MIN_VALUE,
     ): String {
+        // "On now" also from local time: a game that has started reads so even when the server's flag is old
+        val started = g.inProgress || (ms(g.startsAt)?.let { it <= nowMs } ?: false)
         val tail =
             when {
-                g.inProgress -> "On now"
+                started -> "On now"
                 g.timeNote != null -> g.timeNote
                 else -> clockText(g.startsAt, zone)?.let { "at $it" }
             }
@@ -135,6 +140,58 @@ object JellytipTonightTimelineRules {
         val head = "Then: " + (if (f.year != null) "${f.title} (${f.year})" else f.title)
         val parts = listOfNotNull(head, runtimeText(f.runtimeMin), clockText(f.endsBy, zone)?.let { "ends by $it" })
         return parts.joinToString(" · ")
+    }
+
+    /** An answer younger than this is not asked for again on a return to Home. */
+    const val FRESH_MS = 10 * 60_000L
+
+    /** The longest one timer sleeps (it then looks again); no polling, only "until the next change", at most this far. */
+    const val MAX_SLEEP_MS = 15 * 60_000L
+
+    /** A game with no stated end is taken to last this long from its start. */
+    const val GAME_FALLBACK_MS = 3 * 60 * 60_000L
+
+    fun fresh(
+        fetchedAtMs: Long,
+        nowMs: Long,
+    ): Boolean = nowMs - fetchedAtMs in 0 until FRESH_MS
+
+    /** Epoch millis of an ISO time with offset; null when missing or unreadable (such a time is ignored, never an error). */
+    fun ms(iso: String?): Long? = iso?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+
+    /** When a chip is over: a game = max(endsAtApprox, start + 3 h), a film = endsBy; null when no time is readable. */
+    fun endMs(slot: Slot): Long? =
+        when (slot) {
+            is Slot.Game -> listOfNotNull(ms(slot.endsAtApprox), ms(slot.startsAt)?.plus(GAME_FALLBACK_MS)).maxOrNull()
+            is Slot.Film -> ms(slot.endsBy)
+        }
+
+    /** The chips still worth showing at [nowMs] (a chip with no readable end stays). */
+    fun live(
+        t: Timeline,
+        nowMs: Long,
+    ): Timeline = t.copy(slots = t.slots.filter { s -> endMs(s)?.let { it > nowMs } ?: true })
+
+    /** The whole row is over: every chip has ended (and at least one end is readable). */
+    fun rowExpired(
+        nowMs: Long,
+        t: Timeline,
+    ): Boolean {
+        val ends = t.slots.mapNotNull { endMs(it) }
+        return ends.isNotEmpty() && nowMs > ends.max()
+    }
+
+    /** Milliseconds until the next chip ends or a game starts (so "On now" appears); null when nothing is ahead. One timer, not polling. */
+    fun nextChangeMs(
+        t: Timeline,
+        nowMs: Long,
+    ): Long? {
+        val points =
+            t.slots.flatMap { s ->
+                listOfNotNull(endMs(s), (s as? Slot.Game)?.let { ms(it.startsAt) })
+            }
+        val next = points.filter { it > nowMs }.minOrNull() ?: return null
+        return (next - nowMs + 1_000L).coerceIn(1_000L, MAX_SLEEP_MS)
     }
 
     fun stillSamePerson(

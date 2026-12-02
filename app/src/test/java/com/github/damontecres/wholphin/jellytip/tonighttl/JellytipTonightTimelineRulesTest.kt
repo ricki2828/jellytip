@@ -81,4 +81,50 @@ class JellytipTonightTimelineRulesTest {
         assertFalse(R.stillSamePerson("1", "2"))
         assertFalse(R.stillSamePerson("", ""))
     }
+
+    private fun at(iso: String) = R.ms(iso)!!
+
+    @Test
+    fun chipsExpireAtTheirOwnEnd() {
+        val t = ok()
+        // game 19:40 +13 (start + 3 h = 22:40 beats endsAtApprox 21:20); film A ends 23:22, film B 23:00
+        assertEquals(3, R.live(t, at("2026-12-02T22:00:00+13:00")).slots.size)
+        assertEquals("game over at 22:40", listOf("Film A", "Film B"), R.live(t, at("2026-12-02T22:41:00+13:00")).slots.map { (it as R.Slot.Film).title })
+        assertEquals("film B over at 23:00", listOf("Film A"), R.films(R.live(t, at("2026-12-02T23:01:00+13:00"))).map { it.title })
+        assertTrue(R.visible(true, t, at("2026-12-02T23:01:00+13:00")))
+        assertFalse("everything over", R.visible(true, t, at("2026-12-02T23:30:00+13:00")))
+        assertTrue(R.rowExpired(at("2026-12-02T23:30:00+13:00"), t))
+        assertFalse(R.rowExpired(at("2026-12-02T22:00:00+13:00"), t))
+    }
+
+    @Test
+    fun unreadableTimesAreIgnored() {
+        val t = R.Timeline(false, listOf(R.Slot.Film("a", "F", null, 90, "nonsense")))
+        assertEquals(1, R.live(t, Long.MAX_VALUE / 2).slots.size)
+        assertFalse(R.rowExpired(Long.MAX_VALUE / 2, t))
+        assertNull(R.nextChangeMs(t, 0))
+    }
+
+    @Test
+    fun onePendingChangeAtATimeAndCapped() {
+        val t = ok()
+        // before kick-off: wakes at the kick-off (+1 s), capped at 15 minutes
+        assertEquals(R.MAX_SLEEP_MS, R.nextChangeMs(t, at("2026-12-02T10:00:00+13:00")))
+        assertEquals(61_000L, R.nextChangeMs(t, at("2026-12-02T19:39:00+13:00")))
+        assertNull(R.nextChangeMs(t, at("2026-12-03T10:00:00+13:00")))
+    }
+
+    @Test
+    fun startedGameReadsOnNowFromLocalTime() {
+        val g = R.games(ok())[0]
+        assertEquals("Home v Away \u00b7 Kick-off 7:40 pm", R.gameText(g, nz, at("2026-12-02T19:00:00+13:00")))
+        assertEquals("Home v Away \u00b7 On now", R.gameText(g, nz, at("2026-12-02T19:41:00+13:00")))
+    }
+
+    @Test
+    fun freshness() {
+        assertTrue(R.fresh(1_000, 1_000 + 9 * 60_000))
+        assertFalse(R.fresh(1_000, 1_000 + 10 * 60_000))
+        assertFalse("a clock that went back is not fresh", R.fresh(5_000, 1_000))
+    }
 }
