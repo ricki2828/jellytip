@@ -7,7 +7,7 @@ import { LoadError } from "../components/LoadError";
 import { describeError } from "../lib/loadError";
 import { vodPath } from "../lib/iptvVod";
 import { go } from "../lib/router";
-import { heading, monthLabel, monthOf, monthOptions, openTarget, prevMonth, recapLines, recapNotes, S, type Line, type RecapReply } from "../lib/recap";
+import { heading, monthLabel, monthOf, monthOptions, notEnoughText, openTarget, partialLine, prevMonth, recapLines, recapNotes, S, type Line, type RecapReply } from "../lib/recap";
 import "./Recap.css";
 
 type State = { kind: "loading" } | { kind: "done"; r: RecapReply };
@@ -27,6 +27,12 @@ export function Recap({ month: asked }: { month?: string | null }) {
   useEffect(() => get(month), [month, get]);
   useEffect(() => () => void ++seq.current, []);
 
+  // The picked month goes into the address (replace, not push) so a reload or Back lands on it and Back leaves in one press
+  const pick = (m: string) => {
+    setMonth(m);
+    go(`/recap?month=${m}`, true);
+  };
+
   const open = async (o: NonNullable<Line["open"]>) => {
     const t = openTarget(o);
     if (t.kind === "library") return go(`/item/${t.id}`);
@@ -45,7 +51,7 @@ export function Recap({ month: asked }: { month?: string | null }) {
         <h1 className="page-title">Your month</h1>
         <label className="recap-pick">
           <span className="recap-pick-label">Month</span>
-          <select data-nav value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
+          <select data-nav value={month} onChange={(e) => pick(e.target.value)} aria-label="Month">
             {options.map((m) => (
               <option key={m} value={m}>
                 {monthLabel(m)}
@@ -62,11 +68,13 @@ export function Recap({ month: asked }: { month?: string | null }) {
         (!r.recap.enough ? (
           <>
             <h2 className="recap-h">{heading(r.recap)}</h2>
-            <p className="empty">{S.notEnough}</p>
+            {partialLine(r.recap) && <p className="recap-sub">{partialLine(r.recap)}</p>}
+            <p className="empty">{notEnoughText(r.recap)}</p>
           </>
         ) : (
           <>
             <h2 className="recap-h">{heading(r.recap)}</h2>
+            {partialLine(r.recap) && <p className="recap-sub">{partialLine(r.recap)}</p>}
             <dl className="recap-list">
               {recapLines(r.recap).map((l) => (
                 <div key={l.label} className="recap-row">

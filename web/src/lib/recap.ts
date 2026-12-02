@@ -148,7 +148,11 @@ export function recapNotes(r: Recap): string[] {
   out.push(S.onceEach);
   return out;
 }
-export const heading = (r: Recap): string => (r.partial ? `${monthLabel(r.month)}: ${S.partial.toLowerCase()}` : monthLabel(r.month));
+export const heading = (r: Recap): string => monthLabel(r.month);
+/** "So far this month" as its own line under the heading, only for the current month. */
+export const partialLine = (r: Recap): string | null => (r.partial ? S.partial : null);
+/** The current month says "this month ... yet"; a past month names itself. */
+export const notEnoughText = (r: Recap): string => (r.partial ? S.notEnough : `Not enough watched in ${monthName(r.month)} to make a recap.`);
 
 // ---------- opening a title ----------
 export type Target = { kind: "library"; id: string } | { kind: "iptv-film"; title: string; tmdbId: number } | { kind: "search"; q: string };

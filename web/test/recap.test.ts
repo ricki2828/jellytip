@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardMonth, cardTitle, dismissKey, heading, hoursLine, monthLabel, monthOptions, openTarget, parseRecap, prevMonth, readDismissed, recapLines, recapNotes, S, showCard } from "../src/lib/recap.ts";
+import { cardMonth, cardTitle, dismissKey, heading, hoursLine, notEnoughText, partialLine, monthLabel, monthOptions, openTarget, parseRecap, prevMonth, readDismissed, recapLines, recapNotes, S, showCard } from "../src/lib/recap.ts";
 
 const FULL = {
   month: "2026-11", tz: "UTC", partial: false, frozen: true, capped: false, enough: true, titles: 28, films: 19, episodes: 19, shows: 9, hours: 57.0, hoursApprox: true, hoursText: "about 57 hours",
@@ -54,9 +54,17 @@ test("honesty notes: rewatches missing, capped, and the once-each line always", 
   assert.equal(S.notEnough, "Not enough watched this month to make a recap yet.");
 });
 
-test("partial month says 'So far this month'", () => {
-  assert.equal(heading((ok({ partial: true, month: "2026-12" }) as any).recap), "December 2026: so far this month");
+test("partial month: plain heading plus 'So far this month' as its own line", () => {
+  const p = (ok({ partial: true, month: "2026-12" }) as any).recap;
+  assert.equal(heading(p), "December 2026");
+  assert.equal(partialLine(p), "So far this month");
   assert.equal(heading((ok() as any).recap), "November 2026");
+  assert.equal(partialLine((ok() as any).recap), null);
+});
+
+test("not enough: the current month says 'this month ... yet', a past month names itself", () => {
+  assert.equal(notEnoughText((ok({ partial: true, enough: false }) as any).recap), "Not enough watched this month to make a recap yet.");
+  assert.equal(notEnoughText((ok({ enough: false, month: "2026-10" }) as any).recap), "Not enough watched in October to make a recap.");
 });
 
 test("months: previous, label, options from this month back to 2020-01", () => {

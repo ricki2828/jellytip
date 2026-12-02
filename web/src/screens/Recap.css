@@ -32,6 +32,11 @@
   margin: 18px 0 8px;
   font-size: 18px;
 }
+.recap-sub {
+  margin: -4px 0 8px;
+  font-size: 13px;
+  color: var(--dim);
+}
 .recap-list {
   margin: 0;
   display: grid;
