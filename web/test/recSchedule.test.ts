@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createScheduler, HOLD_MS, type SchedDeps } from "../src/lib/recSchedule.ts";
 import { answerText, refusedText } from "../src/lib/iptvPlay.ts";
 
+const START = 1 + 2 * 86400; // epoch seconds, about two days after the fake clock (1000 ms)
 const OK = { usedGb: 1, capGb: 50, freeGb: 80, minFreeGb: 40, canRecord: true };
 const LOW = { ...OK, freeGb: 30, canRecord: false };
 
@@ -122,30 +123,30 @@ test("record, cancel, record again inside the hold: two POSTs", async () => {
   const d = deps({});
   const sch = createScheduler(d);
   d.setList(REC); // the list read after the POST shows it: SEEN
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.setList([]); // cancelled: the list no longer has it
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
 test("a cancel or delete resets every hold even if the list still shows it", async () => {
   const d = deps({});
   const sch = createScheduler(d);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.setList(REC);
   sch.reset();
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
 test("another person signing in gets their own POST for the same programme", async () => {
   const d = deps({});
   const sch = createScheduler(d);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.setList(REC);
   d.as("u2");
   d.setList(REC); // even if their list somehow matched, the hold is per person
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
@@ -153,20 +154,20 @@ test("a double tap while the POST is in flight is one POST; once the list shows 
   const d = deps({});
   d.refresh = async () => d.setList(REC);
   const sch = createScheduler(d);
-  const [a, b] = await Promise.all([sch.schedule("p1:5", 100), sch.schedule("p1:5", 100)]);
+  const [a, b] = await Promise.all([sch.schedule("p1:5", START), sch.schedule("p1:5", START)]);
   assert.equal(d.posts(), 1);
   assert.deepEqual(a, b);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 1);
 });
 
 test("held by id for as long as the recording is in the list, however its stored start differs", async () => {
   const d = deps({});
   const sch = createScheduler(d);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.setList(REC); // the server stored it 20 min earlier: we never compare starts
   d.tick(HOLD_MS * 10);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 1);
 });
 
@@ -174,11 +175,11 @@ test("the list could not be loaded: held for the window (the safer direction), t
   const d = deps({});
   d.refresh = async () => {}; // unreachable: nothing updates
   const sch = createScheduler(d);
-  await sch.schedule("p1:5", 100);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 1);
   d.tick(HOLD_MS + 1);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
@@ -186,11 +187,11 @@ test("no id in the answer: held for the window only", async () => {
   let n = 0;
   const d = deps({ post: async () => ((n++), { status: 201, data: null }) });
   const sch = createScheduler(d);
-  await sch.schedule("p1:5", 100);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
+  await sch.schedule("p1:5", START);
   assert.equal(n, 1);
   d.tick(HOLD_MS + 1);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(n, 2);
 });
 
@@ -198,9 +199,9 @@ test("cancelled elsewhere (id gone from a fresh list): the next tap posts", asyn
   const d = deps({});
   const sch = createScheduler(d);
   d.setList(REC);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.setList([]);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
@@ -208,9 +209,9 @@ test("SEEN -> gone: a failed row in the list means the next tap posts (server ke
   const d = deps({});
   const sch = createScheduler(d);
   d.setList([{ id: "r1", state: "scheduled" }]);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.setList([{ id: "r1", state: "failed" }]);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
@@ -219,8 +220,8 @@ test("SEEN stays held while it is scheduled, recording or done", async () => {
     const d = deps({});
     const sch = createScheduler(d);
     d.setList([{ id: "r1", state: st }]);
-    await sch.schedule("p1:5", 100);
-    await sch.schedule("p1:5", 100);
+    await sch.schedule("p1:5", START);
+    await sch.schedule("p1:5", START);
     assert.equal(d.posts(), 1, st);
   }
 });
@@ -229,8 +230,8 @@ test("UNSEEN: a list read BEFORE the POST (id missing) does not drop the hold; a
   const d = deps({});
   const sch = createScheduler(d);
   d.setList([]); // stale in-flight GET answered with a list that predates the POST
-  await sch.schedule("p1:5", 100);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 1);
 });
 
@@ -238,12 +239,12 @@ test("UNSEEN -> SEEN -> gone: seen once, then a LATER list lacks it, so the next
   const d = deps({});
   const sch = createScheduler(d);
   d.setList([]);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.setList(REC);
-  await sch.schedule("p1:5", 100); // seen now
+  await sch.schedule("p1:5", START); // seen now
   assert.equal(d.posts(), 1);
   d.setList([]);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
@@ -251,11 +252,11 @@ test("SEEN: a held tap looks once more first; cancelled on another device, the f
   const d = deps({});
   const sch = createScheduler(d);
   d.setList(REC);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.refresh = async () => {
     d.setList([]); // the fresh look shows it gone
   };
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 2);
 });
 
@@ -263,20 +264,43 @@ test("SEEN: the fresh look fails, the hold stays", async () => {
   const d = deps({});
   const sch = createScheduler(d);
   d.setList(REC);
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   d.refresh = async () => {
     throw new Error("down");
   };
-  await sch.schedule("p1:5", 100);
+  await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 1);
 });
 
-test("cap: an entry is forgotten 6 h after its start, even while it is still in the list", async () => {
+test("cap: a scheduled row two days ahead is still held after 7 h (live in the list beats the cap): one POST", async () => {
+  const d = deps({});
+  const sch = createScheduler(d);
+  d.setList([{ id: "r1", state: "scheduled" }]);
+  await sch.schedule("p1:5", START);
+  d.tick(7 * 3600_000);
+  await sch.schedule("p1:5", START);
+  assert.equal(d.posts(), 1);
+});
+
+test("cap: with no live row (list unknown) an entry is gone after the window anyway", async () => {
+  const d = deps({});
+  const sch = createScheduler(d);
+  d.setList(null);
+  await sch.schedule("p1:5", START);
+  d.tick(7 * 3600_000);
+  await sch.schedule("p1:5", START);
+  assert.equal(d.posts(), 2);
+});
+
+test("a person switch during the fresh look: no POST under the old key", async () => {
   const d = deps({});
   const sch = createScheduler(d);
   d.setList(REC);
-  await sch.schedule("p1:5", 100);
-  d.tick(7 * 3600_000);
-  await sch.schedule("p1:5", 100);
-  assert.equal(d.posts(), 2);
+  await sch.schedule("p1:5", START);
+  d.refresh = async () => {
+    d.as("u2");
+    d.setList([]);
+  };
+  await sch.schedule("p1:5", START);
+  assert.equal(d.posts(), 1);
 });
