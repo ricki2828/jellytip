@@ -32,8 +32,8 @@ export interface Timeline {
   films: FilmSlot[];
 }
 
-/** ok = a timeline; missing = 404/501 (no row, no error); error = 503/network (no row, quiet retry); signedout = 401. */
-export type TimelineReply = { kind: "ok"; t: Timeline } | { kind: "missing" } | { kind: "error"; status: number } | { kind: "signedout" };
+/** ok = a timeline; missing = 404/501 (no row, no error); refused = 400/403 (no row, no retry); error = 503/network (no row, quiet retry); signedout = 401. */
+export type TimelineReply = { kind: "ok"; t: Timeline } | { kind: "missing" } | { kind: "error"; status: number } | { kind: "signedout" } | { kind: "refused"; status: number };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const ms = (v: unknown): number | null => {
@@ -46,6 +46,8 @@ const nz = (v: unknown): number | null => (typeof v === "number" && Number.isFin
 export function parseTimeline(status: number, data: unknown): TimelineReply {
   if (status === 401) return { kind: "signedout" };
   if (status === 404 || status === 501) return { kind: "missing" };
+  // 400 (bad tz) / 403 (no identity, not allowed) are permanent for this mount: no retry, and not remembered (the next visit asks again)
+  if (status === 400 || status === 403) return { kind: "refused", status };
   const o = data as Record<string, unknown> | null;
   if (status !== 200 || !o || typeof o !== "object" || !Array.isArray(o.slots)) return { kind: "error", status };
   const games: GameSlot[] = [];

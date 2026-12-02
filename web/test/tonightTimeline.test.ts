@@ -15,6 +15,8 @@ test("status mapping: 404/501 missing, 503/0 error, 401 signed out, junk error",
   assert.deepEqual(parseTimeline(503, { error: "x" }), { kind: "error", status: 503 });
   assert.deepEqual(parseTimeline(0, null), { kind: "error", status: 0 });
   assert.deepEqual(parseTimeline(401, null), { kind: "signedout" });
+  assert.deepEqual(parseTimeline(403, null), { kind: "refused", status: 403 });
+  assert.deepEqual(parseTimeline(400, { error: "tz" }), { kind: "refused", status: 400 });
   assert.deepEqual(parseTimeline(200, { nope: 1 }), { kind: "error", status: 200 });
 });
 
