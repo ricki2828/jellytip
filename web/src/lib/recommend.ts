@@ -96,13 +96,22 @@ export const sentText = (name: string): string => `Sent to ${name}`;
 export const alreadySentText = (name: string): string => `You already sent this to ${name}.`;
 
 /** `maybeSent`: a timeout or 5xx can arrive after the server saved it, so the person may retry (the same request is reused). */
-export function sendFailure(status: number): { text: string; maybeSent: boolean } {
+export function sendFailure(status: number, serverError?: string | null): { text: string; maybeSent: boolean } {
   if (status === 0 || status >= 500) return { text: "It may not have sent. Tap Send again: it won't send twice.", maybeSent: true };
   if (status === 429) return { text: "You've sent a lot of recommendations today. Try again tomorrow.", maybeSent: false };
-  if (status === 400) return { text: "That friend can't be picked. Choose someone else.", maybeSent: false };
+  if (status === 400) return { text: badRequestText(serverError), maybeSent: false };
   if (status === 401) return { text: "You're signed out. Sign in again.", maybeSent: false };
   if (status === 403 || status === 404) return { text: "Recommending isn't available right now.", maybeSent: false };
   return { text: "Couldn't send. Try again.", maybeSent: false };
+}
+
+/** The server's 400 says which field it refused (its own words, never shown): friend, note, title; anything else is neutral. */
+export function badRequestText(e?: string | null): string {
+  const t = (e ?? "").toLowerCase();
+  if (/pick a friend/.test(t)) return "That friend can't be picked. Choose someone else.";
+  if (/\bnote\b/.test(t)) return "That note is too long.";
+  if (/\btitle\b/.test(t)) return "That title can't be sent.";
+  return "Couldn't send that.";
 }
 
 // ---------- opening a received one ----------
@@ -146,7 +155,7 @@ export function createSender(post: Post) {
           entry.done = r;
           return r;
         }
-        const f = sendFailure(a.status);
+        const f = sendFailure(a.status, (a.data as { error?: unknown } | null)?.error as string | undefined);
         if (!f.maybeSent) m.delete(k);
         return { ok: false, status: a.status, ...f };
       },
