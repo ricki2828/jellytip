@@ -53,7 +53,7 @@ import { play, recordingById, saveProgress, streamUrl, type Connection, type Pla
 import { FailNote } from "../../components/FailNote";
 import { clampSeek, clockText, recordingLength, type RecMeta } from "../../lib/recPlay";
 import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline } from "../../lib/vodRemux";
-import { engineFor, failureText, fallbackFormat, linkFailure, nativeLink, playbackFailureText, playQuery, livePath, liveExtrasQuery, shouldShowLiveExtras, targetPath, type LiveExtras, type Engine, type PlayTarget } from "../../lib/iptvPlay";
+import { engineFor, failureText, fallbackFormat, linkFailure, nativeLink, playbackFailureText, answerText, refusedText, playQuery, livePath, liveExtrasQuery, shouldShowLiveExtras, targetPath, type LiveExtras, type Engine, type PlayTarget } from "../../lib/iptvPlay";
 import { NativePlayer, nativeIptvPlayer, type NativePlayerResult } from "../../lib/native";
 import { fullTimeNotice, NATIVE_STABLE_MS, nativeRetryDelayMs } from "../../lib/nativePhone";
 import { StreamBusy } from "../../components/StreamBusy";
@@ -1626,7 +1626,7 @@ const DIRECT_NOTE = "Playing straight from your provider: Jellytip can't see oth
 const KICKOFF_PLAYED_MS = 5_000;
 
 function nativeFailureText(r: NativePlayerResult): string {
-  if (r.httpStatus) return "The provider refused the stream.";
+  if (r.httpStatus) return refusedText(r.httpStatus);
   switch (r.errorCode) {
     case "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED":
     case "ERROR_CODE_DECODER_INIT_FAILED":
@@ -1806,7 +1806,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
               await NativePlayer.provideUrl({ requestId: e.requestId, url: nativeLink(r2.data, streamUrl).url, mime: r2.data.mime });
             } else {
               const full = linkFailure(r2.status, r2.data?.code) === "full";
-              await NativePlayer.provideUrl({ requestId: e.requestId, error: full ? "full" : (r2.data?.error ?? failureMessage(r2.status)) });
+              await NativePlayer.provideUrl({ requestId: e.requestId, error: full ? "full" : answerText(r2.status, r2.data) });
             }
           })().catch(() => NativePlayer.provideUrl({ requestId: e.requestId, error: "unreachable" }).catch(() => undefined));
         }),

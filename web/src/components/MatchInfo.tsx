@@ -98,6 +98,7 @@ export function MatchInfoHost() {
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [scoreMsg, setScoreMsg] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [recBusy, setRecBusy] = useState(false);
   useEscapeClose(() => setId(null), id != null);
   useEffect(() => {
     const on = (e: Event) => {
@@ -327,13 +328,16 @@ export function MatchInfoHost() {
                 <button
                   className="btn"
                   data-nav
+                  aria-disabled={recBusy || undefined}
                   onClick={async () => {
-                    const a = await scheduleRecording(best.id, f.startsAt!);
+                    if (recBusy) return;
+                    setRecBusy(true);
+                    const a = await scheduleRecording(best.id, f.startsAt!).finally(() => setRecBusy(false));
                     if (a.ok) flashNote(a.message);
                     else setMsg(a.message);
                   }}
                 >
-                  Record
+                  {recBusy ? "Recording…" : "Record"}
                 </button>
               )}
             </div>

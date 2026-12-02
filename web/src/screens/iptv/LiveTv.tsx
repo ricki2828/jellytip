@@ -257,9 +257,11 @@ export function LiveTv() {
     sheetFrom.current = null;
     if (el?.isConnected) el.focus({ preventScroll: true });
   }, []);
+  const [recBusy, setRecBusy] = useState(false);
   const record = async (s: Sheet) => {
-    if (!s.prog) return;
-    const a = await scheduleRecording(s.ch.id, s.prog.start);
+    if (!s.prog || recBusy) return;
+    setRecBusy(true);
+    const a = await scheduleRecording(s.ch.id, s.prog.start).finally(() => setRecBusy(false));
     closeSheet();
     const ok = a.ok;
     setToast(a.message);
@@ -562,8 +564,8 @@ export function LiveTv() {
                 </button>
               )}
               {sheet.prog && sheet.prog.start > now && (
-                <button className="btn primary" data-nav data-autofocus onClick={() => void record(sheet)}>
-                  Record
+                <button className="btn primary" data-nav data-autofocus aria-disabled={recBusy || undefined} onClick={() => void record(sheet)}>
+                  {recBusy ? "Recording…" : "Record"}
                 </button>
               )}
               <button className="btn" data-nav data-autofocus={!sheet.prog || (sheet.prog.start <= now && !(sheet.prog.catchup && sheet.prog.stop <= now)) || undefined} onClick={() => playChannel(sheet.ch, {}, sheet.ch.name, sheet.prog && sheet.prog.start <= now && now < sheet.prog.stop ? liveExtrasOf(sheet.prog) : undefined)}>

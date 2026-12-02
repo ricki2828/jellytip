@@ -1,5 +1,6 @@
 // IPTV playback rules (pure, tested): what to ask /play for, which engine plays the answer, and what a failed stream
 // link means. Contract: ~/ai/plans/jellytip-iptv.md (Stream links, Playback).
+import { failureMessage } from "./loadError.ts";
 
 export interface PlayTarget {
   channel?: string;
@@ -195,3 +196,16 @@ export function parseLiveExtras(q: URLSearchParams): LiveExtras {
 
 /** Live play link for a channel with its extras. */
 export const livePath = (channel: string, name: string, x?: LiveExtras | null) => `${targetPath({ channel })}&t=${encodeURIComponent(name)}${liveExtrasQuery(x)}`;
+
+/** Text for a failed answer. A refusal CODE gets its own plain sentence and the server's raw string is never shown for it
+ *  (it can carry a provider host or library text); no code: the server's sentence, else plain words for the status. */
+export function answerText(status: number, data: { error?: string; code?: string } | null | undefined): string {
+  const byCode = data?.code ? failureText(data.code, "") : "";
+  if (byCode) return byCode;
+  return data?.error || failureMessage(status);
+}
+
+/** A stream refused with an HTTP status from the player: our own server failing is not the provider's refusal. */
+export function refusedText(httpStatus: number): string {
+  return httpStatus >= 500 ? "Jellytip's server had a problem. Try again in a moment." : "The provider refused the stream.";
+}

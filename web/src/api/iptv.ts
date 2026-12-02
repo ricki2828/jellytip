@@ -1,6 +1,8 @@
 // IPTV (companion /v1/iptv/*; contract: ~/ai/plans/jellytip-iptv.md). Needs the person's own Jellyfin token; providers
 // are private to their owner. Credentials go up once and never come back (the server shows the host only).
 import { failureMessage } from "../lib/loadError";
+import { answerText } from "../lib/iptvPlay";
+import { debugEvent } from "../lib/debugLog";
 import { getSession } from "./jellyfin";
 import { outcomeBody, type Outcome } from "../lib/streamFail";
 import { companionCall } from "./companionCall";
@@ -55,8 +57,8 @@ export const iptvPost = <T>(path: string, body?: unknown) => call<T>("POST", pat
 
 /** Human text for a failed answer. */
 export function errorText(a: Answer<unknown>): string {
-  if (a.data?.error) return a.data.error;
-  return failureMessage(a.status);
+  if (a.data?.code && a.data.error) debugEvent("iptv", "raw server error withheld", { code: a.data.code, status: a.status, error: a.data.error }, "info");
+  return answerText(a.status, a.data);
 }
 
 // ---------- types ----------

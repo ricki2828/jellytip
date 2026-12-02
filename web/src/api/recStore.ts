@@ -2,8 +2,7 @@
 // window, refreshed on demand (after recording, cancelling) and every minute while something is pending.
 import { useEffect, useState } from "react";
 import { addRecording, recordings, type Space } from "./iptv";
-import { recPause } from "../lib/recPause";
-import { failureMessage } from "../lib/loadError";
+import { createScheduler } from "../lib/recSchedule";
 import { afterStartup } from "../lib/startup";
 import { hasPending, type Rec } from "../lib/recs";
 import { startVisiblePoll } from "../lib/visiblePoll";
@@ -75,18 +74,11 @@ export function useRecSpace(soon = true): Space | null {
   return space;
 }
 
-/** Schedule a recording. While the recorder is paused for space it says so (plain words) instead of calling and failing. */
-export async function scheduleRecording(channel: string, start: number): Promise<{ ok: boolean; message: string }> {
-  // A cached pause may be stale (space was freed since): ask the server again before refusing. The server stays the authority.
-  if (recPause(spaceState)) await refreshRecs(true);
-  const pause = recPause(spaceState);
-  if (pause) return { ok: false, message: pause.line };
-  const a = await addRecording(channel, start);
-  if (a.status === 200 || a.status === 201) {
-    void refreshRecs(true);
-    return { ok: true, message: [a.data?.warning, "Recording scheduled. It'll appear on Home."].filter(Boolean).join(" ") };
-  }
-  await refreshRecs(true); // the refusal may be "no space": if the server now says paused, use the same wording
-  const now = recPause(spaceState);
-  return { ok: false, message: now ? now.line : a.data?.error || failureMessage(a.status) };
-}
+/** Schedule a recording (lib/recSchedule.ts: one POST per channel + start however many taps; a stale pause is re-checked). */
+export const scheduleRecording = createScheduler({
+  space: () => spaceState,
+  spaceAt: () => at,
+  refresh: () => refreshRecs(true),
+  post: (channel, start) => addRecording(channel, start),
+  now: () => Date.now(),
+});

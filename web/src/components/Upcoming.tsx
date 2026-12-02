@@ -96,8 +96,11 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
   };
   useEscapeClose(onClose);
   const when = `${timeChip(e)} · ${new Date(e.start * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}–${new Date(e.stop * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  const [recBusy, setRecBusy] = useState(false);
   const record = async () => {
-    const a = await scheduleRecording(best.id, e.start);
+    if (recBusy) return;
+    setRecBusy(true);
+    const a = await scheduleRecording(best.id, e.start).finally(() => setRecBusy(false));
     setMsg(a.message);
     if (a.ok) {
       setRecorded(true);
@@ -127,8 +130,8 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
             </button>
           )}
           {e.recordable && !recorded && e.stop > Date.now() / 1000 && (
-            <button className={`btn${live ? "" : " primary"}`} data-nav data-autofocus={!live || undefined} onClick={() => void record()}>
-              Record
+            <button className={`btn${live ? "" : " primary"}`} data-nav data-autofocus={!live || undefined} aria-disabled={recBusy || undefined} onClick={() => void record()}>
+              {recBusy ? "Recording…" : "Record"}
             </button>
           )}
           {available && !live && e.start > Date.now() / 1000 && (
