@@ -129,6 +129,9 @@ object JellytipHomeTokens {
     const val TEXT_BLOCK_W_PX = 868
     const val START_PAD_PX = 16
     const val BOTTOM_PAD_PX = 28
+
+    /** The hero button row sits on its own line under the text block: the text lifts by this much (one button row plus a gap). */
+    const val HERO_BUTTONS_LIFT_DP = 44
     const val HEADER_HEIGHT_FRACTION = 0.56f // rows start here; text block sits at its bottom, above the first row
     const val HERO_HEIGHT_FRACTION = 0.70f
 

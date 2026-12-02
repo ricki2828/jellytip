@@ -921,12 +921,27 @@ fun HomePageContent(
                         value = System.currentTimeMillis() / 1000
                     }
                 }
-                if (headerMatch != null) {
-                    com.github.damontecres.wholphin.jellytip.iptv.HeroMatchHeader(headerMatch, nowSec)
-                } else if (headerJourney != null) {
-                    com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroHeader(headerJourney)
-                } else {
-                    headerComposable.invoke(heroHeaderItem)
+                // With the hero buttons on their own line below, the text block sits that much higher (same size, never under the buttons)
+                val liftForButtons = LocalJellytipHome.current && heroComposable != null && (heroHeaderItem != null || heroMatch != null || heroJourneyShown != null)
+                val liftPx = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HERO_BUTTONS_LIFT_DP.dp.roundToPx() }
+                Box(
+                    modifier =
+                        if (liftForButtons) {
+                            Modifier.layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                layout(placeable.width, placeable.height) { placeable.placeRelative(0, -liftPx) }
+                            }
+                        } else {
+                            Modifier
+                        },
+                ) {
+                    if (headerMatch != null) {
+                        com.github.damontecres.wholphin.jellytip.iptv.HeroMatchHeader(headerMatch, nowSec)
+                    } else if (headerJourney != null) {
+                        com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroHeader(headerJourney)
+                    } else {
+                        headerComposable.invoke(heroHeaderItem)
+                    }
                 }
                 val matchActions = if (carouselOn) com.github.damontecres.wholphin.jellytip.iptv.rememberHomeMatchActions() else null
                 // Jellytip: the hero item can be played from Home (Up from the first row lands on these buttons)
@@ -992,8 +1007,11 @@ fun HomePageContent(
                         focusable = heroButtonsFocused || focusedEntry <= 0,
                         modifier =
                             Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 48.dp, bottom = 6.dp)
+                                .align(Alignment.BottomStart)
+                                .padding(
+                                    start = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.START_PAD_PX.toDp() },
+                                    bottom = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.BOTTOM_PAD_PX.toDp() },
+                                )
                                 .graphicsLayer { alpha = heroButtonsAlpha }
                                 .onFocusChanged { heroButtonsFocused = it.hasFocus }
                                 .focusGroup()
