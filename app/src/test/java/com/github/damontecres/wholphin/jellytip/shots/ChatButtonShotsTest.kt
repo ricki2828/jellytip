@@ -58,6 +58,7 @@ import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.askchat.AskChatActions
 import com.github.damontecres.wholphin.jellytip.askchat.AskChatContent
 import com.github.damontecres.wholphin.jellytip.askchat.AskChatUi
+import com.github.damontecres.wholphin.jellytip.askchat.chatTitle
 import com.github.damontecres.wholphin.jellytip.askchat.CHAT_HOLD_HINT
 import com.github.damontecres.wholphin.jellytip.askchat.ChatVoiceUi
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
@@ -346,7 +347,9 @@ class ChatButtonShotsTest {
             name,
             steps = { focusNode(name, hasSetTextAction()) },
             measure = {
-                assertEquals("$name: title says Chat", 1, count(hasText("Chat")))
+                // u8: the empty state is the one search box, so its title is chatTitle(fresh = true); "Chat" is only the title once a conversation exists
+                assertEquals("$name: title is the empty-state title", 1, count(hasText(chatTitle(fresh = true))))
+                assertEquals("$name: not the conversation title", 0, count(hasText("Chat")))
                 assertEquals("$name: no Ask title", 0, count(hasText("Ask")))
                 inSafe(name, "hold hint", hasText(CHAT_HOLD_HINT))
                 inSafe(name, "listening hint", hasTestTag("chat-voice-hint"))
