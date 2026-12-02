@@ -2709,12 +2709,8 @@ button.overview.open {
     min-height: 44px;
     min-width: 44px;
   }
-  .nav-logo,
-  .continue-more {
+  .nav-logo {
     position: relative;
-  }
-  .continue-more {
-    position: absolute; /* keeps its corner placement */
   }
   .nav-logo::after,
   .continue-more::after {
@@ -2726,11 +2722,17 @@ button.overview.open {
     inset: -5px;
   }
   .seek {
-    height: 44px; /* a slider has no pseudo-element: grow it and pull the margin back so the layout stays */
-    margin: -8px 0;
+    height: 44px; /* a slider has no pseudo-element: 44 px box, -4 px margins = the 36 px the phone rule already had */
+    margin: -4px 0;
   }
-  .info-btn {
-    position: relative;
+  .seek-tick {
+    top: 19px; /* the bar centre moved 4 px down inside the taller wrap */
+  }
+  .seek-tip {
+    bottom: 42px;
+  }
+  .info-btn:not(.info-fab) {
+    position: relative; /* info-fab is positioned in its card corner by iptv.css: never override that */
   }
   .info-btn::after,
   .sheet-x::after {

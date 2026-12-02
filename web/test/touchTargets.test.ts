@@ -24,6 +24,12 @@ test("text buttons and chips are at least 44 px tall on phones", () => {
   assert.match(b, /\.btn,\s*\.btn\.small,\s*\.chip\s*\{[^}]*min-width:\s*44px/);
 });
 
+test("info-fab keeps its card-corner position (the hit-area rule must not make it relative)", () => {
+  const b = phoneBlock();
+  assert.match(b, /\.info-btn:not\(\.info-fab\)\s*\{[^}]*position:\s*relative/);
+  assert.ok(!/\.info-btn\s*\{[^}]*position/.test(b));
+});
+
 test("icon-only controls get an invisible 44 px hit area, not a bigger icon", () => {
   const b = phoneBlock();
   for (const sel of [".nav-logo", ".continue-more", ".info-btn", ".sheet-x"]) assert.ok(b.includes(`${sel}::after`), sel);
@@ -31,7 +37,8 @@ test("icon-only controls get an invisible 44 px hit area, not a bigger icon", ()
 });
 
 test("the seek slider keeps a 44 px touch height without moving the layout", () => {
-  assert.match(phoneBlock(), /\.seek\s*\{[^}]*height:\s*44px[^}]*margin:\s*-8px 0/);
+  assert.match(phoneBlock(), /\.seek\s*\{[^}]*height:\s*44px[^}]*margin:\s*-4px 0/);
+  assert.match(phoneBlock(), /\.seek-tick\s*\{[^}]*top:\s*19px/);
 });
 
 test("the rules sit behind the phone width only (TV and desktop unchanged)", () => {
