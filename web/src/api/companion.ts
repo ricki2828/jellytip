@@ -62,6 +62,7 @@ async function throttled<T>(job: Job, fn: () => Promise<T>): Promise<T | typeof 
 const lastStatus = new Map<string, number>();
 
 async function getJson<T>(path: string, job: Job = { priority: PRIORITY_HIGH, cancelled: false }, timeoutMs = 8000): Promise<T | null | typeof CANCELLED> {
+  lastStatus.delete(path); // first, so a signed-out call can never leave an old 404 to be filed as "not found"
   const token = getSession()?.token;
   if (!token) return null;
   return throttled(job, async () => {
