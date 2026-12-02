@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LoadError } from "../components/LoadError";
 import { failureMessage, statusOf } from "../lib/loadError";
-import { folderItems, oneItem, openSlideshow, peekFolder } from "../api/homeVideos";
+import { forgetFolder, loadFolder, openSlideshow, peekFolder } from "../api/homeVideos";
 import { imageUrl, runtimeText, type Item } from "../api/jellyfin";
 import { back, go } from "../lib/router";
 import { homeVideosPath, openFor, stepIndex, swipeDir } from "../lib/homeMovies";
@@ -13,23 +13,23 @@ import "./HomeMovies.css";
 
 export function HomeMovies({ lib, folder, photo }: { lib: string; folder: string | null; photo: string | null }) {
   const parent = folder ?? lib;
-  const [items, setItems] = useState<Item[] | null>(() => peekFolder(parent));
+  const [memo, setMemo] = useState(() => peekFolder(parent));
+  const items = memo?.items ?? null;
+  const title = memo?.title ?? null;
   const [err, setErr] = useState<number | null>(null);
-  const [title, setTitle] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     setErr(null);
     const hit = tick === 0 ? peekFolder(parent) : null;
-    if (hit) setItems(hit);
+    if (hit) setMemo(hit);
     else {
-      setItems(null);
-      folderItems(parent).then(
-        (r) => alive && setItems(r),
+      setMemo(null);
+      loadFolder(parent).then(
+        (r) => alive && setMemo(r),
         (e) => alive && setErr(statusOf(e)),
       );
     }
-    oneItem(parent).then((i) => alive && setTitle(i.Name), () => undefined);
     return () => {
       alive = false;
     };
@@ -50,6 +50,7 @@ export function HomeMovies({ lib, folder, photo }: { lib: string; folder: string
   const open = (it: Item) => {
     switch (openFor(it.Type)) {
       case "play":
+        forgetFolder(parent); // progress moves while it plays: the list is read again after Back
         return go(`/play/${it.Id.toLowerCase()}`);
       case "folder":
         return go(homeVideosPath(lib, it.Id.toLowerCase()));
@@ -107,10 +108,15 @@ function Slideshow({ parent, start, onClose }: { parent: string; start: string; 
   useEffect(() => {
     let alive = true;
     setState(null);
-    openSlideshow(parent, start, (all) => {
-      ids.current = all;
-      if (alive) setState((s) => (s && s !== "failed" ? { ...s, ids: all } : s));
-    }).then(
+    openSlideshow(
+      parent,
+      start,
+      (all) => {
+        ids.current = all;
+        if (alive) setState((s) => (s && s !== "failed" ? { ...s, ids: all } : s));
+      },
+      () => alive,
+    ).then(
       (r) => {
         ids.current = r.ids;
         if (alive) setState({ ids: r.ids, i: r.index });
@@ -122,6 +128,24 @@ function Slideshow({ parent, start, onClose }: { parent: string; start: string; 
     };
   }, [parent, start, tick]);
   const step = (dir: 1 | -1) => setState((s) => (s && s !== "failed" ? { ...s, i: stepIndex(s.i, s.ids.length, dir) } : s));
+  // The slideshow owns Back: Escape / GoBack / BrowserBack (the systemBack contract) close it, wherever it was opened from; a
+  // deep-linked ?photo= must not fall through to Home. Also no scrolling of the page underneath.
+  useEffect(() => {
+    const onBack = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" && e.key !== "GoBack" && e.key !== "BrowserBack") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    document.addEventListener("keydown", onBack, true);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onBack, true);
+      document.body.style.overflow = prev;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -149,7 +173,8 @@ function Slideshow({ parent, start, onClose }: { parent: string; start: string; 
         if (d) step(d);
       }}
     >
-      {cur && <img key={cur.ids[cur.i]} className="hv-photo" src={imageUrl(cur.ids[cur.i], "Primary", { maxWidth: 2400, quality: 85 })} alt={`Photo ${cur.i + 1} of ${cur.ids.length}`} draggable={false} />}
+      {cur && cur.ids.length === 0 && <p className="hv-show-note">No photos in this folder.</p>}
+      {cur && cur.ids.length > 0 && <img key={cur.ids[cur.i]} className="hv-photo" src={imageUrl(cur.ids[cur.i], "Primary", { maxWidth: 2400, quality: 85 })} alt={`Photo ${cur.i + 1} of ${cur.ids.length}`} draggable={false} />}
       {next && cur && cur.ids.length > 1 && <link rel="prefetch" as="image" href={imageUrl(next, "Primary", { maxWidth: 2400, quality: 85 })} />}
       {state == null && <p className="hv-show-note">Loading…</p>}
       {state === "failed" && (
@@ -170,7 +195,7 @@ function Slideshow({ parent, start, onClose }: { parent: string; start: string; 
           </button>
         </>
       )}
-      {cur && <div className="hv-count">{cur.i + 1} / {cur.ids.length}</div>}
+      {cur && cur.ids.length > 0 && <div className="hv-count">{cur.i + 1} / {cur.ids.length}</div>}
     </div>
   );
 }

@@ -50,8 +50,11 @@ export function openFor(type: string): Open {
 export const BROWSE_SORT = { SortBy: "SortName", SortOrder: "Ascending" } as const;
 export const browseTypes = (recursive: boolean): string | undefined => (recursive ? "Video,Photo" : undefined);
 
-export const SLIDESHOW_PAGE = 500;
-export const SLIDESHOW_MAX = 20_000;
+/** A folder's list (and the slideshow's photo list) is paged this big, up to this many. */
+export const FOLDER_PAGE = 500;
+export const FOLDER_MAX = 20_000;
+export const SLIDESHOW_PAGE = FOLDER_PAGE;
+export const SLIDESHOW_MAX = FOLDER_MAX;
 
 export const clampIndex = (index: number, size: number): number => (size <= 0 ? 0 : Math.min(Math.max(index, 0), size - 1));
 
