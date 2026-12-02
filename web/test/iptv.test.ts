@@ -89,7 +89,8 @@ test("live TS falls back to HLS once; nothing else falls back", () => {
 });
 
 test("failure text names the engine detail and never claims a stop", () => {
-  assert.match(playbackFailureText("native", "MediaError 4", 200), /can't play this file \(MediaError 4\)/);
+  assert.ok(!/MediaError/.test(playbackFailureText("native", "MediaError 4", 200)));
+  assert.match(playbackFailureText("native", "MediaError 4", 200), /^This phone can't play this file\. /);
   assert.match(playbackFailureText("mpegts", "", 200), /couldn't play it\.$/);
   assert.equal(playbackFailureText("hls", "x", 0), "The server can't be reached.");
 });

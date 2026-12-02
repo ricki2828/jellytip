@@ -2,6 +2,7 @@
 // for a 4 h stream link, plays .ts through mpegts.js, .m3u8 through hls.js and files natively. A link answering 410
 // stale or 403 expired gets one fresh /play and a retry; 409 shows who holds the connection. Leaving tears the stream
 // down at once (the provider may allow a single connection).
+import { failureMessage } from "../../lib/loadError";
 import { LoadError } from "../../components/LoadError";
 import { BackArrow } from "../../components/BackArrow";
 import { flashNote } from "../../components/TasteButtons";
@@ -444,7 +445,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       }
       teardown();
       finishBuffer();
-      debugEvent("iptv-player", "terminal failure", { errorClass: what, player: engine, format: fmtRef.current, status });
+      debugEvent("iptv-player", "terminal failure", { errorClass: what, player: engine, format: fmtRef.current, status, detail });
       if (what === "full") setState({ kind: "full", text: "Every connection to this provider is in use." });
       else setState({ kind: "error", text: failureText(code, playbackFailureText(engine, detail, status)) });
     },
@@ -593,13 +594,13 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     // a second "every connection is in use" after stopping another stream stays the busy message (not an error: a kick-off
     // target would read that as "catch-up isn't working")
     if (retry && what === "full") setState({ kind: "full", text: a.data?.error ?? "Every connection to this provider is in use.", connection: a.data?.connection });
-    else if (retry) setState({ kind: "error", text: a.data?.error ?? (a.status === 0 ? "The server can't be reached." : `Server said ${a.status}`) });
+    else if (retry) setState({ kind: "error", text: a.data?.error ?? (failureMessage(a.status)) });
     else if (what === "full") {
       const b = parseBlocker(a.data);
       // Only a blocker we can say something useful about gets the pop-up; older servers keep today's message
       const popup = b && (canStop(b) || (b.kind === "viewer" && (b.title || b.channel))) ? b : undefined;
       setState({ kind: "full", text: a.data?.error ?? "Every connection to this provider is in use.", connection: a.data?.connection, blocker: popup });
-    } else setState({ kind: "error", text: failureText(a.data?.code, a.data?.error ?? (a.status === 0 ? "The server can't be reached." : `Server said ${a.status}`)) });
+    } else setState({ kind: "error", text: failureText(a.data?.code, a.data?.error ?? (failureMessage(a.status))) });
     return false;
   }, [target, isLive, attach]);
 
@@ -1625,7 +1626,7 @@ const DIRECT_NOTE = "Playing straight from your provider: Jellytip can't see oth
 const KICKOFF_PLAYED_MS = 5_000;
 
 function nativeFailureText(r: NativePlayerResult): string {
-  if (r.httpStatus) return `The stream was refused (${r.httpStatus}).`;
+  if (r.httpStatus) return "The provider refused the stream.";
   switch (r.errorCode) {
     case "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED":
     case "ERROR_CODE_DECODER_INIT_FAILED":
@@ -1805,7 +1806,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
               await NativePlayer.provideUrl({ requestId: e.requestId, url: nativeLink(r2.data, streamUrl).url, mime: r2.data.mime });
             } else {
               const full = linkFailure(r2.status, r2.data?.code) === "full";
-              await NativePlayer.provideUrl({ requestId: e.requestId, error: full ? "full" : (r2.data?.error ?? `Server said ${r2.status}`) });
+              await NativePlayer.provideUrl({ requestId: e.requestId, error: full ? "full" : (r2.data?.error ?? failureMessage(r2.status)) });
             }
           })().catch(() => NativePlayer.provideUrl({ requestId: e.requestId, error: "unreachable" }).catch(() => undefined));
         }),
@@ -1979,7 +1980,10 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         return;
       }
       if (what === "full") setState({ kind: "full", text: "Every connection to this provider is in use." });
-      else setState({ kind: "error", text: failureText(r.iptvError, nativeFailureText(r)) });
+      else {
+        debugEvent("iptv-player", "native failure", { errorCode: r.errorCode ?? null, httpStatus: r.httpStatus ?? null, error: r.error ?? null }, "info");
+        setState({ kind: "error", text: failureText(r.iptvError, nativeFailureText(r)) });
+      }
     },
     // start is declared below and stable for the target
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2005,7 +2009,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         kickoffFail(`play ${a.status} ${a.data?.code ?? ""}`.trim());
         return false;
       }
-      const text = a.data?.error ?? (a.status === 0 ? "The server can't be reached." : `Server said ${a.status}`);
+      const text = a.data?.error ?? (failureMessage(a.status));
       if (retry && what === "full") setState({ kind: "full", text: a.data?.error ?? "Every connection to this provider is in use.", connection: a.data?.connection });
       else if (retry) setState({ kind: "error", text });
       else if (what === "full") {
