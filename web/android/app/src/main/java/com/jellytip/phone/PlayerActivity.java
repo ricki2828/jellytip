@@ -104,6 +104,8 @@ public class PlayerActivity extends AppCompatActivity {
 
     private static final long PROGRESS_MS = 30_000;
     private static final int MAX_RECONNECTS = 5;
+    /** Fresh-link requests for the same live channel before the ordinary error path (reset once it plays). */
+    private static final int MAX_RENEWALS = 2;
     private static final long NOTE_MS = 6_000;
     private static final long STALL_MS = 10_000;
     private static final long PRE_CARD_MS = 10_000;
@@ -187,6 +189,8 @@ public class PlayerActivity extends AppCompatActivity {
     private int generation;
     /** Same-link retries used after busy_closing (the previous stream was still closing); reset when playing. */
     private int busyRetries;
+    /** Fresh links asked for the same live channel after a stale/expired answer; reset when playing. */
+    private int renewals;
     /** The one scheduled reload of the current link (network drop); at most one exists, so at most one request. */
     private Runnable pendingReload;
     /** When the connection was last released: an error stamped before this came from the old stream and is ignored. */
@@ -646,6 +650,7 @@ public class PlayerActivity extends AppCompatActivity {
                 if (state == Player.STATE_READY) {
                     reconnects = 0;
                     busyRetries = 0;
+                    renewals = 0;
                     if (toLiveEdge) {
                         toLiveEdge = false;
                         long d = player.getDuration();
@@ -756,6 +761,8 @@ public class PlayerActivity extends AppCompatActivity {
             scheduleReload(IptvLinkRules.BUSY_BACKOFF_MS[busyRetries++]);
             return;
         }
+        // A stale or expired link on a live channel: a fresh link for the SAME channel, not another channel
+        if (action == IptvLinkRules.Action.RENEW && live && !fromKickOff && renewals < MAX_RENEWALS && renewSameChannel(error)) return;
         // A stall or dropped connection on a link that is still good: reconnect (live picks up at the edge)
         boolean network =
             http == null &&
@@ -778,6 +785,36 @@ public class PlayerActivity extends AppCompatActivity {
         boolean mayFailover = action == IptvLinkRules.Action.FAILOVER;
         if (live && !fromKickOff && mayFailover && failover("error " + error.getErrorCodeName())) return;
         close("error", error);
+    }
+
+    /**
+     * The link went stale: stop the dead stream first (so its connection is gone), then ask the web app (needUrl
+     * "live") for a fresh link for this same channel. One request at a time; if none comes, the ordinary error path
+     * (failover, else close) runs with the original error.
+     */
+    private boolean renewSameChannel(PlaybackException error) {
+        if (channelId == null) return false;
+        renewals++;
+        cancelPending();
+        releaseConnection();
+        final int g = generation;
+        spinner.setVisibility(View.VISIBLE);
+        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"link renew\"}");
+        requestUrl(
+            "live",
+            channelId,
+            0,
+            0,
+            (url, mime, err) -> {
+                if (closing || g != generation) return; // something else switched the stream meanwhile
+                if (url == null) {
+                    if (!failover("error " + error.getErrorCodeName())) close("error", error);
+                    return;
+                }
+                switchTo(url, mime, false);
+            }
+        );
+        return true;
     }
 
     /** Live and meant to play but buffering for 10 s: the same as a fatal error (failover). */
