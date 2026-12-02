@@ -10,6 +10,8 @@ import { useVideoBlocked } from "../lib/videoFocus";
 import { useSoundBack } from "../lib/soundBack";
 import { jfTarget, type PreviewTarget } from "../lib/trailerPreview";
 import { usePreviewLifecycle, useTrailerPreview } from "../lib/useTrailerPreview";
+import { startOffsetMs, STALL_RELEASE_MS } from "../lib/heroRest";
+import { setHeroPlaying, setHeroSound } from "../lib/heroTrailer";
 import { Backdrop } from "./Backdrop";
 import { ScoreLine } from "./ScoreLine";
 import { infoLine, TitleLogo } from "./TitleBlock";
@@ -65,9 +67,37 @@ function useHeroVideo(id: string, url: string | null) {
   return { videoRef, live, sound, soundOn, mute, hint, showHint, stop: () => setStopped(url) };
 }
 
-function HeroVideo({ v }: { v: ReturnType<typeof useHeroVideo> }) {
+/** What the carousel needs to know of the hero's video: it really plays (the hold starts then), its length, and a stall. */
+interface HeroVideoEvents {
+  onPlaying: (durationMs: number, offsetMs: number) => void;
+  onStall: () => void;
+}
+
+/** `skipIntro`: start past the studio logo (TV TRAILER_SKIP_START_MS; short or unknown-length clips play from the start). */
+function HeroVideo({ v, skipIntro = false, ev }: { v: ReturnType<typeof useHeroVideo>; skipIntro?: boolean; ev?: HeroVideoEvents }) {
+  const offset = useRef(0);
+  const stall = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(stall.current), [v.live]);
   if (!v.live) return null;
-  return <video ref={v.videoRef} key={v.live} className="hero-trailer" src={v.live} autoPlay muted={!v.sound} playsInline onEnded={v.stop} onError={v.stop} />;
+  const onMeta = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    const el = e.currentTarget;
+    const at = skipIntro ? startOffsetMs(el.duration * 1000) / 1000 : 0;
+    offset.current = at * 1000;
+    if (at > 0) el.currentTime = at;
+  };
+  const progress = () => window.clearTimeout(stall.current);
+  const waiting = () => {
+    // No progress for STALL_RELEASE_MS: the carousel stops waiting for this trailer
+    window.clearTimeout(stall.current);
+    stall.current = window.setTimeout(() => ev?.onStall(), STALL_RELEASE_MS);
+  };
+  const onPlaying = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    progress();
+    ev?.onPlaying(e.currentTarget.duration * 1000, offset.current);
+  };
+  return (
+    <video ref={v.videoRef} key={v.live} className="hero-trailer" src={v.live} autoPlay muted={!v.sound} playsInline onLoadedMetadata={onMeta} onPlaying={onPlaying} onTimeUpdate={progress} onWaiting={waiting} onStalled={waiting} onEnded={v.stop} onError={v.stop} />
+  );
 }
 
 /** An IPTV title the person is on in a row (tile focus / hover / tap). */
@@ -124,18 +154,37 @@ export function IptvHero({ tile: wanted }: { tile: IptvHeroTile }) {
   );
 }
 
-/** `kicker`: where a featured-mix slide came from; `rotating`: the mix is on, so no trailers (slides last a few seconds). */
+/**
+ * `kicker`: where a featured-mix slide came from; `rotating`: the mix is turning (a phone then plays no at-rest trailer). The trailer plays muted once Home is at rest, also while the mix rotates
+ * (TV JellytipHeroRest: lib/heroRest); Home's carousel holds its turn for it via lib/heroTrailer.
+ */
 export function Hero({ item, kicker, rotating = false }: { item: Item | null; kicker?: string; rotating?: boolean }) {
   const [shown, setShown] = useState<Item | null>(null);
   // The kicker changes with the slide that is shown, not the one that is coming (the title is debounced)
   const [shownKicker, setShownKicker] = useState<string | undefined>(undefined);
   const [pick, setPick] = useState<ImagePick>({ url: null, focal: null });
   const [ext, setExt] = useState<Extras | null>(null);
-  // Prefs, the rotating mix, touch, reduced motion, Save-Data and the 2.5 s rest are all decided in the hook
-  const url = useTrailerPreview(shown ? jfTarget(shown) : null, { trigger: "focus", rotating });
+  // Prefs, touch, reduced motion, Save-Data, the at-rest wait, the 3-per-input cap and "never an IPTV URL" are decided in the hook
+  const url = useTrailerPreview(shown ? jfTarget(shown) : null, { trigger: "focus", rest: true, rotating });
   const v = useHeroVideo("hero", url);
   const trailer = v.live;
   const { sound, soundOn, mute } = v;
+  // Tell the carousel a trailer plays for this slide once it really plays (the 20 s hold counts from the first 'playing', as on TV);
+  // a stall of 10 s without progress lets it go on again
+  const shownId = shown?.Id ?? null;
+  const [playingAt, setPlayingAt] = useState<{ url: string; durationMs: number; offsetMs: number } | null>(null);
+  const [stalled, setStalled] = useState<string | null>(null);
+  useEffect(() => {
+    if (!trailer || !shownId || !playingAt || playingAt.url !== trailer || stalled === trailer) return;
+    return setHeroPlaying(shownId, { durationMs: playingAt.durationMs, offsetMs: playingAt.offsetMs });
+  }, [trailer, shownId, playingAt, stalled]);
+  useEffect(() => {
+    if (shownId && trailer) setHeroSound(shownId, sound);
+  }, [sound, trailer, shownId, playingAt]);
+  const events: HeroVideoEvents = {
+    onPlaying: (durationMs, offsetMs) => trailer && setPlayingAt((p) => (p && p.url === trailer ? p : { url: trailer, durationMs, offsetMs })),
+    onStall: () => trailer && setStalled(trailer),
+  };
 
   useEffect(() => {
     if (!item) return;
@@ -179,7 +228,7 @@ export function Hero({ item, kicker, rotating = false }: { item: Item | null; ki
   return (
     <div className="hero">
       <Backdrop url={pick.url} focal={pick.focal} kenBurns={!trailer} />
-      <HeroVideo v={v} />
+      <HeroVideo v={v} skipIntro ev={events} />
       <div className="hero-click" onClick={onHeroClick} aria-hidden />
       <div className="scrim-left" />
       <div className="scrim-bottom" />

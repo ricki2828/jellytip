@@ -30,10 +30,12 @@ import { UpcomingRow } from "../components/Upcoming";
 import { savePrefs, usePrefs } from "../api/me";
 import { RowsError } from "../components/RowsError";
 import { dropPersonalCaches } from "../api/companion";
-import { go } from "../lib/router";
+import { go, isRestoring } from "../lib/router";
 import { useActiveJourney, type ActiveJourney } from "../api/journeysV1";
 import { heroSlots, keepSlide, nextSlide } from "../lib/homeHero";
 import { JourneyHero } from "../components/JourneyHero";
+import { holdLeftFor } from "../lib/heroRest";
+import { heroPlaying, heroSubscribe } from "../lib/heroTrailer";
 
 const MAX_CAROUSEL_ROWS = 10;
 const MAX_LETTERBOXD_ROWS = 6;
@@ -68,6 +70,8 @@ export const letterboxdLoader = (l: LetterboxdRow) => async () => {
   return [...new Set(l.itemIds)].map((id) => byId.get(id)).filter((x): x is Item => !!x);
 };
 
+let heroMemo: { uid: string; key: string | null; i: number } | null = null;
+
 /**
  * The hero: his top live game (one slide at most), the active journey's step, then the featured mix, rotating until someone
  * touches a tile; then it follows focus. Own state (and its own fixtures poll), so a slide change does not re-render Home.
@@ -83,11 +87,17 @@ function HomeHero({ focused, focusedIptv, slides, engaged, journey }: { focused:
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
   // Where the hero is: the slide on screen by key, so slides arriving or leaving never swap it (keepSlide)
-  const pos = useRef<{ key: string | null; i: number }>({ key: null, i: 0 });
-  const rotated = useRef(false);
+  // Back to Home puts the hero on the slide it was on (the memo is only read while a Back / Forward is being restored)
+  const back = isRestoring() && heroMemo && heroMemo.uid === uid() ? heroMemo : null;
+  const pos = useRef<{ key: string | null; i: number }>({ key: back?.key ?? null, i: back?.i ?? 0 });
+  const rotated = useRef(!!back);
   const [, setTick] = useState(0);
   const idx = keepSlide(slots, pos.current.key, pos.current.i, rotated.current);
-  pos.current = { key: slots[idx]?.key ?? null, i: idx };
+  // Not while there are no slides yet: a Back restores the slide by key once they arrive
+  if (slots.length) {
+    pos.current = { key: slots[idx]?.key ?? null, i: idx };
+    heroMemo = { uid: uid(), ...pos.current };
+  }
   // Pointer over or focus inside the hero: it holds still (a button must not change under the click), and gets a full slide after
   const [held, setHeld] = useState(false);
   // Held = pinned: the slide on screen keeps its place by key even before the first turn (a game or journey arriving
@@ -110,17 +120,45 @@ function HomeHero({ focused, focusedIptv, slides, engaged, journey }: { focused:
     else setHeld(false);
   }, [slideKey]);
   const n = slots.length;
+  const [turns, setTurns] = useState(0);
   useEffect(() => {
     if (engaged || held || n < 2) return;
-    const t = setInterval(() => {
+    let hold: (() => void) | null = null;
+    const turn = () => {
       rotated.current = true;
       const s = slotsRef.current;
       const i = nextSlide(pos.current.i, s.length);
       pos.current = { key: s[i]?.key ?? null, i };
       setTick((k) => k + 1);
-    }, SLIDE_MS);
-    return () => clearInterval(t);
-  }, [engaged, held, n]);
+      setTurns((k) => k + 1); // restarts this effect: a full slide before the next turn
+    };
+    // A hero trailer playing for this slide holds the turn up to 20 s from its start (with sound: until it ends or is muted); the
+    // turn comes the moment it ends (TV HomePage rotation effect, 7c6fa66b)
+    const due = () => {
+      const s = slotsRef.current[pos.current.i];
+      const id = s?.kind === "mix" ? s.key.slice(2) : undefined; // mix keys are "t:<item id>"
+      const p = heroPlaying();
+      const mine = !!id && p?.itemId === id;
+      const left = mine && p ? holdLeftFor(p, Date.now()) : 0;
+      if (left <= 0) return turn();
+      const again = () => {
+        hold?.();
+        hold = null;
+        due();
+      };
+      const off = heroSubscribe(again);
+      const t = window.setTimeout(again, left);
+      hold = () => {
+        off();
+        window.clearTimeout(t);
+      };
+    };
+    const t = window.setTimeout(due, SLIDE_MS);
+    return () => {
+      window.clearTimeout(t);
+      hold?.();
+    };
+  }, [engaged, held, n, turns]);
   const slot = engaged ? null : slots[idx] ?? null;
   let body: React.ReactNode;
   if (slot?.kind === "journey" && journey) body = <JourneyHero s={journey.journey.summary} j={journey.journey} />;
