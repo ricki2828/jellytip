@@ -8,4 +8,3 @@
 export const MODAL_SELECTOR = '[data-modal], [role="dialog"]:not(.live-drawer):not(.delay-pop):not(.cu-wrap)';
 /** Several can be open at once (a sheet over a sheet): the one added last is on top. */
 export const topmost = <T>(open: readonly T[]): T | null => (open.length ? open[open.length - 1]! : null);
-
