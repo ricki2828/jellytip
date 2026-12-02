@@ -3,6 +3,8 @@ import { getSession, logout } from "../api/jellyfin";
 import { isNative } from "../lib/native";
 import { useAvatarUrl } from "../lib/avatar";
 import { ProfilePhotoSheet } from "./ProfilePhotoSheet";
+import { useHomeMovieEntries } from "../api/homeVideos";
+import "./HomeMoviesNav.css";
 
 /** The avatar button and its menu: Settings, Taste, Live TV setup, Downloads (app), Admin tools, Sign out. */
 export function AvatarMenu({ active }: { active: boolean }) {
@@ -10,6 +12,7 @@ export function AvatarMenu({ active }: { active: boolean }) {
   const [open, setOpen] = useState(false);
   const [photo, setPhoto] = useState(false);
   const photoUrl = useAvatarUrl(72);
+  const homeMovies = useHomeMovieEntries();
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
 
@@ -73,6 +76,9 @@ export function AvatarMenu({ active }: { active: boolean }) {
       </button>
       {open && (
         <div className="avatar-menu" role="menu" aria-label="Account" onClick={(e) => (e.target as HTMLElement).closest("a, button") && setOpen(false)}>
+          {homeMovies.map((e) => (
+            <a key={e.id} className="hm-phone" role="menuitem" href={`#/homevideos/${e.id}`} data-nav>{e.label}</a>
+          ))}
           <a role="menuitem" href="#/settings" data-nav>Settings</a>
           <a role="menuitem" href="#/taste" data-nav>Taste</a>
           <a role="menuitem" href="#/iptv" data-nav>Live TV setup</a>

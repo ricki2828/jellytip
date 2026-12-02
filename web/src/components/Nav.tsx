@@ -5,8 +5,10 @@ import { hubNow, loadHub, onHubChange } from "../api/collections";
 import { useInbox } from "../api/inboxStore";
 import { unreadCount } from "../lib/inbox";
 import { navActive } from "../lib/navModel";
+import { parseHash } from "../lib/routeParse";
 import { AvatarMenu } from "./AvatarMenu";
 import { useLiveFlags } from "./navFlags";
+import { useHomeMovieEntries } from "../api/homeVideos";
 
 export function Logo({ large = false }: { large?: boolean }) {
   return (
@@ -100,7 +102,11 @@ export function Nav({ current }: { current: string }) {
     };
   }, []);
   const hasHub = (hubNow()?.length ?? 0) > 0;
-  const links: [string, string][] = [...TABS.filter(([k]) => k !== "search"), ...(hasHub ? ([["collections", "Collections"]] as [string, string][]) : []), JOURNEYS];
+  // Home Movies: one entry per home-videos library, right after Live (TV order); nothing when the person has none
+  const homeMovies = useHomeMovieEntries();
+  const left = TABS.filter(([k]) => k !== "search");
+  const liveAt = left.findIndex(([k]) => k === "live");
+  const links: [string, string][] = [...left.slice(0, liveAt + 1), ...homeMovies.map((e): [string, string] => [`homevideos/${e.id}`, e.label]), ...left.slice(liveAt + 1), ...(hasHub ? ([["collections", "Collections"]] as [string, string][]) : []), JOURNEYS];
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 40);
@@ -109,6 +115,16 @@ export function Nav({ current }: { current: string }) {
     return () => window.removeEventListener("scroll", on);
   }, []);
   const root = isRootRoute(current);
+  // Home Movies: the link of the library that is open (not every library's); on the phone, where the entry is in the avatar menu, the avatar lights up
+  const openLib = active === "homevideos" ? parseHash(location.hash).params.lib : null;
+  const isActiveLink = (k: string) => (k.startsWith("homevideos/") ? openLib === k.slice("homevideos/".length) : active === k);
+  const [phone, setPhone] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const m = matchMedia("(max-width: 760px)");
+    const on = () => setPhone(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
   // Tapping the current room again must not push a duplicate history entry: scroll to top instead
   const again = (k: string) => (e: React.MouseEvent) => {
     if (current === k) {
@@ -131,7 +147,7 @@ export function Nav({ current }: { current: string }) {
       </button>
       <div className="nav-links">
         {links.map(([k, label]) => (
-          <a key={k} href={`#/${k}`} aria-label={k === "live" && dot ? `Live, ${ready} recordings ready` : undefined} data-nav onClick={again(k)} className={active === k ? "active" : ""} aria-current={active === k ? "page" : undefined}>
+          <a key={k} href={`#/${k}`} aria-label={k === "live" && dot ? `Live, ${ready} recordings ready` : undefined} data-nav onClick={again(k)} className={isActiveLink(k) ? "active" : ""} aria-current={isActiveLink(k) ? "page" : undefined}>
             {label}
             {k === "live" && dot && <span className="nav-dot" aria-hidden />}
           </a>
@@ -147,7 +163,7 @@ export function Nav({ current }: { current: string }) {
           {BELL}
           {unreadN > 0 && <span className="nav-badge">{unreadN}</span>}
         </a>
-        <AvatarMenu active={active === "you"} />
+        <AvatarMenu active={active === "you" || (active === "homevideos" && phone)} />
       </div>
       {/* Phone: six fixed tabs as a bottom bar (shown by the phone media query only) */}
       <div className="tabbar" role="tablist">

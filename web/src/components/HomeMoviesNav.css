@@ -1,0 +1,6 @@
+/* Home Movies in the avatar menu: the phone's overflow (its bottom bar stays at six tabs). Desktop has the link in the top bar. */
+@media (min-width: 761px) {
+  .avatar-menu .hm-phone {
+    display: none;
+  }
+}
