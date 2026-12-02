@@ -121,6 +121,8 @@ export interface LoadState<T> {
   missing: boolean;
   /** Failures in a row (0 = none); the screen says "Couldn't load" while > 0 and nothing is shown. */
   failures: number;
+  /** Status of the last failed answer (0 = unreachable). */
+  status: number;
   retryNow: () => void;
 }
 
@@ -128,6 +130,7 @@ function useBackoff<T>(key: string | null, peek: () => Memo<T> | null, fetcher: 
   // Re-read the memo whenever it changes (own actions, a refetch, a session switch)
   const v = useSyncExternalStore(onJourneysChange, () => version);
   const [failures, setFailures] = useState(0);
+  const [status, setStatus] = useState(0);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
@@ -152,6 +155,7 @@ function useBackoff<T>(key: string | null, peek: () => Memo<T> | null, fetcher: 
         if (!alive) return;
         if (r.kind === "failed") {
           n++;
+          setStatus(r.status);
           setFailures(n);
           timer = window.setTimeout(fire, retryMs(n));
         } else setFailures(0);
@@ -177,7 +181,7 @@ function useBackoff<T>(key: string | null, peek: () => Memo<T> | null, fetcher: 
     wasStale.current = staleNow;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staleNow]);
-  return { value: m?.value ?? null, missing: !!m?.missing, failures, retryNow: () => setTick((t) => t + 1) };
+  return { value: m?.value ?? null, missing: !!m?.missing, failures, status, retryNow: () => setTick((t) => t + 1) };
 }
 
 export const useJourneysHome = (): LoadState<JvHome> => useBackoff(`home:${me()}`, peekHome, fetchHome);

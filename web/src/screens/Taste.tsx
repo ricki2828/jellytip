@@ -1,5 +1,7 @@
 // Your taste (#/taste): what the person watches most (GET /v1/me/taste) — genres, directors, decades, countries as
 // share bars, their top rated titles, and how much they've watched.
+import { LoadError } from "../components/LoadError";
+import { failureMessage } from "../lib/loadError";
 import { useEffect, useState } from "react";
 import { taste as getTaste } from "../api/me";
 import type { Item } from "../api/jellyfin";
@@ -33,6 +35,7 @@ export function Taste() {
   const [t, setT] = useState<TasteData | null | undefined>(undefined);
   const [status, setStatus] = useState(0);
   const [top, setTop] = useState<Item[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     getTaste().then((r) => {
@@ -44,14 +47,18 @@ export function Taste() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   if (t === undefined) return <div className="taste-page" />;
   if (!t)
     return (
       <div className="taste-page">
         <h1 className="page-title">Your taste</h1>
-        <p className="empty">{status === 404 ? "Not available on this server yet." : "Couldn't load your taste right now."}</p>
+        {status === 404 ? (
+          <p className="empty">Not available on this server yet.</p>
+        ) : (
+          <LoadError title="Couldn't load your taste" message={failureMessage(status)} onRetry={() => (setT(undefined), setAttempt((n) => n + 1))} />
+        )}
       </div>
     );
   const empty = !t.watchedCount && !t.genres.length;

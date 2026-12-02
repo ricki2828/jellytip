@@ -13,7 +13,9 @@ import { tmdbSized } from "../../components/FranchiseRow";
 import { useIsPhone } from "../../lib/device";
 import { targetPath, type PlayTarget } from "../../lib/iptvPlay";
 import { vodTech, type VodDetail, type VodEpisode } from "../../lib/iptvVod";
-import { go } from "../../lib/router";
+import { back, go } from "../../lib/router";
+import { failureMessage } from "../../lib/loadError";
+import { LoadError } from "../../components/LoadError";
 import { focusFirst } from "../../lib/spatial";
 import { detailBadges } from "../../lib/techBadges";
 import { SimilarRow } from "../../components/SimilarRow";
@@ -39,9 +41,12 @@ function playPath(t: PlayTarget, title: string, resume = 0) {
 
 const markEp = (e: VodEpisode, played: boolean): VodEpisode => ({ ...e, played, progress: played ? { position: 0, duration: e.progress?.duration ?? 1, played: true } : null });
 
+const GONE = "This title is no longer on your IPTV provider.";
+
 export function IptvDetails({ id }: { id: string }) {
   const [d, setD] = useState<VodDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [errStatus, setErrStatus] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [season, setSeason] = useState<number | null>(null);
   const phone = useIsPhone();
@@ -69,7 +74,10 @@ export function IptvDetails({ id }: { id: string }) {
         if (!alive) return;
         const wait = loadRetryDelay(status, n);
         if (wait != null) timer = setTimeout(() => load(n + 1), wait);
-        else setErr(text);
+        else {
+          setErrStatus(status);
+          setErr(text);
+        }
       };
       vodItem(id).then(
         (a) => {
@@ -81,7 +89,7 @@ export function IptvDetails({ id }: { id: string }) {
             setD(a.data);
             setFav(a.data.favourite ?? null);
             seedTaste({ id: a.data.id, kind: a.data.kind, tmdbId: a.data.tmdbId }, a.data.thumb, a.data.notInterested);
-          } else if (a.status === 404) setErr("This title is no longer on your IPTV provider.");
+          } else if (a.status === 404) setErr(GONE);
           else failed(a.status, errorText(a));
         },
         (e) => failed(0, String(e?.message ?? e)),
@@ -119,15 +127,10 @@ export function IptvDetails({ id }: { id: string }) {
   if (err)
     return (
       <div className="details">
-        <p className="empty" style={{ paddingTop: 120 }}>
-          {err}
-        </p>
-        {err !== "This title is no longer on your IPTV provider." && (
-          <p className="empty">
-            <button className="btn" data-nav data-autofocus onClick={() => setAttempt((n) => n + 1)}>
-              Try again
-            </button>
-          </p>
+        {err === GONE ? (
+          <LoadError title="Not found" message={GONE} onBack={() => back()} />
+        ) : (
+          <LoadError title="Couldn't load this title" message={failureMessage(errStatus)} onRetry={() => setAttempt((n) => n + 1)} onBack={() => back()} />
         )}
       </div>
     );

@@ -3,8 +3,10 @@
 import { RemindControl } from "./TeamRemind";
 import { fixtureSides } from "../lib/teamReminders";
 import { useEffect, useState } from "react";
-import { addRecording, errorText, logoSrc, recordings } from "../api/iptv";
-import { refreshRecs } from "../api/recStore";
+import { logoSrc } from "../api/iptv";
+import { scheduleRecording, useRecSpace } from "../api/recStore";
+import { recPause } from "../lib/recPause";
+import { RecPauseNote } from "./RecPauseNote";
 import { addReminder, refreshReminders, removeReminder, useReminders } from "../api/reminderStore";
 import { findReminder } from "../lib/reminders";
 import { useUpcoming, refreshUpcoming } from "../api/upcomingStore";
@@ -83,18 +85,8 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
   const remId = findReminder(rems, { key: e.key, fid: e.fid, matchId: e.fixture?.id })?.id ?? e.reminderId ?? null;
   useEffect(() => void refreshReminders(), []);
   // Why there is no Record button: the server turns recording off (e.g. seedbox nearly full); say so instead of hiding it
-  const [recOff, setRecOff] = useState<string | null>(null);
-  useEffect(() => {
-    if (e.recordable || e.recordingId != null || e.stop <= Date.now() / 1000) return;
-    let alive = true;
-    recordings().then(
-      (r) => alive && r.status === 200 && r.data && !r.data.space.canRecord && setRecOff(r.data.space.reason || "storage is nearly full"),
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [e.recordable, e.recordingId, e.stop]);
+  const space = useRecSpace(false);
+  const recOff = !e.recordable && e.recordingId == null && e.stop > Date.now() / 1000 ? recPause(space) : null;
   const toggleRemind = async () => {
     setBusyRem(true);
     const err = remId != null ? await removeReminder(remId) : await addReminder(e);
@@ -104,14 +96,16 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
   };
   useEscapeClose(onClose);
   const when = `${timeChip(e)} · ${new Date(e.start * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}–${new Date(e.stop * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  const [recBusy, setRecBusy] = useState(false);
   const record = async () => {
-    const a = await addRecording(best.id, e.start);
-    if (a.status === 200 || a.status === 201) {
+    if (recBusy) return;
+    setRecBusy(true);
+    const a = await scheduleRecording(best.id, e.start).finally(() => setRecBusy(false));
+    setMsg(a.message);
+    if (a.ok) {
       setRecorded(true);
-      setMsg(a.data?.warning || "Recording scheduled. It'll appear on Home.");
-      void refreshRecs(true);
       void refreshUpcoming(true);
-    } else setMsg(errorText(a));
+    }
   };
   return (
     <div className="livetv-sheet-back" onClick={onClose}>
@@ -128,7 +122,7 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
           ))}
         </ul>
         {msg && <p className="iptv-hint">{msg}</p>}
-        {!msg && recOff && <p className="iptv-hint">Recording is paused: {recOff}.</p>}
+        {!msg && recOff && <RecPauseNote pause={recOff} />}
         <div className="buttons">
           {live && (
             <button className="btn primary" data-nav data-autofocus onClick={() => go(livePath(best.id, best.name, watchExtras(e, best.id)))}>
@@ -136,8 +130,8 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
             </button>
           )}
           {e.recordable && !recorded && e.stop > Date.now() / 1000 && (
-            <button className={`btn${live ? "" : " primary"}`} data-nav data-autofocus={!live || undefined} onClick={() => void record()}>
-              Record
+            <button className={`btn${live ? "" : " primary"}`} data-nav data-autofocus={!live || undefined} aria-disabled={recBusy || undefined} onClick={() => void record()}>
+              {recBusy ? "Recording…" : "Record"}
             </button>
           )}
           {available && !live && e.start > Date.now() / 1000 && (

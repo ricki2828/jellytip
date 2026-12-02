@@ -1,11 +1,17 @@
 // Recordings: storage against the cap, then each recording with play / cancel / delete.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelRecording, deleteRecording, errorText, recordings as getRecordings, type Answer, type Recording, type Space } from "../../api/iptv";
 import { StopRecordingSheet } from "../../components/StopRecordingSheet";
 import { targetPath } from "../../lib/iptvPlay";
 import { resumeAt } from "../../lib/recs";
 import { go } from "../../lib/router";
 import { startVisiblePoll } from "../../lib/visiblePoll";
+import { backoffMs } from "../../lib/retry";
+import { failureMessage } from "../../lib/loadError";
+import { refreshRecs, resetScheduling } from "../../api/recStore";
+import { recPause } from "../../lib/recPause";
+import { RecPauseNote } from "../../components/RecPauseNote";
+import { LoadError } from "../../components/LoadError";
 
 const STATE: Record<Recording["state"], string> = {
   scheduled: "Scheduled",
@@ -27,6 +33,9 @@ const gb = (bytes?: number) => (bytes ? `${(bytes / 1e9).toFixed(bytes > 1e10 ? 
 export function Recordings() {
   const [data, setData] = useState<{ space: Space; recordings: Recording[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // The first load failed (nothing to show yet): the shared screen, retried by itself with backoff while this page is up
+  const [loadFail, setLoadFail] = useState<{ status: number; retryAt: number } | null>(null);
+  const loadFails = useRef(0);
   const [stopping, setStopping] = useState<Recording | null>(null);
   const [confirm, setConfirm] = useState<Recording["id"] | null>(null);
 
@@ -35,8 +44,16 @@ export function Recordings() {
     if (a.status === 200 && a.data) {
       setData(a.data);
       setErr(null);
-    } else setErr(errorText(a));
+      setLoadFail(null);
+      loadFails.current = 0;
+    } else if (a.status === 404 || a.status === 501) setErr(errorText(a));
+    else setLoadFail({ status: a.status, retryAt: Date.now() + backoffMs(++loadFails.current) });
   }, []);
+  useEffect(() => {
+    if (!loadFail) return;
+    const t = window.setTimeout(() => void load(), Math.max(0, loadFail.retryAt - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [loadFail, load]);
   useEffect(() => {
     load();
   }, [load]);
@@ -50,12 +67,16 @@ export function Recordings() {
   const act = async (fn: () => Promise<Answer<unknown>>) => {
     const a = await fn();
     if (a.status !== 200) setErr(errorText(a));
+    else resetScheduling();
     setConfirm(null);
     load();
+    void refreshRecs(true); // freed space (or a cancel) must reach the shared pause state too
   };
 
   const space = data?.space;
+  const pause = recPause(space);
   const pct = space ? Math.min(100, Math.round((space.usedGb / Math.max(space.capGb, 1)) * 100)) : 0;
+  if (loadFail && !data) return <LoadError title="Couldn't load your recordings" message={failureMessage(loadFail.status)} retryAt={loadFail.retryAt} onRetry={() => void load()} />;
   return (
     <section className="iptv-card">
       <h2>Recordings</h2>
@@ -67,9 +88,17 @@ export function Recordings() {
           <span className="iptv-hint">
             {space.usedGb.toFixed(1)} of {space.capGb} GB used
             {space.freeGb != null ? ` · ${Math.round(space.freeGb)} GB free on the server` : ""}
-            {!space.canRecord && space.reason ? ` · ${space.reason}` : ""}
           </span>
         </div>
+      )}
+      {pause && <RecPauseNote pause={pause} />}
+      {loadFail && data && (
+        <p className="iptv-hint warn">
+          {failureMessage(loadFail.status)} Showing the last list.{" "}
+          <button className="btn small" data-nav onClick={() => void load()}>
+            Try again
+          </button>
+        </p>
       )}
       {err && <p className="iptv-err">{err}</p>}
       {data && data.recordings.length === 0 && <p className="iptv-hint">Nothing recorded yet. Record a programme from the guide.</p>}
@@ -82,6 +111,7 @@ export function Recordings() {
                 {[r.channel, when(r.start, r.stop), STATE[r.state], gb(r.bytes), r.watched ? "watched" : null].filter(Boolean).join(" · ")}
               </span>
               {r.error && <span className="iptv-hint warn">{r.error}</span>}
+              {pause && r.state === "scheduled" && <span className="iptv-hint warn">Won't start while recording is paused.</span>}
             </div>
             <div className="buttons">
               {r.playable && (

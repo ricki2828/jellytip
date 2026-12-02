@@ -1,5 +1,6 @@
 // IPTV playback rules (pure, tested): what to ask /play for, which engine plays the answer, and what a failed stream
 // link means. Contract: ~/ai/plans/jellytip-iptv.md (Stream links, Playback).
+import { failureMessage } from "./loadError.ts";
 
 export interface PlayTarget {
   channel?: string;
@@ -114,12 +115,12 @@ export function fallbackFormat(live: boolean, format: "ts" | "m3u8"): "m3u8" | n
 }
 
 /** Text for a stream that connected (or was cut short) but did not play. `detail` is the engine's own wording. */
-export function playbackFailureText(engine: Engine, detail: string, status: number): string {
+/** Plain words only; the technical `detail` goes to the debug log, never the screen. */
+export function playbackFailureText(engine: Engine, _detail: string, status: number): string {
   if (status === 0) return "The server can't be reached.";
-  const d = detail ? ` (${detail})` : "";
   if (engine === "native")
-    return `This phone can't play this file${d}. The server has no converted copy to offer; it may play on the TV app or on Plex.`;
-  return `This stream connected but the phone couldn't play it${d}.`;
+    return `This phone can't play this file. The server has no converted copy to offer; it may play on the TV app or on Plex.`;
+  return `This stream connected but the phone couldn't play it.`;
 }
 
 // ---------- live extras: start over from kick-off, and other channels showing the same event ----------
@@ -195,3 +196,16 @@ export function parseLiveExtras(q: URLSearchParams): LiveExtras {
 
 /** Live play link for a channel with its extras. */
 export const livePath = (channel: string, name: string, x?: LiveExtras | null) => `${targetPath({ channel })}&t=${encodeURIComponent(name)}${liveExtrasQuery(x)}`;
+
+/** Text for a failed answer. A refusal CODE gets its own plain sentence and the server's raw string is never shown for it
+ *  (it can carry a provider host or library text); no code: the server's sentence, else plain words for the status. */
+export function answerText(status: number, data: { error?: string; code?: string } | null | undefined): string {
+  const byCode = data?.code ? failureText(data.code, "") : "";
+  if (byCode) return byCode;
+  return data?.error || failureMessage(status);
+}
+
+/** A stream refused with an HTTP status from the player: our own server failing is not the provider's refusal. */
+export function refusedText(httpStatus: number): string {
+  return httpStatus >= 500 ? "Jellytip's server had a problem. Try again in a moment." : "The provider refused the stream.";
+}

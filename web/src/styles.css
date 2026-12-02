@@ -2698,3 +2698,52 @@ button.overview.open {
     min-height: 44px;
   }
 }
+
+/* ---------- phone touch targets: every tappable control is at least 44 x 44 CSS px (test/touchTargets.test.ts) ----------
+   Text buttons and chips grow their own box (they sit in wrapping rows). Icon-only and tightly packed controls keep
+   their look and gain an invisible hit area from a pseudo-element instead, so nothing moves. TV/desktop untouched. */
+@media (max-width: 760px) {
+  .btn,
+  .btn.small,
+  .chip {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .nav-logo {
+    position: relative;
+  }
+  .nav-logo::after,
+  .continue-more::after {
+    content: "";
+    position: absolute;
+    inset: -7px -4px;
+  }
+  .continue-more::after {
+    inset: -5px;
+  }
+  .seek {
+    height: 44px; /* a slider has no pseudo-element: 44 px box, -4 px margins = the 36 px the phone rule already had */
+    margin: -4px 0;
+  }
+  .seek-tick {
+    top: 19px; /* the bar centre moved 4 px down inside the taller wrap */
+  }
+  .seek-tip {
+    bottom: 42px;
+  }
+  .info-btn:not(.info-fab) {
+    position: relative; /* info-fab is positioned in its card corner by iptv.css: never override that */
+  }
+  .info-btn::after,
+  .sheet-x::after {
+    content: "";
+    position: absolute;
+    inset: -7px;
+  }
+  body .jv-btn,
+  body .onebox-actions .chip,
+  body .onebox-chat-area .chip,
+  body .chat-answer .chip {
+    min-height: 44px;
+  }
+}

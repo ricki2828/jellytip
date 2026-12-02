@@ -4,7 +4,7 @@
 // row's menu (menu key / M, long-press, the "⋯" on a mouse, right-click on a programme): Hide this channel for the provider's
 // owner (TV 7a58289c), with an 8 s Undo.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addRecording, epg, errorText, liveChannels, liveGroups, logoSrc, providers, saveGroupChannels, setFavourite, type Channel, type LiveGroup } from "../../api/iptv";
+import { epg, errorText, liveChannels, liveGroups, logoSrc, providers, saveGroupChannels, setFavourite, type Channel, type LiveGroup } from "../../api/iptv";
 import { hideTarget, neighbourOf, restoreHidden, UNDO_MS, type HiddenChannel } from "../../lib/hideChannel";
 import { chunks, layoutRow, ticks, visibleRows, windowStart, type Prog } from "../../lib/epg";
 import { isPre, parsePhase, parseStartsAt } from "../../lib/preGame";
@@ -12,11 +12,13 @@ import { SheetClose, useEscapeClose } from "../../components/BackArrow";
 import { liveExtrasQuery, targetPath, type LiveExtras, type PlayTarget } from "../../lib/iptvPlay";
 import { useIsPhone } from "../../lib/device";
 import { OnNowStrip } from "../../components/OnNowStrip";
-import { refreshRecs } from "../../api/recStore";
+import { scheduleRecording } from "../../api/recStore";
 import { useUpcoming } from "../../api/upcomingStore";
 import { SportBadges } from "../../components/SportBadges";
 import { go } from "../../lib/router";
 import { backoffMs } from "../../lib/retry";
+import { failureMessage } from "../../lib/loadError";
+import { LoadError } from "../../components/LoadError";
 import "./iptv.css";
 
 const ROW_H = 56;
@@ -108,13 +110,16 @@ export function LiveTv() {
     if (bad.current.groups) setGTick((n) => n + 1);
     if (bad.current.channels) setCTick((n) => n + 1);
   }, []);
+  const [errInfo, setErrInfo] = useState<{ status: number; retryAt: number }>({ status: 0, retryAt: 0 });
   const failed = useCallback(
-    (what: "groups" | "channels", text: string) => {
+    (what: "groups" | "channels", text: string, status = 0) => {
       bad.current[what] = true;
       setErr(text);
       if (retryPending.current) return; // two failures in one round: one timer, one step of backoff
       retryPending.current = true;
-      retryTimer.current = setTimeout(retryBad, backoffMs(++fails.current));
+      const wait = backoffMs(++fails.current);
+      setErrInfo({ status, retryAt: Date.now() + wait });
+      retryTimer.current = setTimeout(retryBad, wait);
     },
     [retryBad],
   );
@@ -133,7 +138,7 @@ export function LiveTv() {
     let live = true;
     liveGroups().then((a) => {
       if (!live) return;
-      if (a.status !== 200 || !a.data) return failed("groups", errorText(a));
+      if (a.status !== 200 || !a.data) return failed("groups", errorText(a), a.status);
       loaded("groups");
       // "Guide" (the server's default view) always stays; other groups only with channels in them
       const gs = a.data.groups.filter((g) => g.default || g.hidden || (g.count ?? 0) > 0);
@@ -164,7 +169,7 @@ export function LiveTv() {
       for (let off = 0; off < MAX_CHANNELS; off += 500) {
         const a = await liveChannels(group, off, 500);
         if (!alive) return;
-        if (a.status !== 200 || !a.data) return failed("channels", errorText(a));
+        if (a.status !== 200 || !a.data) return failed("channels", errorText(a), a.status);
         all.push(...a.data.channels);
         if (all.length >= a.data.total || a.data.channels.length === 0) break;
       }
@@ -252,14 +257,15 @@ export function LiveTv() {
     sheetFrom.current = null;
     if (el?.isConnected) el.focus({ preventScroll: true });
   }, []);
+  const [recBusy, setRecBusy] = useState(false);
   const record = async (s: Sheet) => {
-    if (!s.prog) return;
-    const a = await addRecording(s.ch.id, s.prog.start);
+    if (!s.prog || recBusy) return;
+    setRecBusy(true);
+    const a = await scheduleRecording(s.ch.id, s.prog.start).finally(() => setRecBusy(false));
     closeSheet();
-    const ok = a.status === 201 || a.status === 200;
-    setToast(ok ? [a.data?.warning, "Recording scheduled. It'll appear on Home."].filter(Boolean).join(" ") : errorText(a));
+    const ok = a.ok;
+    setToast(a.message);
     setToastView(ok);
-    if (ok) void refreshRecs(true);
     window.setTimeout(() => setToast(null), 7000);
   };
   const fav = async (ch: Channel) => {
@@ -443,9 +449,10 @@ export function LiveTv() {
           ))}
         </div>
       )}
-      {err && (
+      {err && !channels && <LoadError title="Couldn't load the guide" message={failureMessage(errInfo.status)} retryAt={errInfo.retryAt} onRetry={tryAgain} />}
+      {err && channels && (
         <p className="iptv-err iptv-pad">
-          {err}{" "}
+          {failureMessage(errInfo.status)} Showing the last guide.{" "}
           <button className="btn small" data-nav onClick={tryAgain}>
             Try again
           </button>
@@ -557,8 +564,8 @@ export function LiveTv() {
                 </button>
               )}
               {sheet.prog && sheet.prog.start > now && (
-                <button className="btn primary" data-nav data-autofocus onClick={() => void record(sheet)}>
-                  Record
+                <button className="btn primary" data-nav data-autofocus aria-disabled={recBusy || undefined} onClick={() => void record(sheet)}>
+                  {recBusy ? "Recording…" : "Record"}
                 </button>
               )}
               <button className="btn" data-nav data-autofocus={!sheet.prog || (sheet.prog.start <= now && !(sheet.prog.catchup && sheet.prog.stop <= now)) || undefined} onClick={() => playChannel(sheet.ch, {}, sheet.ch.name, sheet.prog && sheet.prog.start <= now && now < sheet.prog.stop ? liveExtrasOf(sheet.prog) : undefined)}>

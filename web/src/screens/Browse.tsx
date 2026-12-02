@@ -1,4 +1,6 @@
 // #/movies/all and #/shows/all: the full filterable, sortable grid. Filters live in the URL (shareable) and in sessionStorage.
+import { LoadError } from "../components/LoadError";
+import { failureMessage, statusOf } from "../lib/loadError";
 import { useEffect, useRef, useState } from "react";
 import { getItems, uid, type Item } from "../api/jellyfin";
 import { Card } from "../components/Card";
@@ -55,6 +57,7 @@ export function Browse({ kind, query }: { kind: Kind; query: URLSearchParams }) 
   const [loading, setLoading] = useState(false);
   // A failed page stops the infinite scroll (else the sentinel re-fires in a loop) until Retry or a sort/filter change
   const [failed, setFailed] = useState(false);
+  const [failStatus, setFailStatus] = useState(0);
   const sentinel = useRef<HTMLDivElement>(null);
   const gen = useRef(0);
   const scanLimit = useRef(SCAN_STEP);
@@ -89,8 +92,8 @@ export function Browse({ kind, query }: { kind: Kind; query: URLSearchParams }) 
         return merged.filter((i) => !seen.has(i.Id) && !!seen.add(i.Id));
       });
       setTotal(client ? null : serverTotal);
-    } catch {
-      if (g === gen.current) setFailed(true);
+    } catch (e) {
+      if (g === gen.current) (setFailStatus(statusOf(e)), setFailed(true));
     } finally {
       if (g === gen.current) setLoading(false);
     }
@@ -159,9 +162,10 @@ export function Browse({ kind, query }: { kind: Kind; query: URLSearchParams }) 
               </button>
             </span>
           )}
-          {failed && (
+          {failed && items.length === 0 && <LoadError inline title={`Couldn't load ${noun}`} message={failureMessage(failStatus)} onRetry={() => loadPage(gen.current)} />}
+          {failed && items.length > 0 && (
             <span className="load-failed">
-              {items.length === 0 ? `Couldn't load ${noun}.` : "Couldn't load more."}
+              Couldn't load more.
               <button data-nav className="chip" onClick={() => loadPage(gen.current)}>
                 Retry
               </button>

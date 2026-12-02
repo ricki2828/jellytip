@@ -1,4 +1,6 @@
 // Filmography for an actor/director (from a person spotlight): everything in the library they're in, newest first.
+import { LoadError } from "../components/LoadError";
+import { failureMessage, statusOf } from "../lib/loadError";
 import { useEffect, useRef, useState } from "react";
 import { getItems, imageUrl, jf, uid, type Item } from "../api/jellyfin";
 import { go } from "../lib/router";
@@ -13,7 +15,8 @@ import { FollowButton } from "../components/FollowButton";
 export function Person({ id, name }: { id: string; name: string | null }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [person, setPerson] = useState<{ Name?: string; ImageTags?: Record<string, string>; Overview?: string } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<number | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [iptv, setIptv] = useState<VodItem[]>([]);
   const [iptvState, setIptvState] = useState<PollState>("checking");
   const pollRef = useRef<{ retry(): void } | null>(null);
@@ -21,10 +24,10 @@ export function Person({ id, name }: { id: string; name: string | null }) {
     let alive = true;
     setItems(null);
     setPerson(null);
-    setFailed(false);
+    setFailed(null);
     getItems({ PersonIds: id, Recursive: true, IncludeItemTypes: "Movie,Series", SortBy: "PremiereDate,SortName", SortOrder: "Descending,Ascending", Limit: 200 })
       .then((r) => alive && setItems(r.Items))
-      .catch(() => alive && setFailed(true));
+      .catch((e) => alive && setFailed(statusOf(e)));
     jf<{ Name?: string; ImageTags?: Record<string, string>; Overview?: string }>(`/Users/${uid()}/Items/${id}`)
       .then((p) => alive && setPerson(p))
       .catch(() => undefined);
@@ -46,7 +49,7 @@ export function Person({ id, name }: { id: string; name: string | null }) {
       alive = false;
       poll.cancel();
     };
-  }, [id]);
+  }, [id, attempt]);
   const title = person?.Name ?? name ?? "";
   const tag = person?.ImageTags?.Primary;
   const unwatched = (items ?? []).filter((i) => !i.UserData?.Played).length;
@@ -69,7 +72,7 @@ export function Person({ id, name }: { id: string; name: string | null }) {
           )}
         </div>
       </div>
-      {failed && <p className="empty">Couldn't load this filmography.</p>}
+      {failed !== null && <LoadError inline title="Couldn't load this filmography" message={failureMessage(failed ?? 0)} onRetry={() => setAttempt((n) => n + 1)} />}
       <div className="poster-grid">
         {(items ?? []).map((i) => (
           <PosterCard key={i.Id} item={i} width={0} onOpen={() => go(`/item/${i.Id}`)} />

@@ -1,5 +1,8 @@
 // IPTV (companion /v1/iptv/*; contract: ~/ai/plans/jellytip-iptv.md). Needs the person's own Jellyfin token; providers
 // are private to their owner. Credentials go up once and never come back (the server shows the host only).
+import { failureMessage } from "../lib/loadError";
+import { answerText } from "../lib/iptvPlay";
+import { debugEvent } from "../lib/debugLog";
 import { getSession } from "./jellyfin";
 import { outcomeBody, type Outcome } from "../lib/streamFail";
 import { companionCall } from "./companionCall";
@@ -54,9 +57,8 @@ export const iptvPost = <T>(path: string, body?: unknown) => call<T>("POST", pat
 
 /** Human text for a failed answer. */
 export function errorText(a: Answer<unknown>): string {
-  if (a.data?.error) return a.data.error;
-  if (a.status === 0) return "The server can't be reached.";
-  return `Server said ${a.status}`;
+  if (a.data?.code && a.data.error) debugEvent("iptv", "raw server error withheld", { code: a.data.code, status: a.status, error: a.data.error }, "info");
+  return answerText(a.status, a.data);
 }
 
 // ---------- types ----------
@@ -173,6 +175,9 @@ export interface Space {
   minFreeGb?: number;
   canRecord: boolean;
   reason?: string | null;
+  /** OPTIONAL, NOT SENT BY THE SERVER TODAY: auto-recordings the recorder skipped for lack of space (count, since when,
+   *  epoch seconds). The web shows "N skipped" only when this is present. See the sweep-UI report for the server change. */
+  skippedForSpace?: { count: number; since?: number } | null;
 }
 
 export interface JfUser {
@@ -421,7 +426,7 @@ export async function groupChannels(pid: string | number, catId: string | number
   const a = await companionCall("GET", `v1/iptv/providers/${pid}/groups/${encodeURIComponent(String(catId))}/channels`);
   if (a.status === 404) return "missing";
   const list = a.status === 200 ? parsePrune(a.data) : null;
-  return list ? { list } : { error: a.status === 0 ? "The server can't be reached." : `Server said ${a.status}` };
+  return list ? { list } : { error: failureMessage(a.status) };
 }
 
 /** Bulk hide / show (≤ 5,000) and / or the group's policy; returns an error text or null. */
@@ -429,7 +434,7 @@ export async function saveGroupChannels(pid: string | number, catId: string | nu
   const a = await companionCall("PUT", `v1/iptv/providers/${pid}/groups/${encodeURIComponent(String(catId))}/channels`, body);
   if (a.status === 200 || a.status === 204) return null;
   const e = a.data && typeof a.data === "object" ? (a.data as { error?: unknown }).error : null;
-  return typeof e === "string" && e ? e : a.status === 0 ? "The server can't be reached." : `Server said ${a.status}`;
+  return typeof e === "string" && e ? e : failureMessage(a.status);
 }
 
 /** GET v1/iptv/chapters for a film or an episode (TV parity §5): the raw status + body, read by lib/skipParts' chaptersOutcome. */
