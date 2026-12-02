@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cardText, dayOf, expiringText, homeText, isBlocking, parseDismissal, parseLogin, settingsText, showHomeLine, stopsAutoRetry } from "../src/lib/loginHealth.ts";
+import { createLoginStore, cardText, dayOf, expiringText, homeText, isBlocking, parseDismissal, parseLogin, settingsText, showHomeLine, staleKeys, stopsAutoRetry } from "../src/lib/loginHealth.ts";
 
 const L = (state: string, daysLeft: number | null = null) => parseLogin({ state, daysLeft, expiresAt: null, checkedAt: 1, message: "host line.example failed" });
 
@@ -51,4 +51,68 @@ test("Home line: dismissed for the rest of the day per state, back tomorrow or o
   assert.deepEqual(parseDismissal(JSON.stringify(d)), d);
   assert.equal(parseDismissal("nope"), null);
   assert.equal(dayOf(now), "2026-12-02");
+});
+
+test("stale dismissal keys: other days and unreadable ones go, today's stay", () => {
+  const e: [string, string | null][] = [
+    ["a", JSON.stringify({ state: "expired", day: "2026-12-01" })],
+    ["b", JSON.stringify({ state: "expired", day: "2026-12-02" })],
+    ["c", "junk"],
+    ["d", null],
+  ];
+  assert.deepEqual(staleKeys(e, "2026-12-02"), ["a", "c", "d"]);
+});
+
+test("dayOf is the LOCAL day: late evening local time stays on its own date", () => {
+  const d = new Date(2026, 11, 2, 23, 30);
+  assert.equal(dayOf(d.getTime()), "2026-12-02");
+});
+
+// ---- the store: who asked, who reads ----
+const mem = () => {
+  const m = new Map<string, string>();
+  return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), key: (i: number) => [...m.keys()][i] ?? null, get length() { return m.size; } };
+};
+const expired = { state: "expired", daysLeft: null, expiresAt: null, checkedAt: 1, message: "x" };
+const mk = () => {
+  const ls = mem();
+  const who = { id: "A" };
+  const st = createLoginStore({ uid: () => who.id, storage: ls, now: () => Date.now() });
+  return { ls, who, st };
+};
+
+test("an answer that arrives after a person switch is dropped, not filed under the new person", () => {
+  const { who, st } = mk();
+  st.note(expired, "A");
+  assert.equal(st.now()?.state, "expired");
+  who.id = "B";
+  assert.equal(st.now(), null); // A's cached state is not B's
+  st.note(expired, "A"); // A's request answered late
+  assert.equal(st.now(), null);
+  st.note({ ...expired, state: "refused" }, "B");
+  assert.equal(st.now()?.state, "refused");
+});
+
+test("the player reads only the signed-in person's own state", () => {
+  const { who, st } = mk();
+  st.note(expired, "A");
+  who.id = "B";
+  assert.equal(isBlocking(st.now()), false); // the failure screen keeps its own words
+  assert.equal(stopsAutoRetry(st.now()), false);
+});
+
+test("dismissal is keyed by user id (not token), local day, and old entries are pruned on write", () => {
+  const { ls, who, st } = mk();
+  ls.setItem("jellytip.loginwarn.old", JSON.stringify({ state: "expired", day: "2020-01-01" }));
+  ls.setItem("jellytip.loginwarn.other", JSON.stringify({ state: "expired", day: dayOf(Date.now()) }));
+  st.dismiss("expired");
+  assert.equal(ls.getItem("jellytip.loginwarn.old"), null);
+  assert.ok(ls.getItem("jellytip.loginwarn.other")); // today's, another person: kept
+  assert.ok(ls.getItem("jellytip.loginwarn.A"));
+  assert.equal(st.readDismissal()?.day, dayOf(Date.now()));
+  who.id = "B";
+  assert.equal(st.readDismissal(), null);
+  who.id = "";
+  st.dismiss("expired"); // nobody signed in: nothing written
+  assert.equal(ls.getItem("jellytip.loginwarn."), null);
 });

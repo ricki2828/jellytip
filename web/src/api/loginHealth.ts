@@ -2,19 +2,16 @@
 // (inbox, Live, Settings, IPTV lookups). This module makes NO request of its own. Per person; dropped on a session change.
 import { useEffect, useState } from "react";
 import { uid } from "./jellyfin";
-import { dayOf, parseDismissal, parseLogin, type Dismissal, type LoginHealth } from "../lib/loginHealth";
+import { createLoginStore, type Dismissal, type LoginHealth } from "../lib/loginHealth";
 
 const EVENT = "jellytip-loginhealth";
-let current: LoginHealth | null = null;
+const store = createLoginStore({ uid, storage: localStorage, now: Date.now });
 
-/** Called with the `login` value of a providers answer (absent/unreadable = null). */
-export function noteLogin(raw: unknown) {
-  const next = parseLogin(raw);
-  if (JSON.stringify(next) === JSON.stringify(current)) return;
-  current = next;
-  window.dispatchEvent(new Event(EVENT));
+/** `login` of a providers answer plus the person who made the request (captured BEFORE it was sent). */
+export function noteLogin(raw: unknown, asker: string) {
+  if (store.note(raw, asker)) window.dispatchEvent(new Event(EVENT));
 }
-export const loginNow = () => current;
+export const loginNow = (): LoginHealth | null => store.now();
 
 let askedAt = 0;
 const ASK_EVERY_MS = 30 * 60_000;
@@ -27,14 +24,14 @@ export function shouldAsk(now: number): boolean {
 
 window.addEventListener("jellytip-session", () => {
   askedAt = 0;
-  current = null;
+  store.clear();
   window.dispatchEvent(new Event(EVENT));
 });
 
 export function useLoginHealth(): LoginHealth | null {
-  const [v, setV] = useState(current);
+  const [v, setV] = useState(() => store.now());
   useEffect(() => {
-    const on = () => setV(current);
+    const on = () => setV(store.now());
     on();
     window.addEventListener(EVENT, on);
     return () => window.removeEventListener(EVENT, on);
@@ -42,18 +39,5 @@ export function useLoginHealth(): LoginHealth | null {
   return v;
 }
 
-const key = () => `jellytip.loginwarn.${uid()}`;
-export const readDismissal = (): Dismissal | null => {
-  try {
-    return parseDismissal(localStorage.getItem(key()));
-  } catch {
-    return null;
-  }
-};
-export function dismissLogin(state: Dismissal["state"]) {
-  try {
-    localStorage.setItem(key(), JSON.stringify({ state, day: dayOf(Date.now()) }));
-  } catch {
-    /* private mode: it just shows again */
-  }
-}
+export const readDismissal = (): Dismissal | null => store.readDismissal();
+export const dismissLogin = (state: Dismissal["state"]) => store.dismiss(state);

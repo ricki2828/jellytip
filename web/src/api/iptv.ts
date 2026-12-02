@@ -4,7 +4,7 @@ import { noteLogin } from "./loginHealth";
 import { failureMessage } from "../lib/loadError";
 import { answerText } from "../lib/iptvPlay";
 import { debugEvent } from "../lib/debugLog";
-import { getSession } from "./jellyfin";
+import { getSession, uid } from "./jellyfin";
 import { outcomeBody, type Outcome } from "../lib/streamFail";
 import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
@@ -189,8 +189,9 @@ export interface JfUser {
 // ---------- calls ----------
 
 export const providers = async () => {
+  const asker = uid(); // who asked: an answer landing after a person switch is filed under THEM (or dropped), never the new person
   const a = await iptvGet<{ providers: Provider[]; login?: unknown }>("v1/iptv/providers");
-  if (a.status === 200) noteLogin(a.data?.login); // the additive login-health key rides on this existing call
+  if (a.status === 200) noteLogin(a.data?.login, asker); // the additive login-health key rides on this existing call
   return a;
 };
 export const provider = (id: Provider["id"]) => iptvGet<Provider>(`v1/iptv/providers/${id}`);

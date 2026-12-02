@@ -78,3 +78,58 @@ export function parseDismissal(raw: string | null): Dismissal | null {
     return null;
   }
 }
+
+/** Dismissal keys to delete when writing today's: any other day's, and unreadable ones (other people's keys included, so the store never grows). */
+export function staleKeys(entries: [string, string | null][], today: string): string[] {
+  return entries.filter(([, raw]) => parseDismissal(raw)?.day !== today).map(([k]) => k);
+}
+
+export interface Store {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+  removeItem(k: string): void;
+  key(i: number): string | null;
+  readonly length: number;
+}
+const PREFIX = "jellytip.loginwarn.";
+/** Login health per signed-in person. `uid` is read live; an answer is filed under the person who asked, never the current one. */
+export function createLoginStore(d: { uid: () => string; storage: Store; now: () => number }) {
+  let held: { owner: string; health: LoginHealth | null } | null = null;
+  const mine = (): LoginHealth | null => (held && held.owner === d.uid() ? held.health : null);
+  return {
+    /** Returns true when the visible state changed. A late answer for a person who is no longer signed in is dropped. */
+    note(raw: unknown, asker: string): boolean {
+      if (!asker || asker !== d.uid()) return false;
+      const next = parseLogin(raw);
+      if (held && held.owner === asker && JSON.stringify(next) === JSON.stringify(held.health)) return false;
+      held = { owner: asker, health: next };
+      return true;
+    },
+    now: mine,
+    clear() {
+      held = null;
+    },
+    readDismissal(): Dismissal | null {
+      try {
+        return d.uid() ? parseDismissal(d.storage.getItem(PREFIX + d.uid())) : null;
+      } catch {
+        return null;
+      }
+    },
+    dismiss(state: LoginState) {
+      try {
+        if (!d.uid()) return;
+        const today = dayOf(d.now());
+        const keys: [string, string | null][] = [];
+        for (let i = 0; i < d.storage.length; i++) {
+          const k = d.storage.key(i);
+          if (k && k.startsWith(PREFIX)) keys.push([k, d.storage.getItem(k)]);
+        }
+        for (const k of staleKeys(keys, today)) d.storage.removeItem(k);
+        d.storage.setItem(PREFIX + d.uid(), JSON.stringify({ state, day: today }));
+      } catch {
+        /* private mode: it just shows again */
+      }
+    },
+  };
+}
