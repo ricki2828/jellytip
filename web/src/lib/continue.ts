@@ -5,6 +5,8 @@ export interface ContinueEntry {
   kind: "movie" | "episode" | "recording";
   id: string;
   seriesId: string | null;
+  /** The library series this IPTV episode belongs to (the server's S2 decoration), dashless as sent; only when present. */
+  seriesLibraryId?: string;
   title: string;
   seriesTitle: string | null;
   season: number | null;
@@ -39,6 +41,7 @@ export function parseContinue(raw: unknown): ContinueEntry[] {
       kind,
       id,
       seriesId: str(o.seriesId),
+      ...(str(o.seriesLibraryId) ? { seriesLibraryId: str(o.seriesLibraryId)! } : {}),
       title,
       seriesTitle: str(o.seriesTitle),
       season: num(o.season),

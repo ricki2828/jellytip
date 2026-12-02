@@ -187,7 +187,7 @@ export function Hero({ item, kicker, rotating = false }: { item: Item | null; ki
   };
 
   useEffect(() => {
-    if (!item) return;
+    if (!item) return setShown(null); // nothing to show (e.g. the episode it was on is no longer anyone's next): not a stale one
     const t = setTimeout(() => {
       setShown(item);
       setShownKicker(kicker);
