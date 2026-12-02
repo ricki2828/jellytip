@@ -2,7 +2,9 @@
 // film in series order. Parts not in the library are faded posters; admins can "Get it" (POST /v1/request).
 import { useEffect, useState } from "react";
 import { getItems, type Item } from "../api/jellyfin";
-import { collectionPage, type CollectionPage } from "../api/companion";
+import { collectionPageOrThrow, type CollectionPage } from "../api/companion";
+import { LoadError } from "../components/LoadError";
+import { describeError } from "../lib/loadError";
 import { Backdrop } from "../components/Backdrop";
 import { PosterCard } from "../components/PosterCard";
 import { IptvPoster } from "../components/IptvTile";
@@ -10,7 +12,7 @@ import { iptvPart } from "../lib/iptvVod";
 import { ProgressBar, progressText, tmdbSized } from "../components/FranchiseRow";
 import { GetItSheet } from "../components/GetItSheet";
 import { useIsPhone } from "../lib/device";
-import { go } from "../lib/router";
+import { back, go } from "../lib/router";
 import "../components/FranchiseRow.css";
 
 type Missing = CollectionPage["missing"][number];
@@ -18,23 +20,36 @@ type Missing = CollectionPage["missing"][number];
 export function Collection({ tmdbId }: { tmdbId: number }) {
   const [c, setC] = useState<CollectionPage | null | undefined>(undefined);
   const [items, setItems] = useState<Map<string, Item>>(new Map());
+  const [failed, setFailed] = useState<string | null>(null); // a load that failed (not a 404): LoadError + Try again
+  const [tries, setTries] = useState(0);
   const [getIt, setGetIt] = useState<Missing | null>(null);
   const phone = useIsPhone();
 
   useEffect(() => {
     let alive = true;
-    collectionPage(tmdbId).then((page) => {
-      if (!alive) return;
-      setC(page);
-      if (!page?.itemIds.length) return;
-      getItems({ Ids: page.itemIds.join(",") })
-        .then((r) => alive && setItems(new Map(r.Items.map((i) => [i.Id, i]))))
-        .catch(() => undefined);
-    });
+    setFailed(null);
+    // null = the server has no such collection (a real 404); a load failure throws and is shown as such, never as "not available"
+    collectionPageOrThrow(tmdbId)
+      .then((page) => {
+        if (!alive) return;
+        setC(page);
+        if (!page?.itemIds.length) return;
+        getItems({ Ids: page.itemIds.join(",") })
+          .then((r) => alive && setItems(new Map(r.Items.map((i) => [i.Id, i]))))
+          .catch(() => undefined);
+      })
+      .catch((e) => alive && setFailed(describeError(e)));
     return () => {
       alive = false;
     };
-  }, [tmdbId]);
+  }, [tmdbId, tries]);
+
+  if (failed)
+    return (
+      <div className="details collection-page">
+        <LoadError title="Couldn't load this collection" message={failed} onRetry={() => (setC(undefined), setTries((n) => n + 1))} onBack={() => back()} />
+      </div>
+    );
 
   if (c === undefined) return <div className="details loading" />;
   if (c === null)
