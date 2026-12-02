@@ -1,4 +1,5 @@
 // Sheet for a recording that is running: stop it now (the file keeps what's recorded) or leave it. Autofocus is on the safe button.
+import { resetScheduling } from "../api/recStore";
 import { useState } from "react";
 import { cancelRecording, errorText } from "../api/iptv";
 import { SheetClose, useEscapeClose } from "./BackArrow";
@@ -13,6 +14,7 @@ export function StopRecordingSheet({ rec, onClose, onStopped, onWatch }: { rec: 
     setBusy(true);
     const a = await cancelRecording(rec.id);
     if (a.status === 200) {
+      resetScheduling();
       onStopped();
       onClose();
     } else {
