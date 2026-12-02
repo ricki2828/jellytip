@@ -922,11 +922,18 @@ fun HomePageContent(
                     }
                 }
                 // With the hero buttons on their own line below, the text block sits that much higher (same size, never under the buttons)
-                val liftForButtons = LocalJellytipHome.current && heroComposable != null && (heroHeaderItem != null || heroMatch != null || heroJourneyShown != null)
+                val matchActions = if (carouselOn) com.github.damontecres.wholphin.jellytip.iptv.rememberHomeMatchActions() else null
+                // Jellytip: the hero item can be played from Home (Up from the first row lands on these buttons)
+                val heroPlayItem = heroHeaderItem
+                val journeyScope = androidx.compose.runtime.rememberCoroutineScope()
+                // One predicate for "the button row is drawn": the text lifts exactly when it is
+                val heroButtonsDrawn =
+                    LocalJellytipHome.current && heroComposable != null &&
+                        (heroPlayItem != null || (headerMatch != null && matchActions != null) || (headerJourney != null && journeysService != null))
                 val liftPx = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HERO_BUTTONS_LIFT_DP.dp.roundToPx() }
                 Box(
                     modifier =
-                        if (liftForButtons) {
+                        if (heroButtonsDrawn) {
                             Modifier.layout { measurable, constraints ->
                                 val placeable = measurable.measure(constraints)
                                 layout(placeable.width, placeable.height) { placeable.placeRelative(0, -liftPx) }
@@ -943,11 +950,7 @@ fun HomePageContent(
                         headerComposable.invoke(heroHeaderItem)
                     }
                 }
-                val matchActions = if (carouselOn) com.github.damontecres.wholphin.jellytip.iptv.rememberHomeMatchActions() else null
-                // Jellytip: the hero item can be played from Home (Up from the first row lands on these buttons)
-                val heroPlayItem = heroHeaderItem
-                val journeyScope = androidx.compose.runtime.rememberCoroutineScope()
-                if (LocalJellytipHome.current && heroComposable != null && (heroPlayItem != null || (headerMatch != null && matchActions != null) || (headerJourney != null && journeysService != null))) {
+                if (heroButtonsDrawn) {
                     // Only on the top row (or while they hold focus); fades out once focus is on a lower row
                     val heroButtonsAlpha by animateFloatAsState(
                         if (heroButtonsFocused || focusedEntry <= 0) 1f else 0f,
