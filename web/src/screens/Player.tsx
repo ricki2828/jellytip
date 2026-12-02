@@ -194,6 +194,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     hlsRef.current?.destroy();
     hlsRef.current = null;
     planRef.current = p;
+    lastSecRef.current = startSeconds > 0 ? startSeconds : lastSecRef.current; // a resumed title left before its first timeupdate still reports where it resumed
     setPlan(p);
     if (Hls && Hls.isSupported()) {
       const u = new URL(p.url, location.origin);
