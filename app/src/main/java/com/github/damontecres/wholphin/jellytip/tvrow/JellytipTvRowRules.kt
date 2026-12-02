@@ -118,17 +118,22 @@ object JellytipTvRowRules {
     }
 
     /**
-     * What to do with the one Tonight card. No fresh fixtures (game == null) never removes a live card (only expiry does); a new
-     * game replaces the old card; the same game keeps it.
+     * What to do with the one Tonight card. No list at all ([fixturesKnown] false) never removes a live card (only expiry does);
+     * a known list with no game tonight removes it; a new game replaces the old card; the same game keeps it.
      */
     fun plan(
         existingId: String?,
         game: Game?,
         nowS: Long,
+        /** Fixtures were known (a fresh cached list), even if none is a game tonight; false = nothing known (no list). */
+        fixturesKnown: Boolean = true,
     ): Plan =
         when {
             game != null -> if (existingId == cardId(game)) Plan.Keep else Plan.Replace(game)
             existingId == null -> Plan.Keep
+            // Fixtures known and no game tonight (finished, none today): the card goes at once
+            fixturesKnown -> Plan.Remove
+            // Nothing known: only the end of the window removes it
             expired(existingId, nowS) -> Plan.Remove
             else -> Plan.Keep
         }

@@ -467,7 +467,7 @@ class TvProviderWorker
                 }
             val offset = java.util.TimeZone.getDefault().getOffset(now * 1000) / 1000
             val game = games?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.tonight(it, now, offset) }
-            com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.updateTonight(context, game, now, userId)
+            com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.updateTonight(context, game, now, userId, fixturesKnown = games != null)
         }
 
         companion object {

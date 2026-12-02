@@ -149,11 +149,12 @@ object JellytipTvRows {
         game: JellytipTvRowRules.Game?,
         nowS: Long,
         userId: String,
+        fixturesKnown: Boolean,
     ) {
         runCatching {
             val channelId = tonightChannel(context) ?: return
             val uri = TvContractCompat.buildPreviewProgramsUriForChannel(channelId)
-            when (val plan = JellytipTvRowRules.plan(currentTonightId(context, channelId), game, nowS)) {
+            when (val plan = JellytipTvRowRules.plan(currentTonightId(context, channelId), game, nowS, fixturesKnown)) {
                 JellytipTvRowRules.Plan.Keep -> Unit
                 JellytipTvRowRules.Plan.Remove -> context.contentResolver.delete(uri, null, null)
                 is JellytipTvRowRules.Plan.Replace -> {

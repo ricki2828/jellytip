@@ -103,10 +103,12 @@ class JellytipTvRowRulesTest {
         assertEquals(Plan.Keep, r.plan(r.cardId(game), game, now))
         assertEquals(Plan.Replace(game), r.plan("tonight:old:1", game, now))
         // no fresh fixtures: a live card stays, an expired one goes
-        assertEquals(Plan.Keep, r.plan(r.cardId(game), null, now))
-        assertEquals(Plan.Remove, r.plan(r.cardId(game), null, noon + 600 + JellytipTvRowRules.GAME_LEN_S + 1))
+        assertEquals(Plan.Keep, r.plan(r.cardId(game), null, now, fixturesKnown = false))
+        assertEquals(Plan.Remove, r.plan(r.cardId(game), null, noon + 600 + JellytipTvRowRules.GAME_LEN_S + 1, fixturesKnown = false))
         assertEquals(Plan.Keep, r.plan(null, null, now))
-        assertEquals(Plan.Remove, r.plan("garbage", null, now)) // unreadable id counts as expired
+        assertEquals(Plan.Remove, r.plan("garbage", null, now, fixturesKnown = false)) // unreadable id counts as expired
+        // fixtures known but no game tonight (it finished): the card goes at once
+        assertEquals(Plan.Remove, r.plan(r.cardId(game), null, now, fixturesKnown = true))
         assertEquals(noon + 600, r.cardKickoff(r.cardId(game)))
     }
 
