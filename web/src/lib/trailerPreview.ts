@@ -1,6 +1,7 @@
 // Trailer auto-preview rules, pure so they can be tested: which source a title uses (Jellyfin local trailer vs the
 // IPTV companion's cached path), when a preview may start (prefs, touch, reduced motion, Save-Data, hidden page),
 // the per-session cache with its single re-check, and the one-preview-at-a-time slot.
+import { mayAutoplay } from "./heroRest.ts";
 
 /** A title to preview: a Jellyfin item (its local trailer), an IPTV title (companion detail), or an address we already hold. */
 export type PreviewTarget = { kind: "jf"; id: string } | { kind: "iptv"; id: string } | { kind: "direct"; key: string; url: string };
@@ -15,13 +16,13 @@ export function jfTarget(item: { Id: string; Type: string; SeriesId?: string }):
 }
 
 /**
- * A companion trailer address a <video> can play: a companion-relative path (resolved by `resolve`) or an https
- * video file. Anything else (a YouTube page, a scheme we do not know) is a web link, not a preview.
+ * A companion trailer address a <video> can play: ONLY the companion's cached trailer clip, `v1/iptv/img/trailer/<movie|series>-<id>.<sig>.mp4`
+ * (relative, resolved by `resolve`). An allowlist: an absolute address (a provider host, any CDN), another companion route
+ * (/v1/iptv/play, /s/...), a path with dots or slashes beyond that shape, a YouTube page or a scheme is not a preview.
  */
+const IPTV_TRAILER = /^\/?v1\/iptv\/img\/trailer\/(?:movie|series)-\d+\.[A-Za-z0-9_-]+\.mp4$/;
 export function iptvPlayable(trailer: string | null | undefined, resolve: (rel: string) => string): string | null {
-  if (!trailer) return null;
-  if (/^https?:\/\//i.test(trailer)) return /\.(mp4|webm|m3u8)(\?|$)/i.test(trailer) ? trailer : null;
-  if (trailer.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(trailer)) return null;
+  if (!trailer || !IPTV_TRAILER.test(trailer)) return null;
   return resolve(trailer);
 }
 
@@ -37,12 +38,15 @@ export interface PreviewEnv {
 /** `focus`: the person moved to this title (focus / hover / tap); `passive`: it appeared on its own (a details page opening, the rotating mix). */
 export type Trigger = "focus" | "passive";
 
-export type GateReason = "pref" | "rotating" | "reduced-motion" | "save-data" | "hidden";
+export type GateReason = "pref" | "rest-cap" | "touch-rotating" | "reduced-motion" | "save-data" | "hidden";
 
 /** May a preview start now? `autoplayPref` is playback.trailerAutoplay (undefined = prefs not loaded = on, as before). */
-export function previewGate(o: { autoplayPref?: boolean; env: PreviewEnv; trigger: Trigger; rotating?: boolean }): { ok: true } | { ok: false; reason: GateReason } {
+export function previewGate(o: { autoplayPref?: boolean; env: PreviewEnv; trigger: Trigger; restTrailers?: number; rotating?: boolean }): { ok: true } | { ok: false; reason: GateReason } {
   if (o.autoplayPref === false) return { ok: false, reason: "pref" };
-  if (o.rotating) return { ok: false, reason: "rotating" };
+  // The home hero's at-rest trailers (also while the mix rotates): at most MAX_REST_TRAILERS per input (restTrailers = the count so far)
+  if (o.restTrailers !== undefined && !mayAutoplay(o.restTrailers)) return { ok: false, reason: "rest-cap" };
+  // Phones: the rotating mix plays no at-rest trailers (mobile data); a trailer after a tap / focus on a tile is as before
+  if (o.rotating && o.env.touch) return { ok: false, reason: "touch-rotating" };
   if (o.env.reducedMotion) return { ok: false, reason: "reduced-motion" };
   if (o.env.saveData) return { ok: false, reason: "save-data" };
   if (o.env.hidden) return { ok: false, reason: "hidden" };
