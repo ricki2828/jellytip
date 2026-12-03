@@ -66,11 +66,32 @@ export function iptvNextRoute(seriesId: string, showTitle: string, episodeId: st
   return n ? iptvNextPath(seriesId, showTitle, n) : null;
 }
 
-/** Progress to save when the credits press ends the episode: the whole length, watched. Null = nothing to save (no key / length, a channel). */
-export function finishPayload(key: string | null, dur: number, channel: boolean): { pos: number; dur: number } | null {
-  if (!key || channel || !(dur > 0)) return null;
-  return { pos: Math.floor(dur), dur: Math.floor(dur) };
+/** Credits count as the episode being watched only when they start this far in (a wrong chapter marker mid-episode must not mark it played). */
+export const CREDITS_PLAYED_FRAC = 0.85;
+
+/** The start of the credits part [pos] is in (title timeline), or null. */
+export function creditsStartAt(skip: readonly SkipSeg[] | null | undefined, pos: number): number | null {
+  return skip?.find((x) => x.kind === "credits" && pos >= x.s && pos < x.e)?.s ?? null;
 }
 
-/** The player's own progress report is skipped for an episode the press already finished (teardown has reset the clock: it would read 0 or the remux offset). */
-export const reportBlocked = (key: string | null, finishedKey: string | null): boolean => !!key && key === finishedKey;
+export interface FinalProgress {
+  pos: number;
+  dur: number;
+  played: boolean;
+}
+
+/**
+ * The one last progress report for this mount, worked out from the position read BEFORE teardown (which resets the clock).
+ * [creditsStart] is set for a credits press: from [CREDITS_PLAYED_FRAC] of the length that is "watched" at full length; earlier it
+ * is the real position, not played. Null = nothing to save (no key / length, a channel, a growing recording, under 5 s in).
+ */
+export function finalProgress(o: { key: string | null; pos: number; dur: number; creditsStart: number | null; skip: boolean }): FinalProgress | null {
+  if (!o.key || o.skip || !(o.dur > 0)) return null;
+  const dur = Math.floor(o.dur);
+  if (o.creditsStart != null && o.creditsStart >= o.dur * CREDITS_PLAYED_FRAC) return { pos: dur, dur, played: true };
+  if (!(o.pos >= 5)) return null;
+  return { pos: Math.min(Math.floor(o.pos), dur), dur, played: false };
+}
+
+/** After the final report no other report for that key may follow (teardown has reset the clock: it would read 0 or the remux offset). */
+export const reportBlocked = (key: string | null, sentKey: string | null): boolean => !!key && key === sentKey;

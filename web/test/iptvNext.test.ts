@@ -2,7 +2,7 @@
 // IPTV only), never a second algorithm. Pure. Made-up ids (pp000001), no hosts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { finishPayload, iptvNextAfter, iptvNextPath, iptvNextRoute, reportBlocked, wantsNextLookup } from "../src/lib/iptvNext.ts";
+import { creditsStartAt, finalProgress, iptvNextAfter, iptvNextPath, iptvNextRoute, reportBlocked, wantsNextLookup } from "../src/lib/iptvNext.ts";
 import { skipAction } from "../src/lib/skipParts.ts";
 import type { VodEpisode } from "../src/lib/iptvVod.ts";
 
@@ -85,12 +85,32 @@ test("IPTV-only show / no library copy / failed library lookup: IPTV next as bef
   assert.equal(iptvNextRoute("pp000001:s:7", "Some Show", "pp000001:e:2x2", seasons, null), null);
 });
 
-test("finish: the whole length, watched; nothing for a channel or no length; own report skipped after", () => {
-  assert.deepEqual(finishPayload("pp000001:e:1x3", 2400.7, false), { pos: 2400, dur: 2400 });
-  assert.equal(finishPayload("pp000001:e:1x3", 0, false), null);
-  assert.equal(finishPayload("pp000001:e:1x3", 2400, true), null);
-  assert.equal(finishPayload(null, 2400, false), null);
+const K = "pp000001:e:1x3";
+test("credits from 85% of the length: watched at full length; the boundary is inclusive", () => {
+  assert.deepEqual(finalProgress({ key: K, pos: 2300, dur: 2400, creditsStart: 2300, skip: false }), { pos: 2400, dur: 2400, played: true });
+  assert.deepEqual(finalProgress({ key: K, pos: 2040, dur: 2400, creditsStart: 2040, skip: false })?.played, true); // exactly 0.85
+  assert.deepEqual(finalProgress({ key: K, pos: 2039, dur: 2400, creditsStart: 2039, skip: false }), { pos: 2039, dur: 2400, played: false });
+});
+test("a wrong mid-episode credits marker saves the real position, not played", () => {
+  assert.deepEqual(finalProgress({ key: K, pos: 900.6, dur: 2400, creditsStart: 880, skip: false }), { pos: 900, dur: 2400, played: false });
+});
+test("plain exit (no credits press): real position, under 5 s nothing", () => {
+  assert.deepEqual(finalProgress({ key: K, pos: 1200, dur: 2400, creditsStart: null, skip: false }), { pos: 1200, dur: 2400, played: false });
+  assert.equal(finalProgress({ key: K, pos: 3, dur: 2400, creditsStart: null, skip: false }), null);
+});
+test("nothing for no key, no length, a channel or a growing recording", () => {
+  assert.equal(finalProgress({ key: null, pos: 900, dur: 2400, creditsStart: null, skip: false }), null);
+  assert.equal(finalProgress({ key: K, pos: 900, dur: 0, creditsStart: null, skip: false }), null);
+  assert.equal(finalProgress({ key: K, pos: 900, dur: 2400, creditsStart: null, skip: true }), null);
+});
+test("creditsStartAt: the credits part the position is in", () => {
+  const skip = [{ kind: "intro" as const, s: 1, e: 50 }, { kind: "credits" as const, s: 2300, e: 2400 }];
+  assert.equal(creditsStartAt(skip, 2310), 2300);
+  assert.equal(creditsStartAt(skip, 20), null);
+  assert.equal(creditsStartAt(null, 20), null);
+});
+test("reportBlocked: own report skipped after the final one; another episode reports", () => {
   assert.equal(reportBlocked("a", "a"), true);
-  assert.equal(reportBlocked("b", "a"), false); // the next episode reports normally
+  assert.equal(reportBlocked("b", "a"), false);
   assert.equal(reportBlocked("a", null), false);
 });

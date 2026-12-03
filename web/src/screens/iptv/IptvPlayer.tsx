@@ -37,7 +37,7 @@ import { TimeBarClock, TimeBarScrubber } from "../../components/TimeBar";
 import { SkipPartButton } from "../../components/SkipPartButton";
 import { useIptvChapters, useNativeChapters } from "../../lib/useIptvChapters";
 import { useIptvNextPath } from "../../lib/useIptvNext";
-import { finishPayload, reportBlocked } from "../../lib/iptvNext";
+import { creditsStartAt, finalProgress, reportBlocked } from "../../lib/iptvNext";
 import { iptvChapterMarks } from "../../lib/skipParts";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { TrackMenu } from "../../components/TrackMenu";
@@ -378,10 +378,10 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     };
   }, []);
 
-  const finishedKey = useRef<string | null>(null);
+  const sentKey = useRef<string | null>(null);
   const report = useCallback(() => {
     const key = progressKey(target);
-    if (reportBlocked(key, finishedKey.current)) return; // the credits press already saved this episode as watched; teardown has reset the clock
+    if (reportBlocked(key, sentKey.current)) return; // the credits press already saved this episode as watched; teardown has reset the clock
     const v = videoRef.current;
     const rm = remuxRef.current;
     const { pos, dur } = progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm);
@@ -1155,6 +1155,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const fsRef = useRef(fs);
   fsRef.current = fs;
   const exit = () => {
+    sendFinal(false); // before teardown: it resets the clock, and the unmount's report would save 0 / the remux offset
     teardown();
     back(channelId ? "/channels" : target.recording ? "/recordings" : "/livetv");
   };
@@ -1357,17 +1358,17 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   // Chapters + Skip intro / recap / credits (TV parity §5): films and episodes only, on the title's timeline
   const chapters = useIptvChapters(target, !!(target.vod || target.episode));
   const chapterMarks = useMemo(() => iptvChapterMarks(chapters?.chapters, length), [chapters, length]);
-  // The credits press ends this episode: close the watch signal as onEnded does, save the whole length as watched BEFORE teardown
-  // resets the clock, and stop the unmount's own report (it would read 0, or the remux offset = progress going backwards)
-  const finishEpisode = () => {
+  // The last progress report for this mount, read BEFORE teardown resets the clock (a report after it reads 0 or the remux offset), then
+  // every later report for this episode is blocked. [credits]: the press on the credits button (watched at full length only when the
+  // credits start late enough, else the real position). Live / channels / growing recordings save nothing (same guards as report()).
+  const sendFinal = (credits: boolean) => {
     const key = progressKey(target);
     const v = videoRef.current;
     const rm = remuxRef.current;
-    const { dur } = progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm);
-    watch.end(true);
-    const f = finishPayload(key, dur, !!channelId);
-    if (key && f) void saveProgress(key, f.pos, f.dur, target.episode ? target.series : undefined, true);
-    finishedKey.current = key;
+    const { pos, dur } = progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm);
+    const f = finalProgress({ key, pos, dur, creditsStart: credits ? creditsStartAt(chapters?.skip, pos) : null, skip: growRef.current || !!channelId });
+    if (key && f) void saveProgress(key, f.pos, f.dur, target.episode ? target.series : undefined, f.played || undefined);
+    sentKey.current = key;
   };
   // Credits on an episode with a next one: the button plays it. A press only; nothing here advances by itself (one provider connection)
   const nextEpPath = useIptvNextPath(target, chapters?.skip, !channelId);
@@ -1595,7 +1596,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         </div>
       )}
       {!isLive && state.kind === "playing" && chapters && seekable && (
-        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} hasNext={!!nextEpPath} onNext={() => { if (!nextEpPath) return; finishEpisode(); teardown(); go(nextEpPath, true); }} onSeek={seekTo_} blocked={tracksOpen} />
+        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} hasNext={!!nextEpPath} onNext={() => { if (!nextEpPath) return; watch.end(true); sendFinal(true); teardown(); go(nextEpPath, true); }} onSeek={seekTo_} blocked={tracksOpen} />
       )}
       {!isLive && state.kind === "playing" && (
         <div className="player-bottom" onClick={(e) => e.stopPropagation()}>

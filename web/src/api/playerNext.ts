@@ -10,7 +10,7 @@ import { createSplitNextFor, resolveLimited, type LimitPolicy, type SplitNextAns
 export type { SplitNextAnswer };
 
 /** Limited / kid profile: recorded at sign-in (Session.limited); a session without it reads the policy once and keeps it. Unknown = limited (fail closed). */
-async function limited(): Promise<boolean> {
+export async function limited(): Promise<boolean> {
   const s = getSession();
   if (!s) return true;
   return resolveLimited(

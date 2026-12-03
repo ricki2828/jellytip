@@ -2,7 +2,7 @@
 // the episode has a credits part and never on a channel. Any failure (not just a 404) = null = the button seeks as before.
 import { useEffect, useState } from "react";
 import { vodItem } from "../api/iptv";
-import { libraryCopyByTmdb } from "../api/playerNext";
+import { libraryCopyByTmdb, limited } from "../api/playerNext";
 import { iptvNextRoute, wantsNextLookup } from "./iptvNext";
 import type { PlayTarget } from "./iptvPlay";
 import type { SkipSeg } from "./skipParts";
@@ -18,6 +18,9 @@ export function useIptvNextPath(target: PlayTarget, skip: readonly SkipSeg[] | n
     const series = target.series;
     void (async () => {
       try {
+        // The same gate as the player's split lookup: a limited / kid profile (or unknown) asks nothing and keeps today's seek
+        if (await limited()) return setGot({ key, path: null });
+        if (!alive) return;
         const a = await vodItem(series);
         if (!alive) return;
         if (a.status !== 200 || !a.data) return setGot({ key, path: null });
