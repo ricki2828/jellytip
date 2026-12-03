@@ -3,7 +3,7 @@
 // every IPTV episode has a slot), the one rule the series page and both players share. Pure; tested in test/iptvNext.test.ts.
 // One-connection rule: nothing here opens a stream. The path is only ever used from a press.
 import { targetPath, type PlayTarget } from "./iptvPlay.ts";
-import { iptvResumeAt, nextAfter, splitEpisodes } from "./splitNext.ts";
+import { iptvResumeAt, nextAfter, splitEpisodes, type SplitLibEp } from "./splitNext.ts";
 import type { VodEpisode } from "./iptvVod.ts";
 import type { SkipSeg } from "./skipParts.ts";
 
@@ -39,3 +39,38 @@ export function iptvNextPath(seriesId: string, showTitle: string, n: IptvNext): 
 export function wantsNextLookup(t: PlayTarget, skip: readonly SkipSeg[] | null | undefined): boolean {
   return !!(t.series && t.episode && skip?.some((s) => s.kind === "credits"));
 }
+
+/** The library's copy of the show, as lib/playerNext's merge takes it (null = no library copy, or the lookup failed). */
+export interface LibCopy {
+  episodes: readonly SplitLibEp[];
+  seasons: readonly number[];
+}
+
+/**
+ * Where a credits press goes: the merged library + IPTV order (lib/playerNext's rule), so a library copy wins the slot and plays in
+ * the library player (/play/<id>); an IPTV-only slot goes to the IPTV route. No library copy or a failed lookup = IPTV only. Null = none.
+ */
+export function iptvNextRoute(seriesId: string, showTitle: string, episodeId: string | null | undefined, seasons: Seasons, lib: LibCopy | null): string | null {
+  if (lib && seasons?.length && episodeId) {
+    const eps = splitEpisodes(lib.episodes, seasons, lib.seasons);
+    const cur = eps.find((e) => e.iptv?.id === episodeId);
+    if (cur) {
+      const n = nextAfter(eps, cur.season, cur.episode);
+      if (!n) return null;
+      if (n.lib) return `/play/${n.lib.id}`;
+      if (n.iptv) return iptvNextPath(seriesId, showTitle, { id: n.iptv.id, season: n.season, episode: n.episode, resumeAt: iptvResumeAt(n.iptv) });
+      return null;
+    }
+  }
+  const n = iptvNextAfter(seasons, episodeId);
+  return n ? iptvNextPath(seriesId, showTitle, n) : null;
+}
+
+/** Progress to save when the credits press ends the episode: the whole length, watched. Null = nothing to save (no key / length, a channel). */
+export function finishPayload(key: string | null, dur: number, channel: boolean): { pos: number; dur: number } | null {
+  if (!key || channel || !(dur > 0)) return null;
+  return { pos: Math.floor(dur), dur: Math.floor(dur) };
+}
+
+/** The player's own progress report is skipped for an episode the press already finished (teardown has reset the clock: it would read 0 or the remux offset). */
+export const reportBlocked = (key: string | null, finishedKey: string | null): boolean => !!key && key === finishedKey;

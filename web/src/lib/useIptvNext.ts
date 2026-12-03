@@ -1,8 +1,9 @@
-// The next IPTV episode for the credits button: one GET of the series' season list (the series page's own request), made only once
+// The next IPTV episode for the credits button: one GET of the series' season list (the series page's own request, plus the library's copy when the title has a TMDB id), made only once
 // the episode has a credits part and never on a channel. Any failure (not just a 404) = null = the button seeks as before.
 import { useEffect, useState } from "react";
 import { vodItem } from "../api/iptv";
-import { iptvNextAfter, iptvNextPath, wantsNextLookup, type IptvNext } from "./iptvNext";
+import { libraryCopyByTmdb } from "../api/playerNext";
+import { iptvNextRoute, wantsNextLookup } from "./iptvNext";
 import type { PlayTarget } from "./iptvPlay";
 import type { SkipSeg } from "./skipParts";
 
@@ -15,14 +16,19 @@ export function useIptvNextPath(target: PlayTarget, skip: readonly SkipSeg[] | n
     if (!key || !target.series) return;
     let alive = true;
     const series = target.series;
-    vodItem(series).then(
-      (a) => {
+    void (async () => {
+      try {
+        const a = await vodItem(series);
         if (!alive) return;
-        const n: IptvNext | null = a.status === 200 && a.data ? iptvNextAfter(a.data.seasons, target.episode) : null;
-        setGot({ key, path: n && a.data ? iptvNextPath(series, a.data.title, n) : null });
-      },
-      () => undefined,
-    );
+        if (a.status !== 200 || !a.data) return setGot({ key, path: null });
+        // The library's copy wins a slot it has (then the library player plays it); no copy / a failed lookup = IPTV only
+        const lib = a.data.tmdbId ? await libraryCopyByTmdb(a.data.tmdbId) : null;
+        if (!alive) return;
+        setGot({ key, path: iptvNextRoute(series, a.data.title, target.episode, a.data.seasons, lib) });
+      } catch {
+        /* today's behaviour */
+      }
+    })();
     return () => {
       alive = false;
     };

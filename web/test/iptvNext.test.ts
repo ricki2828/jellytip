@@ -2,7 +2,7 @@
 // IPTV only), never a second algorithm. Pure. Made-up ids (pp000001), no hosts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { iptvNextAfter, iptvNextPath, wantsNextLookup } from "../src/lib/iptvNext.ts";
+import { finishPayload, iptvNextAfter, iptvNextPath, iptvNextRoute, reportBlocked, wantsNextLookup } from "../src/lib/iptvNext.ts";
 import { skipAction } from "../src/lib/skipParts.ts";
 import type { VodEpisode } from "../src/lib/iptvVod.ts";
 
@@ -63,4 +63,34 @@ test("button: with a next the credits press is 'next', without it seeks as today
   const seg = { kind: "credits" as const, s: 100, e: 200 };
   assert.deepEqual(skipAction(seg, !!iptvNextAfter(seasons, "pp000001:e:1x1"), 210), { kind: "next" });
   assert.deepEqual(skipAction(seg, !!iptvNextAfter(seasons, "pp000001:e:2x2"), 210), { kind: "seek", to: 200 });
+});
+
+const libEp = (s: number, e: number, o: Record<string, unknown> = {}) => ({ id: `lib${s}x${e}`, season: s, episode: e, name: `Ep ${e}`, played: false, ...o });
+
+test("library copy wins the slot: the press goes to the library player", () => {
+  // library has S1 whole; IPTV has S1 too: after S1E1 (playing on IPTV) the next is the library's S1E2
+  const lib = { episodes: [libEp(1, 1), libEp(1, 2), libEp(1, 3)], seasons: [1] };
+  assert.equal(iptvNextRoute("pp000001:s:7", "Some Show", "pp000001:e:1x1", seasons, lib), "/play/lib1x2");
+});
+
+test("library has a placeholder only: IPTV fills it (an IPTV route)", () => {
+  const lib = { episodes: [libEp(1, 1), libEp(1, 2, { virtual: true, name: "Ep 2" }), libEp(1, 3)], seasons: [1] };
+  assert.match(iptvNextRoute("pp000001:s:7", "Some Show", "pp000001:e:1x1", seasons, lib)!, /^\/iptv\/play\?series=.*episode=pp000001%3Ae%3A1x2/);
+});
+
+test("IPTV-only show / no library copy / failed library lookup: IPTV next as before", () => {
+  const want = "/iptv/play?series=pp000001%3As%3A7&episode=pp000001%3Ae%3A1x2&t=Some%20Show%20%C2%B7%20S1%20E2";
+  assert.equal(iptvNextRoute("pp000001:s:7", "Some Show", "pp000001:e:1x1", seasons, null), want);
+  assert.equal(iptvNextRoute("pp000001:s:7", "Some Show", "pp000001:e:1x1", seasons, { episodes: [], seasons: [] }), want);
+  assert.equal(iptvNextRoute("pp000001:s:7", "Some Show", "pp000001:e:2x2", seasons, null), null);
+});
+
+test("finish: the whole length, watched; nothing for a channel or no length; own report skipped after", () => {
+  assert.deepEqual(finishPayload("pp000001:e:1x3", 2400.7, false), { pos: 2400, dur: 2400 });
+  assert.equal(finishPayload("pp000001:e:1x3", 0, false), null);
+  assert.equal(finishPayload("pp000001:e:1x3", 2400, true), null);
+  assert.equal(finishPayload(null, 2400, false), null);
+  assert.equal(reportBlocked("a", "a"), true);
+  assert.equal(reportBlocked("b", "a"), false); // the next episode reports normally
+  assert.equal(reportBlocked("a", null), false);
 });
