@@ -36,6 +36,7 @@ import { MatchInfoButton } from "../../components/MatchInfo";
 import { TimeBarClock, TimeBarScrubber } from "../../components/TimeBar";
 import { SkipPartButton } from "../../components/SkipPartButton";
 import { useIptvChapters, useNativeChapters } from "../../lib/useIptvChapters";
+import { useIptvNextPath } from "../../lib/useIptvNext";
 import { iptvChapterMarks } from "../../lib/skipParts";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { TrackMenu } from "../../components/TrackMenu";
@@ -1353,6 +1354,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   // Chapters + Skip intro / recap / credits (TV parity §5): films and episodes only, on the title's timeline
   const chapters = useIptvChapters(target, !!(target.vod || target.episode));
   const chapterMarks = useMemo(() => iptvChapterMarks(chapters?.chapters, length), [chapters, length]);
+  // Credits on an episode with a next one: the button plays it. A press only; nothing here advances by itself (one provider connection)
+  const nextEpPath = useIptvNextPath(target, chapters?.skip, !channelId);
   const fmt = clockText;
 
   return (
@@ -1577,7 +1580,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         </div>
       )}
       {!isLive && state.kind === "playing" && chapters && seekable && (
-        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} onSeek={seekTo_} blocked={tracksOpen} />
+        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} hasNext={!!nextEpPath} onNext={() => { if (!nextEpPath) return; teardown(); go(nextEpPath, true); }} onSeek={seekTo_} blocked={tracksOpen} />
       )}
       {!isLive && state.kind === "playing" && (
         <div className="player-bottom" onClick={(e) => e.stopPropagation()}>
