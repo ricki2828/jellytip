@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline } from "../src/lib/vodRemux.ts";
+import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline, heldAfterTick, reportPoint } from "../src/lib/vodRemux.ts";
 import { playQuery } from "../src/lib/iptvPlay.ts";
 
 test("offset only for a remux answer", () => {
@@ -76,4 +76,19 @@ test("recovery on a remux resumes at the title position (element time + offset),
   assert.equal(r.state.resumeAt, 642);
   const raw = step(initialRecovery(false), { t: "stall", pos: 42, canHls: false });
   assert.equal(raw.state.resumeAt, 42); // what the bug did
+});
+
+test("a released remux stream's reset clock never reports a rewound position", () => {
+  // held at release: offset 900 + clock 120 = 1020; the released element reads 0, so the live point is the old offset
+  const live = progressFor(0, 900, NaN, 3000, true);
+  assert.deepEqual(live, { pos: 900, dur: 3000 });
+  assert.deepEqual(reportPoint(live, { pos: 1020, dur: 3000 }), { pos: 1020, dur: 3000 });
+  assert.deepEqual(reportPoint(live, null), live); // nothing held: the clock is the position
+});
+
+test("the held position ends once the new stream's clock moves", () => {
+  const h = { pos: 1020, dur: 3000 };
+  assert.equal(heldAfterTick(h, 0), h);
+  assert.equal(heldAfterTick(h, 0.4), null);
+  assert.equal(heldAfterTick(null, 5), null);
 });

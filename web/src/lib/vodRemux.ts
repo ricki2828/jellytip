@@ -31,6 +31,18 @@ export function rangesOf(r: { length: number; start(i: number): number; end(i: n
   return out;
 }
 
+/**
+ * The position a report may use. A converted ("remux") stream's clock restarts from 0 when it is released for a reconnect or has
+ * failed for good, so reading it then gives the base offset (or 0), a rewound position. [held] is the title position taken
+ * when the stream was released; it stands in until the new stream's clock moves.
+ */
+export function reportPoint(live: { pos: number; dur: number }, held: { pos: number; dur: number } | null): { pos: number; dur: number } {
+  return held && held.dur > 0 ? held : live;
+}
+
+/** The held position is dropped once the element's clock has moved off 0 (the new stream is playing, its offset set). */
+export const heldAfterTick = <T>(held: T | null, elementTime: number): T | null => (elementTime > 0 ? null : held);
+
 /** What to save as watch progress: the title position and the provider length (the element's duration is the fragment, not the film). */
 export function progressFor(elementTime: number, offset: number, elementDuration: number, length: number, remux: boolean): { pos: number; dur: number } {
   const pos = remux ? toTimeline(elementTime, offset) : elementTime;
