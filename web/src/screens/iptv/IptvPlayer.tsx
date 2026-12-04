@@ -57,7 +57,7 @@ import { RecordingDelete } from "../../components/RecordingDelete";
 import { play, recordingById, saveProgress, streamUrl, type Connection, type PlayAnswer } from "../../api/iptv";
 import { FailNote } from "../../components/FailNote";
 import { clampSeek, clockText, recordingLength, type RecMeta } from "../../lib/recPlay";
-import { heldAfterTick, planSeek, progressFor, rangesOf, remuxOffset, reportPoint, toTimeline } from "../../lib/vodRemux";
+import { heldAfterTick, keepHold, planSeek, progressFor, rangesOf, remuxOffset, reportPoint, resumeFrom, toTimeline, type HeldPos } from "../../lib/vodRemux";
 import { engineFor, failureText, fallbackFormat, linkFailure, nativeLink, playbackFailureText, answerText, refusedText, playQuery, livePath, liveExtrasQuery, shouldShowLiveExtras, targetPath, type LiveExtras, type Engine, type PlayTarget } from "../../lib/iptvPlay";
 import { NativePlayer, nativeIptvPlayer, type NativePlayerResult } from "../../lib/native";
 import { fullTimeNotice, NATIVE_STABLE_MS, nativeRetryDelayMs } from "../../lib/nativePhone";
@@ -178,7 +178,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const remuxRef = useRef<{ off: number; len: number } | null>(null);
   remuxRef.current = remux;
   // The title position when the stream was released (recovery, terminal failure): the clock reads 0 / the offset until the next one plays
-  const heldPos = useRef<{ pos: number; dur: number } | null>(null);
+  const heldPos = useRef<HeldPos | null>(null);
   const isLive = !!target.channel && target.start == null;
   const [meta, setMeta] = useState<RecMeta | null>(null);
   const [controls, setControls] = useState(true);
@@ -206,6 +206,13 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const langPrefs = usePrefs({ defer: true }).prefs?.playback;
   const hideTimer = useRef<number | null>(null);
   const lenRef = useRef(0);
+  const curPosOf = (v: HTMLVideoElement): number => { const rm = remuxRef.current; return progressFor(v.currentTime, rm?.off ?? 0, v.duration, lenRef.current, !!rm).pos; };
+  // The real title position now: the clock, never below the hold (a released stream's clock reads 0 / its base)
+  const curPos = (): number => {
+    const v = videoRef.current;
+    const rm = remuxRef.current;
+    return reportPoint(progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm), heldPos.current).pos;
+  };
   const watch = usePlayWatch(signalMeta(target, channelId), () => lenRef.current, curId ?? "");
   const outcome = useOutcome(target);
   const lastSeek = useRef(0);
@@ -292,8 +299,9 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
 
   const teardown = useCallback(() => {
     const hv = videoRef.current;
-    if (hv && linkRef.current != null && !isLive && (hv.currentTime > 0 || remuxRef.current)) // a stream that never played must not replace a good hold
-      heldPos.current = progressFor(hv.currentTime, remuxRef.current?.off ?? 0, hv.duration, lenRef.current, !!remuxRef.current);
+    // Only a stream that was attached; the larger of the old and new hold is kept, so a reopen that never played (clock 0 / its base) can't lower it
+    if (hv && linkRef.current != null && !isLive && (hv.currentTime > 0 || remuxRef.current))
+      heldPos.current = keepHold(heldPos.current, reportPoint(progressFor(hv.currentTime, remuxRef.current?.off ?? 0, hv.duration, lenRef.current, !!remuxRef.current), heldPos.current));
     setTracksOpen(false);
     replayRef.current = null;
     setAudioChoices([]); setSubtitleChoices([]);
@@ -443,7 +451,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       if (what !== "renew" && what !== "full") outcome.fail(isDecodeFault(status, v?.error?.code) ? "decode" : detail.startsWith("no picture") ? "stall" : firstFrame.current ? "unreachable" : "open_failed", v?.currentTime);
       if (what === "renew" && !renewed.current) {
         renewed.current = true;
-        if (!isLive && videoRef.current && toTimeline(videoRef.current.currentTime, remuxRef.current?.off ?? 0) > 5) seekTo.current = toTimeline(videoRef.current.currentTime, remuxRef.current?.off ?? 0);
+        if (!isLive && videoRef.current && curPos() > 5) seekTo.current = curPos();
         teardown();
         void start();
         return;
@@ -451,7 +459,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       // An expired or refused login: no automatic reopening (one-connection rule); the person's own Try again is the only retry
       if (what === "fatal" && isRetryable(status, code) && !stopsAutoRetry(loginNow()) && recRef.current.phase !== "blocked" && recRef.current.phase !== "ended") {
         // Recovery owns the retry: it releases this stream before opening another
-        dispatchRef.current({ t: "fault", now: Date.now(), pos: toTimeline(v?.currentTime ?? 0, remuxRef.current?.off ?? 0), canHls: isLive && fmtRef.current === "ts" });
+        dispatchRef.current({ t: "fault", now: Date.now(), pos: curPos(), canHls: isLive && fmtRef.current === "ts" });
         return;
       }
       const perm = what !== "full" ? permanentReason(status, code) : null;
@@ -568,6 +576,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     } catch {
       return loadFailed();
     }
+    // Every reopen (Try again, Retry now, recovery) resumes from the held position, not from 0 / the first start's seek
+    if (!isLive) { const at = resumeFrom(heldPos.current, seekTo.current); if (at > 0) seekTo.current = at; }
     const a = await play(playQuery(target, iptvDevice(), fmtRef.current, false, target.vod || target.episode ? seekTo.current : 0));
     if (!alive.current || g !== gen.current) return false;
     if (a.status === 200 && a.data?.url) {
@@ -865,7 +875,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         const canHls = isLive && fmtRef.current === "ts";
         if (!stallReported.current) {
           stallReported.current = true;
-          dispatchRef.current({ t: "stall", pos: toTimeline(v.currentTime, remuxRef.current?.off ?? 0), canHls });
+          dispatchRef.current({ t: "stall", pos: curPos(), canHls });
           debugEvent("iptv-player", "stall detected", {
             player: engineRef.current,
             format: fmtRef.current,
@@ -877,15 +887,14 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         // Escalate in any recovery phase. VOD / catch-up: only when the element is not loading and nothing happened for VOD_IDLE_MS.
         const idleFor = isLive ? now - lastMove.current - thresh : Math.min(now - lastMove.current, now - lastNet.current);
         const need = isLive ? RECONNECT_AFTER_MS : v.readyState < 3 ? VOD_IDLE_MS : Infinity;
-        if (r.phase !== "playing" && r.conn === "held" && idleFor >= need) dispatchRef.current({ t: "fault", now: Date.now(), pos: toTimeline(v.currentTime, remuxRef.current?.off ?? 0), canHls });
+        if (r.phase !== "playing" && r.conn === "held" && idleFor >= need) dispatchRef.current({ t: "fault", now: Date.now(), pos: curPos(), canHls });
       }
     }, 1000);
     return () => { active = false; clearInterval(t); document.removeEventListener("visibilitychange", onVisible); if (frameId) v?.cancelVideoFrameCallback?.(frameId); };
   }, [isLive, state.kind, finishBuffer, markMoving, outcome]);
   const retryNow = () => {
-    const v = videoRef.current;
     debugEvent("iptv-player", "manual retry", { player: engineRef.current, format: fmtRef.current, phase: recRef.current.phase }, "info");
-    dispatchRef.current({ t: "retryNow", pos: toTimeline(v?.currentTime ?? 0, remuxRef.current?.off ?? 0), canHls: isLive && fmtRef.current === "ts", now: Date.now() });
+    dispatchRef.current({ t: "retryNow", pos: curPos(), canHls: isLive && fmtRef.current === "ts", now: Date.now() });
   };
   const reportStall = () => {
     debugEvent("iptv-player", "user reported stall", { player: engineRef.current, format: fmtRef.current, firstFrame: firstFrame.current, rebufferCount: rebufferCount.current }, "info");
@@ -1137,6 +1146,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const seekTo_ = (to: number) => {
     const v = videoRef.current;
     if (!v) return;
+    heldPos.current = null; // a seek: the target is the position now
     // In-progress: only what is recorded so far (the buffer's end when the player knows it)
     const rm = remuxRef.current;
     if (rm) {
@@ -1158,7 +1168,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   };
   const seekBy = (d: number) => {
     const v = videoRef.current;
-    if (v) seekTo_(toTimeline(v.currentTime, remuxRef.current?.off ?? 0) + d);
+    if (v) seekTo_(curPos() + d);
   };
   const jumpLive = () => {
     const v = videoRef.current;
@@ -1418,7 +1428,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onPause={() => { if (!liveBuf.handlePause()) setPaused(true); }}
         onTimeUpdate={(e) => {
           watch.tick(toTimeline(e.currentTarget.currentTime, remuxRef.current?.off ?? 0));
-          heldPos.current = heldAfterTick(heldPos.current, e.currentTarget.currentTime);
+          heldPos.current = heldAfterTick(heldPos.current, curPosOf(e.currentTarget));
           if (Math.abs(e.currentTarget.currentTime - lastTime.current) > 0.05) {
             stallReported.current = false;
             if (!isLive || !e.currentTarget.requestVideoFrameCallback) {

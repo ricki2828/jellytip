@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline, heldAfterTick, reportPoint } from "../src/lib/vodRemux.ts";
+import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline, heldAfterTick, reportPoint, keepHold, resumeFrom } from "../src/lib/vodRemux.ts";
 import { playQuery } from "../src/lib/iptvPlay.ts";
 
 test("offset only for a remux answer", () => {
@@ -86,9 +86,32 @@ test("a released remux stream's reset clock never reports a rewound position", (
   assert.deepEqual(reportPoint(live, null), live); // nothing held: the clock is the position
 });
 
-test("the held position ends once the new stream's clock moves", () => {
+test("while held, a report is max(held, live)", () => {
   const h = { pos: 1020, dur: 3000 };
-  assert.equal(heldAfterTick(h, 0), h);
-  assert.equal(heldAfterTick(h, 0.4), null);
+  assert.deepEqual(reportPoint({ pos: 900, dur: 3000 }, h), h);
+  assert.deepEqual(reportPoint({ pos: 1100, dur: 3000 }, h), { pos: 1100, dur: 3000 });
+});
+
+test("the hold ends only when the real position has reached it (5 s slack), not on any tick", () => {
+  const h = { pos: 1020, dur: 3000 };
+  assert.equal(heldAfterTick(h, 0.4), h); // a reopen from 0 ticking
+  assert.equal(heldAfterTick(h, 30), h); // 30 s into a stream restarted at 0
+  assert.equal(heldAfterTick(h, 1014), h);
+  assert.equal(heldAfterTick(h, 1015), null);
   assert.equal(heldAfterTick(null, 5), null);
+});
+
+test("a new hold keeps the larger one", () => {
+  const good = { pos: 1020, dur: 3000 };
+  assert.equal(keepHold(good, { pos: 0, dur: 3000 }), good); // reopen that never played
+  assert.equal(keepHold(good, { pos: 900, dur: 3000 }), good);
+  assert.deepEqual(keepHold(good, { pos: 1200, dur: 3000 }), { pos: 1200, dur: 3000 });
+  assert.deepEqual(keepHold(null, { pos: 0, dur: 3000 }), { pos: 0, dur: 3000 });
+});
+
+test("every reopen resumes from the hold when it is past 5 s", () => {
+  assert.equal(resumeFrom({ pos: 1020.7, dur: 3000 }, 0), 1020);
+  assert.equal(resumeFrom({ pos: 3, dur: 3000 }, 0), 0);
+  assert.equal(resumeFrom({ pos: 3, dur: 3000 }, 40), 40);
+  assert.equal(resumeFrom(null, 40), 40);
 });
