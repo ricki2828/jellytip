@@ -1,10 +1,11 @@
 // The person's IPTV copy of a Jellyfin series, for the season view. Existing endpoints only:
 // GET v1/iptv/providers (the providers this person owns or has shared with them), GET v1/iptv/vod (their titles),
-// GET v1/iptv/vod/{id} (seasons + episodes). Any failure = no IPTV info (null), never an error on the page.
+// GET v1/iptv/vod/{id} (seasons + episodes). Only a 404 (or an empty answer) means "not on IPTV"; a failure answers null for now
+// (never an error on the page) but is not remembered, so the next ask goes out again.
 import { iptvGet, providers, vodItem } from "./iptv";
 import { parseVodItems, type VodDetail } from "../lib/iptvVod";
 import { getSession } from "./jellyfin";
-import { createLookupCache } from "../lib/lookupCache";
+import { createLookupCache, lookupVerdict } from "../lib/lookupCache";
 import { pickIptvSeries } from "../lib/seasonEpisodes";
 
 const cache = createLookupCache<VodDetail>();
@@ -26,15 +27,21 @@ async function lookup(
   tmdbId: string,
 ): Promise<VodDetail | null> {
   const pr = await providers();
-  if (pr.status !== 200 || !pr.data?.providers?.length) return null;
+  const pv = lookupVerdict(pr.status);
+  if (pv === "unknown") throw new Error(`providers ${pr.status}`);
+  if (pv === "missing" || !pr.data?.providers?.length) return null;
   const owned = pr.data.providers.map((p) => p.id);
   // includeLibrary=1: the title is in the library, which the default list hides
   const list = await iptvGet<{ items?: unknown }>(
     `v1/iptv/vod?kind=series&includeLibrary=1&q=${encodeURIComponent(title)}&limit=50`,
   );
-  if (list.status !== 200) return null;
+  const lv = lookupVerdict(list.status);
+  if (lv === "unknown") throw new Error(`vod ${list.status}`);
+  if (lv === "missing") return null;
   const hit = pickIptvSeries(parseVodItems(list.data?.items), tmdbId, owned);
   if (!hit) return null;
   const d = await vodItem(hit.id);
-  return d.status === 200 && d.data ? d.data : null;
+  const dv = lookupVerdict(d.status);
+  if (dv === "unknown") throw new Error(`vod item ${d.status}`);
+  return dv === "ok" && d.data ? d.data : null;
 }
