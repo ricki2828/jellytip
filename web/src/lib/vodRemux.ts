@@ -31,6 +31,28 @@ export function rangesOf(r: { length: number; start(i: number): number; end(i: n
   return out;
 }
 
+/** A held title position (taken when a stream was released) and the provider length it was taken against. */
+export interface HeldPos { pos: number; dur: number }
+
+/**
+ * The position a report may use. A released stream's clock restarts from 0 (a converted one reads its base offset), so while a
+ * hold exists a report never goes below it: max(held, live).
+ */
+export function reportPoint(live: HeldPos, held: HeldPos | null): HeldPos {
+  if (!held || !(held.dur > 0)) return live;
+  return live.pos >= held.pos ? live : { pos: held.pos, dur: held.dur > 0 ? held.dur : live.dur };
+}
+
+/** Taking a new hold keeps the larger: a reopen that never played (clock 0 / its base) must not lower a good one. */
+export const keepHold = (old: HeldPos | null, next: HeldPos): HeldPos => (old && old.pos > next.pos ? old : next);
+
+/** The hold ends only once the real position has got back to it (5 s of slack), not on any tick of a fresh clock. */
+export const HOLD_SLACK_S = 5;
+export const heldAfterTick = (held: HeldPos | null, livePos: number): HeldPos | null => (held && livePos >= held.pos - HOLD_SLACK_S ? null : held);
+
+/** Where a reopen starts: the held position when it is past the first 5 s, else what was asked for (resume point or 0). */
+export const resumeFrom = (held: HeldPos | null, asked: number): number => (held && held.pos > 5 ? Math.floor(held.pos) : asked);
+
 /** What to save as watch progress: the title position and the provider length (the element's duration is the fragment, not the film). */
 export function progressFor(elementTime: number, offset: number, elementDuration: number, length: number, remux: boolean): { pos: number; dur: number } {
   const pos = remux ? toTimeline(elementTime, offset) : elementTime;
