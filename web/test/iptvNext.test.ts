@@ -2,7 +2,7 @@
 // IPTV only), never a second algorithm. Pure. Made-up ids (pp000001), no hosts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { creditsStartAt, finalProgress, iptvNextAfter, iptvNextPath, iptvNextRoute, reportBlocked, wantsNextLookup } from "../src/lib/iptvNext.ts";
+import { creditsStartAt, endedWatched, finalProgress, iptvNextAfter, iptvNextPath, iptvNextRoute, reportBlocked, wantsNextLookup } from "../src/lib/iptvNext.ts";
 import { skipAction } from "../src/lib/skipParts.ts";
 import type { VodEpisode } from "../src/lib/iptvVod.ts";
 
@@ -113,4 +113,12 @@ test("reportBlocked: own report skipped after the final one; another episode rep
   assert.equal(reportBlocked("a", "a"), true);
   assert.equal(reportBlocked("b", "a"), false);
   assert.equal(reportBlocked("a", null), false);
+});
+
+test("credits press: the end signal follows the saved decision (mid-episode marker = not finished)", () => {
+  const K = "k";
+  assert.equal(endedWatched(finalProgress({ key: K, pos: 900, dur: 2400, creditsStart: 880, skip: false })), false);
+  assert.equal(endedWatched(finalProgress({ key: K, pos: 2300, dur: 2400, creditsStart: 2300, skip: false })), true);
+  assert.equal(endedWatched(finalProgress({ key: K, pos: 2300, dur: 2400, creditsStart: 2300, skip: true })), false); // nothing saved
+  assert.equal(endedWatched(null), false);
 });

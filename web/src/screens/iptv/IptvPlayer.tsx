@@ -37,7 +37,7 @@ import { TimeBarClock, TimeBarScrubber } from "../../components/TimeBar";
 import { SkipPartButton } from "../../components/SkipPartButton";
 import { useIptvChapters, useNativeChapters } from "../../lib/useIptvChapters";
 import { useIptvNextPath } from "../../lib/useIptvNext";
-import { creditsStartAt, finalProgress, reportBlocked } from "../../lib/iptvNext";
+import { creditsStartAt, endedWatched, finalProgress, reportBlocked } from "../../lib/iptvNext";
 import { iptvChapterMarks } from "../../lib/skipParts";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { TrackMenu } from "../../components/TrackMenu";
@@ -1361,7 +1361,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   // The last progress report for this mount, read BEFORE teardown resets the clock (a report after it reads 0 or the remux offset), then
   // every later report for this episode is blocked. [credits]: the press on the credits button (watched at full length only when the
   // credits start late enough, else the real position). Live / channels / growing recordings save nothing (same guards as report()).
-  const sendFinal = (credits: boolean) => {
+  // Returns whether that report marked the episode watched: the end signal follows the same decision (a mid-episode credits marker is not "finished").
+  const sendFinal = (credits: boolean): boolean => {
     const key = progressKey(target);
     const v = videoRef.current;
     const rm = remuxRef.current;
@@ -1369,6 +1370,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     const f = finalProgress({ key, pos, dur, creditsStart: credits ? creditsStartAt(chapters?.skip, pos) : null, skip: growRef.current || !!channelId });
     if (key && f) void saveProgress(key, f.pos, f.dur, target.episode ? target.series : undefined, f.played || undefined);
     sentKey.current = key;
+    return endedWatched(f);
   };
   // Credits on an episode with a next one: the button plays it. A press only; nothing here advances by itself (one provider connection)
   const nextEpPath = useIptvNextPath(target, chapters?.skip, !channelId);
@@ -1596,7 +1598,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         </div>
       )}
       {!isLive && state.kind === "playing" && chapters && seekable && (
-        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} hasNext={!!nextEpPath} onNext={() => { if (!nextEpPath) return; watch.end(true); sendFinal(true); teardown(); go(nextEpPath, true); }} onSeek={seekTo_} blocked={tracksOpen} />
+        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} hasNext={!!nextEpPath} onNext={() => { if (!nextEpPath) return; watch.end(sendFinal(true)); teardown(); go(nextEpPath, true); }} onSeek={seekTo_} blocked={tracksOpen} />
       )}
       {!isLive && state.kind === "playing" && (
         <div className="player-bottom" onClick={(e) => e.stopPropagation()}>

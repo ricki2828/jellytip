@@ -93,5 +93,8 @@ export function finalProgress(o: { key: string | null; pos: number; dur: number;
   return { pos: Math.min(Math.floor(o.pos), dur), dur, played: false };
 }
 
+/** The play-watch "finished" signal for a credits press: only when the final report marked the episode watched (nothing saved = not finished). */
+export const endedWatched = (f: FinalProgress | null): boolean => !!f?.played;
+
 /** After the final report no other report for that key may follow (teardown has reset the clock: it would read 0 or the remux offset). */
 export const reportBlocked = (key: string | null, sentKey: string | null): boolean => !!key && key === sentKey;
