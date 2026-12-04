@@ -73,6 +73,16 @@ class JourneyHeroPickTest {
     }
 
     @Test
+    fun switchingPersonAndBackKeepsTheirCounterAndPin() {
+        val store = HashMap<String, Int>()
+        val pin = JourneyHeroPick.Pin({ store[it] }, { u, n -> store[u] = n })
+        assertEquals("a", pin.pick("u1", two))
+        assertEquals("a", pin.pick("u2", two))
+        assertEquals("a", pin.pick("u1", two.copy(yours = listOf("b", "a"))))
+        assertEquals(1, store["u1"])
+    }
+
+    @Test
     fun noHomeYetMeansNoPickAndThePinIsKept() {
         val store = HashMap<String, Int>()
         val pin = JourneyHeroPick.Pin({ store[it] }, { u, n -> store[u] = n })

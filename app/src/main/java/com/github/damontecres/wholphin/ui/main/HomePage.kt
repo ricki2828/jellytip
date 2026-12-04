@@ -700,6 +700,8 @@ fun HomePageContent(
         if (heroButtonsFocused) {
             delay(com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.BUTTON_HOLD_MS)
             heroButtonsHeld = true
+            // He is resting on these buttons: a slide arriving later never swaps them under his focus
+            slideRotated = true
         }
     }
     var homeResumed by remember { mutableStateOf(true) }
@@ -1074,7 +1076,8 @@ fun HomePageContent(
                             emptyList()
                         }
                     com.github.damontecres.wholphin.jellytip.home.JellytipHeroActionButtons(
-                        buttons = heroButtonList,
+                        // A press settles the slide too: Back from what it opened lands on the same slide
+                        buttons = heroButtonList.map { (label, action) -> label to { slideRotated = true; action() } },
                         onEdge = onHeroEdge,
                         pager = heroPager,
                         // Sound for the hero trailer that is playing now; the next tile starts muted again (unless ui.heroSound)

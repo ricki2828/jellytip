@@ -65,6 +65,16 @@ class HeroCarouselTest {
     }
 
     @Test
+    fun aSettledSlideNeverSwapsWhenAGameArrivesLate() {
+        val mix = listOf(title("a"), title("b"), title("c"))
+        // resting on film a's buttons (or pressed Play and came Back): the flag is set, so the game in front does not take over
+        val withGame = JellytipHeroCarousel.slides(listOf(fx("g")), mix, null)
+        assertEquals("t:a", withGame[JellytipHeroCarousel.keep(withGame, "t:a", 0, rotated = true)].key)
+        // cold start (nothing settled yet): the game that arrives leads
+        assertEquals("m:g", withGame[JellytipHeroCarousel.keep(withGame, "t:a", 0, rotated = false)].key)
+    }
+
+    @Test
     fun rightWrapsLeftAtTheFirstSlideIsNotTaken() {
         // Right on the last button: next, and from the last slide back to the first
         assertEquals(1, JellytipHeroCarousel.arrow(0, 3, right = true))

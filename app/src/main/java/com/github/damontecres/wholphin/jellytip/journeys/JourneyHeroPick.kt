@@ -41,9 +41,13 @@ object JourneyHeroPick {
         private val read: (String) -> Int?,
         private val write: (String, Int) -> Unit,
     ) {
-        private var user: String? = null
-        private var turn = 0
-        private var picked: String? = null
+        private class Mine(
+            val turn: Int,
+            var picked: String? = null,
+        )
+
+        // Per person for the whole process: A -> B -> A neither spends A's counter again nor drops A's pin
+        private val mine = HashMap<String, Mine>()
 
         /** The pick for [user] from [h]. Null home = nothing known yet: no pick, and the pin is kept. */
         @Synchronized
@@ -52,15 +56,14 @@ object JourneyHeroPick {
             h: JvHome?,
         ): String? {
             if (h == null || user.isBlank()) return null
-            if (this.user != user) {
-                val t = turnOf(runCatching { read(user) }.getOrNull())
-                runCatching { write(user, nextTurn(t)) }
-                this.user = user
-                turn = t
-                picked = null
-            }
-            val id = keep(ids(h), picked, turn)
-            if (id != null) picked = id
+            val m =
+                mine.getOrPut(user) {
+                    val t = turnOf(runCatching { read(user) }.getOrNull())
+                    runCatching { write(user, nextTurn(t)) }
+                    Mine(t)
+                }
+            val id = keep(ids(h), m.picked, m.turn)
+            if (id != null) m.picked = id
             return id
         }
     }
