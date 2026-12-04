@@ -74,21 +74,7 @@ export const freshJourney = (id: string): JvJourney | null => {
 
 // ---------- reads ----------
 
-// One request at a time per thing: the Home slide's retries and the Journeys page's loader share an answer in flight
-let homeFlight: { u: string; p: Promise<Load<JvHome>> } | null = null;
-const journeyFlight = new Map<string, { u: string; p: Promise<Load<JvJourney>> }>();
-
-export function fetchHome(): Promise<Load<JvHome>> {
-  const u = me();
-  if (homeFlight?.u === u) return homeFlight.p;
-  const p = fetchHomeNow().finally(() => {
-    if (homeFlight?.p === p) homeFlight = null;
-  });
-  homeFlight = { u, p };
-  return p;
-}
-
-async function fetchHomeNow(): Promise<Load<JvHome>> {
+export async function fetchHome(): Promise<Load<JvHome>> {
   const u = me();
   const r = await companionCall("GET", "v1/journeys", undefined, { timeoutMs: 12_000 });
   if (u !== me()) return { kind: "failed", status: 0 }; // signed out / switched meanwhile
@@ -107,18 +93,7 @@ async function fetchHomeNow(): Promise<Load<JvHome>> {
   return { kind: "ok", value: merged };
 }
 
-export function fetchJourney(id: string, timeoutMs = 12_000): Promise<Load<JvJourney>> {
-  const u = me();
-  const f = journeyFlight.get(id);
-  if (f?.u === u) return f.p;
-  const p = fetchJourneyNow(id, timeoutMs).finally(() => {
-    if (journeyFlight.get(id)?.p === p) journeyFlight.delete(id);
-  });
-  journeyFlight.set(id, { u, p });
-  return p;
-}
-
-async function fetchJourneyNow(id: string, timeoutMs: number): Promise<Load<JvJourney>> {
+export async function fetchJourney(id: string, timeoutMs = 12_000): Promise<Load<JvJourney>> {
   const u = me();
   const r = await companionCall("GET", `v1/journeys/${apiId(id)}`, undefined, { timeoutMs });
   if (u !== me()) return { kind: "failed", status: 0 };
