@@ -45,11 +45,11 @@ import kotlinx.coroutines.launch
  * tonight's film, ▶ Play (one OK from Home plays it) and See the path. Only while it has a playable step tonight.
  */
 
-/** Home: the active journey of whoever is signed in, refreshed each time Home shows; null = no slide. */
+/** Home: this app start's journey of whoever is signed in ([JourneyHeroPick]), refreshed each time Home shows; null = no slide. */
 @Composable
 fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary? {
     LaunchedEffect(Unit) { service.refreshActive() }
-    val active by service.active.collectAsState()
+    val active by service.hero.collectAsState()
     val user = JellytipApi.shared?.currentUserKey() ?: return null
     return active?.takeIf { it.first == user }?.second?.takeIf { it.nowIndex != null && it.nowTitle != null }
 }

@@ -73,6 +73,16 @@ class JellytipJourneysV1Service
         private val _active = MutableStateFlow<Pair<String, JvSummary>?>(null)
         val active: StateFlow<Pair<String, JvSummary>?> = _active.asStateFlow()
 
+        /** The journey for the Home hero slide (this app start's pick, [JourneyHeroPick]), with the person it was picked for. */
+        private val _hero = MutableStateFlow<Pair<String, JvSummary>?>(null)
+        val hero: StateFlow<Pair<String, JvSummary>?> = _hero.asStateFlow()
+
+        private val heroPin =
+            JourneyHeroPick.Pin(
+                read = { u -> context.getSharedPreferences("jellytip_journey_hero", android.content.Context.MODE_PRIVATE).getInt("turn.$u", -1).takeIf { it >= 0 } },
+                write = { u, n -> context.getSharedPreferences("jellytip_journey_hero", android.content.Context.MODE_PRIVATE).edit().putInt("turn.$u", n).apply() },
+            )
+
         /** The active journey's summary if it belongs to whoever is signed in now. */
         fun activeFor(user: String): JvSummary? = _active.value?.takeIf { it.first == user }?.second
 
@@ -87,7 +97,10 @@ class JellytipJourneysV1Service
                 return JvLoad.Failed(r.first)
             }
             val h = JourneysV1.home(r.second, api.companionBase()) ?: return JvLoad.Failed(r.first)
-            if (user == api.currentUserKey()) _active.value = h.activeSummary?.let { user to it }
+            if (user == api.currentUserKey()) {
+                _active.value = h.activeSummary?.let { user to it }
+                _hero.value = heroPin.pick(user, h)?.let { h.journeys[it] }?.let { user to it }
+            }
             return JvLoad.Ok(h)
         }
 
@@ -102,6 +115,7 @@ class JellytipJourneysV1Service
         fun refreshActive() {
             val user = api.currentUserKey()
             if (_active.value?.first != user) _active.value = null
+            if (_hero.value?.first != user) _hero.value = null
             scope.launch {
                 try {
                     home()
