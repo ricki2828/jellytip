@@ -166,6 +166,10 @@ export function heroJourneyAt(ids: readonly string[], turn: number): string | nu
   const t = Number.isFinite(turn) ? Math.trunc(turn) : 0;
   return ids[((t % ids.length) + ids.length) % ids.length] ?? null;
 }
+
+/** The slide's journey for the rest of a visit: the one already picked while it is still offered, else the turn's pick. */
+export const heroJourneyKeep = (ids: readonly string[], picked: string | null, turn: number): string | null =>
+  picked && ids.includes(picked) ? picked : heroJourneyAt(ids, turn);
 export const rowOf = (h: JvHome, idsIn: string[]): JvSummary[] => idsIn.map((id) => h.journeys[id]).filter((s): s is JvSummary => !!s);
 export const isHomeEmpty = (h: JvHome): boolean => !h.yours.length && !h.start.length && !h.finish.length && !activeSummary(h);
 

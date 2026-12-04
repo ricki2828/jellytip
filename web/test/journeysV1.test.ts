@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
   getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
-  activeSummary, art, heroJourneyAt, heroJourneyIds, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
+  activeSummary, art, heroJourneyAt, heroJourneyIds, heroJourneyKeep, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
 } from "../src/lib/journeysV1.ts";
@@ -458,4 +458,13 @@ test("hero journey: every active journey with something to play, in the server's
   assert.equal(heroJourneyAt([], 3), null);
   assert.equal(heroJourneyAt(["a", "b", "c"], -1), "c");
   assert.equal(heroJourneyAt(["a"], NaN), "a");
+});
+
+test("hero journey: the one picked stays for the visit when the order changes; gone, the turn picks again", () => {
+  assert.equal(heroJourneyKeep(["a", "b", "c", "d"], null, 1), "b");
+  // he played b: the server now lists it first; index 1 would be a
+  assert.equal(heroJourneyKeep(["b", "a", "c", "d"], "b", 1), "b");
+  // b paused / removed / finished
+  assert.equal(heroJourneyKeep(["a", "c", "d"], "b", 1), "c");
+  assert.equal(heroJourneyKeep([], "b", 1), null);
 });

@@ -13,7 +13,7 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  apiId, heroJourneyAt, heroJourneyIds, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  apiId, heroJourneyIds, heroJourneyKeep, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 
@@ -212,7 +212,7 @@ export const useJourney = (id: string | null): LoadState<JvJourney> =>
  * Which of his active journeys the slide shows: the next one on each visit (a page load), the same one for the whole visit so
  * Back to Home finds the slide it left. Counted per person on this browser; storage that fails just starts from the first.
  */
-let heroTurn: { uid: string; n: number } | null = null;
+let heroTurn: { uid: string; n: number; id: string | null } | null = null;
 const TURN_KEY = (u: string) => `jt.journeyHeroTurn.${u}`;
 function turnFor(u: string): number {
   if (heroTurn?.uid === u) return heroTurn.n;
@@ -224,14 +224,23 @@ function turnFor(u: string): number {
   } catch {
     // private mode / storage off: every visit shows the first
   }
-  heroTurn = { uid: u, n };
+  heroTurn = { uid: u, n, id: null };
   return n;
 }
 
-const heroJourney = (u: string, h: JvHome | null): JvSummary | null => {
-  const id = heroJourneyAt(heroJourneyIds(h), turnFor(u));
-  return id ? h?.journeys[id] ?? null : null;
-};
+/**
+ * This visit's journey. Once picked it stays for the visit while it is still one of his active journeys with something to
+ * play, whatever the list's order becomes (playing it moves it to the front); paused / removed / finished: the turn picks again.
+ */
+function heroJourney(u: string, h: JvHome | null): JvSummary | null {
+  if (!h) return null; // nothing known yet: do not pick (and do not forget the pick)
+  const n = turnFor(u);
+  const ids = heroJourneyIds(h);
+  const pinned = heroTurn?.uid === u ? heroTurn.id : null;
+  const id = heroJourneyKeep(ids, pinned, n);
+  if (heroTurn?.uid === u && id) heroTurn.id = id;
+  return id ? h.journeys[id] ?? null : null;
+}
 
 /**
  * Home: this visit's journey of whoever is signed in, with its detail (tonight's step, art, what to play). Quiet: a failure
