@@ -1,7 +1,9 @@
 package com.github.damontecres.wholphin.jellytip.home
 
+import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.iptv.FxChannel
 import com.github.damontecres.wholphin.jellytip.iptv.FxItem
+import com.github.damontecres.wholphin.jellytip.journeys.JvSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -30,6 +32,36 @@ class HeroCarouselTest {
         val s = JellytipHeroCarousel.slides(listOf(fx("a"), fx("b"), fx("c"), fx("d"), fx("e")), emptyList())
         assertEquals(listOf("m:a"), s.map { it.key })
         assertTrue(JellytipHeroCarousel.slides(emptyList(), emptyList()).isEmpty())
+    }
+
+    private fun title(id: String) = HeroSlide.Title(BaseItem(com.github.damontecres.wholphin.test.movie(id = java.util.UUID.nameUUIDFromBytes(id.toByteArray())), false), "New release")
+
+    private fun jv(id: String) = JvSummary(id, "list", id, false, "active", 0, 3, 3, null, null, 0, "Heat", null)
+
+    @Test
+    fun journeyComesAfterTheFirstTwoMixSlidesNeverFirst() {
+        val mix = listOf(title("a"), title("b"), title("c"), title("d"))
+        val keys = { s: List<HeroSlide> -> s.map { it.key.substringBefore(':') } }
+        // game, two mix slides, the journey, the rest
+        assertEquals(listOf("m", "t", "t", "j", "t", "t"), keys(JellytipHeroCarousel.slides(listOf(fx("g")), mix, jv("j1"))))
+        assertEquals(listOf("t", "t", "j", "t", "t"), keys(JellytipHeroCarousel.slides(emptyList(), mix, jv("j1"))))
+        // a short mix: after what there is; no mix: alone; no journey: unchanged
+        assertEquals(listOf("t", "j"), keys(JellytipHeroCarousel.slides(emptyList(), mix.take(1), jv("j1"))))
+        assertEquals(listOf("t", "t", "j"), keys(JellytipHeroCarousel.slides(emptyList(), mix.take(2), jv("j1"))))
+        assertEquals(listOf("j"), keys(JellytipHeroCarousel.slides(emptyList(), emptyList(), jv("j1"))))
+        assertEquals(listOf("m"), keys(JellytipHeroCarousel.slides(listOf(fx("g")), emptyList(), null)))
+        assertEquals(listOf("t", "t", "t", "t"), keys(JellytipHeroCarousel.slides(emptyList(), mix, null)))
+    }
+
+    @Test
+    fun beforeTheHeroTurnsTheFirstSlideShowsAfterItTheSlideOnScreenStays() {
+        val mix = listOf(title("a"), title("b"), title("c"))
+        val withJourney = JellytipHeroCarousel.slides(listOf(fx("g")), mix, jv("j1"))
+        // the journey was the only slide, then the rest arrived: not turned yet = first slide (the game / first mix slide)
+        assertEquals(0, JellytipHeroCarousel.keep(withJourney, "j:j1", 0, rotated = false))
+        // after a turn the journey on screen keeps its place
+        assertEquals(3, JellytipHeroCarousel.keep(withJourney, "j:j1", 0, rotated = true))
+        assertEquals(0, JellytipHeroCarousel.keep(emptyList(), null, 0, rotated = false))
     }
 
     @Test

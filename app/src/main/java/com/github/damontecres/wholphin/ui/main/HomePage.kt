@@ -674,6 +674,8 @@ fun HomePageContent(
     val heroSlides = remember(liveHeroNow, heroMix, heroJourney) { com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.slides(liveHeroNow.orEmpty(), heroMix, heroJourney) }
     var slideIndex by rememberSaveable { mutableStateOf(0) }
     var slideKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // Once the hero has turned (or been stepped) the slide on screen keeps its place; before, the first slide shows
+    var slideRotated by rememberSaveable { mutableStateOf(false) }
     // A rebuild (game starts / ends, rows refresh) keeps the slide on screen by key
     LaunchedEffect(heroSlides) {
         // Back on Home: the slides start empty and the games arrive later; don't lose a saved game slide meanwhile
@@ -681,12 +683,13 @@ fun HomePageContent(
         if (liveHeroNow == null && slideKey?.startsWith("m:") == true && heroSlides.none { it.key == slideKey }) return@LaunchedEffect
         // Same for the journey slide: it loads after the mix on the way back to Home
         if (heroJourney == null && slideKey?.startsWith("j:") == true && heroSlides.none { it.key == slideKey }) return@LaunchedEffect
-        slideIndex = com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.keep(heroSlides, slideKey, slideIndex)
+        slideIndex = com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.keep(heroSlides, slideKey, slideIndex, slideRotated)
         slideKey = heroSlides.getOrNull(slideIndex)?.key
     }
     val slide = heroSlides.getOrNull(slideIndex.coerceIn(0, (heroSlides.size - 1).coerceAtLeast(0)))
     val carouselActive = carouselOn && slide != null && (focusedEntry <= 0 || heroButtonsFocused)
     val goSlide: (Int, String) -> Unit = { i, why ->
+        slideRotated = true
         slideIndex = i
         slideKey = heroSlides.getOrNull(i)?.key
         JellytipTrace.focus("hero carousel " + why + " -> " + (i + 1) + "/" + heroSlides.size + " " + (slideKey ?: "-"))

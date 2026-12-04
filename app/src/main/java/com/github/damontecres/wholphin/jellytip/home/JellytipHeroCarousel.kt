@@ -73,16 +73,27 @@ object JellytipHeroCarousel {
     const val PER_SOURCE = 4
     const val MAX_SLIDES = 14
 
+    /** The journey slide comes after this many mix slides (after all of them when the mix is shorter). */
+    const val JOURNEY_AFTER = 2
+
     /**
      * At most ONE live game (his top pick: already ranked and filtered to his teams / leagues) as slide 1, then the mix
-     * (Ricki 22-Nov: a mix of all sorts, not a games carousel).
+     * (Ricki 22-Nov: a mix of all sorts, not a games carousel), with the journey slide after its first [JOURNEY_AFTER]
+     * slides (owner 4-Dec: it led every visit): never first when there is a mix.
      */
     fun slides(
         matches: List<FxItem>,
         mix: List<HeroSlide.Title>,
-        /** Journeys v1: the active journey, right after the game (before the mix). */
+        /** Journeys v1: this start's journey ([com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroPick]). */
         journey: com.github.damontecres.wholphin.jellytip.journeys.JvSummary? = null,
-    ): List<HeroSlide> = listOfNotNull(matches.firstOrNull()?.let { HeroSlide.Match(it) }, journey?.let { HeroSlide.Journey(it) }) + mix
+    ): List<HeroSlide> {
+        val out = ArrayList<HeroSlide>()
+        matches.firstOrNull()?.let { out.add(HeroSlide.Match(it)) }
+        out.addAll(mix.take(JOURNEY_AFTER))
+        journey?.let { out.add(HeroSlide.Journey(it)) }
+        out.addAll(mix.drop(JOURNEY_AFTER))
+        return out
+    }
 
     /** The next / previous slide, wrapping. */
     fun step(
@@ -107,13 +118,18 @@ object JellytipHeroCarousel {
             else -> null
         }
 
-    /** After a rebuild: the slide that was on screen (by key) keeps its place; gone = the same position, clamped. */
+    /**
+     * After a rebuild: the slide that was on screen (by key) keeps its place; gone = the same position, clamped. Before the
+     * hero has turned ([rotated] false) the first slide shows, so a game / journey arriving after the mix never leaves the
+     * journey on screen first.
+     */
     fun keep(
         slides: List<HeroSlide>,
         key: String?,
         index: Int,
+        rotated: Boolean = true,
     ): Int {
-        if (slides.isEmpty()) return 0
+        if (slides.isEmpty() || !rotated) return 0
         val at = key?.let { k -> slides.indexOfFirst { it.key == k } } ?: -1
         return if (at >= 0) at else index.coerceIn(0, slides.size - 1)
     }
