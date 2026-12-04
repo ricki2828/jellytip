@@ -79,7 +79,7 @@ export const letterboxdLoader = (l: LetterboxdRow) => async () => {
 let heroMemo: { uid: string; key: string | null; i: number } | null = null;
 
 /**
- * The hero: his top live game (one slide at most), the active journey's step, then the featured mix, rotating until someone
+ * The hero: his top live game (one slide at most), then the featured mix with one of his journeys' step after two of its slides, rotating until someone
  * touches a tile; then it follows focus. Own state (and its own fixtures poll), so a slide change does not re-render Home.
  * Order and "the slide on screen stays put" rules: lib/homeHero (TV JellytipHeroCarousel).
  */

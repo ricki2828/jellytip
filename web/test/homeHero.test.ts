@@ -6,9 +6,16 @@ import { heroSlots, keepSlide, nextSlide } from "../src/lib/homeHero.ts";
 const mix = ["a", "b", "c", "d"];
 const keys = (s: { key: string }[]) => s.map((x) => x.key);
 
-test("order: one game, then the journey, then the mix", () => {
-  assert.deepEqual(keys(heroSlots("f1", "j1", mix)), ["m:f1", "j:j1", "t:a", "t:b", "t:c", "t:d"]);
-  assert.deepEqual(keys(heroSlots(null, "j1", mix)), ["j:j1", "t:a", "t:b", "t:c", "t:d"]);
+test("order: one game, then the mix with the journey after two of its slides (the journey never leads)", () => {
+  assert.deepEqual(keys(heroSlots("f1", "j1", mix)), ["m:f1", "t:a", "t:b", "j:j1", "t:c", "t:d"]);
+  assert.deepEqual(keys(heroSlots(null, "j1", mix)), ["t:a", "t:b", "j:j1", "t:c", "t:d"]);
+  // a short mix: the journey comes after what there is; no mix at all: it is the only slide
+  assert.deepEqual(keys(heroSlots(null, "j1", ["a"])), ["t:a", "j:j1"]);
+  assert.deepEqual(keys(heroSlots(null, "j1", ["a", "b"])), ["t:a", "t:b", "j:j1"]);
+  assert.deepEqual(keys(heroSlots(null, "j1", [])), ["j:j1"]);
+  // duplicate mix keys do not count towards the two
+  assert.deepEqual(keys(heroSlots(null, "j1", ["a", "a", "b", "c"])), ["t:a", "t:b", "j:j1", "t:c"]);
+  assert.deepEqual(heroSlots(null, "j1", mix)[3], { key: "t:c", kind: "mix", index: 2 });
   assert.deepEqual(keys(heroSlots("f1", null, [])), ["m:f1"]);
   assert.deepEqual(heroSlots("f1", null, ["a"])[1], { key: "t:a", kind: "mix", index: 0 });
   // a duplicate mix key is shown once
@@ -35,7 +42,7 @@ test("game and journey both arrive after rotation: the slide on screen stays", (
 
 test("game ends while it is showing: the slide now first takes over", () => {
   const after = heroSlots(null, "j1", mix);
-  assert.equal(after[keepSlide(after, "m:f1", 0, true)]!.key, "j:j1");
+  assert.equal(after[keepSlide(after, "m:f1", 0, true)]!.key, "t:a");
   const noJourney = heroSlots(null, null, mix);
   assert.equal(noJourney[keepSlide(noJourney, "m:f1", 0, true)]!.key, "t:a");
 });
