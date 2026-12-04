@@ -1,6 +1,10 @@
 // Home hero slides (TV port: JellytipHeroCarousel.slides / keep, fe6568ad + 8d4f6ea0). His top live game is ONE slide of the normal
-// hero, not a takeover: the game first (at most one), then the active journey's step, then the featured mix. Pure; tested in
-// web/test/homeHero.test.ts.
+// hero, not a takeover: the game first (at most one), then the featured mix, with a journey's step as one slide inside the mix.
+// The journey never leads (Ricki 4-Dec: it was the first tile on every visit, same journey, same film); which journey it is
+// turns per visit (lib/journeysV1 heroJourneyAt). Pure; tested in web/test/homeHero.test.ts.
+
+/** The journey slide comes after this many mix slides (after all of them when the mix is shorter). */
+export const JOURNEY_AFTER = 2;
 
 export type HeroSlotKind = "game" | "journey" | "mix";
 
@@ -12,7 +16,7 @@ export interface HeroSlot {
   index?: number;
 }
 
-/** Game, then journey, then the mix; a key seen twice is kept once (the first). */
+/** Game, then the mix with the journey after its first JOURNEY_AFTER slides; a key seen twice is kept once (the first). */
 export function heroSlots(gameKey: string | null, journeyKey: string | null, mixKeys: readonly string[]): HeroSlot[] {
   const out: HeroSlot[] = [];
   const seen = new Set<string>();
@@ -22,8 +26,19 @@ export function heroSlots(gameKey: string | null, journeyKey: string | null, mix
     out.push(s);
   };
   if (gameKey) add({ key: `m:${gameKey}`, kind: "game" });
-  if (journeyKey) add({ key: `j:${journeyKey}`, kind: "journey" });
-  mixKeys.forEach((k, index) => add({ key: `t:${k}`, kind: "mix", index }));
+  let mixShown = 0;
+  let journeyIn = false;
+  const journey = () => {
+    if (journeyKey && !journeyIn) add({ key: `j:${journeyKey}`, kind: "journey" });
+    journeyIn = true;
+  };
+  mixKeys.forEach((k, index) => {
+    if (mixShown >= JOURNEY_AFTER) journey();
+    const size = out.length;
+    add({ key: `t:${k}`, kind: "mix", index });
+    if (out.length > size) mixShown++;
+  });
+  journey();
   return out;
 }
 

@@ -149,6 +149,23 @@ export function parseHome(raw: unknown, base: string): JvHome | null {
 }
 
 export const activeSummary = (h: JvHome | null): JvSummary | null => (h?.active ? h.journeys[h.active] ?? null : null);
+
+/**
+ * The journeys that can be Home's journey slide: every active one with something to play, most recently touched first (the
+ * server's "yours" order). Was only the server's `active` (the most recently touched), so the slide never changed.
+ */
+export function heroJourneyIds(h: JvHome | null): string[] {
+  if (!h) return [];
+  const ids = h.active && !h.yours.includes(h.active) ? [h.active, ...h.yours] : h.yours;
+  return ids.filter((id, i) => ids.indexOf(id) === i && h.journeys[id]?.status === "active" && h.journeys[id]?.nowIndex != null);
+}
+
+/** The slide's journey on this visit: one each visit, in turn. Null = none. */
+export function heroJourneyAt(ids: readonly string[], turn: number): string | null {
+  if (!ids.length) return null;
+  const t = Number.isFinite(turn) ? Math.trunc(turn) : 0;
+  return ids[((t % ids.length) + ids.length) % ids.length] ?? null;
+}
 export const rowOf = (h: JvHome, idsIn: string[]): JvSummary[] => idsIn.map((id) => h.journeys[id]).filter((s): s is JvSummary => !!s);
 export const isHomeEmpty = (h: JvHome): boolean => !h.yours.length && !h.start.length && !h.finish.length && !activeSummary(h);
 

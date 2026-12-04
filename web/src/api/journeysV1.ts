@@ -13,8 +13,8 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  activeSummary, apiId, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
-  type JvAsk, type JvHome, type JvJourney, type JvStep,
+  apiId, heroJourneyAt, heroJourneyIds, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 
 export type Load<T> = { kind: "ok"; value: T } | { kind: "missing" } | { kind: "failed"; status: number };
@@ -206,18 +206,43 @@ export const useJourneysHome = (): LoadState<JvHome> => useBackoff(`home:${me()}
 export const useJourney = (id: string | null): LoadState<JvJourney> =>
   useBackoff(id == null ? null : `j:${me()}:${id}`, () => (id == null ? null : peekJourney(id)), () => fetchJourney(id ?? ""));
 
-// ---------- Home hero slide: the active journey ----------
+// ---------- Home hero slide: one of his active journeys ----------
 
 /**
- * Home: the active journey of whoever is signed in, with its detail (tonight's step, art, what to play). Quiet: a failure
+ * Which of his active journeys the slide shows: the next one on each visit (a page load), the same one for the whole visit so
+ * Back to Home finds the slide it left. Counted per person on this browser; storage that fails just starts from the first.
+ */
+let heroTurn: { uid: string; n: number } | null = null;
+const TURN_KEY = (u: string) => `jt.journeyHeroTurn.${u}`;
+function turnFor(u: string): number {
+  if (heroTurn?.uid === u) return heroTurn.n;
+  let n = 0;
+  try {
+    const raw = Number(window.localStorage.getItem(TURN_KEY(u)));
+    n = Number.isSafeInteger(raw) && raw >= 0 ? raw : 0;
+    window.localStorage.setItem(TURN_KEY(u), String((n + 1) % 1_000_000));
+  } catch {
+    // private mode / storage off: every visit shows the first
+  }
+  heroTurn = { uid: u, n };
+  return n;
+}
+
+const heroJourney = (u: string, h: JvHome | null): JvSummary | null => {
+  const id = heroJourneyAt(heroJourneyIds(h), turnFor(u));
+  return id ? h?.journeys[id] ?? null : null;
+};
+
+/**
+ * Home: this visit's journey of whoever is signed in, with its detail (tonight's step, art, what to play). Quiet: a failure
  * keeps what was there for this person; no retry loop (Home asks again next time it shows).
  */
 export async function refreshActive(): Promise<void> {
   const u = me();
   if (!u) return;
   if (!fresh(homeMemo, u)) await fetchHome().catch(() => undefined);
-  const a = activeSummary(mine(homeMemo, u)?.value ?? null);
-  if (a && a.nowIndex != null && !fresh(journeyMemo.get(a.id), u)) await fetchJourney(a.id).catch(() => undefined);
+  const a = heroJourney(u, mine(homeMemo, u)?.value ?? null);
+  if (a && !fresh(journeyMemo.get(a.id), u)) await fetchJourney(a.id).catch(() => undefined);
 }
 
 export interface ActiveJourney {
@@ -228,9 +253,10 @@ export interface ActiveJourney {
 
 /** The slide's journey: active, with a playable step tonight (recomputed from the steps). Null = no slide. */
 export function activeJourney(): ActiveJourney | null {
-  const h = peekHome();
-  const a = activeSummary(h?.value ?? null);
-  if (!a || a.status !== "active") return null;
+  const u = me();
+  if (!u) return null;
+  const a = heroJourney(u, peekHome()?.value ?? null);
+  if (!a) return null;
   const j = peekJourney(a.id)?.value;
   if (!j || j.summary.status !== "active") return null;
   const now = nowIndex(j.steps);
