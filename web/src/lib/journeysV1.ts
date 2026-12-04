@@ -600,3 +600,28 @@ export function removeJourneySlide(i: number, slideCount: number, pos: number): 
   if (!cur || "journey" in cur) return Math.min(pos, slideCount) % slideCount;
   return cur.index;
 }
+
+/**
+ * The journeys the slide may use, in the order to try them: the one picked for the visit (or the turn's pick) first, then the
+ * others in rotation after it. The slide takes the first that really has a step tonight.
+ */
+export function heroJourneyOrder(ids: readonly string[], picked: string | null, turn: number): string[] {
+  const first = heroJourneyKeep(ids, picked, turn);
+  if (!first) return [];
+  const at = ids.indexOf(first);
+  return [...ids.slice(at), ...ids.slice(0, at)];
+}
+
+/**
+ * The first journey in [order] whose detail says it has a step tonight. [hasStep] is true / false once its detail is loaded, undefined
+ * while it is not: an unknown one stops the walk (null for now, its detail is fetched and the slide asks again), so nothing
+ * further down is picked over a journey that may still turn out to have a step.
+ */
+export function heroJourneyPick(order: readonly string[], hasStep: (id: string) => boolean | undefined): string | null {
+  for (const id of order) {
+    const h = hasStep(id);
+    if (h === undefined) return null;
+    if (h) return id;
+  }
+  return null;
+}

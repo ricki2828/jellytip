@@ -13,7 +13,7 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  apiId, heroJourneyIds, heroJourneyKeep, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  apiId, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 
@@ -228,18 +228,32 @@ function turnFor(u: string): number {
   return n;
 }
 
+/** Whether a journey's loaded detail has a playable step tonight: undefined while it is not loaded. */
+function hasStepTonight(id: string): boolean | undefined {
+  const m = peekJourney(id);
+  if (!m) return undefined;
+  if (!m.value) return m.missing ? false : undefined; // gone for good: skipped, not waited for
+  const j = m.value;
+  return j.summary.status === "active" && nowIndex(j.steps) != null;
+}
+
+/** The journeys to try for the slide, in order: this visit's pick first (it stays while it is valid), then the others in turn. */
+function heroOrder(u: string, h: JvHome | null): string[] {
+  if (!h) return []; // nothing known yet: do not pick (and do not forget the pick)
+  const n = turnFor(u);
+  const pinned = heroTurn?.uid === u ? heroTurn.id : null;
+  return heroJourneyOrder(heroJourneyIds(h), pinned, n);
+}
+
 /**
  * This visit's journey. Once picked it stays for the visit while it is still one of his active journeys with something to
- * play, whatever the list's order becomes (playing it moves it to the front); paused / removed / finished: the turn picks again.
+ * play, whatever the list's order becomes (playing it moves it to the front); paused / removed / finished, or its detail no
+ * longer has a step tonight (its last step skipped here): the next candidate takes over and becomes the pick.
  */
 function heroJourney(u: string, h: JvHome | null): JvSummary | null {
-  if (!h) return null; // nothing known yet: do not pick (and do not forget the pick)
-  const n = turnFor(u);
-  const ids = heroJourneyIds(h);
-  const pinned = heroTurn?.uid === u ? heroTurn.id : null;
-  const id = heroJourneyKeep(ids, pinned, n);
+  const id = heroJourneyPick(heroOrder(u, h), hasStepTonight);
   if (heroTurn?.uid === u && id) heroTurn.id = id;
-  return id ? h.journeys[id] ?? null : null;
+  return id && h ? h.journeys[id] ?? null : null;
 }
 
 /**
@@ -250,8 +264,15 @@ export async function refreshActive(): Promise<void> {
   const u = me();
   if (!u) return;
   if (!fresh(homeMemo, u)) await fetchHome().catch(() => undefined);
-  const a = heroJourney(u, mine(homeMemo, u)?.value ?? null);
-  if (a && !fresh(journeyMemo.get(a.id), u)) await fetchJourney(a.id).catch(() => undefined);
+  const h = mine(homeMemo, u)?.value ?? null;
+  // Walk the candidates: fetch each one's detail until one has a step tonight (at most the list, once; a failed fetch stops the walk)
+  for (const id of heroOrder(u, h)) {
+    if (!fresh(journeyMemo.get(id), u)) {
+      const r = await fetchJourney(id).catch((): Load<JvJourney> => ({ kind: "failed", status: 0 }));
+      if (r.kind === "failed") break;
+    }
+    if (hasStepTonight(id) !== false) break;
+  }
 }
 
 export interface ActiveJourney {

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
   getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
-  activeSummary, art, heroJourneyAt, heroJourneyIds, heroJourneyKeep, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
+  activeSummary, art, heroJourneyAt, heroJourneyIds, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
 } from "../src/lib/journeysV1.ts";
@@ -467,4 +467,20 @@ test("hero journey: the one picked stays for the visit when the order changes; g
   // b paused / removed / finished
   assert.equal(heroJourneyKeep(["a", "c", "d"], "b", 1), "c");
   assert.equal(heroJourneyKeep([], "b", 1), null);
+});
+
+test("hero journey: a pick with no step tonight (its last step skipped here) falls through to the next candidate", () => {
+  const order = heroJourneyOrder(["a", "b", "c"], "b", 0);
+  assert.deepEqual(order, ["b", "c", "a"]); // the visit's pick first, the rest in turn after it
+  assert.deepEqual(heroJourneyOrder(["a", "b", "c"], null, 4), ["b", "c", "a"]);
+  assert.deepEqual(heroJourneyOrder([], "b", 0), []);
+  const steps: Record<string, boolean | undefined> = { b: false, c: true, a: true };
+  assert.equal(heroJourneyPick(order, (id) => steps[id]), "c"); // b has nothing tonight
+  // the pick stays while valid: b with a step is kept over the rest
+  assert.equal(heroJourneyPick(order, (id) => ({ b: true, c: true, a: true })[id]), "b");
+  // an unloaded detail stops the walk (its fetch will ask again); nothing below it is taken over it
+  assert.equal(heroJourneyPick(order, (id) => ({ b: false, c: undefined, a: true })[id]), null);
+  // none has a step: no slide
+  assert.equal(heroJourneyPick(order, () => false), null);
+  assert.equal(heroJourneyPick([], () => true), null);
 });
