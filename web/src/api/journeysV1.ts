@@ -13,7 +13,7 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  apiId, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 
@@ -74,7 +74,21 @@ export const freshJourney = (id: string): JvJourney | null => {
 
 // ---------- reads ----------
 
-export async function fetchHome(): Promise<Load<JvHome>> {
+// One request at a time per thing: the Home slide's retries and the Journeys page's loader share an answer in flight
+let homeFlight: { u: string; p: Promise<Load<JvHome>> } | null = null;
+const journeyFlight = new Map<string, { u: string; p: Promise<Load<JvJourney>> }>();
+
+export function fetchHome(): Promise<Load<JvHome>> {
+  const u = me();
+  if (homeFlight?.u === u) return homeFlight.p;
+  const p = fetchHomeNow().finally(() => {
+    if (homeFlight?.p === p) homeFlight = null;
+  });
+  homeFlight = { u, p };
+  return p;
+}
+
+async function fetchHomeNow(): Promise<Load<JvHome>> {
   const u = me();
   const r = await companionCall("GET", "v1/journeys", undefined, { timeoutMs: 12_000 });
   if (u !== me()) return { kind: "failed", status: 0 }; // signed out / switched meanwhile
@@ -93,7 +107,18 @@ export async function fetchHome(): Promise<Load<JvHome>> {
   return { kind: "ok", value: merged };
 }
 
-export async function fetchJourney(id: string, timeoutMs = 12_000): Promise<Load<JvJourney>> {
+export function fetchJourney(id: string, timeoutMs = 12_000): Promise<Load<JvJourney>> {
+  const u = me();
+  const f = journeyFlight.get(id);
+  if (f?.u === u) return f.p;
+  const p = fetchJourneyNow(id, timeoutMs).finally(() => {
+    if (journeyFlight.get(id)?.p === p) journeyFlight.delete(id);
+  });
+  journeyFlight.set(id, { u, p });
+  return p;
+}
+
+async function fetchJourneyNow(id: string, timeoutMs: number): Promise<Load<JvJourney>> {
   const u = me();
   const r = await companionCall("GET", `v1/journeys/${apiId(id)}`, undefined, { timeoutMs });
   if (u !== me()) return { kind: "failed", status: 0 };
@@ -258,21 +283,27 @@ function heroJourney(u: string, h: JvHome | null): JvSummary | null {
 
 /**
  * Home: this visit's journey of whoever is signed in, with its detail (tonight's step, art, what to play). Quiet: a failure
- * keeps what was there for this person; no retry loop (Home asks again next time it shows).
+ * keeps what was there for this person and shows nothing. Resolves with the status of a failed answer (0 = unreachable) so the
+ * caller can retry, or null when nothing failed.
  */
-export async function refreshActive(): Promise<void> {
+export async function refreshActive(): Promise<number | null> {
   const u = me();
-  if (!u) return;
-  if (!fresh(homeMemo, u)) await fetchHome().catch(() => undefined);
+  if (!u) return null;
+  let failed: number | null = null;
+  if (!fresh(homeMemo, u)) {
+    const r = await fetchHome().catch((): Load<JvHome> => ({ kind: "failed", status: 0 }));
+    if (r.kind === "failed") failed = r.status;
+  }
   const h = mine(homeMemo, u)?.value ?? null;
   // Walk the candidates: fetch each one's detail until one has a step tonight (at most the list, once; a failed fetch stops the walk)
   for (const id of heroOrder(u, h)) {
     if (!fresh(journeyMemo.get(id), u)) {
       const r = await fetchJourney(id).catch((): Load<JvJourney> => ({ kind: "failed", status: 0 }));
-      if (r.kind === "failed") break;
+      if (r.kind === "failed") return failed ?? r.status;
     }
     if (hasStepTonight(id) !== false) break;
   }
+  return failed;
 }
 
 export interface ActiveJourney {
@@ -295,8 +326,37 @@ export function activeJourney(): ActiveJourney | null {
 
 export function useActiveJourney(): ActiveJourney | null {
   useSyncExternalStore(onJourneysChange, () => version);
+  // Quiet retries while Home is mounted and the tab is visible: one timer at a time, at most ACTIVE_RETRIES, stopped by unmount,
+  // another person, or an answer a wait will not fix (activeRetryMs)
   useEffect(() => {
-    void refreshActive();
+    const u = me();
+    let alive = true;
+    let failures = 0;
+    let timer: number | undefined;
+    const pass = () => {
+      if (!alive) return;
+      if (document.hidden) {
+        document.addEventListener("visibilitychange", onVisible);
+        return;
+      }
+      void refreshActive().then((status) => {
+        if (!alive || me() !== u || status == null) return;
+        failures++;
+        const wait = activeRetryMs(failures, status);
+        if (wait != null) timer = window.setTimeout(pass, wait);
+      });
+    };
+    const onVisible = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", onVisible);
+      pass();
+    };
+    pass();
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
   return activeJourney();
 }

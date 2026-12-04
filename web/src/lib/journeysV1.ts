@@ -542,6 +542,19 @@ export const RETRY_MAX_MS = 5 * 60_000;
 /** Wait before retry number `failures` (1 = first failure): 5 s, 10 s, 20 s… capped at 5 min. */
 export const retryMs = (failures: number): number => Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** Math.max(0, failures - 1));
 
+/** Home's quiet retries: 4 after the first try, at retryMs(1..4) = 5, 10, 20, 40 s. */
+export const ACTIVE_RETRIES = 4;
+/**
+ * After [failures] failed passes in a row (1 = the first try failed) with the last answer's [status]: how long to wait before the
+ * next pass, or null = stop (cap reached, or a status a wait will not fix: 401 / 403 / 404). 0 (unreachable) and 5xx (503
+ * lookup_failed while the catalogue rebuilds), 429 are retried.
+ */
+export function activeRetryMs(failures: number, status: number): number | null {
+  if (status === 401 || status === 403 || status === 404) return null;
+  if (failures < 1 || failures > ACTIVE_RETRIES) return null;
+  return retryMs(failures);
+}
+
 /** An answer still for what is on screen: a late answer for another journey (or person) is dropped. */
 export const isCurrent = (answerFor: string, showing: string | null | undefined): boolean => !!showing && answerFor === showing;
 

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
   getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
-  activeSummary, art, heroJourneyAt, heroJourneyIds, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
+  activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
 } from "../src/lib/journeysV1.ts";
@@ -483,4 +483,13 @@ test("hero journey: a pick with no step tonight (its last step skipped here) fal
   // none has a step: no slide
   assert.equal(heroJourneyPick(order, () => false), null);
   assert.equal(heroJourneyPick([], () => true), null);
+});
+
+test("Home's quiet retries: 5, 10, 20, 40 s then stop; never for 401 / 403 / 404", () => {
+  assert.deepEqual([1, 2, 3, 4].map((n) => activeRetryMs(n, 503)), [5_000, 10_000, 20_000, 40_000]);
+  assert.equal(activeRetryMs(5, 503), null); // cap
+  assert.equal(activeRetryMs(0, 503), null);
+  assert.equal(activeRetryMs(1, 0), 5_000); // unreachable is retried
+  assert.equal(activeRetryMs(2, 429), 10_000);
+  for (const s of [401, 403, 404]) assert.equal(activeRetryMs(1, s), null);
 });
