@@ -37,7 +37,7 @@ import { TimeBarClock, TimeBarScrubber } from "../../components/TimeBar";
 import { SkipPartButton } from "../../components/SkipPartButton";
 import { useIptvChapters, useNativeChapters } from "../../lib/useIptvChapters";
 import { useIptvNextPath } from "../../lib/useIptvNext";
-import { creditsStartAt, endedWatched, finalProgress, reportBlocked } from "../../lib/iptvNext";
+import { creditsStartAt, endedWatched, finalProgress, leavingDue, reportBlocked } from "../../lib/iptvNext";
 import { iptvChapterMarks } from "../../lib/skipParts";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { TrackMenu } from "../../components/TrackMenu";
@@ -384,7 +384,9 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   }, []);
 
   const sentKey = useRef<string | null>(null);
-  const report = useCallback(() => {
+  const lastLeft = useRef<string | null>(null);
+  // [leaving]: the page is hiding or closing, so the request must outlive it (keepalive), once per place
+  const report = useCallback((leaving = false) => {
     const key = progressKey(target);
     if (reportBlocked(key, sentKey.current)) return; // the credits press already saved this episode as watched; teardown has reset the clock
     const v = videoRef.current;
@@ -392,7 +394,12 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     const { pos, dur } = reportPoint(progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm), heldPos.current);
     // An in-progress recording has no final length yet: don't save a half-length as if it were the whole
     if (!key || !v || !(dur > 0) || pos < 5 || growRef.current || channelId) return; // a channel never writes watch history
-    void saveProgress(key, Math.floor(pos), Math.floor(dur), target.episode ? target.series : undefined);
+    if (leaving) {
+      const st = leavingDue(lastLeft.current, key, pos);
+      if (!st) return;
+      lastLeft.current = st;
+    }
+    void saveProgress(key, Math.floor(pos), Math.floor(dur), target.episode ? target.series : undefined, undefined, leaving);
   }, [target, channelId]);
 
   // A stream link failed: work out why, then renew once, show who holds the connection, or give up
@@ -672,7 +679,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     recRef.current = initialRecovery(isLive);
     setRec(recRef.current);
     void start();
-    const onHide = () => { finishBuffer(); teardown(); };
+    const onHide = () => { report(true); finishBuffer(); teardown(); }; // report first: teardown resets the clock
     window.addEventListener("pagehide", onHide);
     return () => {
       alive.current = false;
@@ -720,8 +727,12 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   // Progress for films, episodes and recordings (live has none)
   useEffect(() => {
     if (!progressKey(target)) return;
-    const t = setInterval(report, PROGRESS_MS);
-    return () => clearInterval(t);
+    const t = setInterval(() => report(), PROGRESS_MS);
+    // A tab switched away from or closed at the browser level: up to 30 s of progress would be lost. Only a report: no teardown on a
+    // mere tab switch (the player keeps going). Back within the app is an unmount, which neither event covers.
+    const vis = () => { if (document.hidden) report(true); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); };
   }, [target, report]);
 
   // A renewed link may be needed later in a long live session (4 h expiry or server restart).

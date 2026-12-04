@@ -2,7 +2,7 @@
 // IPTV only), never a second algorithm. Pure. Made-up ids (pp000001), no hosts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { creditsStartAt, endedWatched, finalProgress, iptvNextAfter, iptvNextPath, iptvNextRoute, reportBlocked, wantsNextLookup } from "../src/lib/iptvNext.ts";
+import { creditsStartAt, endedWatched, finalProgress, leavingDue, iptvNextAfter, iptvNextPath, iptvNextRoute, reportBlocked, wantsNextLookup } from "../src/lib/iptvNext.ts";
 import { skipAction } from "../src/lib/skipParts.ts";
 import type { VodEpisode } from "../src/lib/iptvVod.ts";
 
@@ -121,4 +121,12 @@ test("credits press: the end signal follows the saved decision (mid-episode mark
   assert.equal(endedWatched(finalProgress({ key: K, pos: 2300, dur: 2400, creditsStart: 2300, skip: false })), true);
   assert.equal(endedWatched(finalProgress({ key: K, pos: 2300, dur: 2400, creditsStart: 2300, skip: true })), false); // nothing saved
   assert.equal(endedWatched(null), false);
+});
+
+test("leaving report: once per place (visibilitychange then pagehide), again after moving", () => {
+  const a = leavingDue(null, "k", 900.4);
+  assert.equal(a, "k@900");
+  assert.equal(leavingDue(a, "k", 900.9), null);
+  assert.equal(leavingDue(a, "k", 931), "k@931");
+  assert.equal(leavingDue(a, "other", 900), "other@900");
 });

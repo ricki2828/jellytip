@@ -98,3 +98,12 @@ export const endedWatched = (f: FinalProgress | null): boolean => !!f?.played;
 
 /** After the final report no other report for that key may follow (teardown has reset the clock: it would read 0 or the remux offset). */
 export const reportBlocked = (key: string | null, sentKey: string | null): boolean => !!key && key === sentKey;
+
+/**
+ * The page is going away (tab hidden, then closed): one last report, once per place. Returns the stamp to remember, or null when
+ * the same key at the same second was already sent on leaving (visibilitychange and pagehide both fire on a close).
+ */
+export function leavingDue(last: string | null, key: string, pos: number): string | null {
+  const stamp = `${key}@${Math.floor(pos)}`;
+  return stamp === last ? null : stamp;
+}
