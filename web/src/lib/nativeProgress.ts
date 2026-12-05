@@ -25,3 +25,40 @@ export function resumeGuardStep(g: ResumeGuard, positionMs: number): { save: boo
   if (positionMs >= g.floorMs) return { save: true, guard: { ...g, reached: true } };
   return { save: false, guard: g };
 }
+
+export interface Timers {
+  set(fn: () => void, ms: number): unknown;
+  clear(h: unknown): void;
+}
+
+/**
+ * Last value wins. While the phone's WebView is paused the native progress events queue and arrive together on return;
+ * saving each one fires a burst of near-simultaneous POSTs whose arrival order is not guaranteed, so an older, lower
+ * position could land last. Events inside one `delayMs` window collapse into the latest one.
+ */
+export function makeCoalescer<T>(sink: (v: T) => void, delayMs: number, timers: Timers = { set: (f, ms) => setTimeout(f, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }) {
+  let pending: { v: T } | null = null;
+  let handle: unknown = null;
+  const clearTimer = () => {
+    if (handle !== null) timers.clear(handle);
+    handle = null;
+  };
+  const flush = () => {
+    clearTimer();
+    const p = pending;
+    pending = null;
+    if (p) sink(p.v);
+  };
+  return {
+    push(v: T) {
+      pending = { v };
+      if (handle === null) handle = timers.set(flush, delayMs);
+    },
+    flush,
+    /** Drop what is waiting (a newer, final value is about to be sent instead). */
+    cancel() {
+      clearTimer();
+      pending = null;
+    },
+  };
+}
