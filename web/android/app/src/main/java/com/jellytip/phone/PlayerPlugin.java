@@ -88,8 +88,9 @@ public class PlayerPlugin extends Plugin {
         }
         i.putExtra(PlayerActivity.EXTRA_ALT_IDS, ids.toArray(new String[0]));
         i.putExtra(PlayerActivity.EXTRA_ALT_NAMES, names.toArray(new String[0]));
-        i.putExtra(PlayerActivity.EXTRA_PROG_START, num(call, "programmeStart"));
-        i.putExtra(PlayerActivity.EXTRA_PROG_STOP, num(call, "programmeStop"));
+        // Knowingly left as before (getLong, which reads 0 for an Integer): reading these correctly switches on the From kick-off button, an owner decision (branch jellytip-web-phonekickoff-20261205)
+        i.putExtra(PlayerActivity.EXTRA_PROG_START, call.getLong("programmeStart", 0L));
+        i.putExtra(PlayerActivity.EXTRA_PROG_STOP, call.getLong("programmeStop", 0L));
         // Pre-game (plan live-sport "Pinned 31-Oct (native phone player)"): phase, startsAt (ISO UTC), altChannels
         i.putExtra(PlayerActivity.EXTRA_PHASE, call.getString("phase"));
         i.putExtra(PlayerActivity.EXTRA_STARTS_AT, isoMs(call.getString("startsAt")));
