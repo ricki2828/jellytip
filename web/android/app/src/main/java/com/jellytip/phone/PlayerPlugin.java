@@ -70,7 +70,7 @@ public class PlayerPlugin extends Plugin {
         i.putExtra(PlayerActivity.EXTRA_TITLE, call.getString("title", ""));
         i.putExtra(PlayerActivity.EXTRA_MIME, call.getString("mime", ""));
         i.putExtra(PlayerActivity.EXTRA_LIVE, Boolean.TRUE.equals(call.getBoolean("live", false)));
-        i.putExtra(PlayerActivity.EXTRA_RESUME_MS, call.getLong("resumeMs", 0L));
+        i.putExtra(PlayerActivity.EXTRA_RESUME_MS, num(call, "resumeMs"));
         i.putExtra(PlayerActivity.EXTRA_NOTE, call.getString("note", ""));
         i.putExtra(PlayerActivity.EXTRA_GROWING, Boolean.TRUE.equals(call.getBoolean("growing", false)));
         i.putExtra(PlayerActivity.EXTRA_CATCH_UP, Boolean.TRUE.equals(call.getBoolean("catchUp", false)));
@@ -88,8 +88,8 @@ public class PlayerPlugin extends Plugin {
         }
         i.putExtra(PlayerActivity.EXTRA_ALT_IDS, ids.toArray(new String[0]));
         i.putExtra(PlayerActivity.EXTRA_ALT_NAMES, names.toArray(new String[0]));
-        i.putExtra(PlayerActivity.EXTRA_PROG_START, call.getLong("programmeStart", 0L));
-        i.putExtra(PlayerActivity.EXTRA_PROG_STOP, call.getLong("programmeStop", 0L));
+        i.putExtra(PlayerActivity.EXTRA_PROG_START, num(call, "programmeStart"));
+        i.putExtra(PlayerActivity.EXTRA_PROG_STOP, num(call, "programmeStop"));
         // Pre-game (plan live-sport "Pinned 31-Oct (native phone player)"): phase, startsAt (ISO UTC), altChannels
         i.putExtra(PlayerActivity.EXTRA_PHASE, call.getString("phase"));
         i.putExtra(PlayerActivity.EXTRA_STARTS_AT, isoMs(call.getString("startsAt")));
@@ -244,6 +244,16 @@ public class PlayerPlugin extends Plugin {
         a.runOnUiThread(() -> a.setChapters(marksOut, segs, hasNext));
         r.put("shown", true);
         call.resolve(r);
+    }
+
+    /**
+     * A whole number from the call, whatever JSON number type arrived. PluginCall.getLong only accepts a java.lang.Long, but
+     * org.json hands back an Integer for any whole number that fits 32 bits (and a Double for a fraction), so getLong silently
+     * returned the default for every realistic resume position and programme time. JSONObject.optLong coerces Integer, Long,
+     * Double and numeric strings; a missing or null value gives 0.
+     */
+    private static long num(PluginCall call, String name) {
+        return call.getData().optLong(name, 0L);
     }
 
     private static String[] strings(JSArray a) {

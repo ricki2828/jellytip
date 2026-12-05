@@ -61,6 +61,7 @@ import { heldAfterTick, keepHold, planSeek, progressFor, rangesOf, remuxOffset, 
 import { engineFor, failureText, fallbackFormat, linkFailure, nativeLink, playbackFailureText, answerText, refusedText, playQuery, livePath, liveExtrasQuery, shouldShowLiveExtras, targetPath, type LiveExtras, type Engine, type PlayTarget } from "../../lib/iptvPlay";
 import { NativePlayer, nativeIptvPlayer, type NativePlayerResult } from "../../lib/native";
 import { fullTimeNotice, NATIVE_STABLE_MS, nativeRetryDelayMs } from "../../lib/nativePhone";
+import { makeCoalescer, newResumeGuard, resumeGuardStep } from "../../lib/nativeProgress";
 import { StreamBusy } from "../../components/StreamBusy";
 import { canStop, parseBlocker, type Blocker } from "../../lib/holders";
 import { debugEvent, sendDebugReport } from "../../lib/debugLog";
@@ -1840,13 +1841,23 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       const link = nativeLink(a, streamUrl);
       const live = isLive || a.kind === "live";
       debugEvent("iptv-player", "native attach", { player: "exoplayer", mime: a.mime ?? null, kind: a.kind, direct: link.direct, live }, "info");
+      // Opened at a saved position: nothing lower is saved until the player has really got there (lib/nativeProgress.ts)
+      let guard = newResumeGuard(live ? 0 : resumeMs);
+      const maySave = (positionMs: number, durationMs: number, ended = false) => {
+        const r = resumeGuardStep(guard, positionMs, durationMs, ended);
+        guard = r.guard;
+        return r.save;
+      };
+      // Events queued while the WebView was paused arrive in a burst: only the latest of a burst is posted (300 ms window)
+      const saveNow = (p: { pos: number; dur: number }) => void saveProgress(key!, Math.floor(p.pos / 1000), Math.floor(p.dur / 1000), target.episode ? target.series : undefined);
+      const pending = makeCoalescer<{ pos: number; dur: number }>(saveNow, 300);
       const subs = [
         await NativePlayer.addListener("progress", (e) => {
           if (e.durationMs > 0) nativeLen.current = e.durationMs / 1000;
           watch.tick(e.positionMs / 1000, 40); // the app reports every 30 s
           firstProgressAt.current ??= Date.now();
           outcome.played((Date.now() - firstProgressAt.current) / 1000); // a minute of playing = a good play (resets the failed-stream memory)
-          if (key && !channelId && e.durationMs > 0 && e.positionMs > 5000) void saveProgress(key, Math.floor(e.positionMs / 1000), Math.floor(e.durationMs / 1000), target.episode ? target.series : undefined);
+          if (key && !channelId && e.durationMs > 0 && e.positionMs > 5000 && maySave(e.positionMs, e.durationMs)) pending.push({ pos: e.positionMs, dur: e.durationMs });
         }),
         await NativePlayer.addListener("playerError", (e) => {
           debugEvent("iptv-player", "native player error", { player: "exoplayer", kind: a.kind, direct: link.direct, errorCode: e.errorCode ?? null });
@@ -1950,7 +1961,10 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       } finally {
         subs.forEach((s) => void s.remove());
       }
-      if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000) void saveProgress(key, Math.floor(r.positionMs / 1000), Math.floor(r.durationMs / 1000), target.episode ? target.series : undefined);
+      if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000 && maySave(r.positionMs, r.durationMs, r.reason === "ended")) {
+        pending.cancel(); // the close result is newer than anything still waiting
+        saveNow({ pos: r.positionMs, dur: r.durationMs });
+      } else pending.flush();
       // Another open() took over this player (a new match, the mini player): that session carries on, so this one ends quietly
       if (r.reason === "replaced") return;
       if (!alive.current) return;
