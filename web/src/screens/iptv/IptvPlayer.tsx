@@ -1843,8 +1843,8 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       debugEvent("iptv-player", "native attach", { player: "exoplayer", mime: a.mime ?? null, kind: a.kind, direct: link.direct, live }, "info");
       // Opened at a saved position: nothing lower is saved until the player has really got there (lib/nativeProgress.ts)
       let guard = newResumeGuard(live ? 0 : resumeMs);
-      const maySave = (positionMs: number) => {
-        const r = resumeGuardStep(guard, positionMs);
+      const maySave = (positionMs: number, durationMs: number, ended = false) => {
+        const r = resumeGuardStep(guard, positionMs, durationMs, ended);
         guard = r.guard;
         return r.save;
       };
@@ -1857,7 +1857,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
           watch.tick(e.positionMs / 1000, 40); // the app reports every 30 s
           firstProgressAt.current ??= Date.now();
           outcome.played((Date.now() - firstProgressAt.current) / 1000); // a minute of playing = a good play (resets the failed-stream memory)
-          if (key && !channelId && e.durationMs > 0 && e.positionMs > 5000 && maySave(e.positionMs)) pending.push({ pos: e.positionMs, dur: e.durationMs });
+          if (key && !channelId && e.durationMs > 0 && e.positionMs > 5000 && maySave(e.positionMs, e.durationMs)) pending.push({ pos: e.positionMs, dur: e.durationMs });
         }),
         await NativePlayer.addListener("playerError", (e) => {
           debugEvent("iptv-player", "native player error", { player: "exoplayer", kind: a.kind, direct: link.direct, errorCode: e.errorCode ?? null });
@@ -1961,7 +1961,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       } finally {
         subs.forEach((s) => void s.remove());
       }
-      if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000 && maySave(r.positionMs)) {
+      if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000 && maySave(r.positionMs, r.durationMs, r.reason === "ended")) {
         pending.cancel(); // the close result is newer than anything still waiting
         saveNow({ pos: r.positionMs, dur: r.durationMs });
       } else pending.flush();

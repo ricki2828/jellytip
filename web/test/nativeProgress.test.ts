@@ -31,6 +31,22 @@ test("resume shorter than the slack never blocks", () => {
   assert.deepEqual(run(3000, [100]), [true]);
 });
 
+test("resume beyond the real length: reaching the end releases the guard", () => {
+  let g = newResumeGuard(900000);
+  assert.equal(resumeGuardStep(g, 200000, 600000).save, false);
+  const r = resumeGuardStep(g, 596000, 600000);
+  assert.equal(r.save, true);
+  assert.equal(r.guard.reached, true);
+});
+
+test("an ended save always passes", () => {
+  assert.equal(resumeGuardStep(newResumeGuard(900000), 10000, 600000, true).save, true);
+});
+
+test("unknown duration keeps the guard", () => {
+  assert.equal(resumeGuardStep(newResumeGuard(900000), 10000, 0).save, false);
+});
+
 test("the guard step is pure", () => {
   const g = newResumeGuard(100000);
   resumeGuardStep(g, 500000);

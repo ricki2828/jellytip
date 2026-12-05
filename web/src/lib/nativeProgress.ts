@@ -19,10 +19,14 @@ export const newResumeGuard = (resumeMs: number): ResumeGuard => {
   return { floorMs, reached: floorMs <= 0 };
 };
 
-/** Judge one reported position: whether it may be saved, and the guard to carry on with. */
-export function resumeGuardStep(g: ResumeGuard, positionMs: number): { save: boolean; guard: ResumeGuard } {
+/**
+ * Judge one reported position: whether it may be saved, and the guard to carry on with. A resume point beyond the file's real
+ * length (a different provider file) can never be reached, so a position within the slack of a known duration also counts as
+ * reached. `ended` (played to the end) is never blocked.
+ */
+export function resumeGuardStep(g: ResumeGuard, positionMs: number, durationMs = 0, ended = false): { save: boolean; guard: ResumeGuard } {
   if (g.reached) return { save: true, guard: g };
-  if (positionMs >= g.floorMs) return { save: true, guard: { ...g, reached: true } };
+  if (ended || positionMs >= g.floorMs || (durationMs > 0 && positionMs >= durationMs - RESUME_SLACK_MS)) return { save: true, guard: { ...g, reached: true } };
   return { save: false, guard: g };
 }
 
