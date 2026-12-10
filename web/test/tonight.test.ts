@@ -155,3 +155,9 @@ test("resume under two minutes in says started recently", () => {
   const c = candidates(pool({ resume: [{ ...film("r1", { min: 100 }), UserData: { PlaybackPositionTicks: 1 * T, LastPlayedDate: "2026-11-01T10:00:00Z" } } as Item] }));
   assert.equal(c[0].reason, "Started recently");
 });
+
+test("a part-watched episode's button names it", () => {
+  const e = { key: "k", at: 1, pos: 600, dur: 3000, next: false, lib: { Id: "ep", Name: "Two", Type: "Episode", SeriesName: "S", SeriesId: "s", ParentIndexNumber: 2, IndexNumber: 4, RunTimeTicks: 30000000000 } };
+  const [c] = candidates({ entries: [e as never], recs: [], rated: [], iptv: [], hidden: new Set(), blocked: new Set() });
+  assert.equal(c.playLabel, "Resume S2 E4");
+});
