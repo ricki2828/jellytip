@@ -158,6 +158,18 @@ public class TsRetimerTest {
     }
 
     @Test
+    public void aTrackThatAppearsAfterAStrayStampStaysInStep() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int i = 0; i < 100; i++) {
+            long t = 100 * SEC + i * 3600L;
+            out.write(pes(VIDEO, 0xe0, i == 50 ? t - 10 * SEC : t), 0, 188);
+            if (i == 50) out.write(pes(AUDIO, 0xc0, t), 0, 188);
+        }
+        byte[] d = retime(out.toByteArray(), new TsRetimer[1]);
+        assertEquals("new track", time(out.toByteArray(), 51 * 188), time(d, 51 * 188));
+    }
+
+    @Test
     public void junkAndAPartPacketPassThrough() throws IOException {
         byte[] in = new byte[1000];
         for (int i = 0; i < in.length; i++) in[i] = (byte) (i % 31);

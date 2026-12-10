@@ -492,7 +492,7 @@ public class PlayerActivity extends AppCompatActivity {
                 .setEnableDecoderFallback(true);
         // Live: smooth over a provider clock that restarts or jumps mid-stream (the picture flashed back and forth)
         androidx.media3.datasource.DataSource.Factory media = http;
-        if (live) media = () -> new RetimingDataSource(http.createDataSource(), () -> handler.post(this::reportClockJump));
+        if (live) media = () -> new RetimingDataSource(http.createDataSource(), () -> !fromKickOff && !growing, () -> handler.post(this::reportClockJump));
         player =
             new ExoPlayer.Builder(this, renderers)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(media, extractors))

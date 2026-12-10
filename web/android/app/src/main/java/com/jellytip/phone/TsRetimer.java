@@ -110,7 +110,11 @@ final class TsRetimer {
     private long offsetFor(int pid, long time) {
         Long prev = last.get(pid);
         long add = offsets[0];
-        if (prev != null) {
+        if (prev == null) {
+            // A track seen for the first time takes the offset the others are on, not whatever a stray stamp left newest
+            int best = clock < 0 ? -1 : closest(time, clock);
+            if (best >= 0) add = offsets[best];
+        } else {
             int best = closest(time, prev);
             // A track that was quiet for a while: its times are far from its own last one but right beside the others
             if (best < 0 && diff(time + offsets[0], prev) > AHEAD) best = closest(time, clock);

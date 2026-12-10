@@ -15,15 +15,22 @@ import java.util.Map;
 @UnstableApi
 final class RetimingDataSource implements DataSource {
 
+    interface Gate {
+        /** True while the player is on the live picture (not a catch-up archive or a growing recording). */
+        boolean live();
+    }
+
     private final DataSource upstream;
+    private final Gate gate;
     private final Runnable onJump;
     /** One per data source, so a load the player retries keeps the corrections already made. */
     private final TsRetimer retimer;
     private boolean active;
     private int seen;
 
-    RetimingDataSource(DataSource upstream, Runnable onJump) {
+    RetimingDataSource(DataSource upstream, Gate gate, Runnable onJump) {
         this.upstream = upstream;
+        this.gate = gate;
         this.onJump = onJump;
         retimer = new TsRetimer((b, o, l) -> {
             int n = upstream.read(b, o, l);
@@ -40,8 +47,8 @@ final class RetimingDataSource implements DataSource {
     public long open(@NonNull DataSpec spec) throws IOException {
         long length = upstream.open(spec);
         String path = spec.uri.getPath();
-        // Only a stream with no end: an archive (catch-up) has a length and is seeked by clocks this does not rewrite
-        active = path != null && path.endsWith(".ts") && length == C.LENGTH_UNSET;
+        // Asked of the player, not the length: some providers claim a length on live. Archives are seeked by clocks this does not rewrite
+        active = path != null && path.endsWith(".ts") && gate.live();
         retimer.reopened();
         return length;
     }
