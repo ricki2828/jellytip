@@ -759,7 +759,7 @@ public class PlayerActivity extends AppCompatActivity {
         close("error", error);
     }
 
-    /** Live and meant to play but buffering for 10 s: the same as a fatal error (failover). */
+    /** Live and meant to play but buffering for 12 s: the same as a fatal error (failover). */
     private final Runnable stallTick =
         new Runnable() {
             @Override
@@ -782,17 +782,17 @@ public class PlayerActivity extends AppCompatActivity {
                     stalledSince = now;
                     frozenPos = -1;
                 } else if (now - stalledSince >= STALL_MS && catchUpTarget) {
-                    // Catch-up opened by the web buffering for 10 s: close as an error; the web goes back to live with the note
+                    // Catch-up opened by the web buffering for 12 s: close as an error; the web goes back to live with the note
                     close("error", null);
                     return;
                 } else if (now - stalledSince >= STALL_MS && fromKickOff) {
-                    // From kick-off buffering for 10 s (a dead archive): back to live, not an endless spinner
+                    // From kick-off buffering for 12 s (a dead archive): back to live, not an endless spinner
                     stalledSince = now;
-                    kickOffFailed("stalled 10 s");
+                    kickOffFailed("stalled 12 s");
                 } else if (now - stalledSince >= STALL_MS && !fromKickOff) {
                     stalledSince = now;
                     // No other channel to move to: reload this one (the live edge), a few times, before waiting it out
-                    if (!failover("stalled 10 s") && reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
+                    if (!failover("stalled 12 s") && reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
                         reconnects++;
                         stallReloads++;
                         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect\"}");
