@@ -959,7 +959,7 @@ public class PlayerActivity extends AppCompatActivity {
             (url, mime, error) -> {
                 kickOffFailing = false;
                 if (url == null) {
-                    android.widget.Toast.makeText(this, "Back to live".equals(note) ? "Can't go back to live" : note, android.widget.Toast.LENGTH_LONG).show();
+                    android.widget.Toast.makeText(this, "Back to live".equals(note) ? "Can't go back to live" : "Reconnected".equals(note) ? ("full".equals(error) ? kickOffRefusal(error) : "Can't reconnect") : note, android.widget.Toast.LENGTH_LONG).show();
                     close("ended", null);
                     return;
                 }
