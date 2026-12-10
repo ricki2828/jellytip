@@ -664,22 +664,24 @@ export function shownHero(cands: string[], skipped: string[], missing: boolean):
  * so Play must not decide whether to send its start from that paint: it waits, then reads what is left (saved or rolled back).
  */
 export function createWrites() {
-  const open = new Map<string, Promise<unknown>>();
+  const open = new Map<string, Set<Promise<void>>>();
   return {
-    run(id: string, write: () => Promise<number>): Promise<number> {
+    run(key: string, write: () => Promise<number>): Promise<number> {
       const p = write();
+      const set = open.get(key) ?? new Set<Promise<void>>();
+      open.set(key, set);
       const done: Promise<void> = p.then(end, end);
       function end() {
-        if (open.get(id) === done) open.delete(id);
+        set.delete(done);
+        if (!set.size && open.get(key) === set) open.delete(key);
       }
-      open.set(id, done);
+      set.add(done);
       return p;
     },
-    /** `known` = the status when Play was pressed; `read` = the status now. Call at the press: it looks at what is open then. */
-    async settled(id: string, known: string, read: () => string | undefined): Promise<string> {
-      const wait = open.get(id);
-      if (!wait) return known;
-      await wait;
+    /** `known` = the status when Play was pressed; `read` = the status once nothing is unanswered. */
+    async settled(key: string, known: string, read: () => string | undefined): Promise<string> {
+      if (!open.has(key)) return known;
+      while (open.has(key)) await Promise.all([...open.get(key)!]);
       return read() ?? known;
     },
   };

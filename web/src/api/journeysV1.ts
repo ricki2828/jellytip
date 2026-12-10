@@ -355,11 +355,12 @@ function patchStatus(id: string, status: string) {
  * start | pause | drop. Applied at once; the server's answer (a summary) replaces it when it comes. Resolves with the status:
  * 200 only when it was taken as saved (a 200 with no readable summary is rolled back, so it resolves 0).
  */
-export const journeyAction = (id: string, what: "start" | "pause" | "drop", current: string): Promise<number> => writes.run(id, () => writeStatus(id, what, current));
-
+// Per person: another profile's unanswered write must not hold this one's Play
 const writes = createWrites();
+const writeKey = (id: string) => `${me()}:${id}`;
+export const journeyAction = (id: string, what: "start" | "pause" | "drop", current: string): Promise<number> => writes.run(writeKey(id), () => writeStatus(id, what, current));
 /** The status to play from: `known`, unless a status write is unanswered, then what it settles on. */
-export const statusForPlay = (id: string, known: string): Promise<string> => writes.settled(id, known, () => peekJourney(id)?.value?.summary.status);
+export const statusForPlay = (id: string, known: string): Promise<string> => writes.settled(writeKey(id), known, () => peekJourney(id)?.value?.summary.status);
 
 async function writeStatus(id: string, what: "start" | "pause" | "drop", current: string): Promise<number> {
   const u = me();
