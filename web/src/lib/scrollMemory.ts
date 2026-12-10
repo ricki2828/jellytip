@@ -6,7 +6,7 @@
 // it sat; Back scrolls so that row is at the same place again. Horizontal: each row's scrollLeft, by row key.
 
 /** Row keys from their titles: stable across a re-render (an index isn't: thin rows are dropped). Repeats get #2, #3; untitled rows their index. */
-export function rowKeys(titles: (string | null | undefined)[]): string[] {
+export function rowKeys(titles: (string | null | undefined)[], _ids: (string | null | undefined)[] = []): string[] {
   const seen = new Map<string, number>();
   return titles.map((t, i) => {
     const base = t?.replace(/\s+/g, " ").trim();
@@ -43,4 +43,8 @@ export function rowScrolls(rows: { key: string; left: number }[]): Record<string
     }
   }
   return n ? out : undefined;
+}
+
+export function findRow<T extends { key: string; legacy: string }>(_rows: T[], _key: string): T | undefined {
+  return undefined;
 }

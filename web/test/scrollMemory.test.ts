@@ -1,6 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { anchorScroll, pickAnchor, rowKeys, rowScrolls } from "../src/lib/scrollMemory.ts";
+import { anchorScroll, pickAnchor, rowKeys, rowScrolls, findRow } from "../src/lib/scrollMemory.ts";
 import { createNavStack } from "../src/lib/navStack.ts";
 
 test("row keys: titles (whitespace-normalised), repeats numbered, untitled rows by index", () => {
@@ -47,4 +48,28 @@ test("anchor: a card below the screen is never the anchor (cards are listed befo
     { key: "Row 1", top: 100, bottom: 400 },
   ];
   assert.deepEqual(pickAnchor(boxes, 0, 844), { key: "Row 1", top: 100 });
+});
+
+test("rows with a stable id are keyed by it, whatever their title says", () => {
+  assert.deepEqual(rowKeys(["The path: Heat · 2 of 6", "Cast"], ["jv:path", null]), ["id:jv:path", "Cast"]);
+  assert.deepEqual(rowKeys(["Renamed", "Renamed"], ["a", "a"]), ["id:a", "id:a#2"]);
+});
+
+test("a saved key finds its row by id, else by title (history written before ids)", () => {
+  const rows = [{ key: "id:x", legacy: "Top rated" }, { key: "id:y", legacy: "New" }];
+  assert.equal(findRow(rows, "id:y"), rows[1]);
+  assert.equal(findRow(rows, "Top rated"), rows[0]);
+  assert.equal(findRow(rows, "gone"), undefined);
+});
+
+test("every horizontal row carries a stable id", () => {
+  const files = readdirSync("src", { recursive: true }).map(String).filter((f) => f.endsWith(".tsx"));
+  const bare: string[] = [];
+  for (const f of files) {
+    const src = readFileSync(`src/${f}`, "utf8");
+    const rows = src.match(/className="row-scroll"/g)?.length ?? 0;
+    const ids = src.match(/data-row-id=/g)?.length ?? 0;
+    if (ids < rows) bare.push(`${f} ${ids}/${rows}`);
+  }
+  assert.deepEqual(bare, []);
 });
