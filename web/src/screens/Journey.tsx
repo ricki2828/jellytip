@@ -9,7 +9,8 @@ import { journeyAction, journeyEvent, useJourney } from "../api/journeysV1";
 import { flashNote } from "../components/TasteButtons";
 import { Backdrop } from "../components/Backdrop";
 import { heroArt } from "../components/JourneyHero";
-import { back, go } from "../lib/router";
+import { back, go, isRestoring } from "../lib/router";
+import { focusFirst } from "../lib/spatial";
 import {
   askLabel, askText, btnLabel, canAsk, dot, facts, getButtonLabel, getIndex, kicker, missingReason, nowIndex, pathButtons, pathInfo, sourceBadge, stepAction, stepDetailsPath, TOAST_ADDED,
   sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
@@ -24,11 +25,17 @@ const STATE = { done: "✓ Seen", now: "Tonight", skipped: "Skipped", gap: "", n
 export function Journey({ id }: { id: string }) {
   const L = useJourney(id);
   const j = L.value && L.value.summary.id === id ? L.value : null;
+  // A page with a default button takes the focus on load (not on Back, which restores its own; focusFirst skips touch)
+  const gone = !j && L.missing;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (gone && !isRestoring()) focusFirst(box.current ?? undefined);
+  }, [gone]);
   if (!j) {
     return (
-      <div className="journeys jv-page">
+      <div className="journeys jv-page" ref={box}>
         {L.missing ? (
-          <p className="empty">This journey isn't available.</p>
+          <LoadError title="This journey isn't available." message="It may have been removed or changed." onBack={() => back("/journeys")} />
         ) : L.failures > 0 ? (
           <LoadError title="Couldn't load this journey" message={failureMessage(L.status)} onRetry={L.retryNow} onBack={() => back()} />
         ) : (
@@ -57,6 +64,20 @@ function Path({ j }: { j: JvJourney }) {
     setFocusBtn(null);
   }, [focusBtn, s.status, confirming]);
   useEffect(() => warmIptvResume(j.steps), [j.steps]);
+  useEffect(() => {
+    if (!isRestoring() && document.activeElement === document.body && btnBox.current) focusFirst(btnBox.current);
+  }, []);
+  // Skip takes its own button away: the focus goes to the new tonight's step (or the header when nothing is left)
+  const [skipped, setSkipped] = useState(false);
+  useEffect(() => {
+    if (!skipped) return;
+    setSkipped(false);
+    const at = document.activeElement;
+    if (at !== document.body && !at?.closest(".jv-steps")) return;
+    const next = document.querySelector<HTMLElement>(".jv-step.now [data-play]") ?? btnBox.current?.querySelector<HTMLElement>("[data-nav]");
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ block: "nearest" });
+  }, [skipped, now]);
   // One status write at a time: a second press while the first is unanswered would roll back to a status that never saved
   const writing = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -106,6 +127,7 @@ function Path({ j }: { j: JvJourney }) {
   const skip = (st: JvStep) => {
     if (!st.tmdbId) return;
     void sayWhenSaved(journeyEvent(id, "skip", st.tmdbId), `Skipped ${st.title}`, flashNote);
+    setSkipped(true);
   };
 
   const line = yourJourneyLine(s.title, s.status, now, j.steps.length) ?? (now != null ? kicker(KIND[s.kind] ?? "Journey", now, j.steps.length) : "Every step seen");
@@ -136,7 +158,7 @@ function Path({ j }: { j: JvJourney }) {
                 className={`btn jv-btn${b === "play" || b === "dropCancel" ? " primary" : ""}${b === "drop" ? " ghost" : ""}`}
                 data-nav
                 aria-disabled={saving && b !== "play" ? true : undefined}
-                {...(b === "play" && s.status !== "active" ? { "data-autofocus": "" } : {})}
+                {...(b === "play" ? { "data-autofocus": "" } : {})}
                 onClick={() => press(b)}
               >
                 {btnLabel(b, nowStep?.title ?? null)}
@@ -183,7 +205,7 @@ function Path({ j }: { j: JvJourney }) {
                 {st.why && <p className="jv-why">{st.why}</p>}
                 <div className="jv-step-actions">
                   {act === "play" && (
-                    <button className={`btn jv-btn${i === now ? " primary" : ""}`} data-nav onClick={() => playStep(j, i)}>
+                    <button className={`btn jv-btn${i === now ? " primary" : ""}`} data-nav data-play onClick={() => playStep(j, i)}>
                       ▶ Play
                     </button>
                   )}

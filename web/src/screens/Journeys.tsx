@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoadError } from "../components/LoadError";
 import { failureMessage } from "../lib/loadError";
 import { fetchJourney, peekJourney, useJourney, useJourneysHome } from "../api/journeysV1";
-import { getIndex, heroCandidates, isHomeEmpty, pickHero, rowOf, seedGone } from "../lib/journeysV1";
+import { getIndex, heroCandidates, isHomeEmpty, pickHero, rowOf, seedGone, shownHero } from "../lib/journeysV1";
 import { JourneyCard, JourneyHero, PathStrip } from "../components/JourneyHero";
 import { askKey, useAsks } from "./useAsks";
 import "./Journeys.css";
@@ -73,14 +73,27 @@ export function Journeys() {
         <RetryButton L={L} />
       </div>
     );
-  const heroS = heroId && !hj.missing ? home.journeys[heroId] : null;
+  // Hero always first: never an empty frame while a gone one hands over, and a plain one when every candidate is gone
+  const showId = shownHero(cands, [...gone, ...(seed.current ?? [])], hj.missing);
+  const heroS = showId ? home.journeys[showId] : null;
   const j = hjv;
   const gi = j ? getIndex(j.steps) : null;
   const get = j && gi != null ? { index: gi, title: j.steps[gi].title, ask: asks[askKey(j.steps[gi], gi)], onGet: () => ask(gi) } : null;
   const failed = !j && hj.failures > 0 ? { onRetry: hj.retryNow, retrying: hj.retrying } : null;
   return (
     <div className="jv-home">
-      {heroS && <JourneyHero s={j?.summary ?? heroS} j={j} get={get} failed={failed} />}
+      {heroS ? (
+        <JourneyHero s={j?.summary ?? heroS} j={j} get={get} failed={failed} />
+      ) : (
+        <div className="hero jv-hero">
+          <div className="jv-hero-fallback" aria-hidden />
+          <div className="scrim-bottom" />
+          <div className="hero-text">
+            <h1 className="title-text big">Journeys</h1>
+            <p className="overview">Pick a journey below.</p>
+          </div>
+        </div>
+      )}
       <div className="rows jv-rows">
         {j && <PathStrip j={j} onGet={ask} asks={asks} />}
         {ROWS.map((r) => {

@@ -652,6 +652,8 @@ export function unskipped(steps: JvStep[], index: number): JvStep[] {
   return steps.map((s, k) => (k === index ? { ...s, skipped: false } : s));
 }
 
-export function shownHero(cands: string[], skipped: string[], _missing: boolean): string | null {
-  return pickHero(cands, skipped);
+/** The hero to paint now: if the picked one has just answered 404, the next one, in the same frame. */
+export function shownHero(cands: string[], skipped: string[], missing: boolean): string | null {
+  const first = pickHero(cands, skipped);
+  return missing && first ? pickHero(cands, [...skipped, first]) : first;
 }
