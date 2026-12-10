@@ -99,6 +99,64 @@ public class TsRetimerTest {
         assertEquals(0, r[0].jumps);
     }
 
+    /** Picture every 40 ms; its sound arrives half a second after it, as in a real multiplex. */
+    private static byte[] lagging(long... video) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int i = 0; i < video.length; i++) {
+            out.write(pes(VIDEO, 0xe0, video[i]), 0, 188);
+            out.write(pes(AUDIO, 0xc0, video[Math.max(0, i - 12)]), 0, 188);
+        }
+        return out.toByteArray();
+    }
+
+    private static long[] ramp(long... starts) {
+        long[] t = new long[starts.length * 100];
+        for (int i = 0; i < t.length; i++) t[i] = starts[i / 100] + (i % 100) * 3600L;
+        return t;
+    }
+
+    @Test
+    public void aShortStepBackDoesNotPullTheSoundOutOfStep() throws IOException {
+        long[] raw = ramp(100 * SEC, 102 * SEC); // the second run starts 2 s before the first ended
+        byte[] in = lagging(raw);
+        byte[] out = retime(in, new TsRetimer[1]);
+        List<Long> v = times(out, 0), a = times(out, 188);
+        for (int i = 12; i < v.size(); i++) assertEquals("sync " + i, v.get(i - 12).longValue(), a.get(i).longValue());
+    }
+
+    @Test
+    public void oneStrayStampIsAbsorbed() throws IOException {
+        long[] raw = ramp(100 * SEC);
+        raw[50] -= 2 * SEC;
+        List<Long> v = times(retime(lagging(raw), new TsRetimer[1]), 0);
+        assertEquals("after the stray", raw[51], v.get(51).longValue());
+    }
+
+    @Test
+    public void aTrackThatWasQuietIsNotMoved() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int i = 0; i < 300; i++) {
+            long t = 100 * SEC + i * 3600L;
+            out.write(pes(VIDEO, 0xe0, t), 0, 188);
+            if (i < 50 || i >= 200) out.write(pes(AUDIO, 0xc0, t), 0, 188);
+        }
+        TsRetimer[] r = new TsRetimer[1];
+        assertArrayEquals(out.toByteArray(), retime(out.toByteArray(), r));
+        assertEquals(0, r[0].jumps);
+    }
+
+    @Test
+    public void aReopenedStreamKeepsTheCorrection() throws IOException {
+        ByteArrayInputStream[] s = {new ByteArrayInputStream(stream(3000 * SEC, 0))};
+        TsRetimer r = new TsRetimer((b, o, l) -> s[0].read(b, o, l));
+        byte[] b = new byte[65536];
+        while (r.read(b, 0, b.length) >= 0) {}
+        s[0] = new ByteArrayInputStream(stream(2 * SEC));
+        r.reopened();
+        assertEquals(188, r.read(b, 0, 188));
+        assertEquals("carries on", true, time(b, 0) > 3000 * SEC);
+    }
+
     @Test
     public void junkAndAPartPacketPassThrough() throws IOException {
         byte[] in = new byte[1000];

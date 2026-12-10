@@ -17,12 +17,18 @@ final class RetimingDataSource implements DataSource {
 
     private final DataSource upstream;
     private final Runnable onJump;
-    private TsRetimer retimer;
+    /** One per data source, so a load the player retries keeps the corrections already made. */
+    private final TsRetimer retimer;
+    private boolean active;
     private int seen;
 
     RetimingDataSource(DataSource upstream, Runnable onJump) {
         this.upstream = upstream;
         this.onJump = onJump;
+        retimer = new TsRetimer((b, o, l) -> {
+            int n = upstream.read(b, o, l);
+            return n == C.RESULT_END_OF_INPUT ? -1 : n;
+        });
     }
 
     @Override
@@ -32,20 +38,17 @@ final class RetimingDataSource implements DataSource {
 
     @Override
     public long open(@NonNull DataSpec spec) throws IOException {
+        long length = upstream.open(spec);
         String path = spec.uri.getPath();
-        retimer = path != null && path.endsWith(".ts") && spec.position == 0
-            ? new TsRetimer((b, o, l) -> {
-                int n = upstream.read(b, o, l);
-                return n == C.RESULT_END_OF_INPUT ? -1 : n;
-            })
-            : null;
-        seen = 0;
-        return upstream.open(spec);
+        // Only a stream with no end: an archive (catch-up) has a length and is seeked by clocks this does not rewrite
+        active = path != null && path.endsWith(".ts") && length == C.LENGTH_UNSET;
+        retimer.reopened();
+        return length;
     }
 
     @Override
     public int read(@NonNull byte[] buffer, int offset, int length) throws IOException {
-        if (retimer == null) return upstream.read(buffer, offset, length);
+        if (!active) return upstream.read(buffer, offset, length);
         int n = retimer.read(buffer, offset, length);
         if (retimer.jumps != seen) {
             seen = retimer.jumps;
@@ -67,7 +70,6 @@ final class RetimingDataSource implements DataSource {
 
     @Override
     public void close() throws IOException {
-        retimer = null;
         upstream.close();
     }
 }
