@@ -3,7 +3,9 @@
 // Library steps play /play/<itemId>; IPTV steps go the way IPTV details plays a film (#/iptv/play?vod=…), which on the phone
 // is the native player. One play at a time: a play holds its gate until the route changes (or 1.5 s), so a double tap sends
 // start / skip / play once. An IPTV series step opens its page instead (nothing played yet, so no journey events).
+import { useEffect, useSyncExternalStore } from "react";
 import { go } from "../lib/router";
+import { getItems } from "../api/jellyfin";
 import { flashNote } from "../components/TasteButtons";
 import { NativePlayer, nativeIptvPlayer } from "../lib/native";
 import { isPlayable, journeyPath, nowIndex, oneAtATime, sayWhenSaved, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
@@ -34,7 +36,22 @@ const routeChangeOr = (ms: number) =>
 const iptvResume = new Map<string, number>();
 // Dropped on a session change and whenever playback saved progress ("jellytip-watched"): a film watched further must not
 // restart from the old point
-if (typeof window !== "undefined") for (const ev of ["jellytip-session", "jellytip-watched"]) window.addEventListener(ev, () => iptvResume.clear());
+/** Library steps with a Jellyfin resume point (false = asked, none or not answered yet). */
+const libResume = new Map<string, boolean>();
+// What the Play buttons read: bumped when a resume answer lands or the maps are dropped
+let version = 0;
+const listeners = new Set<() => void>();
+const bump = () => {
+  version++;
+  for (const l of [...listeners]) l();
+};
+if (typeof window !== "undefined")
+  for (const ev of ["jellytip-session", "jellytip-watched"])
+    window.addEventListener(ev, () => {
+      iptvResume.clear();
+      libResume.clear();
+      bump();
+    });
 export function warmIptvResume(steps: JvStep[]): void {
   for (const st of steps.filter((x) => x.source === "iptv" && x.iptv?.kind === "movie" && !x.iptv.resume && !iptvResume.has(x.iptv.id)).slice(0, 8)) {
     const id = st.iptv!.id;
@@ -44,9 +61,35 @@ export function warmIptvResume(steps: JvStep[]): void {
         if (a.status !== 200 || !a.data) return void iptvResume.delete(id); // a failed answer is not "from the start": ask again next time
         const p = a.data.progress;
         iptvResume.set(id, p && !p.played && p.position > 30 ? Math.floor(p.position) : 0);
+        bump();
       })
       .catch(() => iptvResume.delete(id)); // ask again next time
   }
+  const lib = steps.flatMap((x) => (x.source === "library" && x.itemId && !libResume.has(x.itemId) ? [x.itemId] : []));
+  if (!lib.length) return;
+  for (const id of lib) libResume.set(id, false);
+  void getItems({ Ids: lib.join(",") })
+    .then((r) => {
+      for (const it of r.Items) libResume.set(it.Id.replace(/-/g, "").toLowerCase(), (it.UserData?.PlaybackPositionTicks ?? 0) > 0);
+      bump();
+    })
+    .catch(() => lib.forEach((id) => libResume.delete(id))); // ask again next time
+}
+
+const partWatched = (st: JvStep): boolean =>
+  st.source === "library" ? !!st.itemId && !!libResume.get(st.itemId) : st.iptv?.kind === "movie" && !!(st.iptv.resume || iptvResume.get(st.iptv.id));
+
+/** Warms the resume points of `steps` and says, per step, whether Play would resume it. A series step opens its page: no. */
+export function useResumable(steps: JvStep[]): (st: JvStep | null) => boolean {
+  const v = useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    () => version,
+  );
+  useEffect(() => warmIptvResume(steps), [steps, v]);
+  return (st) => !!st && partWatched(st);
 }
 const withResume = (st: JvStep): JvStep =>
   st.source === "iptv" && st.iptv && !st.iptv.resume && iptvResume.get(st.iptv.id) ? { ...st, iptv: { ...st.iptv, resume: iptvResume.get(st.iptv.id)! } } : st;

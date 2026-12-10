@@ -6,8 +6,8 @@ import { go } from "../lib/router";
 import {
   askLabel, askText, btnLabel, canAsk, dot, getButtonLabel, journeyPath, kicker, meta, nowIndex, pathWindow, progress, progressLabel, yourJourneyLine, type JvAsk, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
-import { useEffect } from "react";
-import { playTonight, warmIptvResume } from "../screens/journeyPlay";
+import { useMemo } from "react";
+import { playTonight, useResumable } from "../screens/journeyPlay";
 import { askKey } from "../screens/useAsks";
 import "../screens/Journeys.css";
 
@@ -41,9 +41,7 @@ export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney 
   const line =
     yourJourneyLine(s.title, status, now, total) ?? (status === "done" || now == null ? `${s.title} · every step seen` : kicker(s.title, now, total));
   const facts = step ? [step.year, meta(step)].filter(Boolean).join(" · ") : null;
-  useEffect(() => {
-    if (step) warmIptvResume([step]);
-  }, [step]);
+  const resumes = useResumable(useMemo(() => (step ? [step] : []), [step]));
   return (
     <div className="hero jv-hero" data-journey={s.id}>
       {art ? <Backdrop url={art} focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
@@ -71,8 +69,8 @@ export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney 
             </button>
           )}
           {!failed && now != null && film && (
-            <button className="btn primary jv-btn" data-nav onClick={() => playTonight(s.id)}>
-              {btnLabel("play", film)}
+            <button className="btn primary jv-btn" data-nav data-fkey="jv-hero-play" onClick={() => playTonight(s.id)}>
+              {btnLabel("play", film, resumes(step))}
             </button>
           )}
           <button className="btn jv-btn" data-nav onClick={() => go(journeyPath(s.id))}>

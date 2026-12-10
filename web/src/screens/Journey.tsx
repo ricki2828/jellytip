@@ -15,7 +15,8 @@ import {
   askLabel, askText, btnLabel, canAsk, dot, facts, getButtonLabel, getIndex, kicker, missingReason, nowIndex, pathButtons, pathInfo, sourceBadge, stepAction, stepDetailsPath, TOAST_ADDED,
   sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
-import { playStep, warmIptvResume } from "./journeyPlay";
+import { playStep, useResumable } from "./journeyPlay";
+import { playWord } from "../lib/playLabel";
 import { askKey, useAsks } from "./useAsks";
 import "./Journeys.css";
 
@@ -63,7 +64,7 @@ function Path({ j }: { j: JvJourney }) {
     btnBox.current?.querySelector<HTMLElement>(`[data-btn="${focusBtn}"]`)?.focus({ preventScroll: true });
     setFocusBtn(null);
   }, [focusBtn, s.status, confirming]);
-  useEffect(() => warmIptvResume(j.steps), [j.steps]);
+  const resumes = useResumable(j.steps);
   useEffect(() => {
     if (!isRestoring() && document.activeElement === document.body && btnBox.current) focusFirst(btnBox.current);
   }, []);
@@ -155,13 +156,14 @@ function Path({ j }: { j: JvJourney }) {
               <button
                 key={b}
                 data-btn={b}
+                data-fkey={b === "play" ? "jv-play" : undefined}
                 className={`btn jv-btn${b === "play" || b === "dropCancel" ? " primary" : ""}${b === "drop" ? " ghost" : ""}`}
                 data-nav
                 aria-disabled={saving && b !== "play" ? true : undefined}
                 {...(b === "play" ? { "data-autofocus": "" } : {})}
                 onClick={() => press(b)}
               >
-                {btnLabel(b, nowStep?.title ?? null)}
+                {btnLabel(b, nowStep?.title ?? null, resumes(nowStep))}
               </button>
             ))}
             {!confirming && getAt != null && (
@@ -205,8 +207,8 @@ function Path({ j }: { j: JvJourney }) {
                 {st.why && <p className="jv-why">{st.why}</p>}
                 <div className="jv-step-actions">
                   {act === "play" && (
-                    <button className={`btn jv-btn${i === now ? " primary" : ""}`} data-nav data-play onClick={() => playStep(j, i)}>
-                      ▶ Play
+                    <button className={`btn jv-btn${i === now ? " primary" : ""}`} data-nav data-play data-fkey={`jv-play:${i}`} onClick={() => playStep(j, i)}>
+                      ▶ {playWord(resumes(st))}
                     </button>
                   )}
                   {act === "play" && details && (

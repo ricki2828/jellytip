@@ -5,6 +5,7 @@
 
 import { targetPath } from "./iptvPlay.ts";
 import { vodPath } from "./iptvVod.ts";
+import { playWord } from "./playLabel.ts";
 
 export type JvSource = "library" | "iptv" | "gettable" | "missing";
 export type JvStatus = "active" | "paused" | "none" | "dropped" | "done";
@@ -295,10 +296,10 @@ export function pathButtons(status: string, canPlay: boolean, confirmingDrop: bo
   return out;
 }
 
-export function btnLabel(b: JvBtn, nowTitle: string | null): string {
+export function btnLabel(b: JvBtn, nowTitle: string | null, resume = false): string {
   switch (b) {
     case "play":
-      return `▶ Play: ${nowTitle ?? ""}`;
+      return `▶ ${playWord(resume)}: ${nowTitle ?? ""}`;
     case "remove":
       return "Remove from my journeys";
     case "addBack":

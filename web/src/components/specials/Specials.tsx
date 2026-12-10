@@ -39,6 +39,7 @@ import { atLabel, pickState } from "../../lib/clipPicks";
 import { GetItSheet } from "../GetItSheet";
 import { filmCount, PersonTile } from "../PersonTile";
 import "./specials.css";
+import { playWord } from "../../lib/playLabel";
 
 // ---------- shared ----------
 
@@ -297,8 +298,8 @@ function TonightsPickBlock({ s }: { s: TonightsPick }) {
         </span>
       </button>
       <div className="tp-actions">
-        <button className="btn primary" data-nav onClick={() => go(`/play/${item.Id}`)}>
-          Play
+        <button className="btn primary" data-nav data-fkey={`tp-play:${item.Id}`} onClick={() => go(`/play/${item.Id}`)}>
+          {playWord((item.UserData?.PlaybackPositionTicks ?? 0) > 0, item.Type === "Episode" ? item.ParentIndexNumber : null, item.IndexNumber)}
         </button>
       </div>
     </section>

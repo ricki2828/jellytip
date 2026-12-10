@@ -78,9 +78,14 @@ document.addEventListener("scroll", saveSoon, { capture: true, passive: true });
 document.addEventListener("click", () => saveTimer != null && saveNow(), true);
 document.addEventListener("focusin", (e) => {
   const el = e.target as HTMLElement | null;
-  lastFocus = el?.getAttribute?.("data-nav") != null ? el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 80) ?? undefined : undefined;
+  lastFocus = el?.getAttribute?.("data-nav") != null ? focusName(el) : undefined;
   saveSoon();
 });
+
+/** What a focused control is remembered as: its stable key, else its label. */
+function focusName(el: HTMLElement): string | undefined {
+  return el.dataset.fkey ?? el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 80) ?? undefined;
+}
 
 const RESTORE_MS = 5000;
 const SETTLED_TICKS = 5;
@@ -161,7 +166,7 @@ function restore(e: NavEntry) {
       }
       placed = room + 2 >= target && Math.abs(window.scrollY - target) < 1;
       if (!focused && e.focus && !matchMedia("(hover: none) and (pointer: coarse)").matches) {
-        const el = [...document.querySelectorAll<HTMLElement>("[data-nav]")].find((n) => (n.getAttribute("aria-label") ?? n.textContent?.trim().slice(0, 80)) === e.focus);
+        const el = [...document.querySelectorAll<HTMLElement>("[data-nav]")].find((n) => focusName(n) === e.focus);
         if (el) {
           el.focus({ preventScroll: true });
           focused = true;
