@@ -32,6 +32,7 @@ import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Format;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -105,7 +106,9 @@ public class PlayerActivity extends AppCompatActivity {
     private static final long PROGRESS_MS = 30_000;
     private static final int MAX_RECONNECTS = 5;
     private static final long NOTE_MS = 6_000;
-    private static final long STALL_MS = 10_000;
+    private static final long STALL_MS = 12_000;
+    /** Live: gather this much before resuming after a rebuffer (media3's 5 s ran dry again). Kept well under STALL_MS. */
+    private static final int LIVE_REBUFFER_MS = 7_000;
     private static final long PRE_CARD_MS = 10_000;
     private static final long URL_TIMEOUT_MS = 15_000;
     private static final long SEEK_BACK_MS = 10_000;
@@ -490,6 +493,11 @@ public class PlayerActivity extends AppCompatActivity {
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
                 .setSeekBackIncrementMs(SEEK_BACK_MS)
                 .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
+                .setLoadControl(live
+                    ? new DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, LIVE_REBUFFER_MS)
+                        .build()
+                    : new DefaultLoadControl())
                 .build();
         view.setPlayer(player);
         applyLanguagePrefs(in);
