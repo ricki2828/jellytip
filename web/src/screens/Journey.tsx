@@ -74,6 +74,8 @@ function Path({ j }: { j: JvJourney }) {
     if (!skipped) return;
     setSkipped(false);
     const at = document.activeElement;
+    // not on touch: no focus ring to keep, and the scroll would move the page under the thumb (as focusFirst)
+    if (matchMedia("(hover: none) and (pointer: coarse)").matches) return;
     if (at !== document.body && !at?.closest(".jv-steps")) return;
     const next = document.querySelector<HTMLElement>(".jv-step.now [data-play]") ?? btnBox.current?.querySelector<HTMLElement>("[data-nav]");
     next?.focus({ preventScroll: true });
