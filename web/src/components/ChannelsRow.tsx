@@ -276,7 +276,7 @@ export function ChannelsRow() {
     return reserve && !done ? <section className="row chrow chrow-reserve" aria-hidden /> : null;
   }
   return (
-    <section className="row chrow" ref={el}>
+    <section data-row-id="channels" className="row chrow" ref={el}>
       <h2 className="row-title">
         <button className="row-title-link" data-nav onClick={() => go("/channels")}>
           My Channels

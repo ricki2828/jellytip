@@ -61,10 +61,10 @@ function MissingTile({ m, mediaType, poster }: { m: MissingTitle; mediaType: "mo
 }
 
 /** A source "iptv" row: the person's IPTV titles, already in the manifest (no Jellyfin call). */
-function IptvRow({ title, items, poster, autoFocusFirst, reason }: { title: string; items: VodItem[]; poster: boolean; autoFocusFirst?: boolean; reason?: string | null }) {
+function IptvRow({ rowId, title, items, poster, autoFocusFirst, reason }: { rowId: string; title: string; items: VodItem[]; poster: boolean; autoFocusFirst?: boolean; reason?: string | null }) {
   const phone = useIsPhone();
   return (
-    <section className={poster ? "row poster-row" : "row"}>
+    <section className={poster ? "row poster-row" : "row"} data-row-id={rowId}>
       <RowTitle title={title} />
       {reason && <p className="row-reason">{reason}</p>}
       <div className="row-scroll">
@@ -120,11 +120,11 @@ window.addEventListener("jellytip-session", () => known.clear());
 export function serverRowElement(r: ServerRow, opts: { onFocusItem?: (item: Item) => void; autoFocusFirst?: boolean } = {}) {
   if (r.id.startsWith("trending-top10")) return <TrendingRow key={r.id} row={r} />;
   // IPTV-only rows go straight to the simple row; one with a person tile or not-available titles needs the full row
-  if (r.iptvItems.length && !r.itemIds.length && r.layout !== "franchise" && !r.person && !r.missing.length) return <IptvRow key={r.id} title={r.title} reason={r.reason} items={r.iptvItems} poster={r.layout === "poster"} autoFocusFirst={opts.autoFocusFirst} />;
+  if (r.iptvItems.length && !r.itemIds.length && r.layout !== "franchise" && !r.person && !r.missing.length) return <IptvRow key={r.id} rowId={r.id} title={r.title} reason={r.reason} items={r.iptvItems} poster={r.layout === "poster"} autoFocusFirst={opts.autoFocusFirst} />;
   const load = () => itemsByIds(r.itemIds);
   const untitled = r.untitled.length ? new Set(r.untitled) : undefined;
   if (r.layout === "franchise" && r.collection)
-    return <FranchiseRow key={r.id} title={r.title} collection={r.collection} load={load} untitled={untitled} iptvItems={r.iptvItems} order={r.order} {...opts} />;
+    return <FranchiseRow key={r.id} rowId={r.id} title={r.title} collection={r.collection} load={load} untitled={untitled} iptvItems={r.iptvItems} order={r.order} {...opts} />;
   const person = r.person;
   // My list and other mixed rows: in the server's `order` when it sends one, else library items first, then the IPTV titles
   const iptvExtra = r.iptvItems.map((it) => ({ id: it.id, node: <IptvTile key={it.id} item={it} poster={r.layout === "poster"} /> }));
@@ -135,6 +135,7 @@ export function serverRowElement(r: ServerRow, opts: { onFocusItem?: (item: Item
   return (
     <Row
       key={r.id}
+      rowId={r.id}
       title={r.title}
       reason={r.reason}
       load={load}

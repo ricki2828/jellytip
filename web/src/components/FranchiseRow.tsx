@@ -41,12 +41,14 @@ interface Props {
   untitled?: Set<string>;
   onFocusItem?: (item: Item) => void;
   autoFocusFirst?: boolean;
+  /** Stable id for Back (lib/scrollMemory). */
+  rowId?: string;
   /** Row-level IPTV titles with `order` (library ids undashed, vod ids) in part order: the server's own slotting. */
   iptvItems?: VodItem[];
   order?: string[];
 }
 
-export function FranchiseRow({ title, collection: c, load, untitled, onFocusItem, autoFocusFirst, iptvItems, order }: Props) {
+export function FranchiseRow({ title, collection: c, load, untitled, onFocusItem, autoFocusFirst, iptvItems, order, rowId }: Props) {
   const ref = useRef<HTMLElement>(null);
   const items = useLazyItems(ref, undefined, load);
   const phone = useIsPhone();
@@ -102,7 +104,7 @@ export function FranchiseRow({ title, collection: c, load, untitled, onFocusItem
 
   if (tiles && tiles.length === 0) return null;
   return (
-    <section className="row franchise-row" ref={ref}>
+    <section data-row-id={rowId ?? `franchise:${title}`} className="row franchise-row" ref={ref}>
       {backdrop && <img className="franchise-backdrop" src={backdrop} alt="" decoding="async" loading="lazy" />}
       <div className="franchise-scrim" />
       <div className="franchise-head">

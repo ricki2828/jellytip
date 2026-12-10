@@ -87,7 +87,7 @@ export function Journeys() {
           const cards = rowOf(home, home[r.key]);
           if (!cards.length) return null;
           return (
-            <section key={r.key} className="row jv-row">
+            <section key={r.key} className="row jv-row" data-row-id={`jv:${r.key}`}>
               <h2 className="row-title">{r.title}</h2>
               <div className="row-scroll">
                 {cards.map((s) => (

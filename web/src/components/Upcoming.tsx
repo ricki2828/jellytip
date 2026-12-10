@@ -160,7 +160,7 @@ export function UpcomingRow() {
   const list = starredFirst((ev ?? []).filter((e) => e.stop > now), now).slice(0, 14);
   if (!list.length) return null;
   return (
-    <section className="row up-row">
+    <section data-row-id="upcoming" className="row up-row">
       <h2 className="row-title">
         <button className="row-title-link" data-nav onClick={() => go("/upcoming")}>
           Coming up in sport

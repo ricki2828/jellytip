@@ -619,7 +619,7 @@ export function Details({ id }: { id: string }) {
         {similarQuery ? (
           <SimilarRow key={`sim-${item.Id}`} query={similarQuery} fallback={loadSimilar ?? (item.SeriesId ? () => similar(item.SeriesId!) : undefined)} />
         ) : (
-          loadSimilar && <Row key={`sim-${item.Id}`} title="More like this" load={loadSimilar} />
+          loadSimilar && <Row key={`sim-${item.Id}`} rowId="similar" title="More like this" load={loadSimilar} />
         )}
       </div>
 

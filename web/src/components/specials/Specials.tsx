@@ -257,7 +257,7 @@ function PersonSpotlightBlock({ s }: { s: PersonSpotlight }) {
   const iptv = s.iptvItems ?? [];
   if (!items || (items.length === 0 && iptv.length === 0)) return null;
   return (
-    <section className="special row person-spotlight">
+    <section data-row-id={s.id} className="special row person-spotlight">
       <SpecialHeader kicker={s.role === "director" ? "Director spotlight" : "Actor spotlight"} title={s.title ?? s.name} />
       <div className="row-scroll">
         <PersonTile
@@ -338,7 +338,7 @@ function Top10Block({ s }: { s: Top10 }) {
   const untitled = untitledSet(s);
   if (!items || items.length < 3) return null;
   return (
-    <section className="special row top10">
+    <section data-row-id={s.id} className="special row top10">
       <SpecialHeader kicker="Top 10" title={s.title || (s.variant === "letterboxd" ? "On Letterboxd, not seen yet" : "On Jellytip this month")} />
       <div className="row-scroll">
         {items.map((i, n) => (
@@ -385,7 +385,7 @@ function DoubleFeatureBlock({ s }: { s: DoubleFeature }) {
   const name = (h: Half) => h.lib?.Name ?? h.iptv!.title;
   const idOf = (h: Half) => h.lib?.Id ?? h.iptv!.id;
   return (
-    <section className="special row double-feature">
+    <section data-row-id={s.id} className="special row double-feature">
       <SpecialHeader kicker="Double feature" title={s.title} />
       <div className="row-scroll">
         {pairs.map(({ p, a, b }) => {
@@ -438,7 +438,7 @@ function BecauseLovedBlock({ s }: { s: BecauseLoved }) {
   if (!anchor || rest.length === 0) return null;
   const art = pairArt(anchor);
   return (
-    <section className="special row because-loved">
+    <section data-row-id={s.id} className="special row because-loved">
       <SpecialHeader kicker="Because you loved" title={s.title ?? anchor.Name} />
       <div className="row-scroll">
         <button className="quote-card" data-nav onClick={() => go(`/item/${anchor.Id}`)} aria-label={`Your review of ${anchor.Name}`}>
@@ -477,7 +477,7 @@ function AroundHouseBlock({ s }: { s: AroundHouse }) {
   const byId = new Map(items.map((i) => [i.Id, i]));
   const untitled = untitledSet(s);
   return (
-    <section className="special row around-house">
+    <section data-row-id={s.id} className="special row around-house">
       <SpecialHeader kicker="Friends" title={s.title || "What friends are watching"} />
       <div className="row-scroll">
         {s.entries

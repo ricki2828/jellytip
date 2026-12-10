@@ -129,7 +129,7 @@ export function EpisodeList({ phone, entries }: { phone: boolean; entries: reado
       </div>
     );
   return (
-    <div className="row-scroll">
+    <div className="row-scroll" data-row-id="episodes">
       {(entries ?? []).map((r) => (
         <div key={r.key} className={`ep-slot${r.next ? " is-next" : ""}`}>
           {"slot" in r ? r.slot : r.card(false)}
@@ -152,7 +152,7 @@ export interface Person {
 export function PeopleRow({ people }: { people: readonly Person[] }) {
   if (!people.length) return null;
   return (
-    <section className="row">
+    <section data-row-id="cast" className="row">
       <h2 className="row-title">Cast</h2>
       <div className="row-scroll">
         {people.map((p) => (

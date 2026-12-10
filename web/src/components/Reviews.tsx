@@ -42,7 +42,7 @@ export function ReviewsRow({ item }: { item: Item }) {
   const label = data.source === "none" ? null : siteName(data.source) ? (isRt(data.source) ? "Rotten Tomatoes" : siteName(data.source)) : null;
 
   return (
-    <section className="row reviews">
+    <section data-row-id="reviews" className="row reviews">
       <h2 className="row-title">
         Reviews{label && <span className="count">· {label}</span>}
       </h2>

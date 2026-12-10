@@ -100,8 +100,7 @@ export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number
   if (w.to < 0) return null;
   const open = () => go(journeyPath(j.summary.id));
   return (
-    <section className="row jv-strip" aria-label="The path">
-      {/* no counts in row titles: the title is the row's key for Back (lib/scrollMemory) and must not change with progress */}
+    <section className="row jv-strip" aria-label="The path" data-row-id="jv:path">
       <h2 className="row-title">The path: {j.summary.title}</h2>
       <div className="row-scroll">
         {w.before > 0 && (
