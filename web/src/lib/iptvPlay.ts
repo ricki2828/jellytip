@@ -44,8 +44,9 @@ export function playQuery(t: PlayTarget, device: string, format: "ts" | "m3u8" =
   const q = new URLSearchParams();
   for (const k of KEYS) if (t[k] != null) q.set(k, String(t[k]));
   if (t.channel && t.start == null) q.set("format", format);
-  // Live and catch-up on the web: the server re-encodes audio to AAC (browsers can't play AC-3 through MSE)
-  if (t.channel && !native) q.set("compat", "web");
+  // Live and catch-up on the web: the server re-encodes audio to AAC (browsers can't play AC-3 through MSE). The phone
+  // takes the same remux for live only: the provider's raw stream flickers in ExoPlayer, and catch-up needs its seeking.
+  if (t.channel && (!native || t.start == null)) q.set("compat", "web");
   // Films and episodes: the server remuxes only titles whose audio a browser can't decode (AC-3/DTS…). Such a stream can't take a
   // byte range, so a resume or seek is `start=<sec>` and the stream begins there.
   if ((t.vod || t.episode) && !native) {
