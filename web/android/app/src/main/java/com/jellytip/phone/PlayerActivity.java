@@ -184,6 +184,13 @@ public class PlayerActivity extends AppCompatActivity {
     /** Same-link reloads after a stall with no other channel, for the whole session (a flapping stream gives up). */
     private int stallReloads;
     private static final int MAX_STALL_RELOADS = 10;
+    /** Reloads of a live stream that ended or froze; the count starts again after a quiet LIVE_RELOAD_WINDOW_MS. */
+    private int liveReloads;
+    private long lastLiveReload;
+    private static final int MAX_LIVE_RELOADS = 10;
+    private static final long LIVE_RELOAD_WINDOW_MS = 5 * 60_000;
+    private long frozenPos = -1;
+    private long frozenSince;
     /** Match info said 403 / unknown: no ⓘ for this match. */
     private boolean matchHidden;
     /** The opening note (bottom centre in landscape; a banner at the top of the panel in portrait). */
@@ -654,6 +661,8 @@ public class PlayerActivity extends AppCompatActivity {
                     else backToLiveAfterKickOff("Back to live");
                 }
                 else if (state == Player.STATE_ENDED && !live) close("ended", null);
+                // A live stream has no end: the relay or provider dropped it, and the last frame would sit there for good
+                else if (state == Player.STATE_ENDED && live && !fromKickOff && !growing && !closing) reloadLive("stream ended");
             }
 
             @Override
@@ -706,6 +715,11 @@ public class PlayerActivity extends AppCompatActivity {
             player.prepare();
             return;
         }
+        // A reload refused because this stream was replaced or the account is taken: never fail over and steal it back
+        if (live && liveReloads > 0 && http != null && (http.responseCode == 409 || http.responseCode == 410)) {
+            close("error", error);
+            return;
+        }
         // A stall or dropped connection on a link that is still good: reconnect (live picks up at the edge)
         boolean network =
             http == null &&
@@ -747,8 +761,18 @@ public class PlayerActivity extends AppCompatActivity {
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (!stalled) {
                     stalledSince = 0;
+                    // "Playing" but the position doesn't move: a frozen picture with no spinner
+                    long pos = player.getCurrentPosition();
+                    if (!player.isPlaying() || fromKickOff || pos != frozenPos) {
+                        frozenPos = pos;
+                        frozenSince = now;
+                    } else if (now - frozenSince >= STALL_MS) {
+                        frozenSince = now;
+                        reloadLive("frozen");
+                    }
                 } else if (stalledSince == 0) {
                     stalledSince = now;
+                    frozenPos = -1;
                 } else if (now - stalledSince >= STALL_MS && catchUpTarget) {
                     // Catch-up opened by the web buffering for 10 s: close as an error; the web goes back to live with the note
                     close("error", null);
@@ -772,6 +796,30 @@ public class PlayerActivity extends AppCompatActivity {
                 handler.postDelayed(this, 1_000);
             }
         };
+
+    /** Open the same live link again (it picks up at the edge), a few times, then another channel or an error. */
+    private void reloadLive(String why) {
+        if (player == null || closing || !pending.isEmpty()) return; // a new link is already on its way
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastLiveReload > LIVE_RELOAD_WINDOW_MS) liveReloads = 0;
+        lastLiveReload = now;
+        String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s buffered=" + player.getTotalBufferedDuration() + "ms reload=" + (liveReloads + 1);
+        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"" + detail + "\"}");
+        if (liveReloads >= MAX_LIVE_RELOADS) {
+            if (!failover(why)) close("error", null);
+            return;
+        }
+        liveReloads++;
+        final MediaItem was = item;
+        handler.postDelayed(
+            () -> {
+                if (closing || player == null || item != was) return;
+                player.setMediaItem(item);
+                player.prepare();
+            },
+            Math.min(8_000, 1_000L * liveReloads)
+        );
+    }
 
     /**
      * Ask the web app for a stream link ("needUrl" event, answered by JellytipPlayer.provideUrl). [reason] is
