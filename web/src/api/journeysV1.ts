@@ -351,7 +351,10 @@ function patchStatus(id: string, status: string) {
   changed();
 }
 
-/** start | pause | drop. Applied at once; the server's answer (a summary) replaces it when it comes. Resolves with the status. */
+/**
+ * start | pause | drop. Applied at once; the server's answer (a summary) replaces it when it comes. Resolves with the status:
+ * 200 only when it was taken as saved (a 200 with no readable summary is rolled back, so it resolves 0).
+ */
 export async function journeyAction(id: string, what: "start" | "pause" | "drop", current: string): Promise<number> {
   const u = me();
   const before = mine(homeMemo, u)?.value;
@@ -370,7 +373,7 @@ export async function journeyAction(id: string, what: "start" | "pause" | "drop"
     if (wasActive !== undefined && hm?.value) hm.value = { ...hm.value, active: wasActive };
     markStale(id);
   }
-  return r.status;
+  return s && s.id.toLowerCase() === id.toLowerCase() ? 200 : r.status === 200 ? 0 : r.status;
 }
 
 /** The journey and the list no longer show what the server has: refetch (now where a screen listens, else on the next visit). */
@@ -390,7 +393,7 @@ export async function journeyEvent(id: string, type: "play" | "skip", tmdbId: nu
   // The step a failed skip puts back (only one this call marked)
   let undo: number | null = null;
   if (type === "skip") {
-    const jm = mine(journeyMemo.get(id), me());
+    const jm = mine(journeyMemo.get(id), u);
     const i = jm?.value?.steps.findIndex((s) => s.tmdbId === tmdbId) ?? -1;
     if (jm?.value && i >= 0) {
       if (!jm.value.steps[i].skipped) undo = i;

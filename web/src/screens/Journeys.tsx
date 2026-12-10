@@ -83,7 +83,7 @@ export function Journeys() {
   return (
     <div className="jv-home">
       {heroS ? (
-        <JourneyHero s={j?.summary ?? heroS} j={j} get={get} failed={failed} />
+        <JourneyHero s={j?.summary ?? heroS} j={j} get={get} failed={failed} defaultPlay />
       ) : (
         <div className="hero jv-hero">
           <div className="jv-hero-fallback" aria-hidden />

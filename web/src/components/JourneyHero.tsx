@@ -30,7 +30,7 @@ export interface HeroGet {
   onGet: () => void;
 }
 
-export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney | null; get?: HeroGet | null; failed?: { onRetry: () => void; retrying: boolean } | null }) {
+export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journeys hub: Play is where the first key press lands. */ defaultPlay?: boolean; s: JvSummary; j: JvJourney | null; get?: HeroGet | null; failed?: { onRetry: () => void; retrying: boolean } | null }) {
   const steps = j?.steps ?? null;
   const now = steps ? nowIndex(steps) : s.nowIndex;
   const step = steps && now != null ? steps[now] : null;
@@ -69,7 +69,7 @@ export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney 
             </button>
           )}
           {!failed && now != null && film && (
-            <button className="btn primary jv-btn" data-nav data-fkey="jv-hero-play" onClick={() => playTonight(s.id)}>
+            <button className="btn primary jv-btn" data-nav data-fkey="jv-hero-play" data-autofocus={defaultPlay || undefined} onClick={() => playTonight(s.id)}>
               {btnLabel("play", film, resumes(step))}
             </button>
           )}

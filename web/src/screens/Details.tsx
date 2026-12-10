@@ -390,7 +390,7 @@ export function Details({ id }: { id: string }) {
   if (!item) return <div className="details loading" />;
 
   const ud = item.UserData;
-  const resumeTicks = ud?.PlaybackPositionTicks ?? 0;
+  const resumeTicks = ud?.Played ? 0 : ud?.PlaybackPositionTicks ?? 0;
   const director = item.People?.filter((p) => p.Type === "Director").map((p) => p.Name).join(", ");
   const dim = [director ? `Directed by ${director}` : null, item.ProductionLocations?.[0]].filter(Boolean).join("  ·  ");
   const cast = (item.People ?? []).filter((p) => p.Type === "Actor").slice(0, 18);
