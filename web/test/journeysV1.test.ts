@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  sayWhenSaved, unskipped, TOAST_FAILED, getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
+  shownHero, sayWhenSaved, unskipped, TOAST_FAILED, getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
   activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
@@ -517,4 +517,10 @@ test("a skip that did not save is taken back", () => {
   const steps = [{ skipped: false }, { skipped: false }] as unknown as JvStep[];
   const after = withSkipped(steps, 1);
   assert.deepEqual(unskipped(after, 1).map((s) => s.skipped), [false, false]);
+});
+
+test("hero: a candidate found to be gone hands over in the same frame, none left = null (the hub draws a plain hero)", () => {
+  assert.equal(shownHero(["a", "b", "c"], [], false), "a");
+  assert.equal(shownHero(["a", "b", "c"], [], true), "b");
+  assert.equal(shownHero(["a", "b", "c"], ["a", "b"], true), null);
 });

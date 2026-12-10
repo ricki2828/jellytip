@@ -651,3 +651,7 @@ export async function sayWhenSaved(write: Promise<number>, ok: string, say: (tex
 export function unskipped(steps: JvStep[], index: number): JvStep[] {
   return steps.map((s, k) => (k === index ? { ...s, skipped: false } : s));
 }
+
+export function shownHero(cands: string[], skipped: string[], _missing: boolean): string | null {
+  return pickHero(cands, skipped);
+}
