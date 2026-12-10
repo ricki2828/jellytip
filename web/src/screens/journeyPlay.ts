@@ -6,7 +6,7 @@
 import { go } from "../lib/router";
 import { flashNote } from "../components/TasteButtons";
 import { NativePlayer, nativeIptvPlayer } from "../lib/native";
-import { isPlayable, journeyPath, nowIndex, oneAtATime, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
+import { isPlayable, journeyPath, nowIndex, oneAtATime, sayWhenSaved, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
 import { fetchJourney, freshJourney, journeyAction, journeyEvent, peekJourney } from "../api/journeysV1";
 import { vodItem } from "../api/iptv";
 
@@ -76,9 +76,10 @@ function playNow(j: JvJourney, index: number): boolean {
   const starts = status !== "active" && status !== "done"; // never a start on a finished journey
   const skip = skipFor(j.steps, index);
   go(path);
-  if (starts) toastOverPlayer(TOAST_ADDED, nativeIptvPlayer && st.source === "iptv" && st.iptv?.kind !== "series");
+  const native = nativeIptvPlayer && st.source === "iptv" && st.iptv?.kind !== "series";
   void (async () => {
-    if (starts) await journeyAction(id, "start", status);
+    // "Added" is said once the start has saved (or that it didn't); playback never waits for it
+    if (starts) await sayWhenSaved(journeyAction(id, "start", status), TOAST_ADDED, (t) => toastOverPlayer(t, native));
     if (skip?.tmdbId) await journeyEvent(id, "skip", skip.tmdbId);
     await journeyEvent(id, "play", st.tmdbId);
   })().catch(() => undefined);

@@ -13,7 +13,7 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, getBody, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, getBody, unskipped, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 
@@ -336,7 +336,7 @@ export function useActiveJourney(): ActiveJourney | null {
   return activeJourney();
 }
 
-// ---------- writes (fire-and-forget; the page shows the result at once) ----------
+// ---------- writes (the page shows the result at once; a failure is rolled back) ----------
 
 function patchStatus(id: string, status: string) {
   const u = me();
@@ -353,6 +353,7 @@ function patchStatus(id: string, status: string) {
 
 /** start | pause | drop. Applied at once; the server's answer (a summary) replaces it when it comes. Resolves with the status. */
 export async function journeyAction(id: string, what: "start" | "pause" | "drop", current: string): Promise<number> {
+  const wasActive = mine(homeMemo, me())?.value?.active ?? null;
   patchStatus(id, statusAfter(current, what));
   const r = await companionCall("POST", `v1/journeys/${apiId(id)}/${what}`, {});
   const s = r.status === 200 ? parseSummary(r.data, base()) : null;
@@ -362,6 +363,8 @@ export async function journeyAction(id: string, what: "start" | "pause" | "drop"
   } else {
     // Not saved (offline, 5xx, 409 "only from active"…): put the status back and ask the server what is true
     patchStatus(id, current);
+    const hm = mine(homeMemo, me());
+    if (hm?.value) hm.value = { ...hm.value, active: wasActive };
     markStale(id);
   }
   return r.status;
@@ -380,16 +383,24 @@ function markStale(id: string) {
 /** play | skip of a step. A skip is shown at once (tonight's moves on). */
 export async function journeyEvent(id: string, type: "play" | "skip", tmdbId: number | null): Promise<number> {
   if (!tmdbId) return 0;
+  // The step a failed skip puts back (only one this call marked)
+  let undo: number | null = null;
   if (type === "skip") {
     const jm = mine(journeyMemo.get(id), me());
     const i = jm?.value?.steps.findIndex((s) => s.tmdbId === tmdbId) ?? -1;
     if (jm?.value && i >= 0) {
+      if (!jm.value.steps[i].skipped) undo = i;
       jm.value = { ...jm.value, steps: withSkipped(jm.value.steps, i) };
       changed();
     }
   }
   const status = (await companionCall("POST", `v1/journeys/${apiId(id)}/event`, { type, tmdbId })).status;
-  if (status !== 200) markStale(id); // a skip that didn't save must not stay painted as skipped
+  if (status !== 200) {
+    // a skip that didn't save must not stay painted as skipped, even offline (the refetch below can't answer then)
+    const jm = mine(journeyMemo.get(id), me());
+    if (undo != null && jm?.value) jm.value = { ...jm.value, steps: unskipped(jm.value.steps, undo) };
+    markStale(id);
+  }
   return status;
 }
 

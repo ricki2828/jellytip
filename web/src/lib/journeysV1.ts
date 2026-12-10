@@ -641,11 +641,13 @@ export function heroJourneyPick(order: readonly string[], hasStep: (id: string) 
 
 export const TOAST_FAILED = "Couldn't save that. Check the connection and try again.";
 
-export async function sayWhenSaved(_write: Promise<number>, ok: string, say: (text: string) => void): Promise<boolean> {
-  say(ok);
-  return true;
+/** Says `ok` once the server has answered 200, else that it did not save. True = saved. */
+export async function sayWhenSaved(write: Promise<number>, ok: string, say: (text: string) => void): Promise<boolean> {
+  const saved = (await write.catch(() => 0)) === 200;
+  say(saved ? ok : TOAST_FAILED);
+  return saved;
 }
 
-export function unskipped(steps: JvStep[], _index: number): JvStep[] {
-  return steps;
+export function unskipped(steps: JvStep[], index: number): JvStep[] {
+  return steps.map((s, k) => (k === index ? { ...s, skipped: false } : s));
 }

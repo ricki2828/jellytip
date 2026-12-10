@@ -12,7 +12,7 @@ import { heroArt } from "../components/JourneyHero";
 import { back, go } from "../lib/router";
 import {
   askLabel, askText, btnLabel, canAsk, dot, facts, getButtonLabel, getIndex, kicker, missingReason, nowIndex, pathButtons, pathInfo, sourceBadge, stepAction, stepDetailsPath, TOAST_ADDED,
-  TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
+  sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
 import { playStep, warmIptvResume } from "./journeyPlay";
 import { askKey, useAsks } from "./useAsks";
@@ -57,22 +57,34 @@ function Path({ j }: { j: JvJourney }) {
     setFocusBtn(null);
   }, [focusBtn, s.status, confirming]);
   useEffect(() => warmIptvResume(j.steps), [j.steps]);
-  const saved = (st: number) => st !== 200 && flashNote("Couldn't save that. Check the connection and try again.");
+  // One status write at a time: a second press while the first is unanswered would roll back to a status that never saved
+  const writing = useRef(false);
+  const [saving, setSaving] = useState(false);
+  /** The toast waits for the answer; a failure puts the buttons back, and the focus with them. */
+  const write = (what: "start" | "pause" | "drop", ok: string, from: JvBtn) => {
+    writing.current = true;
+    setSaving(true);
+    void sayWhenSaved(journeyAction(id, what, s.status), ok, flashNote).then((saved) => {
+      writing.current = false;
+      setSaving(false);
+      const at = document.activeElement;
+      if (!saved && (at === document.body || btnBox.current?.contains(at))) setFocusBtn(from);
+    });
+  };
 
   const buttons = pathButtons(s.status, nowStep != null, confirming);
   const press = (b: JvBtn) => {
+    if (writing.current && (b === "remove" || b === "addBack" || b === "dropConfirm")) return;
     switch (b) {
       case "play":
         if (now != null) playStep(j, now);
         return;
       case "remove":
-        void journeyAction(id, "pause", s.status).then(saved);
-        flashNote(TOAST_REMOVED);
+        write("pause", TOAST_REMOVED, "remove");
         setFocusBtn("addBack");
         return;
       case "addBack":
-        void journeyAction(id, "start", s.status).then(saved);
-        flashNote(TOAST_ADDED);
+        write("start", TOAST_ADDED, "addBack");
         setFocusBtn("remove");
         return;
       case "drop":
@@ -80,8 +92,7 @@ function Path({ j }: { j: JvJourney }) {
         setFocusBtn("dropCancel");
         return;
       case "dropConfirm":
-        void journeyAction(id, "drop", s.status).then(saved);
-        flashNote(TOAST_DROPPED);
+        write("drop", TOAST_DROPPED, "drop");
         setConfirming(false);
         setFocusBtn("addBack");
         return;
@@ -94,8 +105,7 @@ function Path({ j }: { j: JvJourney }) {
 
   const skip = (st: JvStep) => {
     if (!st.tmdbId) return;
-    void journeyEvent(id, "skip", st.tmdbId).then(saved);
-    flashNote(`Skipped ${st.title}`);
+    void sayWhenSaved(journeyEvent(id, "skip", st.tmdbId), `Skipped ${st.title}`, flashNote);
   };
 
   const line = yourJourneyLine(s.title, s.status, now, j.steps.length) ?? (now != null ? kicker(KIND[s.kind] ?? "Journey", now, j.steps.length) : "Every step seen");
@@ -125,6 +135,7 @@ function Path({ j }: { j: JvJourney }) {
                 data-btn={b}
                 className={`btn jv-btn${b === "play" || b === "dropCancel" ? " primary" : ""}${b === "drop" ? " ghost" : ""}`}
                 data-nav
+                aria-disabled={saving && b !== "play" ? true : undefined}
                 {...(b === "play" && s.status !== "active" ? { "data-autofocus": "" } : {})}
                 onClick={() => press(b)}
               >
