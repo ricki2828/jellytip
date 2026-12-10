@@ -658,3 +658,10 @@ export function shownHero(cands: string[], skipped: string[], missing: boolean):
   const first = pickHero(cands, skipped);
   return missing && first ? pickHero(cands, [...skipped, first]) : first;
 }
+
+export function createWrites() {
+  return {
+    run: (_id: string, write: () => Promise<number>): Promise<number> => write(),
+    settled: async (_id: string, known: string, _read: () => string | undefined): Promise<string> => known,
+  };
+}
