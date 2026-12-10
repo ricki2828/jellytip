@@ -46,7 +46,7 @@ export function LiveRow({ hits, title = "Live & upcoming" }: { hits: LiveHit[]; 
     go(livePath(h.channel.id, h.channel.name, extrasOf(h, now)));
   };
   return (
-    <section className="row onnow-row search-live">
+    <section data-row-id="search-live" className="row onnow-row search-live">
       <h2 className="row-title">{title}</h2>
       <div className="row-scroll">
         {hits.map((h) => {
@@ -107,7 +107,7 @@ export function LiveRow({ hits, title = "Live & upcoming" }: { hits: LiveHit[]; 
 export function ChannelsRow({ hits }: { hits: ChannelHit[] }) {
   if (!hits.length) return null;
   return (
-    <section className="row onnow-row search-channels">
+    <section data-row-id="search-channels" className="row onnow-row search-channels">
       <h2 className="row-title">Channels</h2>
       <div className="row-scroll">
         {hits.map((c) => (

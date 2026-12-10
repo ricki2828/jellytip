@@ -3,10 +3,12 @@
 // Library steps play /play/<itemId>; IPTV steps go the way IPTV details plays a film (#/iptv/play?vod=…), which on the phone
 // is the native player. One play at a time: a play holds its gate until the route changes (or 1.5 s), so a double tap sends
 // start / skip / play once. An IPTV series step opens its page instead (nothing played yet, so no journey events).
+import { useEffect, useSyncExternalStore } from "react";
 import { go } from "../lib/router";
+import { getItems, uid } from "../api/jellyfin";
 import { flashNote } from "../components/TasteButtons";
 import { NativePlayer, nativeIptvPlayer } from "../lib/native";
-import { isPlayable, journeyPath, nowIndex, oneAtATime, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
+import { isPlayable, journeyPath, nowIndex, oneAtATime, sayWhenSaved, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
 import { fetchJourney, freshJourney, journeyAction, journeyEvent, peekJourney } from "../api/journeysV1";
 import { vodItem } from "../api/iptv";
 
@@ -34,19 +36,76 @@ const routeChangeOr = (ms: number) =>
 const iptvResume = new Map<string, number>();
 // Dropped on a session change and whenever playback saved progress ("jellytip-watched"): a film watched further must not
 // restart from the old point
-if (typeof window !== "undefined") for (const ev of ["jellytip-session", "jellytip-watched"]) window.addEventListener(ev, () => iptvResume.clear());
+/** Library steps with a Jellyfin resume point (false = asked, none or not answered yet). */
+const libResume = new Map<string, boolean>();
+// What the Play buttons read: bumped when a resume answer lands or the maps are dropped
+let version = 0;
+/** Bumped when the maps are dropped: an answer asked before that is another person's, or older than what just played. */
+let resetGen = 0;
+const listeners = new Set<() => void>();
+const bump = () => {
+  version++;
+  for (const l of [...listeners]) l();
+};
+if (typeof window !== "undefined")
+  for (const ev of ["jellytip-session", "jellytip-watched"])
+    window.addEventListener(ev, () => {
+      resetGen++;
+      iptvResume.clear();
+      libResume.clear();
+      bump();
+    });
 export function warmIptvResume(steps: JvStep[]): void {
-  for (const st of steps.filter((x) => x.source === "iptv" && x.iptv?.kind === "movie" && !x.iptv.resume && !iptvResume.has(x.iptv.id)).slice(0, 8)) {
-    const id = st.iptv!.id;
+  if (!uid()) return;
+  const gen = resetGen;
+  // Capped at 8, tonight's step and the ones after it first
+  const from = nowIndex(steps) ?? 0;
+  const ids = [...steps.slice(from), ...steps.slice(0, from)].flatMap((x) => (x.source === "iptv" && x.iptv?.kind === "movie" && !x.iptv.resume && !iptvResume.has(x.iptv.id) ? [x.iptv.id] : []));
+  for (const id of [...new Set(ids)].slice(0, 8)) {
     iptvResume.set(id, 0);
     void vodItem(id)
       .then((a) => {
+        if (gen !== resetGen) return;
         if (a.status !== 200 || !a.data) return void iptvResume.delete(id); // a failed answer is not "from the start": ask again next time
         const p = a.data.progress;
         iptvResume.set(id, p && !p.played && p.position > 30 ? Math.floor(p.position) : 0);
+        bump();
       })
-      .catch(() => iptvResume.delete(id)); // ask again next time
+      .catch(() => gen === resetGen && iptvResume.delete(id)); // ask again next time
   }
+  const lib = [...new Set(steps.flatMap((x) => (x.source === "library" && x.itemId && !libResume.has(x.itemId) ? [x.itemId] : [])))];
+  if (!lib.length) return;
+  for (const id of lib) libResume.set(id, false);
+  // In batches (as ServerRow): a long list journey must not build a URL the proxy refuses
+  for (let i = 0; i < lib.length; i += 100) {
+    const batch = lib.slice(i, i + 100);
+    void getItems({ Ids: batch.join(",") })
+      .then((r) => {
+        if (gen !== resetGen) return;
+        // A played film starts from the beginning (as the player reads it), whatever position is left on it
+        for (const it of r.Items) libResume.set(it.Id.replace(/-/g, "").toLowerCase(), !it.UserData?.Played && (it.UserData?.PlaybackPositionTicks ?? 0) > 0);
+        bump();
+      })
+      .catch(() => gen === resetGen && batch.forEach((id) => libResume.delete(id))); // ask again next time
+  }
+}
+
+const partWatched = (st: JvStep): boolean =>
+  st.source === "library" ? !!st.itemId && !!libResume.get(st.itemId) : st.iptv?.kind === "movie" && !!(st.iptv.resume || iptvResume.get(st.iptv.id));
+
+/** Warms the resume points of `steps` and says, per step, whether Play would resume it. A series step opens its page: no. */
+export function useResumable(steps: JvStep[]): (st: JvStep | null) => boolean {
+  useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
+    () => version,
+  );
+  // Asked again when the steps change or the maps were dropped, never because an answer landed (that would walk past the cap)
+  const gen = resetGen;
+  useEffect(() => warmIptvResume(steps), [steps, gen]);
+  return (st) => !!st && partWatched(st);
 }
 const withResume = (st: JvStep): JvStep =>
   st.source === "iptv" && st.iptv && !st.iptv.resume && iptvResume.get(st.iptv.id) ? { ...st, iptv: { ...st.iptv, resume: iptvResume.get(st.iptv.id)! } } : st;
@@ -76,9 +135,10 @@ function playNow(j: JvJourney, index: number): boolean {
   const starts = status !== "active" && status !== "done"; // never a start on a finished journey
   const skip = skipFor(j.steps, index);
   go(path);
-  if (starts) toastOverPlayer(TOAST_ADDED, nativeIptvPlayer && st.source === "iptv" && st.iptv?.kind !== "series");
+  const native = nativeIptvPlayer && st.source === "iptv" && st.iptv?.kind !== "series";
   void (async () => {
-    if (starts) await journeyAction(id, "start", status);
+    // "Added" is said once the start has saved (or that it didn't); playback never waits for it
+    if (starts) await sayWhenSaved(journeyAction(id, "start", status), TOAST_ADDED, (t) => toastOverPlayer(t, native));
     if (skip?.tmdbId) await journeyEvent(id, "skip", skip.tmdbId);
     await journeyEvent(id, "play", st.tmdbId);
   })().catch(() => undefined);

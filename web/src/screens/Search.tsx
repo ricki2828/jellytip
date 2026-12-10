@@ -241,19 +241,19 @@ function Ranked({ r, intent: given, untitled, posterW, onGetIt }: { r: SearchRes
       </>
     ),
     movies: g.movies.length > 0 && (
-      <section className="row poster-row">
+      <section data-row-id="search-movies" className="row poster-row">
         <h2 className="row-title">Movies</h2>
         <div className="row-scroll">{g.movies.map(tile)}</div>
       </section>
     ),
     shows: g.shows.length > 0 && (
-      <section className="row poster-row">
+      <section data-row-id="search-shows" className="row poster-row">
         <h2 className="row-title">Shows</h2>
         <div className="row-scroll">{g.shows.map(tile)}</div>
       </section>
     ),
     people: g.people.length > 0 && (
-      <section className="row">
+      <section data-row-id="search-people" className="row">
         <h2 className="row-title">People</h2>
         <div className="row-scroll">
           {g.people.map((p) => (
@@ -342,7 +342,7 @@ function Groups({ r, untitled, posterW, setGetIt }: { r: SearchResult; untitled:
       {!r.sportQuery && liveRow}
       {r.channels && r.channels.length > 0 && <ChannelsRow hits={r.channels} />}
       {r.people.length > 0 && (
-        <section className="row">
+        <section data-row-id="ask-people" className="row">
           <h2 className="row-title">People</h2>
           <div className="row-scroll">
             {r.people.map((p) => (

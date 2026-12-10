@@ -36,7 +36,7 @@ function SectionRow({ title, path, media, width, onOpen }: { title: string; path
   }, [path, media]);
   if (items === null || (items && items.length === 0)) return null;
   return (
-    <section className="row discover-row">
+    <section data-row-id={path} className="row discover-row">
       <h2 className="row-title">{title}</h2>
       <div className="row-scroll">
         {items

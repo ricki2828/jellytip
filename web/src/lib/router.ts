@@ -1,7 +1,7 @@
 // Tiny hash router: static hosting under /jellytip/ needs no server-side fallback.
 import { useEffect, useState } from "react";
 import { createNavStack, type NavEntry } from "./navStack";
-import { anchorScroll, pickAnchor, rowKeys, rowScrolls } from "./scrollMemory";
+import { anchorScroll, findRow, pickAnchor, rowKeys, rowScrolls } from "./scrollMemory";
 
 import { parseHash, type Route } from "./routeParse";
 export type { Route };
@@ -30,20 +30,22 @@ const ROOTS = new Set(["home", "movies", "shows", "search", "downloads", "fantas
 /** Root tabs (Home, Movies, Shows, Search, Downloads, admins' Discover, Live TV) have no back arrow; everything else does. */
 export const isRootRoute = (name: string) => ROOTS.has(name);
 
-/** The screen's horizontal rows (each `.row-scroll`) keyed by their row title (lib/scrollMemory.rowKeys). */
-function screenRows(): { key: string; el: HTMLElement; box: HTMLElement }[] {
+/** The screen's horizontal rows (each `.row-scroll`) keyed by row id, else title (lib/scrollMemory.rowKeys). */
+function screenRows(): { key: string; legacy: string; el: HTMLElement; box: HTMLElement }[] {
   const els = [...document.querySelectorAll<HTMLElement>("#root .row-scroll")].filter((e) => e.offsetParent);
   const boxes = els.map((e) => (e.closest(".row, section") as HTMLElement | null) ?? e);
-  const keys = rowKeys(boxes.map((b) => b.querySelector(".row-title")?.textContent ?? b.getAttribute("aria-label")));
-  return els.map((el, i) => ({ key: keys[i], el, box: boxes[i] }));
+  const titles = boxes.map((b) => b.querySelector(".row-title")?.textContent ?? b.getAttribute("aria-label"));
+  const keys = rowKeys(titles, els.map((e) => e.closest<HTMLElement>("[data-row-id]")?.dataset.rowId ?? e.closest<HTMLElement>("[data-rowkey]")?.dataset.rowkey));
+  const legacy = rowKeys(titles);
+  return els.map((el, i) => ({ key: keys[i], legacy: legacy[i], el, box: boxes[i] }));
 }
 
 /**
  * What the anchor can be: fixture cards first (Game Centre: the exact card, wherever its section moves it after a refresh), then
  * the rows. pickAnchor takes the first one on screen in this order.
  */
-function anchorCandidates(rows: { key: string; box: HTMLElement }[]): { key: string; box: HTMLElement }[] {
-  const cards = [...document.querySelectorAll<HTMLElement>("[data-fid]")].filter((e) => e.offsetParent).map((e) => ({ key: `fid:${e.dataset.fid}`, box: e }));
+function anchorCandidates(rows: { key: string; legacy: string; box: HTMLElement }[]): { key: string; legacy: string; box: HTMLElement }[] {
+  const cards = [...document.querySelectorAll<HTMLElement>("[data-fid]")].filter((e) => e.offsetParent).map((e) => ({ key: `fid:${e.dataset.fid}`, legacy: `fid:${e.dataset.fid}`, box: e }));
   return [...cards, ...rows];
 }
 
@@ -76,9 +78,14 @@ document.addEventListener("scroll", saveSoon, { capture: true, passive: true });
 document.addEventListener("click", () => saveTimer != null && saveNow(), true);
 document.addEventListener("focusin", (e) => {
   const el = e.target as HTMLElement | null;
-  lastFocus = el?.getAttribute?.("data-nav") != null ? el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 80) ?? undefined : undefined;
+  lastFocus = el?.getAttribute?.("data-nav") != null ? focusName(el) : undefined;
   saveSoon();
 });
+
+/** What a focused control is remembered as: its stable key, else its label. */
+function focusName(el: HTMLElement): string | undefined {
+  return el.dataset.fkey ?? el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 80) ?? undefined;
+}
 
 const RESTORE_MS = 5000;
 const SETTLED_TICKS = 5;
@@ -122,7 +129,10 @@ function restore(e: NavEntry) {
     const row = (ev.target as HTMLElement | null)?.closest?.(".row-scroll");
     if (row) {
       const hit = screenRows().find((r) => r.el === row);
-      if (hit) pendingRows.delete(hit.key);
+      if (hit) {
+        pendingRows.delete(hit.key);
+        pendingRows.delete(hit.legacy);
+      }
     }
     endVertical();
   };
@@ -134,7 +144,7 @@ function restore(e: NavEntry) {
     const rows = screenRows();
     const age = Date.now() - t0;
     for (const [key, left] of pendingRows) {
-      const r = rows.find((x) => x.key === key);
+      const r = findRow(rows, key);
       if (!r) continue;
       const max = r.el.scrollWidth - r.el.clientWidth;
       // a row still showing its skeleton cards isn't its real width yet: never clamp to that
@@ -146,7 +156,7 @@ function restore(e: NavEntry) {
     }
     let placed = true;
     if (vertical) {
-      const a = e.anchor ? anchorCandidates(rows).find((x) => x.key === e.anchor!.key) : undefined;
+      const a = e.anchor ? findRow(anchorCandidates(rows), e.anchor!.key) : undefined;
       const target = a ? anchorScroll(window.scrollY, a.box.getBoundingClientRect().top, e.anchor!.top) : e.scrollY ?? 0;
       const room = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const want = Math.min(target, room); // too short yet: as far as it goes, so a lazy next page loads in
@@ -156,7 +166,7 @@ function restore(e: NavEntry) {
       }
       placed = room + 2 >= target && Math.abs(window.scrollY - target) < 1;
       if (!focused && e.focus && !matchMedia("(hover: none) and (pointer: coarse)").matches) {
-        const el = [...document.querySelectorAll<HTMLElement>("[data-nav]")].find((n) => (n.getAttribute("aria-label") ?? n.textContent?.trim().slice(0, 80)) === e.focus);
+        const el = [...document.querySelectorAll<HTMLElement>("[data-nav]")].find((n) => focusName(n) === e.focus);
         if (el) {
           el.focus({ preventScroll: true });
           focused = true;

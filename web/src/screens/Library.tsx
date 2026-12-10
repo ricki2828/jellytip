@@ -115,8 +115,8 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
         rows
           ? rows.map((r, i) => serverRowElement(r, { autoFocusFirst: i === 0 && !myList }))
           : [
-              ...carousels.map((c, i) => <Row key={c.id} title={c.title} load={carouselLoader(c)} autoFocusFirst={i === 0} />),
-              ...lists.map((l) => <Row key={l.slug} title={LETTERBOXD_PREFIX + l.name} load={letterboxdLoader(l)} />),
+              ...carousels.map((c, i) => <Row key={c.id} rowId={c.id} title={c.title} load={carouselLoader(c)} autoFocusFirst={i === 0} />),
+              ...lists.map((l) => <Row key={l.slug} rowId={l.slug} title={LETTERBOXD_PREFIX + l.name} load={letterboxdLoader(l)} />),
             ],
         restSpecials,
       )}

@@ -32,7 +32,7 @@ export function RemindersRow() {
   const list = (items ?? []).filter((r) => stateOf(r.event, now) !== "ended");
   if (!list.length) return null;
   return (
-    <section className="row up-row reminders-row">
+    <section data-row-id="reminders" className="row up-row reminders-row">
       <h2 className="row-title">Your reminders</h2>
       <div className="row-scroll">
         {list.map(({ event: e }) => {

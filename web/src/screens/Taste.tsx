@@ -75,7 +75,7 @@ export function Taste() {
         <Bars title="Decades" list={t.decades} />
         <Bars title="Countries" list={t.countries} />
       </div>
-      {top && top.length > 0 && <Row title="Your top rated" items={top} layout="poster" />}
+      {top && top.length > 0 && <Row rowId="top-rated" title="Your top rated" items={top} layout="poster" />}
     </div>
   );
 }

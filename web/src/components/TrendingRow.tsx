@@ -32,7 +32,7 @@ export function TrendingRow({ row }: { row: ServerRow }) {
   const admin = !!getSession()?.isAdmin;
   const width = phone ? 112 : 140;
   return (
-    <section className="special row top10">
+    <section data-row-id={row.id} className="special row top10">
       <RowTitle title={row.title} />
       <div className="row-scroll">
         {entries.map((e) => (

@@ -41,7 +41,7 @@ export function RecordingsRow() {
   if (!list.length) return null;
   const open = (r: Rec) => (r.state === "recording" ? setStopping(r) : r.playable ? go(playPath(r)) : r.state === "scheduled" ? setSheet(r) : go("/recordings"));
   return (
-    <section className="row recs-row">
+    <section data-row-id="recordings" className="row recs-row">
       <h2 className="row-title">
         <button className="row-title-link" data-nav onClick={() => go("/recordings")}>
           Recordings

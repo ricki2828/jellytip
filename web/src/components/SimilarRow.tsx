@@ -20,6 +20,6 @@ export function SimilarRow({ query, fallback, wrapClass }: { query: SimilarQuery
     };
   }, [kind, tmdb, iptvId, jfId]);
   if (row === undefined) return null;
-  const inner = row ? serverRowElement(row) : fallback ? <Row title="More like this" load={fallback} /> : null;
+  const inner = row ? serverRowElement(row) : fallback ? <Row rowId="similar" title="More like this" load={fallback} /> : null;
   return inner && wrapClass ? <div className={wrapClass}>{inner}</div> : inner;
 }

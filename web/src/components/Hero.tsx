@@ -16,6 +16,7 @@ import { Backdrop } from "./Backdrop";
 import { ScoreLine } from "./ScoreLine";
 import { infoLine, TitleLogo } from "./TitleBlock";
 import { HeroQuote } from "./Reviews";
+import { playWord } from "../lib/playLabel";
 
 const DEBOUNCE_MS = 250;
 const RANK_WAIT_MS = 1200; // the companion usually answers well inside this; a premature guess costs a second full-size image
@@ -230,7 +231,7 @@ export function Hero({ item, kicker, rotating = false }: { item: Item | null; ki
     } else go(`/item/${shown.Id}`);
   };
   const episodeLine = shown.Type === "Episode" ? `S${shown.ParentIndexNumber} E${shown.IndexNumber} · ${shown.Name}` : null;
-  const resume = (shown.UserData?.PlaybackPositionTicks ?? 0) > 0;
+  const resume = !shown.UserData?.Played && (shown.UserData?.PlaybackPositionTicks ?? 0) > 0;
 
   return (
     <div className="hero">
@@ -249,8 +250,8 @@ export function Hero({ item, kicker, rotating = false }: { item: Item | null; ki
         <HeroQuote item={shown} />
         <ScoreLine extras={ext} />
         <div className="buttons">
-          <button className="btn primary" data-nav onClick={() => go(`/play/${shown.Id}`)}>
-            {resume ? "Resume" : "Play"}
+          <button className="btn primary" data-nav data-fkey="hero-play" onClick={() => go(`/play/${shown.Id}`)}>
+            {playWord(resume, shown.Type === "Episode" ? shown.ParentIndexNumber : null, shown.IndexNumber)}
           </button>
           <button className="btn" data-nav onClick={() => go(`/item/${shown.Id}`)}>
             Details

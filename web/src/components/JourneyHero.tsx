@@ -6,8 +6,8 @@ import { go } from "../lib/router";
 import {
   askLabel, askText, btnLabel, canAsk, dot, getButtonLabel, journeyPath, kicker, meta, nowIndex, pathWindow, progress, progressLabel, yourJourneyLine, type JvAsk, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
-import { useEffect } from "react";
-import { playTonight, warmIptvResume } from "../screens/journeyPlay";
+import { useMemo } from "react";
+import { playTonight, useResumable } from "../screens/journeyPlay";
 import { askKey } from "../screens/useAsks";
 import "../screens/Journeys.css";
 
@@ -30,7 +30,7 @@ export interface HeroGet {
   onGet: () => void;
 }
 
-export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney | null; get?: HeroGet | null; failed?: { onRetry: () => void; retrying: boolean } | null }) {
+export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journeys hub: Play is where the first key press lands. */ defaultPlay?: boolean; s: JvSummary; j: JvJourney | null; get?: HeroGet | null; failed?: { onRetry: () => void; retrying: boolean } | null }) {
   const steps = j?.steps ?? null;
   const now = steps ? nowIndex(steps) : s.nowIndex;
   const step = steps && now != null ? steps[now] : null;
@@ -41,9 +41,7 @@ export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney 
   const line =
     yourJourneyLine(s.title, status, now, total) ?? (status === "done" || now == null ? `${s.title} · every step seen` : kicker(s.title, now, total));
   const facts = step ? [step.year, meta(step)].filter(Boolean).join(" · ") : null;
-  useEffect(() => {
-    if (step) warmIptvResume([step]);
-  }, [step]);
+  const resumes = useResumable(useMemo(() => (step ? [step] : []), [step]));
   return (
     <div className="hero jv-hero" data-journey={s.id}>
       {art ? <Backdrop url={art} focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
@@ -71,8 +69,8 @@ export function JourneyHero({ s, j, get, failed }: { s: JvSummary; j: JvJourney 
             </button>
           )}
           {!failed && now != null && film && (
-            <button className="btn primary jv-btn" data-nav onClick={() => playTonight(s.id)}>
-              {btnLabel("play", film)}
+            <button className="btn primary jv-btn" data-nav data-fkey="jv-hero-play" data-autofocus={defaultPlay || undefined} onClick={() => playTonight(s.id)}>
+              {btnLabel("play", film, resumes(step))}
             </button>
           )}
           <button className="btn jv-btn" data-nav onClick={() => go(journeyPath(s.id))}>
@@ -100,8 +98,7 @@ export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number
   if (w.to < 0) return null;
   const open = () => go(journeyPath(j.summary.id));
   return (
-    <section className="row jv-strip" aria-label="The path">
-      {/* no counts in row titles: the title is the row's key for Back (lib/scrollMemory) and must not change with progress */}
+    <section className="row jv-strip" aria-label="The path" data-row-id="jv:path">
       <h2 className="row-title">The path: {j.summary.title}</h2>
       <div className="row-scroll">
         {w.before > 0 && (

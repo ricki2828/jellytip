@@ -7,6 +7,7 @@ import type { RowEntry } from "./continueRow.ts";
 import type { VodItem } from "./iptvVod.ts";
 import { continuePath } from "./continue.ts";
 import { filterItems, parseAsk, type Chip } from "./askParse.ts";
+import { playWord } from "./playLabel.ts";
 
 export const PICKS = 3;
 export const MIN_LEFT_MIN = 10;
@@ -27,7 +28,8 @@ export interface Cand {
   reason: string;
   /** Route to play it (resumes where it was). */
   play: string;
-  playLabel: "Play" | "Resume";
+  /** "Play", "Resume" or "Resume S2 E4". */
+  playLabel: string;
   /** Library id for the poster, or an IPTV poster url. */
   artId: string | null;
   poster: string | null;
@@ -79,7 +81,7 @@ function fromEntry(e: RowEntry): Cand | null {
       sub: ep ? [label, it.Name].filter(Boolean).join(" · ") : null,
       reason: e.next ? `Next episode of ${it.SeriesName ?? it.Name}` : into(e.pos),
       play: `/play/${it.Id}`,
-      playLabel: e.next ? "Play" : "Resume",
+      playLabel: playWord(!e.next, ep ? it.ParentIndexNumber : null, it.IndexNumber),
       artId: ep ? (it.SeriesId ?? it.Id) : it.Id,
       poster: null,
       minutes: e.next ? (it.RunTimeTicks ? it.RunTimeTicks / TICKS_MIN : null) : left,
@@ -100,7 +102,7 @@ function fromEntry(e: RowEntry): Cand | null {
     sub: v.kind === "episode" ? [se(v.season ?? undefined, v.episode ?? undefined), v.title].filter(Boolean).join(" · ") : null,
     reason: e.next ? `Next episode of ${v.seriesTitle ?? v.title}` : into(v.pos),
     play: continuePath(v),
-    playLabel: e.next ? "Play" : "Resume",
+    playLabel: playWord(!e.next, v.kind === "episode" ? v.season : null, v.episode),
     artId: null,
     poster: v.poster,
     minutes: e.next ? (v.dur > 0 ? v.dur / 60 : null) : left,

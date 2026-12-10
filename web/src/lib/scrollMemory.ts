@@ -5,16 +5,24 @@
 // are re-read; a row fills in late). So the entry also keeps an anchor: the first row on screen and how far from the top
 // it sat; Back scrolls so that row is at the same place again. Horizontal: each row's scrollLeft, by row key.
 
-/** Row keys from their titles: stable across a re-render (an index isn't: thin rows are dropped). Repeats get #2, #3; untitled rows their index. */
-export function rowKeys(titles: (string | null | undefined)[]): string[] {
+/**
+ * Row keys: the row's stable id (data-row-id / Home's data-rowkey) as "id:…", so a title that changes (progress, a rename) doesn't
+ * lose the place. A row without one falls back to its title (an index isn't stable: thin rows are dropped). Repeats get #2, #3.
+ */
+export function rowKeys(titles: (string | null | undefined)[], ids: (string | null | undefined)[] = []): string[] {
   const seen = new Map<string, number>();
   return titles.map((t, i) => {
-    const base = t?.replace(/\s+/g, " ").trim();
+    const base = ids[i] ? `id:${ids[i]}` : t?.replace(/\s+/g, " ").trim();
     if (!base) return `#${i}`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     return n === 1 ? base : `${base}#${n}`;
   });
+}
+
+/** The row a saved key names: by its key, else by its title key (history.state written before rows had ids). */
+export function findRow<T extends { key: string; legacy: string }>(rows: T[], key: string): T | undefined {
+  return rows.find((r) => r.key === key) ?? rows.find((r) => r.legacy === key);
 }
 
 export interface RowBox {

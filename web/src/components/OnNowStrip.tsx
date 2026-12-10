@@ -87,7 +87,7 @@ export function OnNowStrip({ title, sportOnly = false, min = 1, checkProvider = 
       ? o.info.alternateChannels
       : o.info.alternates.map((id) => ({ id, name: (items ?? []).find((x) => x.channelId === id)?.channel ?? "Another channel", num: null, logo: null, quality: null }));
   return (
-    <section className="row onnow-row">
+    <section data-row-id={sportOnly ? "on-now-sport" : "on-now"} className="row onnow-row">
       <h2 className="row-title">
         {title}
         {sportOnly && <button className="btn small" data-nav onClick={() => go("/games")}>Game Centre</button>}

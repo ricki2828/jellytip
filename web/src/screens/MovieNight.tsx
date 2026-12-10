@@ -10,6 +10,7 @@ import { MAX_FILMS, MIN_FILMS, finished, minutesLeft, nextToVote, parseCode, sha
 import { isNative, SERVER_ORIGIN } from "../lib/native";
 import { shareBase } from "../lib/nativePhone";
 import "./MovieNight.css";
+import { playWord } from "../lib/playLabel";
 
 const POLL_MS = 3000;
 const keyFor = () => `jellytip.movienight.${uid()}`;
@@ -359,8 +360,8 @@ function Night({ session, offline, onChange, onLeave }: { session: Session; offl
                   <h2>{filmName(top.id)}</h2>
                   <p className="tonight-sub">{top.counts.yes} yes · {top.counts.maybe} maybe · {top.counts.no} no</p>
                   {films.get(top.id) && (
-                    <button className="btn primary" data-nav data-autofocus onClick={() => go(`/play/${top.id}`)}>
-                      Play
+                    <button className="btn primary" data-nav data-autofocus data-fkey="mnight-play" onClick={() => go(`/play/${top.id}`)}>
+                      {playWord(!films.get(top.id)!.UserData?.Played && (films.get(top.id)!.UserData?.PlaybackPositionTicks ?? 0) > 0)}
                     </button>
                   )}
                 </div>

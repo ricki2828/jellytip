@@ -34,6 +34,8 @@ interface Props {
   order?: string[];
   /** One line under the title saying why (For you: "Because you like …"). */
   reason?: string | null;
+  /** Stable id for Back (lib/scrollMemory); without one the title is the key. */
+  rowId?: string;
 }
 
 /** Calls `load` once the element nears the viewport; null while waiting, [] when it failed or came back empty. */
@@ -80,7 +82,7 @@ export function RowTitle({ title, onTitle }: { title: string; onTitle?: () => vo
   );
 }
 
-export function Row({ title, items, load, onFocusItem, autoFocusFirst, onOpen, layout, untitled, onTitle, person, extra, order, reason }: Props) {
+export function Row({ title, items, load, onFocusItem, autoFocusFirst, onOpen, layout, untitled, onTitle, person, extra, order, reason, rowId }: Props) {
   const ref = useRef<HTMLElement>(null);
   const lazy = useLazyItems(ref, items, load);
   // "Not interested" takes a title out of the row at once (the server drops it from tomorrow's rows)
@@ -127,7 +129,7 @@ export function Row({ title, items, load, onFocusItem, autoFocusFirst, onOpen, l
     return inOrder(all, order).map((t) => t.node);
   };
   return (
-    <section className={poster ? "row poster-row" : "row"} ref={ref}>
+    <section className={poster ? "row poster-row" : "row"} ref={ref} data-row-id={rowId}>
       <RowTitle title={title} onTitle={onTitle} />
       {reason && <p className="row-reason">{reason}</p>}
       <div className="row-scroll">

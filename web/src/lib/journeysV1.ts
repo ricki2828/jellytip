@@ -5,6 +5,7 @@
 
 import { targetPath } from "./iptvPlay.ts";
 import { vodPath } from "./iptvVod.ts";
+import { playWord } from "./playLabel.ts";
 
 export type JvSource = "library" | "iptv" | "gettable" | "missing";
 export type JvStatus = "active" | "paused" | "none" | "dropped" | "done";
@@ -295,10 +296,10 @@ export function pathButtons(status: string, canPlay: boolean, confirmingDrop: bo
   return out;
 }
 
-export function btnLabel(b: JvBtn, nowTitle: string | null): string {
+export function btnLabel(b: JvBtn, nowTitle: string | null, resume = false): string {
   switch (b) {
     case "play":
-      return `▶ Play: ${nowTitle ?? ""}`;
+      return `▶ ${playWord(resume)}: ${nowTitle ?? ""}`;
     case "remove":
       return "Remove from my journeys";
     case "addBack":
@@ -637,4 +638,23 @@ export function heroJourneyPick(order: readonly string[], hasStep: (id: string) 
     if (h) return id;
   }
   return null;
+}
+
+export const TOAST_FAILED = "Couldn't save that. Check the connection and try again.";
+
+/** Says `ok` once the server has answered 200, else that it did not save. True = saved. */
+export async function sayWhenSaved(write: Promise<number>, ok: string, say: (text: string) => void): Promise<boolean> {
+  const saved = (await write.catch(() => 0)) === 200;
+  say(saved ? ok : TOAST_FAILED);
+  return saved;
+}
+
+export function unskipped(steps: JvStep[], index: number): JvStep[] {
+  return steps.map((s, k) => (k === index ? { ...s, skipped: false } : s));
+}
+
+/** The hero to paint now: if the picked one has just answered 404, the next one, in the same frame. */
+export function shownHero(cands: string[], skipped: string[], missing: boolean): string | null {
+  const first = pickHero(cands, skipped);
+  return missing && first ? pickHero(cands, [...skipped, first]) : first;
 }
