@@ -9,7 +9,7 @@ import { getItems, uid } from "../api/jellyfin";
 import { flashNote } from "../components/TasteButtons";
 import { NativePlayer, nativeIptvPlayer } from "../lib/native";
 import { isPlayable, journeyPath, nowIndex, oneAtATime, sayWhenSaved, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
-import { fetchJourney, freshJourney, journeyAction, journeyEvent, peekJourney } from "../api/journeysV1";
+import { fetchJourney, freshJourney, journeyAction, journeyEvent, peekJourney, statusForPlay } from "../api/journeysV1";
 import { vodItem } from "../api/iptv";
 
 const gate = oneAtATime();
@@ -131,12 +131,16 @@ function playNow(j: JvJourney, index: number): boolean {
     return true;
   }
   const id = j.summary.id;
-  const status = j.summary.status;
-  const starts = status !== "active" && status !== "done"; // never a start on a finished journey
+  // Asked at the press: a Remove / Add back / Drop still unanswered is waited for (playback never is)
+  const settled = statusForPlay(id, j.summary.status);
+  const user = uid();
   const skip = skipFor(j.steps, index);
   go(path);
   const native = nativeIptvPlayer && st.source === "iptv" && st.iptv?.kind !== "series";
   void (async () => {
+    const status = await settled;
+    if (uid() !== user) return; // switched person meanwhile
+    const starts = status !== "active" && status !== "done"; // never a start on a finished journey
     // "Added" is said once the start has saved (or that it didn't); playback never waits for it
     if (starts) await sayWhenSaved(journeyAction(id, "start", status), TOAST_ADDED, (t) => toastOverPlayer(t, native));
     if (skip?.tmdbId) await journeyEvent(id, "skip", skip.tmdbId);

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  shownHero, sayWhenSaved, unskipped, TOAST_FAILED, getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
+  createWrites, shownHero, sayWhenSaved, unskipped, TOAST_FAILED, getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
   activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
@@ -523,4 +523,44 @@ test("hero: a candidate found to be gone hands over in the same frame, none left
   assert.equal(shownHero(["a", "b", "c"], [], false), "a");
   assert.equal(shownHero(["a", "b", "c"], [], true), "b");
   assert.equal(shownHero(["a", "b", "c"], ["a", "b"], true), null);
+});
+
+test("Play during an unanswered Remove / Add back decides on the status the server settles on", async () => {
+  const writes = createWrites();
+  let status = "paused"; // painted optimistically
+  let answer!: (s: number) => void;
+  void writes.run("a", () => new Promise<number>((r) => (answer = r)));
+  let seen: string | null = null;
+  const done = writes.settled("a", "paused", () => status).then((s) => (seen = s));
+  await Promise.resolve();
+  assert.equal(seen, null); // nothing is decided, so nothing else is written, while it is unanswered
+  status = "active"; // rolled back
+  answer(503);
+  await done;
+  assert.equal(seen, "active");
+});
+
+test("nothing unanswered: Play keeps the status it was pressed on", async () => {
+  const writes = createWrites();
+  await writes.run("a", async () => 200);
+  assert.equal(await writes.settled("a", "paused", () => "active"), "paused");
+});
+
+test("overlapping writes: Play waits for every one, whichever answers first", async () => {
+  const writes = createWrites();
+  let first!: (s: number) => void;
+  let second!: (s: number) => void;
+  void writes.run("a", () => new Promise<number>((r) => (first = r)));
+  let seen: string | null = null;
+  const early = writes.settled("a", "known", () => "settled").then((s) => (seen = s));
+  void writes.run("a", () => new Promise<number>((r) => (second = r)));
+  const late = writes.settled("a", "known", () => "settled");
+  second(200);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(await Promise.race([late, Promise.resolve("waiting")]), "waiting");
+  assert.equal(seen, null);
+  first(200);
+  await early;
+  assert.equal(seen, "settled");
+  assert.equal(await late, "settled");
 });
