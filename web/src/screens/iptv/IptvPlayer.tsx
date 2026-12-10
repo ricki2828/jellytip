@@ -1911,7 +1911,11 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
           if (e.active && alive.current) exit();
         }),
         await NativePlayer.addListener("channelSwitch", (e) => debugEvent("iptv-player", "native channel switch", { from: e.from ?? null, to: e.to }, "info")),
-        await NativePlayer.addListener("failover", (e) => debugEvent("iptv-player", "native failover", { from: e.from, to: e.to, why: e.why }, "info")),
+        // Stalls, ends and channel moves: sent at once, so a freeze can be read afterwards without him doing anything
+        await NativePlayer.addListener("failover", (e) => {
+          debugEvent("iptv-player", "native failover", { from: e.from, to: e.to, why: e.why });
+          void sendDebugReport();
+        }),
       ];
       let r: NativePlayerResult;
       openedAt.current = Date.now();
