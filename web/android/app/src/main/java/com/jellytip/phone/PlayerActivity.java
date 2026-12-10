@@ -193,6 +193,7 @@ public class PlayerActivity extends AppCompatActivity {
     private static final int MAX_LIVE_RELOADS = 10;
     private static final long LIVE_RELOAD_WINDOW_MS = 2 * 60_000;
     private String reloadChannel;
+    private long lastClockReport;
     private long frozenPos = -1;
     private long frozenSince;
     /** Match info said 403 / unknown: no ⓘ for this match. */
@@ -489,9 +490,12 @@ public class PlayerActivity extends AppCompatActivity {
             new DefaultRenderersFactory(this)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true);
+        // Live: smooth over a provider clock that restarts or jumps mid-stream (the picture flashed back and forth)
+        androidx.media3.datasource.DataSource.Factory media = http;
+        if (live) media = () -> new RetimingDataSource(http.createDataSource(), () -> handler.post(this::reportClockJump));
         player =
             new ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(media, extractors))
                 .setSeekBackIncrementMs(SEEK_BACK_MS)
                 .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
                 .setLoadControl(live
@@ -815,6 +819,14 @@ public class PlayerActivity extends AppCompatActivity {
                 handler.postDelayed(this, 1_000);
             }
         };
+
+    /** The provider's clock jumped and was smoothed over: tell the web app, at most every 5 minutes. */
+    private void reportClockJump() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (closing || (lastClockReport != 0 && now - lastClockReport < 5 * 60_000)) return;
+        lastClockReport = now;
+        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"clock jump smoothed\"}");
+    }
 
     /** Open the same live link again (it picks up at the edge), a few times, then another channel or an error. */
     private void reloadLive(String why) {
