@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
+  sayWhenSaved, unskipped, TOAST_FAILED, getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
   activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
@@ -492,4 +492,29 @@ test("Home's quiet retries: 5, 10, 20, 40 s then stop; never for 401 / 403 / 404
   assert.equal(activeRetryMs(1, 0), 5_000); // unreachable is retried
   assert.equal(activeRetryMs(2, 429), 10_000);
   for (const s of [401, 403, 404]) assert.equal(activeRetryMs(1, s), null);
+});
+
+test("a toast waits for the server's answer", async () => {
+  const said: string[] = [];
+  let answer!: (s: number) => void;
+  const done = sayWhenSaved(new Promise<number>((r) => (answer = r)), "Removed", (t) => said.push(t));
+  await Promise.resolve();
+  assert.deepEqual(said, []);
+  answer(200);
+  assert.equal(await done, true);
+  assert.deepEqual(said, ["Removed"]);
+});
+
+test("a failed or thrown write says it did not save, never the success words", async () => {
+  for (const write of [Promise.resolve(503), Promise.resolve(0), Promise.reject(new Error("net"))]) {
+    const said: string[] = [];
+    assert.equal(await sayWhenSaved(write, "Removed", (t) => said.push(t)), false);
+    assert.deepEqual(said, [TOAST_FAILED]);
+  }
+});
+
+test("a skip that did not save is taken back", () => {
+  const steps = [{ skipped: false }, { skipped: false }] as unknown as JvStep[];
+  const after = withSkipped(steps, 1);
+  assert.deepEqual(unskipped(after, 1).map((s) => s.skipped), [false, false]);
 });

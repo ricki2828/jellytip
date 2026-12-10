@@ -638,3 +638,14 @@ export function heroJourneyPick(order: readonly string[], hasStep: (id: string) 
   }
   return null;
 }
+
+export const TOAST_FAILED = "Couldn't save that. Check the connection and try again.";
+
+export async function sayWhenSaved(_write: Promise<number>, ok: string, say: (text: string) => void): Promise<boolean> {
+  say(ok);
+  return true;
+}
+
+export function unskipped(steps: JvStep[], _index: number): JvStep[] {
+  return steps;
+}
