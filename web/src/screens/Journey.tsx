@@ -27,11 +27,11 @@ export function Journey({ id }: { id: string }) {
   const L = useJourney(id);
   const j = L.value && L.value.summary.id === id ? L.value : null;
   // A page with a default button takes the focus on load (not on Back, which restores its own; focusFirst skips touch)
-  const gone = !j && (L.missing || L.failures > 0);
+  const err = j ? null : L.missing ? "missing" : L.failures > 0 ? "failed" : null;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (gone && !isRestoring()) focusFirst(box.current ?? undefined);
-  }, [gone]);
+    if (err && !isRestoring()) focusFirst(box.current ?? undefined);
+  }, [err, id]);
   if (!j) {
     return (
       <div className="journeys jv-page" ref={box}>

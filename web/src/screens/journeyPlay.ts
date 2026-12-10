@@ -58,8 +58,10 @@ if (typeof window !== "undefined")
 export function warmIptvResume(steps: JvStep[]): void {
   if (!uid()) return;
   const gen = resetGen;
-  for (const st of steps.filter((x) => x.source === "iptv" && x.iptv?.kind === "movie" && !x.iptv.resume && !iptvResume.has(x.iptv.id)).slice(0, 8)) {
-    const id = st.iptv!.id;
+  // Capped at 8, tonight's step and the ones after it first
+  const from = nowIndex(steps) ?? 0;
+  const ids = [...steps.slice(from), ...steps.slice(0, from)].flatMap((x) => (x.source === "iptv" && x.iptv?.kind === "movie" && !x.iptv.resume && !iptvResume.has(x.iptv.id) ? [x.iptv.id] : []));
+  for (const id of [...new Set(ids)].slice(0, 8)) {
     iptvResume.set(id, 0);
     void vodItem(id)
       .then((a) => {

@@ -231,7 +231,7 @@ export function Hero({ item, kicker, rotating = false }: { item: Item | null; ki
     } else go(`/item/${shown.Id}`);
   };
   const episodeLine = shown.Type === "Episode" ? `S${shown.ParentIndexNumber} E${shown.IndexNumber} · ${shown.Name}` : null;
-  const resume = (shown.UserData?.PlaybackPositionTicks ?? 0) > 0;
+  const resume = !shown.UserData?.Played && (shown.UserData?.PlaybackPositionTicks ?? 0) > 0;
 
   return (
     <div className="hero">
