@@ -13,7 +13,7 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, getBody, unskipped, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, createWrites, getBody, unskipped, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 
@@ -355,7 +355,13 @@ function patchStatus(id: string, status: string) {
  * start | pause | drop. Applied at once; the server's answer (a summary) replaces it when it comes. Resolves with the status:
  * 200 only when it was taken as saved (a 200 with no readable summary is rolled back, so it resolves 0).
  */
-export async function journeyAction(id: string, what: "start" | "pause" | "drop", current: string): Promise<number> {
+export const journeyAction = (id: string, what: "start" | "pause" | "drop", current: string): Promise<number> => writes.run(id, () => writeStatus(id, what, current));
+
+const writes = createWrites();
+/** The status to play from: `known`, unless a status write is unanswered, then what it settles on. */
+export const statusForPlay = (id: string, known: string): Promise<string> => writes.settled(id, known, () => peekJourney(id)?.value?.summary.status);
+
+async function writeStatus(id: string, what: "start" | "pause" | "drop", current: string): Promise<number> {
   const u = me();
   const before = mine(homeMemo, u)?.value;
   const wasActive = before?.journeys[id] ? before.active : undefined; // undefined = the list was not touched

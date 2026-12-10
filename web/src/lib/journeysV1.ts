@@ -659,9 +659,28 @@ export function shownHero(cands: string[], skipped: string[], missing: boolean):
   return missing && first ? pickHero(cands, [...skipped, first]) : first;
 }
 
+/**
+ * The journey status writes still unanswered, by journey. The page paints a Remove / Add back / Drop before the server answers,
+ * so Play must not decide whether to send its start from that paint: it waits, then reads what is left (saved or rolled back).
+ */
 export function createWrites() {
+  const open = new Map<string, Promise<unknown>>();
   return {
-    run: (_id: string, write: () => Promise<number>): Promise<number> => write(),
-    settled: async (_id: string, known: string, _read: () => string | undefined): Promise<string> => known,
+    run(id: string, write: () => Promise<number>): Promise<number> {
+      const p = write();
+      const done: Promise<void> = p.then(end, end);
+      function end() {
+        if (open.get(id) === done) open.delete(id);
+      }
+      open.set(id, done);
+      return p;
+    },
+    /** `known` = the status when Play was pressed; `read` = the status now. Call at the press: it looks at what is open then. */
+    async settled(id: string, known: string, read: () => string | undefined): Promise<string> {
+      const wait = open.get(id);
+      if (!wait) return known;
+      await wait;
+      return read() ?? known;
+    },
   };
 }
