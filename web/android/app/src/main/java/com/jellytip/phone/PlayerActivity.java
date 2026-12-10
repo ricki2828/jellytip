@@ -191,7 +191,8 @@ public class PlayerActivity extends AppCompatActivity {
     private int liveReloads;
     private long lastLiveReload;
     private static final int MAX_LIVE_RELOADS = 10;
-    private static final long LIVE_RELOAD_WINDOW_MS = 5 * 60_000;
+    private static final long LIVE_RELOAD_WINDOW_MS = 2 * 60_000;
+    private String reloadChannel;
     private long frozenPos = -1;
     private long frozenSince;
     /** Match info said 403 / unknown: no ⓘ for this match. */
@@ -723,6 +724,12 @@ public class PlayerActivity extends AppCompatActivity {
             player.prepare();
             return;
         }
+        // The link ran out while reloading (4 h): ask for a fresh one for this channel, which is refused if another screen has it
+        if (live && !fromKickOff && liveReloads > 0 && liveReloads < MAX_LIVE_RELOADS && http != null && http.responseCode == 403) {
+            liveReloads++;
+            backToLiveAfterKickOff("Reconnected");
+            return;
+        }
         // A reload refused because this stream was replaced or the account is taken: never fail over and steal it back
         if (live && liveReloads > 0 && http != null && (http.responseCode == 409 || http.responseCode == 410)) {
             close("error", error);
@@ -771,12 +778,16 @@ public class PlayerActivity extends AppCompatActivity {
                     stalledSince = 0;
                     // "Playing" but the position doesn't move: a frozen picture with no spinner
                     long pos = player.getCurrentPosition();
-                    if (!player.isPlaying() || fromKickOff || pos != frozenPos) {
+                    if (!live || !player.isPlaying() || fromKickOff || pos != frozenPos) {
                         frozenPos = pos;
                         frozenSince = now;
                     } else if (now - frozenSince >= STALL_MS) {
                         frozenSince = now;
                         reloadLive("frozen");
+                    }
+                    // An end that came while another link was being asked for, and that request was refused
+                    if (live && !fromKickOff && !growing && player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_ENDED && now - lastLiveReload > 20_000) {
+                        reloadLive("stream ended");
                     }
                 } else if (stalledSince == 0) {
                     stalledSince = now;
@@ -809,10 +820,17 @@ public class PlayerActivity extends AppCompatActivity {
     private void reloadLive(String why) {
         if (player == null || closing || !pending.isEmpty()) return; // a new link is already on its way
         long now = android.os.SystemClock.elapsedRealtime();
-        if (now - lastLiveReload > LIVE_RELOAD_WINDOW_MS) liveReloads = 0;
+        if (now - lastLiveReload > LIVE_RELOAD_WINDOW_MS || !java.util.Objects.equals(channelId, reloadChannel)) liveReloads = 0;
+        reloadChannel = channelId;
         lastLiveReload = now;
         String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s buffered=" + player.getTotalBufferedDuration() + "ms reload=" + (liveReloads + 1);
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"" + detail + "\"}");
+        // Direct (the provider's own address): nothing arbitrates the one connection, so reopening could cut off another screen
+        android.net.Uri uri = item.localConfiguration == null ? null : item.localConfiguration.uri;
+        if (uri == null || uri.getPath() == null || !uri.getPath().contains("/v1/iptv/s/")) {
+            close("error", null);
+            return;
+        }
         if (liveReloads >= MAX_LIVE_RELOADS) {
             if (!failover(why)) close("error", null);
             return;
