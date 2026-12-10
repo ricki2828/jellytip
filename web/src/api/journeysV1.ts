@@ -353,9 +353,12 @@ function patchStatus(id: string, status: string) {
 
 /** start | pause | drop. Applied at once; the server's answer (a summary) replaces it when it comes. Resolves with the status. */
 export async function journeyAction(id: string, what: "start" | "pause" | "drop", current: string): Promise<number> {
-  const wasActive = mine(homeMemo, me())?.value?.active ?? null;
+  const u = me();
+  const before = mine(homeMemo, u)?.value;
+  const wasActive = before?.journeys[id] ? before.active : undefined; // undefined = the list was not touched
   patchStatus(id, statusAfter(current, what));
   const r = await companionCall("POST", `v1/journeys/${apiId(id)}/${what}`, {});
+  if (u !== me()) return r.status; // switched person meanwhile: their memo is not ours to patch
   const s = r.status === 200 ? parseSummary(r.data, base()) : null;
   if (s && s.id.toLowerCase() === id.toLowerCase()) {
     patchStatus(id, s.status);
@@ -363,8 +366,8 @@ export async function journeyAction(id: string, what: "start" | "pause" | "drop"
   } else {
     // Not saved (offline, 5xx, 409 "only from active"…): put the status back and ask the server what is true
     patchStatus(id, current);
-    const hm = mine(homeMemo, me());
-    if (hm?.value) hm.value = { ...hm.value, active: wasActive };
+    const hm = mine(homeMemo, u);
+    if (wasActive !== undefined && hm?.value) hm.value = { ...hm.value, active: wasActive };
     markStale(id);
   }
   return r.status;
@@ -383,6 +386,7 @@ function markStale(id: string) {
 /** play | skip of a step. A skip is shown at once (tonight's moves on). */
 export async function journeyEvent(id: string, type: "play" | "skip", tmdbId: number | null): Promise<number> {
   if (!tmdbId) return 0;
+  const u = me();
   // The step a failed skip puts back (only one this call marked)
   let undo: number | null = null;
   if (type === "skip") {
@@ -395,10 +399,11 @@ export async function journeyEvent(id: string, type: "play" | "skip", tmdbId: nu
     }
   }
   const status = (await companionCall("POST", `v1/journeys/${apiId(id)}/event`, { type, tmdbId })).status;
+  if (u !== me()) return status;
   if (status !== 200) {
     // a skip that didn't save must not stay painted as skipped, even offline (the refetch below can't answer then)
     const jm = mine(journeyMemo.get(id), me());
-    if (undo != null && jm?.value) jm.value = { ...jm.value, steps: unskipped(jm.value.steps, undo) };
+    if (undo != null && jm?.value?.steps[undo]?.tmdbId === tmdbId) jm.value = { ...jm.value, steps: unskipped(jm.value.steps, undo) };
     markStale(id);
   }
   return status;

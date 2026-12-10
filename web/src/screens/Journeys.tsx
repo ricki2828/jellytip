@@ -79,7 +79,7 @@ export function Journeys() {
   const j = hjv;
   const gi = j ? getIndex(j.steps) : null;
   const get = j && gi != null ? { index: gi, title: j.steps[gi].title, ask: asks[askKey(j.steps[gi], gi)], onGet: () => ask(gi) } : null;
-  const failed = !j && hj.failures > 0 ? { onRetry: hj.retryNow, retrying: hj.retrying } : null;
+  const failed = !j && !hj.missing && hj.failures > 0 ? { onRetry: hj.retryNow, retrying: hj.retrying } : null;
   return (
     <div className="jv-home">
       {heroS ? (

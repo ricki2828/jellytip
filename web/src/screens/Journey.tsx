@@ -27,7 +27,7 @@ export function Journey({ id }: { id: string }) {
   const L = useJourney(id);
   const j = L.value && L.value.summary.id === id ? L.value : null;
   // A page with a default button takes the focus on load (not on Back, which restores its own; focusFirst skips touch)
-  const gone = !j && L.missing;
+  const gone = !j && (L.missing || L.failures > 0);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (gone && !isRestoring()) focusFirst(box.current ?? undefined);
@@ -45,7 +45,7 @@ export function Journey({ id }: { id: string }) {
       </div>
     );
   }
-  return <Path j={j} />;
+  return <Path key={j.summary.id} j={j} />;
 }
 
 function Path({ j }: { j: JvJourney }) {
@@ -96,7 +96,7 @@ function Path({ j }: { j: JvJourney }) {
 
   const buttons = pathButtons(s.status, nowStep != null, confirming);
   const press = (b: JvBtn) => {
-    if (writing.current && (b === "remove" || b === "addBack" || b === "dropConfirm")) return;
+    if (writing.current && b !== "play" && b !== "dropCancel") return;
     switch (b) {
       case "play":
         if (now != null) playStep(j, now);
@@ -159,7 +159,7 @@ function Path({ j }: { j: JvJourney }) {
                 data-fkey={b === "play" ? "jv-play" : undefined}
                 className={`btn jv-btn${b === "play" || b === "dropCancel" ? " primary" : ""}${b === "drop" ? " ghost" : ""}`}
                 data-nav
-                aria-disabled={saving && b !== "play" ? true : undefined}
+                aria-disabled={saving && b !== "play" && b !== "dropCancel" ? true : undefined}
                 {...(b === "play" ? { "data-autofocus": "" } : {})}
                 onClick={() => press(b)}
               >
