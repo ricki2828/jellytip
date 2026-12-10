@@ -545,3 +545,22 @@ test("nothing unanswered: Play keeps the status it was pressed on", async () => 
   await writes.run("a", async () => 200);
   assert.equal(await writes.settled("a", "paused", () => "active"), "paused");
 });
+
+test("overlapping writes: Play waits for every one, whichever answers first", async () => {
+  const writes = createWrites();
+  let first!: (s: number) => void;
+  let second!: (s: number) => void;
+  void writes.run("a", () => new Promise<number>((r) => (first = r)));
+  let seen: string | null = null;
+  const early = writes.settled("a", "known", () => "settled").then((s) => (seen = s));
+  void writes.run("a", () => new Promise<number>((r) => (second = r)));
+  const late = writes.settled("a", "known", () => "settled");
+  second(200);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(await Promise.race([late, Promise.resolve("waiting")]), "waiting");
+  assert.equal(seen, null);
+  first(200);
+  await early;
+  assert.equal(seen, "settled");
+  assert.equal(await late, "settled");
+});
