@@ -845,13 +845,13 @@ public class PlayerActivity extends AppCompatActivity {
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"clock jump smoothed\"}");
     }
 
-    /** Open the same live link again (it picks up at the edge), a few times, then another channel or an error. */
     /** The stream comes through our server, not straight from the provider. */
     private boolean relayed() {
         android.net.Uri uri = item == null || item.localConfiguration == null ? null : item.localConfiguration.uri;
         return uri != null && uri.getPath() != null && uri.getPath().contains("/v1/iptv/s/");
     }
 
+    /** Open the same live link again (it picks up at the edge), a few times, then another channel or an error. */
     private void reloadLive(String why) {
         if (player == null || closing || !pending.isEmpty()) return; // a new link is already on its way
         long now = android.os.SystemClock.elapsedRealtime();
