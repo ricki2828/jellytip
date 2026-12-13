@@ -519,6 +519,15 @@ public class PlayerActivity extends AppCompatActivity {
                 }
 
                 @Override
+                public void onVideoDisabled(
+                    androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time,
+                    androidx.media3.exoplayer.DecoderCounters counters) {
+                    if (playLog != null) {
+                        playLog.retired(android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis(), counters, counts(counters));
+                    }
+                }
+
+                @Override
                 public void onVideoInputFormatChanged(
                     androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time,
                     Format format,
@@ -725,6 +734,7 @@ public class PlayerActivity extends AppCompatActivity {
 
             @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                note(playWhenReady ? "resumed" : "paused");
                 updateCenteredPlay();
                 updatePip();
             }
@@ -874,18 +884,19 @@ public class PlayerActivity extends AppCompatActivity {
         };
 
     private void perfWindow(long now) {
-        long[] counts = new long[PlayLog.COUNTERS.length];
-        int maxRun = 0;
         androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
-        if (c != null) {
-            c.ensureUpdated();
-            counts = new long[] {
-                c.renderedOutputBufferCount, c.queuedInputBufferCount, c.droppedBufferCount, c.droppedInputBufferCount,
-                c.droppedToKeyframeCount, c.skippedOutputBufferCount, c.skippedInputBufferCount
-            };
-            maxRun = c.maxConsecutiveDroppedBufferCount;
-        }
-        playLog.window(now, System.currentTimeMillis(), counts, maxRun, rxBytes.get(), player.getCurrentPosition());
+        long[] counts = c == null ? null : counts(c);
+        int maxRun = c == null ? 0 : c.maxConsecutiveDroppedBufferCount;
+        playLog.window(now, System.currentTimeMillis(), c, counts, maxRun, rxBytes.get(), player.getCurrentPosition());
+    }
+
+    /** In PlayLog.COUNTERS order. */
+    private static long[] counts(androidx.media3.exoplayer.DecoderCounters c) {
+        c.ensureUpdated();
+        return new long[] {
+            c.renderedOutputBufferCount, c.queuedInputBufferCount, c.droppedBufferCount, c.droppedInputBufferCount,
+            c.droppedToKeyframeCount, c.skippedOutputBufferCount, c.skippedInputBufferCount
+        };
     }
 
     private void note(String text) {

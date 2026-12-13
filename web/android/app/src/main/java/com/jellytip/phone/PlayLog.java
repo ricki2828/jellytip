@@ -4,8 +4,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.TimeZone;
 
 /**
@@ -25,7 +27,8 @@ final class PlayLog {
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS'Z'", Locale.ROOT);
     private final List<String> lines = new ArrayList<>();
 
-    private long[] last = new long[COUNTERS.length];
+    /** What each decoder had counted when last looked at, by its counters object: a reload makes a new one. */
+    private final Map<Object, long[]> seen = new IdentityHashMap<>();
     private long lastRx;
     private long windowStart;
     private long lastBeat;
@@ -79,14 +82,19 @@ final class PlayLog {
         return now - windowStart >= WINDOW_MS;
     }
 
-    /** Closes the window: counter changes since the last one (a new decoder starts them again), in {@link #COUNTERS} order. */
-    void window(long now, long wallMs, long[] counters, int maxDropRun, long rxBytes, long positionMs) {
+    /**
+     * Closes the window. [decoder] is the current counters object (null: none) and [counters] what it holds, in
+     * {@link #COUNTERS} order. maxDropRunEver is the decoder's longest run of drops since it started, not this window's.
+     */
+    void window(long now, long wallMs, Object decoder, long[] counters, int maxDropRunEver, long rxBytes, long positionMs) {
         long ms = Math.max(1, now - windowStart);
-        boolean reset = counters[0] < last[0] || counters[1] < last[1];
         StringBuilder s = new StringBuilder("i win=").append(ms);
-        for (int i = 0; i < COUNTERS.length; i++) s.append(' ').append(COUNTERS[i]).append('=').append(counters[i] - (reset ? 0 : last[i]));
-        s.append(" maxDropRun=").append(maxDropRun);
-        if (reset) s.append(" newDecoder");
+        if (decoder == null) s.append(" noDecoder");
+        else {
+            if (!seen.containsKey(decoder)) s.append(" newDecoder");
+            changes(s, seen.put(decoder, counters.clone()), counters);
+            s.append(" maxDropRunEver=").append(maxDropRunEver);
+        }
         synchronized (this) {
             long step = 0;
             if (!ptsSteps.isEmpty()) {
@@ -104,11 +112,21 @@ final class PlayLog {
             .append(" buffered=").append(bufferedMs).append(" pos=").append(positionMs)
             .append(" rxKbps=").append((rxBytes - lastRx) * 8 / ms);
         add(now, wallMs, s.toString());
-        last = counters.clone();
         lastRx = rxBytes;
         windowStart = now;
         lateBeats = 0;
         lateMax = 0;
+    }
+
+    /** A decoder going away: what it counted since it was last looked at, which no window will see. */
+    void retired(long now, long wallMs, Object decoder, long[] counters) {
+        StringBuilder s = new StringBuilder("decoderEnd");
+        changes(s, seen.remove(decoder), counters);
+        add(now, wallMs, s.toString());
+    }
+
+    private static void changes(StringBuilder s, long[] from, long[] to) {
+        for (int i = 0; i < COUNTERS.length; i++) s.append(' ').append(COUNTERS[i]).append('=').append(to[i] - (from == null ? 0 : from[i]));
     }
 
     void buffering(long now) {
@@ -122,10 +140,13 @@ final class PlayLog {
         played = true;
     }
 
-    /** A link (re)opened: the next wait is its opening, not a rebuffer. */
+    /** A link (re)opened: the next wait is its opening, not a rebuffer. A wait already running carries on as that. */
     void newLink(long now, long wallMs) {
+        boolean waiting = bufferingSince >= 0;
         endWait(now, wallMs, " cutByReload");
         played = false;
+        // The player stays buffering through a reload, so no new state change will start this one
+        if (waiting) bufferingSince = now;
     }
 
     void end(long now, long wallMs) {
