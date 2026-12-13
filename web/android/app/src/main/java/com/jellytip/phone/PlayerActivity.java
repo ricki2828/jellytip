@@ -196,6 +196,7 @@ public class PlayerActivity extends AppCompatActivity {
     private long lastClockReport;
     private long frozenPos = -1;
     private long frozenSince;
+    private final PictureWatch pictureWatch = new PictureWatch();
     /** Match info said 403 / unknown: no ⓘ for this match. */
     private boolean matchHidden;
     /** The opening note (bottom centre in landscape; a banner at the top of the panel in portrait). */
@@ -778,6 +779,7 @@ public class PlayerActivity extends AppCompatActivity {
                 if (closing || player == null) return;
                 boolean stalled = player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING;
                 long now = android.os.SystemClock.elapsedRealtime();
+                watchPicture(now);
                 if (!stalled) {
                     stalledSince = 0;
                     // "Playing" but the position doesn't move: a frozen picture with no spinner
@@ -820,6 +822,21 @@ public class PlayerActivity extends AppCompatActivity {
             }
         };
 
+    /** Live: sound going on over a stopped picture. Report what the decoder was doing, then reload. */
+    private void watchPicture(long now) {
+        androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
+        androidx.media3.common.Format video = player.getVideoFormat();
+        boolean expected = live && !fromKickOff && player.isPlaying() && video != null && c != null && relayed();
+        int rendered = 0;
+        if (c != null) {
+            c.ensureUpdated();
+            rendered = c.renderedOutputBufferCount;
+        }
+        if (!pictureWatch.frozen(expected, rendered, now)) return;
+        reloadLive("picture frozen rendered=" + rendered + " queued=" + c.queuedInputBufferCount + " dropped=" + c.droppedBufferCount
+            + " skipped=" + c.skippedOutputBufferCount + " video=" + video.width + "x" + video.height);
+    }
+
     /** The provider's clock jumped and was smoothed over: tell the web app, at most every 5 minutes. */
     private void reportClockJump() {
         long now = android.os.SystemClock.elapsedRealtime();
@@ -829,6 +846,12 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     /** Open the same live link again (it picks up at the edge), a few times, then another channel or an error. */
+    /** The stream comes through our server, not straight from the provider. */
+    private boolean relayed() {
+        android.net.Uri uri = item == null || item.localConfiguration == null ? null : item.localConfiguration.uri;
+        return uri != null && uri.getPath() != null && uri.getPath().contains("/v1/iptv/s/");
+    }
+
     private void reloadLive(String why) {
         if (player == null || closing || !pending.isEmpty()) return; // a new link is already on its way
         long now = android.os.SystemClock.elapsedRealtime();
@@ -838,8 +861,7 @@ public class PlayerActivity extends AppCompatActivity {
         String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s buffered=" + player.getTotalBufferedDuration() + "ms reload=" + (liveReloads + 1);
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"" + detail + "\"}");
         // Direct (the provider's own address): nothing arbitrates the one connection, so reopening could cut off another screen
-        android.net.Uri uri = item.localConfiguration == null ? null : item.localConfiguration.uri;
-        if (uri == null || uri.getPath() == null || !uri.getPath().contains("/v1/iptv/s/")) {
+        if (!relayed()) {
             close("error", null);
             return;
         }
