@@ -198,6 +198,9 @@ public class PlayerActivity extends AppCompatActivity {
     private long frozenSince;
     private final PictureWatch pictureWatch = new PictureWatch();
     private String videoDecoder = "none";
+    /** Live only: what was drawn and dropped, and every wait, for the debug report. */
+    private PlayLog playLog;
+    private final java.util.concurrent.atomic.AtomicLong rxBytes = new java.util.concurrent.atomic.AtomicLong();
     /** Match info said 403 / unknown: no ⓘ for this match. */
     private boolean matchHidden;
     /** The opening note (bottom centre in landscape; a banner at the top of the panel in portrait). */
@@ -494,7 +497,7 @@ public class PlayerActivity extends AppCompatActivity {
                 .setEnableDecoderFallback(true);
         // Live: smooth over a provider clock that restarts or jumps mid-stream (the picture flashed back and forth)
         androidx.media3.datasource.DataSource.Factory media = http;
-        if (live) media = () -> new RetimingDataSource(http.createDataSource(), () -> !fromKickOff && !growing, () -> handler.post(this::reportClockJump));
+        if (live) media = () -> new RetimingDataSource(http.createDataSource(), () -> !fromKickOff && !growing, () -> handler.post(this::reportClockJump), rxBytes);
         player =
             new ExoPlayer.Builder(this, renderers)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(media, extractors))
@@ -512,10 +515,35 @@ public class PlayerActivity extends AppCompatActivity {
                 public void onVideoDecoderInitialized(
                     androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time, String name, long at, long took) {
                     videoDecoder = name;
+                    note("decoder " + name);
+                }
+
+                @Override
+                public void onVideoDisabled(
+                    androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time,
+                    androidx.media3.exoplayer.DecoderCounters counters) {
+                    if (playLog != null) {
+                        playLog.retired(android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis(), counters, counts(counters));
+                    }
+                }
+
+                @Override
+                public void onVideoInputFormatChanged(
+                    androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time,
+                    Format format,
+                    androidx.media3.exoplayer.DecoderReuseEvaluation reuse) {
+                    note("format " + format.width + "x" + format.height + " codecs=" + format.codecs + " fps=" + format.frameRate
+                        + " refresh=" + getWindowManager().getDefaultDisplay().getRefreshRate());
                 }
             }
         );
         view.setPlayer(player);
+        if (live) {
+            playLog = new PlayLog(android.os.SystemClock.elapsedRealtime());
+            PlayLog log = playLog;
+            player.setVideoFrameMetadataListener((ptsUs, releaseNs, format, mediaFormat) -> log.frame(ptsUs, releaseNs));
+            handler.postDelayed(perfTick, PlayLog.BEAT_MS);
+        }
         applyLanguagePrefs(in);
         if (live) {
             view.setShowFastForwardButton(false);
@@ -663,7 +691,17 @@ public class PlayerActivity extends AppCompatActivity {
                 wasPlaying = isPlaying;
             }
             @Override
+            public void onMediaItemTransition(MediaItem next, int reason) {
+                if (playLog != null) playLog.newLink(android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis());
+            }
+
+            @Override
             public void onPlaybackStateChanged(int state) {
+                if (playLog != null) {
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (state == Player.STATE_BUFFERING) playLog.buffering(now);
+                    else if (state == Player.STATE_READY) playLog.ready(now, System.currentTimeMillis());
+                }
                 spinner.setVisibility(state == Player.STATE_BUFFERING || state == Player.STATE_IDLE ? View.VISIBLE : View.GONE);
                 updateCenteredPlay();
                 if (state == Player.STATE_READY) {
@@ -696,6 +734,7 @@ public class PlayerActivity extends AppCompatActivity {
 
             @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                note(playWhenReady ? "resumed" : "paused");
                 updateCenteredPlay();
                 updatePip();
             }
@@ -832,6 +871,49 @@ public class PlayerActivity extends AppCompatActivity {
             }
         };
 
+    private final Runnable perfTick =
+        new Runnable() {
+            @Override
+            public void run() {
+                if (closing || player == null) return;
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (playLog.beat(now, player.getTotalBufferedDuration())) perfWindow(now);
+                if (playLog.full()) sendPerf();
+                handler.postDelayed(this, PlayLog.BEAT_MS);
+            }
+        };
+
+    private void perfWindow(long now) {
+        androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
+        long[] counts = c == null ? null : counts(c);
+        int maxRun = c == null ? 0 : c.maxConsecutiveDroppedBufferCount;
+        playLog.window(now, System.currentTimeMillis(), c, counts, maxRun, rxBytes.get(), player.getCurrentPosition());
+    }
+
+    /** In PlayLog.COUNTERS order. */
+    private static long[] counts(androidx.media3.exoplayer.DecoderCounters c) {
+        c.ensureUpdated();
+        return new long[] {
+            c.renderedOutputBufferCount, c.queuedInputBufferCount, c.droppedBufferCount, c.droppedInputBufferCount,
+            c.droppedToKeyframeCount, c.skippedOutputBufferCount, c.skippedInputBufferCount
+        };
+    }
+
+    private void note(String text) {
+        if (playLog != null) playLog.add(android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis(), text);
+    }
+
+    private void sendPerf() {
+        PlayerPlugin p = PlayerPlugin.current;
+        String lines = playLog == null ? null : playLog.drain();
+        if (p == null || lines == null) return;
+        JSObject o = new JSObject();
+        o.put("from", channelId);
+        o.put("to", channelId);
+        o.put("why", lines);
+        p.emit("failover", o);
+    }
+
     /** Live: sound going on over a stopped picture. Report what the decoder was doing, then reload. */
     private void watchPicture(long now) {
         androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
@@ -882,6 +964,7 @@ public class PlayerActivity extends AppCompatActivity {
         lastLiveReload = now;
         String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s reload=" + (liveReloads + 1) + stats();
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"" + detail + "\"}");
+        sendPerf();
         // Direct (the provider's own address): nothing arbitrates the one connection, so reopening could cut off another screen
         if (!relayed()) {
             close("error", null);
@@ -974,6 +1057,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (next == null) return false;
         final String[] alt = next;
+        sendPerf();
         tried.add(alt[0]);
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + alt[0] + "\",\"why\":\"" + why + stats() + "\"}");
         spinner.setVisibility(View.VISIBLE);
@@ -1237,6 +1321,12 @@ public class PlayerActivity extends AppCompatActivity {
         if (closing) return;
         closing = true;
         handler.removeCallbacksAndMessages(null);
+        if (playLog != null && player != null) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            playLog.end(now, System.currentTimeMillis());
+            perfWindow(now);
+            sendPerf();
+        }
         // One line per live session, so dropped frames (glitches) show even when nothing stalled
         if (live) emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"session end " + reason + stats() + "\"}");
         Intent data = new Intent();
