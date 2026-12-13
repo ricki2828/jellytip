@@ -28,7 +28,11 @@ final class RetimingDataSource implements DataSource {
     private boolean active;
     private int seen;
 
-    RetimingDataSource(DataSource upstream, Gate gate, Runnable onJump) {
+    /** Bytes handed to the player, for the debug report. */
+    private final java.util.concurrent.atomic.AtomicLong bytes;
+
+    RetimingDataSource(DataSource upstream, Gate gate, Runnable onJump, java.util.concurrent.atomic.AtomicLong bytes) {
+        this.bytes = bytes;
         this.upstream = upstream;
         this.gate = gate;
         this.onJump = onJump;
@@ -55,8 +59,9 @@ final class RetimingDataSource implements DataSource {
 
     @Override
     public int read(@NonNull byte[] buffer, int offset, int length) throws IOException {
-        if (!active) return upstream.read(buffer, offset, length);
-        int n = retimer.read(buffer, offset, length);
+        int n = active ? retimer.read(buffer, offset, length) : upstream.read(buffer, offset, length);
+        if (n > 0) bytes.addAndGet(n);
+        if (!active) return n;
         if (retimer.jumps != seen) {
             seen = retimer.jumps;
             onJump.run();
