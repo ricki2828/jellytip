@@ -197,6 +197,7 @@ public class PlayerActivity extends AppCompatActivity {
     private long frozenPos = -1;
     private long frozenSince;
     private final PictureWatch pictureWatch = new PictureWatch();
+    private String videoDecoder = "none";
     /** Match info said 403 / unknown: no ⓘ for this match. */
     private boolean matchHidden;
     /** The opening note (bottom centre in landscape; a banner at the top of the panel in portrait). */
@@ -505,6 +506,15 @@ public class PlayerActivity extends AppCompatActivity {
                         .build()
                     : new DefaultLoadControl())
                 .build();
+        player.addAnalyticsListener(
+            new androidx.media3.exoplayer.analytics.AnalyticsListener() {
+                @Override
+                public void onVideoDecoderInitialized(
+                    androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time, String name, long at, long took) {
+                    videoDecoder = name;
+                }
+            }
+        );
         view.setPlayer(player);
         applyLanguagePrefs(in);
         if (live) {
@@ -812,7 +822,7 @@ public class PlayerActivity extends AppCompatActivity {
                     if (!failover("stalled 12 s") && reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
                         reconnects++;
                         stallReloads++;
-                        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect\"}");
+                        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect" + stats() + "\"}");
                         player.setMediaItem(item);
                         player.prepare();
                         player.setPlayWhenReady(true);
@@ -826,15 +836,27 @@ public class PlayerActivity extends AppCompatActivity {
     private void watchPicture(long now) {
         androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
         androidx.media3.common.Format video = player.getVideoFormat();
-        boolean expected = live && !fromKickOff && player.isPlaying() && video != null && c != null && relayed();
+        boolean expected = live && !fromKickOff && pending.isEmpty() && player.isPlaying() && video != null && c != null && relayed();
         int rendered = 0;
         if (c != null) {
             c.ensureUpdated();
             rendered = c.renderedOutputBufferCount;
         }
         if (!pictureWatch.frozen(expected, rendered, now)) return;
-        reloadLive("picture frozen rendered=" + rendered + " queued=" + c.queuedInputBufferCount + " dropped=" + c.droppedBufferCount
-            + " skipped=" + c.skippedOutputBufferCount + " video=" + video.width + "x" + video.height);
+        reloadLive("picture frozen video=" + video.width + "x" + video.height);
+    }
+
+    /** What the picture decoder has been doing, for the debug report. Counts start again with each new decoder. */
+    private String stats() {
+        if (player == null) return "";
+        androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
+        String counts = "";
+        if (c != null) {
+            c.ensureUpdated();
+            counts = " rendered=" + c.renderedOutputBufferCount + " queued=" + c.queuedInputBufferCount
+                + " dropped=" + c.droppedBufferCount + " skipped=" + c.skippedOutputBufferCount;
+        }
+        return " decoder=" + videoDecoder + counts + " buffered=" + player.getTotalBufferedDuration() + "ms";
     }
 
     /** The provider's clock jumped and was smoothed over: tell the web app, at most every 5 minutes. */
@@ -858,7 +880,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (now - lastLiveReload > LIVE_RELOAD_WINDOW_MS || !java.util.Objects.equals(channelId, reloadChannel)) liveReloads = 0;
         reloadChannel = channelId;
         lastLiveReload = now;
-        String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s buffered=" + player.getTotalBufferedDuration() + "ms reload=" + (liveReloads + 1);
+        String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s reload=" + (liveReloads + 1) + stats();
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"" + detail + "\"}");
         // Direct (the provider's own address): nothing arbitrates the one connection, so reopening could cut off another screen
         if (!relayed()) {
@@ -953,7 +975,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (next == null) return false;
         final String[] alt = next;
         tried.add(alt[0]);
-        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + alt[0] + "\",\"why\":\"" + why + "\"}");
+        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + alt[0] + "\",\"why\":\"" + why + stats() + "\"}");
         spinner.setVisibility(View.VISIBLE);
         requestUrl(
             "failover",
@@ -1215,6 +1237,8 @@ public class PlayerActivity extends AppCompatActivity {
         if (closing) return;
         closing = true;
         handler.removeCallbacksAndMessages(null);
+        // One line per live session, so dropped frames (glitches) show even when nothing stalled
+        if (live) emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"session end " + reason + stats() + "\"}");
         Intent data = new Intent();
         data.putExtra(RESULT_REASON, reason);
         if (channelId != null) data.putExtra(RESULT_CHANNEL_ID, channelId);
