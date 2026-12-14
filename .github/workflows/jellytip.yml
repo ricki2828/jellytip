@@ -19,9 +19,8 @@ concurrency:
 env:
   GRADLE_OPTS: "-Dorg.gradle.jvmargs='-Xmx6g -XX:MaxMetaspaceSize=1024m'"
 
-# Split into 3 parallel jobs (unit-tests, debug-apk, release-apk) per card b_e464b04f84fe (B1)
-# so tests (~6m), debug APK (~3.5m), and signed release APK (~10m) run concurrently instead of
-# serially (~17.2m p50). Artifact names are unchanged.
+# Split into parallel unit-tests + debug-apk, with release-apk gated on unit-tests (`needs: unit-tests`)
+# so a failing test run never uploads a signed release APK (round-2 review). Artifact names unchanged.
 jobs:
   unit-tests:
     name: Unit tests + Roborazzi shots
@@ -81,6 +80,7 @@ jobs:
 
   release-apk:
     name: Build release APK
+    needs: unit-tests
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the code
