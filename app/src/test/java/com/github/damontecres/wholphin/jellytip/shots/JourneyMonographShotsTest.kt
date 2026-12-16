@@ -395,6 +395,19 @@ class JourneyMonographShotsTest {
         }
     }
 
+    /** A non-admin: the gettable tile says "To get" (a status), and its frame has no Get action. */
+    @Test
+    fun nonAdminSeesToGetAndNoGetAction() {
+        shot("tv2030-journey-nonadmin", steps = {
+            compose.onNode(hasTestTag("jv-tile-3")).requestFocus()
+        }, measure = {
+            assertEquals(1, count(hasText("To get")))
+            assertEquals(0, count(hasText("+ Get")))
+            assertEquals(0, count(hasTestTag("jv-btn-get")))
+            assertEquals(1, count(hasText("Not here yet: an admin can get it")))
+        }) { Page(isAdmin = false) }
+    }
+
     @Test
     fun gettableDetailPanel() {
         val manhunter = JourneyOrder.keys(road.steps)[3]

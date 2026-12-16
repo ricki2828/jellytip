@@ -109,6 +109,12 @@ object JourneyOrder {
             else -> JvMark.NONE
         }
 
+    /** A gettable tile's mark: "+ Get" (or the ask's state) for an admin, who can get it; "To get" (status only) for anyone else. */
+    fun getMarkLabel(
+        isAdmin: Boolean,
+        ask: JvAsk?,
+    ): String = if (!isAdmin) "To get" else ask?.let { JourneysV1.askLabel(it) } ?: "+ Get"
+
     /** "03": a chapter number. */
     fun two(n: Int) = n.toString().padStart(2, '0')
 

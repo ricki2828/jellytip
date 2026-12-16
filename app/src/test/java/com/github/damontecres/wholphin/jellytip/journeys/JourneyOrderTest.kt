@@ -132,6 +132,14 @@ class JourneyOrderTest {
     }
 
     @Test
+    fun getMarkSaysGetOnlyToAnAdmin() {
+        assertEquals("+ Get", JourneyOrder.getMarkLabel(true, null))
+        assertEquals("On its way", JourneyOrder.getMarkLabel(true, JvAsk(JvAskState.QUEUED)))
+        assertEquals("To get", JourneyOrder.getMarkLabel(false, null))
+        assertEquals("To get", JourneyOrder.getMarkLabel(false, JvAsk(JvAskState.QUEUED)))
+    }
+
+    @Test
     fun onlyOneMarkPerTile() {
         val steps = listOf(mk("Seen", JvSource.LIBRARY, 1, seen = true), mk("Thief", JvSource.LIBRARY, 2), mk("Get", JvSource.GETTABLE, 3), mk("Heat", JvSource.IPTV, 4))
         val strip = JourneyOrder.partition(steps, null).strip

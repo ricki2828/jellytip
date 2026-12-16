@@ -724,7 +724,7 @@ private fun MonoStrip(
                 e = e,
                 number = i + 1,
                 mark = JourneyOrder.mark(e, i, tonight),
-                askLabel = if (JourneysV1.stepAction(e.step, isAdmin) == JvStepAction.GET && asks[e.orig] != null) JourneysV1.askLabel(asks[e.orig]) else null,
+                askLabel = JourneyOrder.getMarkLabel(isAdmin, asks[e.orig]),
                 selected = e.key == selectedKey,
                 held = held,
                 modifier =
@@ -843,7 +843,7 @@ private fun MarkChip(
         JvMark.SKIPPED ->
             Text("Skipped", color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1, modifier = modifier.background(MonoTokens.Void.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-skipped"))
         JvMark.GET ->
-            Text(askLabel ?: "+ Get", color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1, modifier = modifier.background(MonoTokens.Void.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).border(1.dp, MonoTokens.Hairline, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-get"))
+            Text(askLabel.orEmpty(), color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1, modifier = modifier.background(MonoTokens.Void.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).border(1.dp, MonoTokens.Hairline, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-get"))
         JvMark.NONE -> Unit
     }
 }
