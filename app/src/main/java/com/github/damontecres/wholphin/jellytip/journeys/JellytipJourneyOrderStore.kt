@@ -52,6 +52,8 @@ class JourneyOrderPrefs(
         val u = userId()?.takeIf { it.isNotBlank() } ?: return false
         val k = JourneyOrder.storeKey(u, journeyId)
         prefs.edit().apply { if (keys.isNullOrEmpty()) remove(k) else putString(k, JourneyOrder.encode(keys)) }.apply()
+        // Home's slide was computed from the old order: drop it, so it never shows the old order's tonight
+        JourneySlideCache.forget(journeyId)
         return true
     }
 }

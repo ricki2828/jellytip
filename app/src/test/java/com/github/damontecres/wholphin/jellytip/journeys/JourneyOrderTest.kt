@@ -282,4 +282,31 @@ class JourneyOrderTest {
         assertNull(store.read("cur:heat"))
         assertTrue(prefs.all.isEmpty())
     }
+
+    @Test
+    fun homeSlideCacheKeepsOnFailureAndForgetsOnResetOrRewrite() =
+        kotlinx.coroutines.runBlocking {
+            JourneySlideCache.clear()
+            val j = JvJourney(sum, null, null, five)
+            val mine = listOf("tmdb:4", "tmdb:1", "tmdb:3", "tmdb:2")
+            // His order, fetched: Heat
+            val first = JourneySlideCache.refresh("u1", sum, mine) { j }
+            assertEquals("Heat", first?.nowTitle)
+            assertEquals("Heat", JourneySlideCache["u1", "j"]?.nowTitle)
+            // A failed refetch keeps the last result (title and Play agree)
+            assertEquals("Heat", JourneySlideCache.refresh("u1", sum, mine) { null }?.nowTitle)
+            // Another person never sees it
+            assertNull(JourneySlideCache["u2", "j"])
+            // Reset (no saved order): dropped, the server's summary shows
+            assertNull(JourneySlideCache.refresh("u1", sum, null) { j })
+            assertNull(JourneySlideCache["u1", "j"])
+            // Writing a new order forgets the old result, so a failed refetch can't bring back the old tonight
+            JourneySlideCache.refresh("u1", sum, mine) { j }
+            val prefs = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("jv-slide-test", android.content.Context.MODE_PRIVATE)
+            assertTrue(JourneyOrderPrefs(prefs) { "u1" }.write("j", listOf("tmdb:3", "tmdb:4")))
+            assertNull(JourneySlideCache["u1", "j"])
+            assertNull(JourneySlideCache.refresh("u1", sum, listOf("tmdb:3", "tmdb:4")) { null })
+            // ...and the next good fetch follows the new order
+            assertEquals("Thief", JourneySlideCache.refresh("u1", sum, listOf("tmdb:3", "tmdb:4")) { j }?.nowTitle)
+        }
 }
