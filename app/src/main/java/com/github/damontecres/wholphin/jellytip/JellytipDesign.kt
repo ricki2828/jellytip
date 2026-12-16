@@ -119,8 +119,17 @@ fun Modifier.jellytipEnter(
 @Composable
 private fun rememberPulse(): () -> Float {
     if (rememberReducedMotion()) return { 0.10f }
-    val t = rememberInfiniteTransition(label = "jellytip-skeleton")
-    val v = t.animateFloat(0.06f, 0.14f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "jellytip-skeleton-a")
+    // Pulses for 10 s, then settles: a skeleton that never resolves must not redraw its page forever
+    val v = remember { Animatable(0.06f) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+            while (true) {
+                v.animateTo(0.14f, tween(900, easing = FastOutSlowInEasing))
+                v.animateTo(0.06f, tween(900, easing = FastOutSlowInEasing))
+            }
+        }
+        v.animateTo(0.10f, tween(300))
+    }
     return { v.value }
 }
 
