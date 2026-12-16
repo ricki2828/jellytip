@@ -268,7 +268,13 @@ internal fun JourneyMonograph(
                                         else -> null
                                     }
                                 },
-                                onPlay = { sel?.let { actions.play(JourneyOrder.asPlayed(j, strip), pos) } },
+                                onPlay = {
+                                    sel?.let {
+                                        // Back from the player lands on the step he played, even if he never touched the strip
+                                        actions.focused(it.key)
+                                        actions.play(JourneyOrder.asPlayed(j, strip), pos)
+                                    }
+                                },
                                 onGet = { sel?.let { actions.get(j, it.orig) } },
                                 onDetails = { sel?.let { openDetails(it) } },
                                 onMore = {

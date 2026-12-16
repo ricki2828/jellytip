@@ -336,6 +336,38 @@ class JourneyMonographShotsTest {
         assertEquals(1, count(hasText("Manhunter (1986)")))
     }
 
+    /** Play Step N records the played step, so Back from the player restores it (P2-2). */
+    @Test
+    fun playRecordsTheStepForBack() {
+        val focused = mutableListOf<String>()
+        val played = mutableListOf<String>()
+        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = { focused += it })
+        val keys = JourneyOrder.keys(road.steps)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(road)), isAdmin = true, restoreKey = null, actions = actions, onRetry = {}) }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
+        press(Key.DirectionCenter)
+        advance(300)
+        assertEquals(listOf("Thief"), played)
+        assertEquals(keys[2], focused.last())
+    }
+
+    /** Back from the player: the page comes back with the played step selected and its tile focused. */
+    @Test
+    fun restoreKeyLandsOnThePlayedTile() {
+        val keys = JourneyOrder.keys(road.steps)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(road)), isAdmin = true, restoreKey = keys[4], actions = noop, onRetry = {}) }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
+        assertEquals(1, count(hasText("Heat (1995)")))
+    }
+
     @Test
     fun gettableDetailPanel() {
         val manhunter = JourneyOrder.keys(road.steps)[3]
