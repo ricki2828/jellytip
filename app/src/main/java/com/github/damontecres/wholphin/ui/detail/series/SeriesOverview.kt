@@ -300,19 +300,20 @@ fun SeriesOverview(
                                 actions = contextActions,
                                 leadingRows =
                                     listOfNotNull(
-                                        prevEp?.let { p ->
-                                            JellytipSheetRow(
-                                                id = JellytipCinemaSheetModel.Id.PREV_EPISODE,
-                                                label = "Previous episode",
-                                                hint = p.data.indexNumber?.let { n -> "E$n" },
-                                            ) { viewModel.position.update { it.copy(episodeRowIndex = idx - 1) } }
-                                        },
+                                        // Next first (binge stepping), then Previous (choice for Ricki)
                                         nextEp?.let { n ->
                                             JellytipSheetRow(
                                                 id = JellytipCinemaSheetModel.Id.NEXT_EPISODE,
                                                 label = "Next episode",
                                                 hint = n.data.indexNumber?.let { i -> "E$i" },
                                             ) { viewModel.position.update { it.copy(episodeRowIndex = idx + 1) } }
+                                        },
+                                        prevEp?.let { p ->
+                                            JellytipSheetRow(
+                                                id = JellytipCinemaSheetModel.Id.PREV_EPISODE,
+                                                label = "Previous episode",
+                                                hint = p.data.indexNumber?.let { n -> "E$n" },
+                                            ) { viewModel.position.update { it.copy(episodeRowIndex = idx - 1) } }
                                         },
                                     ),
                             )

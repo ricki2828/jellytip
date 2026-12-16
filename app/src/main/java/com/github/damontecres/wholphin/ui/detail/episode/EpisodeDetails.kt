@@ -171,11 +171,12 @@ fun EpisodeDetails(
                             // The hero's old "‹ Prev ep" / "Next ep ›" buttons: lines of the CinemaSheet (System 2030 hero = Play + 3 icons)
                             leadingRows =
                                 listOfNotNull(
-                                    state.prevId?.let { id ->
-                                        JellytipSheetRow(JellytipCinemaSheetModel.Id.PREV_EPISODE, "Previous episode") { viewModel.goToEpisode(id) }
-                                    },
+                                    // Next first (binge stepping), then Previous: the first lines of the sheet (choice for Ricki)
                                     state.nextId?.let { id ->
                                         JellytipSheetRow(JellytipCinemaSheetModel.Id.NEXT_EPISODE, "Next episode") { viewModel.goToEpisode(id) }
+                                    },
+                                    state.prevId?.let { id ->
+                                        JellytipSheetRow(JellytipCinemaSheetModel.Id.PREV_EPISODE, "Previous episode") { viewModel.goToEpisode(id) }
                                     },
                                 ),
                         )

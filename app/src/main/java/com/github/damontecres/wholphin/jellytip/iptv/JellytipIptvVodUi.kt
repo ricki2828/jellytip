@@ -614,15 +614,7 @@ fun JellytipIptvDetailsContent(
     val pageSheetRows =
         buildList {
             if (item != null && d != null && !item.isSeries) {
-                if (resumable != null) {
-                    add(
-                        com.github.damontecres.wholphin.jellytip.JellytipSheetRow(
-                            id = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.Id.PLAY_FROM_START,
-                            label = restartWord,
-                            hint = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.clock(0L),
-                        ) { playMovie(fromStart = true) },
-                    )
-                }
+                // Opened from a double feature: "Play double feature" is the first line (choice for Ricki), as on a library film
                 doublePlay?.let { play ->
                     add(
                         com.github.damontecres.wholphin.jellytip.JellytipSheetRow(
@@ -630,6 +622,15 @@ fun JellytipIptvDetailsContent(
                             label = "Play double feature",
                             onClick = play,
                         ),
+                    )
+                }
+                if (resumable != null) {
+                    add(
+                        com.github.damontecres.wholphin.jellytip.JellytipSheetRow(
+                            id = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.Id.PLAY_FROM_START,
+                            label = restartWord,
+                            hint = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.clock(0L),
+                        ) { playMovie(fromStart = true) },
                     )
                 }
             }
