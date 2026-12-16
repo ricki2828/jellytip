@@ -178,6 +178,16 @@ fun rememberHomeNightRibbon(
     return remember(timeline, tick, liveGames, journey) { JellytipStageRules.slots(timeline, zone, tick, liveGames, journey) }
 }
 
+/**
+ * The ribbon (a new entry 0) went in while focus was on the stage's actions, above the list. LazyColumn keeps its scroll
+ * anchored on the old first item's key, so the ribbon would sit above the viewport: not seen, not composed, and Down from
+ * the actions would skip it. One frame for the list to take the new entry, then the top.
+ */
+suspend fun androidx.compose.foundation.lazy.LazyListState.revealInsertedTop() {
+    withFrameNanos { }
+    scrollToItem(0)
+}
+
 @HiltViewModel
 class JellytipNightRibbonViewModel
     @Inject

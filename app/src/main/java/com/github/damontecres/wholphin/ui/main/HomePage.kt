@@ -83,6 +83,7 @@ import com.github.damontecres.wholphin.jellytip.specials.rememberJellytipSpecial
 import com.github.damontecres.wholphin.jellytip.specials.rememberJellytipRows
 import com.github.damontecres.wholphin.jellytip.rows.JellytipServerRowView
 import com.github.damontecres.wholphin.jellytip.home.JellytipCarouselRows
+import com.github.damontecres.wholphin.jellytip.stage.revealInsertedTop
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.ui.cards.ItemRowTitle
 import com.github.damontecres.wholphin.jellytip.fillFullBleed
@@ -710,6 +711,10 @@ fun HomePageContent(
         // Focus on the stage's actions: the ribbon goes in (or out) below them, nothing under focus moves
         if (heroButtonsFocused) {
             ribbon = ribbonNow
+            // In above the old first row: keep it on screen (and composed, so Down from the actions reaches it)
+            if (ribbonNow) {
+                listState.revealInsertedTop()
+            }
             return@LaunchedEffect
         }
         // Otherwise a late (or vanishing) ribbon that would move the focused row waits until focus is somewhere it doesn't
