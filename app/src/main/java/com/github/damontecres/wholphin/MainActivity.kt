@@ -338,6 +338,9 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        // The root Surface paints an opaque colour over the whole window: drop the window's own fill (a full 1080p pass)
+        // after the first frame, so the launch colour still shows until Compose has drawn
+        window.decorView.post { window.setBackgroundDrawable(null) }
     }
 
     /** A Back key-down went on to the system (which starts predictive back on it): its key-up must follow it there. */

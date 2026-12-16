@@ -148,7 +148,8 @@ fun Backdrop(
                     },
         )
     }
-    if (backdropStyle != BackdropStyle.BACKDROP_NONE) {
+    // No image and the drawer shut: every draw below lands on an empty offscreen layer (Home, most hubs), so skip the layer
+    if (backdropStyle != BackdropStyle.BACKDROP_NONE && (backdrop.imageUrl != null || drawerIsOpen)) {
         Box(
             modifier = modifier.fillMaxSize(),
         ) {

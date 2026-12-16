@@ -244,11 +244,15 @@ fun JellytipDetailsStill(
                                     }
                             }
                         val k = cachedK
+                        // The gradient is transparent past 0.62 of its radius: paint only that box (was the whole screen)
+                        val reach = size.width * JellytipScrim.lerp(1.2f, 1.6f, s) * 0.62f + 2f
+                        val boxW = minOf(size.width, reach)
+                        val boxH = minOf(size.height / k, reach)
                         withTransform({ scale(1f, k, pivot = Offset(0f, size.height)) }) {
                             drawRect(
                                 brush,
-                                topLeft = Offset(0f, size.height - size.height / k),
-                                size = Size(size.width, size.height / k),
+                                topLeft = Offset(0f, size.height - boxH),
+                                size = Size(boxW, boxH),
                             )
                         }
                     }
