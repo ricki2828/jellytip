@@ -274,6 +274,15 @@ fun rememberJellytipSpecials(
 }
 
 /**
+ * The index of Home's top focusable entry: 1 when entry 0 is a ribbon with no slots ([ribbonEmpty]: a removal deferred while
+ * focus was lower down leaves it in place, empty), else 0. Up from it goes to the stage; the stage's buttons take focus.
+ */
+fun homeTopEntry(
+    entries: List<JellytipHomeEntry>,
+    ribbonEmpty: Boolean,
+): Int = if (ribbonEmpty && entries.firstOrNull() is JellytipHomeEntry.NightRibbon) 1 else 0
+
+/**
  * Server rows present: Continue Watching / Next Up first, then the server rows in order (the server's list replaces the
  * old carousel rows, [hiddenRows]), then the page's other rows. A special's `position` N = before the Nth server row.
  */

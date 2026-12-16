@@ -589,6 +589,9 @@ fun HomePageContent(
     val currentEntries by rememberUpdatedState(entries)
     LaunchedEffect(entries) { JellytipTrace.layout("home entries " + entries.joinToString(",") { it.key }) }
     val currentFocusedEntry by rememberUpdatedState(focusedEntry)
+    // An empty ribbon left at entry 0 by a deferred removal is not a place to stand: the first row is the top then
+    val topEntry = com.github.damontecres.wholphin.jellytip.specials.homeTopEntry(entries, ribbonSlots.isEmpty())
+    val currentTopEntry by rememberUpdatedState(topEntry)
     val focusedKey = entries.getOrNull(focusedEntry)?.key
     val currentFocusedKey by rememberUpdatedState(focusedKey)
     val currentHasFocus by rememberUpdatedState(hasFocus)
@@ -726,7 +729,7 @@ fun HomePageContent(
         if (hasFocus && stagePick != null) stageFocusSaved = heroButtonsFocused
     }
     // The stage shows on the top entry (the ribbon / first row) and its own actions, and while Home waits to put focus back on it
-    val stageActive = stagePick != null && (focusedEntry <= 0 || heroButtonsFocused || (stageFocusSaved && !hasFocus))
+    val stageActive = stagePick != null && (focusedEntry <= topEntry || heroButtonsFocused || (stageFocusSaved && !hasFocus))
     // Local My list state for the stage's + button (the pick's item comes from the day's specials answer, which is not refreshed)
     var stageMyList by remember(stagePick?.key) { mutableStateOf<Boolean?>(null) }
     // The stage button focus was on (Back from My list / trailer / ⋯ lands there again, not on Play)
@@ -1178,7 +1181,7 @@ fun HomePageContent(
                 if (heroButtonsDrawn) {
                     // Only on the top row (or while they hold focus); fades out once focus is on a lower row
                     val heroButtonsAlpha by animateFloatAsState(
-                        if (heroButtonsFocused || focusedEntry <= 0 || stageActive) 1f else 0f,
+                        if (heroButtonsFocused || focusedEntry <= topEntry || stageActive) 1f else 0f,
                         tween(150),
                         label = "jellytip-hero-buttons",
                     )
@@ -1235,7 +1238,7 @@ fun HomePageContent(
                                 // Stage: Down goes to the Living Night Ribbon when it is there (it sits right under the actions)
                                 val ribbonKey = JellytipHomeEntry.NightRibbon.key
                                 val ribbonDown =
-                                    if (stagePick != null && entries.firstOrNull() is JellytipHomeEntry.NightRibbon && ribbonKey in composedSpecials) specialRequesters[ribbonKey] else null
+                                    if (stagePick != null && topEntry == 0 && entries.firstOrNull() is JellytipHomeEntry.NightRibbon && ribbonKey in composedSpecials) specialRequesters[ribbonKey] else null
                                 // Down returns to the row (or special) focus came from
                                 down = ribbonDown
                                     ?: (specialFocus?.id ?: savedSpecialId)?.takeIf { it in composedSpecials }?.let { specialRequesters[it] }
@@ -1314,7 +1317,7 @@ fun HomePageContent(
                             },
                             firstRequester = heroButtonsRequester,
                             playRequester = stagePlayRequester,
-                            focusable = heroButtonsFocused || focusedEntry <= 0 || stageActive,
+                            focusable = heroButtonsFocused || focusedEntry <= topEntry || stageActive,
                             lastButton = stageButton,
                             onButtonFocused = { stageButton = it },
                             modifier = heroButtonsModifier,
@@ -1331,7 +1334,7 @@ fun HomePageContent(
                             // Focus goes to the Play button itself; invisible buttons never take focus (Ricki 21-Nov: Up
                             // reached the row group, not a button, so the buttons couldn't be used)
                             firstRequester = heroButtonsRequester,
-                            focusable = heroButtonsFocused || focusedEntry <= 0,
+                            focusable = heroButtonsFocused || focusedEntry <= topEntry,
                             modifier = heroButtonsModifier,
                         )
                     }
@@ -1387,7 +1390,7 @@ fun HomePageContent(
                             .onPreviewKeyEvent { event ->
                                 // Up from the top row goes to the hero buttons (not left into the nav rail); the rows' own
                                 // focus groups would otherwise decide by geometry
-                                heroButtonsShown && currentFocusedEntry <= 0 &&
+                                heroButtonsShown && currentFocusedEntry <= currentTopEntry &&
                                     event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp &&
                                     (stagePlayRequester.tryRequestFocus() || heroButtonsRequester.tryRequestFocus())
                             }.focusRequester(anyRowFocus)
@@ -1467,7 +1470,9 @@ fun HomePageContent(
                             val id = entry.key
                             // Live-game impressions as the carousel logged them: SHOWN, home_hero, once per game per visit
                             // (pos = the slot), while the ribbon is on screen
-                            LaunchedEffect(ribbonSlots) {
+                            // Keyed on the live answer too: slots recalled from the last visit equal the fresh ones, and SHOWN
+                            // waits for the fresh answer (liveHeroNow) to name the games
+                            LaunchedEffect(ribbonSlots, liveHeroNow != null) {
                                 ribbonSlots.forEachIndexed { i, slot ->
                                     val fid = (slot.target as? com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Target.Match)?.fid
                                     val f = fid?.let { k -> liveHeroNow?.firstOrNull { it.fid == k } }

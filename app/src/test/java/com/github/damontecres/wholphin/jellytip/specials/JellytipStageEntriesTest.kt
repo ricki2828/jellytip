@@ -61,4 +61,15 @@ class JellytipStageEntriesTest {
     fun noRibbonNoEntry() {
         assertEquals(listOf("row-0", "row-1"), keys(jellytipHomeEntries(listOf(cw, films), emptyList(), leadingRows = 1, ribbon = false)))
     }
+
+    @Test
+    fun emptyRibbonLeftByADeferredRemovalIsNotTheTop() {
+        val withRibbon = jellytipHomeEntries(listOf(cw, films), listOf(pick), leadingRows = 1, stagePickId = pick.id, ribbon = true)
+        // Slots gone while focus was on Continue Watching: the ribbon stays as entry 0 until focus allows, empty. Continue
+        // Watching (entry 1) is then the top, so Up from it reaches the stage's Play and the stage's buttons can take focus
+        assertEquals(1, homeTopEntry(withRibbon, ribbonEmpty = true))
+        assertEquals(0, homeTopEntry(withRibbon, ribbonEmpty = false))
+        val without = jellytipHomeEntries(listOf(cw, films), listOf(pick), leadingRows = 1, stagePickId = pick.id, ribbon = false)
+        assertEquals(0, homeTopEntry(without, ribbonEmpty = true))
+    }
 }
