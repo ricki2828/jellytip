@@ -227,7 +227,7 @@ internal fun JourneyMonograph(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val gap = 10.dp
             val stripShown = panel == JvPanel.NONE && (strip.isNotEmpty() || parts.notAvailable.isNotEmpty())
-            val frameH: Dp = if (stripShown) min(maxWidth / MonoTokens.ASPECT, maxHeight - MonoTokens.STRIP_H - gap) else maxHeight
+            val frameH: Dp = if (stripShown) min(maxWidth / MonoTokens.ASPECT, maxHeight - MonoTokens.STRIP_H - gap).coerceAtLeast(0.dp) else maxHeight
             Column {
                 val panelStep = sel?.takeIf { panel == JvPanel.STEP }
                 MonoFrame(
