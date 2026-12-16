@@ -157,6 +157,22 @@ class JellytipStageRulesTest {
     }
 
     @Test
+    fun sameGameWithFixtureStyleNames() {
+        // Fixtures send full names and often no short ones; the timeline titles by nickname
+        val nrl = JellytipStageRules.LiveGame("fx2", "Penrith Panthers", "New Zealand Warriors", homeShort = null, awayShort = null, kickoffSec = kickoff, league = "NRL")
+        assertTrue(JellytipStageRules.sameGame(Slot.Game("Panthers v Warriors", "2026-12-02T20:15:00+13:00", null, true), nrl))
+        assertTrue("either order, 'vs'", JellytipStageRules.sameGame(Slot.Game("Warriors vs Panthers", null, null, true), nrl))
+        assertTrue("full names", JellytipStageRules.sameGame(Slot.Game("Penrith Panthers v New Zealand Warriors", null, null, false), nrl))
+        assertFalse("other opponent", JellytipStageRules.sameGame(Slot.Game("Panthers v Storm", null, null, true), nrl))
+        val epl = JellytipStageRules.LiveGame("fx3", "Manchester United", "Arsenal", homeShort = "MUN", awayShort = "ARS", kickoffSec = kickoff)
+        assertTrue(JellytipStageRules.sameGame(Slot.Game("Manchester United v Arsenal", null, null, true), epl))
+        assertFalse("another United", JellytipStageRules.sameGame(Slot.Game("Newcastle United v Arsenal", null, null, true), epl))
+        // The dedupe in the slots: one slot for the game, the carousel's (it plays)
+        val out = JellytipStageRules.slots(Timeline(false, listOf(Slot.Game("Panthers v Warriors", "2026-12-02T20:15:00+13:00", null, true), filmA)), nz, now, listOf(nrl))
+        assertEquals(listOf("m:fx2", "f:" + filmA.itemId), out.map { it.key })
+    }
+
+    @Test
     fun journeyOnlyWhenASlotIsFreeAfterLiveAndFilms() {
         val full = JellytipStageRules.slots(Timeline(false, listOf(filmA, filmB)), nz, now, listOf(fx), journey)
         assertEquals(listOf("m:fx1", "f:" + filmA.itemId, "f:" + filmB.itemId), full.map { it.key })

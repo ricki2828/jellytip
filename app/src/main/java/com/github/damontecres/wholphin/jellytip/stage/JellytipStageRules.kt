@@ -148,22 +148,39 @@ object JellytipStageRules {
 
     private fun norm(s: String?): String = s.orEmpty().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
 
-    private fun named(
-        title: String,
+    /** One side of a timeline title is this team: its full name or short name, either way round ("Panthers" is "Penrith Panthers"). */
+    private fun isTeam(
+        side: String,
         name: String,
         short: String?,
-    ): Boolean = listOfNotNull(norm(name), norm(short)).any { it.isNotEmpty() && " $it " in " $title " }
+    ): Boolean {
+        if (side.isEmpty()) return false
+        return listOf(norm(name), norm(short)).filter { it.isNotEmpty() }.any { n -> n == side || " $n " in " $side " || " $side " in " $n " }
+    }
+
+    private val SIDES = Regex("\\s+(?:v|vs\\.?|@)\\s+", RegexOption.IGNORE_CASE)
 
     /**
      * The timeline's game [g] is the carousel game [f]: the timeline sends no match id or channel, so both teams named in its
-     * title and (when it has a start) a kick-off within half an hour.
+     * title (full or short names, a nickname like "Panthers" counts for "Penrith Panthers"; either order) and, when it has a
+     * start, a kick-off within half an hour.
      */
     fun sameGame(
         g: JellytipTonightTimelineRules.Slot.Game,
         f: LiveGame,
     ): Boolean {
-        val t = norm(g.title)
-        if (!named(t, f.home, f.homeShort) || !named(t, f.away, f.awayShort)) return false
+        val parts = g.title.split(SIDES)
+        val teams =
+            if (parts.size == 2) {
+                val a = norm(parts[0])
+                val b = norm(parts[1])
+                (isTeam(a, f.home, f.homeShort) && isTeam(b, f.away, f.awayShort)) || (isTeam(a, f.away, f.awayShort) && isTeam(b, f.home, f.homeShort))
+            } else {
+                val t = norm(g.title)
+                fun inTitle(name: String, short: String?) = listOf(norm(name), norm(short)).any { it.isNotEmpty() && " $it " in " $t " }
+                inTitle(f.home, f.homeShort) && inTitle(f.away, f.awayShort)
+            }
+        if (!teams) return false
         val start = JellytipTonightTimelineRules.ms(g.startsAt) ?: return true
         return kotlin.math.abs(start / 1000 - f.kickoffSec) <= SAME_GAME_S
     }
