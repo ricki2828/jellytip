@@ -243,6 +243,30 @@ class JourneyMonographShotsTest {
         }) { Page() }
     }
 
+    /** A 100-step journey with a long title, curated and active: the widest header the TV showed (41 of 100 watched). */
+    private val longOne by lazy {
+        val lib = road.steps.first { it.source == JvSource.LIBRARY }
+        val steps = (1..100).map { i -> lib.copy(n = i, tmdbId = 20000 + i, title = "Film $i", seen = i <= 41, skipped = false) }
+        road.copy(
+            summary = road.summary.copy(title = "The 21st Century's 100 Greatest Films by BBC.", curated = true, status = "active", total = 100, playable = 100),
+            steps = steps,
+        )
+    }
+
+    @Test
+    fun headerCountsKeepClearOfTheClock() {
+        shot("tv2030-journey-header-long", measure = {
+            assertEquals(1, count(hasText("41 of 100 watched", substring = true)))
+            assertEquals(1, count(hasTestTag("jv-yours")))
+            val c = bounds(hasTestTag("jv-counts"))
+            val t = bounds(hasText("Journeys · The 21st", substring = true))
+            println("shot header-long: counts ${c.left.value}..${c.right.value} title ${t.left.value}..${t.right.value}")
+            // The clock (18 sp, right edge at 912) measured 840..912 dp on the TV (s2/tv/mono1.jpg): the counts end left of it
+            assertTrue("counts right ${c.right.value} runs under the clock (840)", c.right.value <= 836f)
+            assertTrue("title ${t.right.value} overlaps the counts ${c.left.value}", t.right.value <= c.left.value)
+        }) { Page(j = longOne) }
+    }
+
     @Test
     fun scrubToAnotherTile() {
         shot("tv2030-journey-scrub", steps = {

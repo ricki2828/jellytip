@@ -97,6 +97,12 @@ internal object MonoTokens {
     val TILE_W = 110.dp
     val THUMB_H = 60.dp
     val BUTTON_H = 40.dp
+
+    /**
+     * The app's clock (TimeDisplay: 18 sp, top-right, its right edge at the page's right edge) sits on the header's line:
+     * "12:48 am" is about 72 dp wide on the TV (840-912 dp). The header keeps this much clear at its end.
+     */
+    val CLOCK_ROOM = 88.dp
 }
 
 /** An admin on a gettable step that hasn't been asked for (the old path page's line). */
@@ -419,7 +425,7 @@ private fun MonoHeader(
     strip: List<JvEntry>,
 ) {
     val s = j.summary
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().testTag("jv-header")) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(end = MonoTokens.CLOCK_ROOM).testTag("jv-header")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             Text(
                 "Journeys · ${s.title}",
