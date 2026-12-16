@@ -10,14 +10,11 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.unit.em
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,6 +63,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -162,13 +161,16 @@ fun JellytipDetailsBackground(
 
     if (stills.isEmpty() && trailerUrl == null) return
 
-    JellytipDetailsStill(url = stills.firstOrNull(), focal = focal, dimmed = dimmed, modifier = modifier) {
-        AnimatedVisibility(
-            visible = trailerPlaying && trailerUrl != null,
-            enter = fadeIn(tween(800)),
-            exit = fadeOut(tween(800)),
-        ) {
-            if (trailerUrl != null) {
+    val showTrailer = trailerPlaying && trailerUrl != null
+    val cover = rememberTrailerCover(showTrailer)
+    JellytipDetailsStill(
+        url = stills.firstOrNull(),
+        focal = focal,
+        dimmed = dimmed,
+        modifier = modifier,
+        cover = cover,
+        behindStill = {
+            if (showTrailer && trailerUrl != null) {
                 TrailerLayer(
                     url = trailerUrl,
                     sound = settings.trailerSound,
@@ -178,10 +180,12 @@ fun JellytipDetailsBackground(
                         trailerPlaying = false
                     },
                     playing = trailerPlaying,
+                    surfaceView = true,
+                    onFirstFrame = cover.onFirstFrame,
                 )
             }
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -198,13 +202,17 @@ fun JellytipDetailsStill(
     focal: JellytipFocal?,
     dimmed: Boolean,
     modifier: Modifier = Modifier,
+    cover: TrailerCover? = null,
+    behindStill: @Composable BoxScope.() -> Unit = {},
     underScrim: @Composable BoxScope.() -> Unit = {},
 ) {
     val reducedMotion = rememberReducedMotion()
     // The page content is inset by the collapsed nav drawer (+ padding); bleed back out so the still covers
     // the whole screen behind the drawer, whose icons sit on top of the left scrim.
     Box(modifier = modifier.fillFullBleed().background(Color.Black)) {
-        url?.let { KenBurnsImage(it, focal) }
+        // A SurfaceView trailer goes BEHIND the still (its hole shows through once the still fades out over it)
+        behindStill()
+        url?.let { KenBurnsImage(it, focal, cover) }
         underScrim()
         // Soft vignette from the bottom-left corner only, behind the text block; denser on bright or busy art.
         // State is read in the draw phase so animating scrim strength never recomposes the backdrop.
@@ -318,12 +326,17 @@ internal fun detailsImageFor(ranked: List<String>): String? = ranked.getOrNull(1
 private fun KenBurnsImage(
     url: String,
     focal: JellytipFocal?,
+    cover: TrailerCover? = null,
 ) {
     val reducedMotion = rememberReducedMotion()
     val progress = remember(url) { Animatable(0f) }
-    LaunchedEffect(url, reducedMotion) {
-        if (!reducedMotion) {
-            progress.animateTo(1f, tween(KEN_BURNS_MS + 4_000, easing = LinearEasing))
+    // Paused (not restarted) while a trailer fully covers the still: no invisible full-screen redraws
+    val covered = cover?.full == true
+    LaunchedEffect(url, reducedMotion, covered) {
+        if (!reducedMotion && !covered) {
+            val total = KEN_BURNS_MS + 4_000
+            val left = (total * (1f - progress.value)).toInt()
+            if (left > 0) progress.animateTo(1f, tween(left, easing = LinearEasing))
         }
     }
     // Alternate pan direction per image, deterministically
@@ -349,7 +362,7 @@ private fun KenBurnsImage(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    alpha = fadeState.value
+                    alpha = fadeState.value * (1f - (cover?.value?.invoke() ?: 0f))
                     val p = progress.value
                     val scale = 1f + com.github.damontecres.wholphin.jellytip.home.KEN_BURNS_MAX_ZOOM * p
                     transformOrigin = focalOrigin(focal)
@@ -367,12 +380,15 @@ internal fun TrailerLayer(
     httpClient: okhttp3.OkHttpClient,
     onEnded: () -> Unit,
     playing: Boolean = true,
+    surfaceView: Boolean = false,
+    onFirstFrame: () -> Unit = {},
 ) {
     // Release ExoPlayer and its hardware MediaCodec decoder immediately when playback stops
     // instead of holding the decoder open during AnimatedVisibility's 800 ms exit fade.
     if (!playing) return
     val context = LocalContext.current
     val currentOnEnded by rememberUpdatedState(onEnded)
+    val currentOnFirstFrame by rememberUpdatedState(onFirstFrame)
     var firstFrame by remember(url) { mutableStateOf(false) }
     val player =
         remember(url) {
@@ -398,6 +414,7 @@ internal fun TrailerLayer(
 
                 override fun onRenderedFirstFrame() {
                     firstFrame = true
+                    currentOnFirstFrame()
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -411,15 +428,48 @@ internal fun TrailerLayer(
             player.release()
         }
     }
-    // Texture view so that it layers correctly under the scrim and can fade
-    PlayerSurface(
-        player = player,
-        surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = if (firstFrame) 1f else 0f },
-    )
+    if (surfaceView) {
+        // Under the still (JellytipDetailsStill.behindStill): video frames go straight to the display, the app doesn't
+        // re-draw per frame. The fade is the still's alpha over it (TrailerCover), since a SurfaceView ignores alpha.
+        PlayerSurface(player = player, surfaceType = SURFACE_TYPE_SURFACE_VIEW, modifier = Modifier.fillMaxSize())
+    } else {
+        // Texture view so that it layers correctly under the scrim and can fade
+        PlayerSurface(
+            player = player,
+            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (firstFrame) 1f else 0f },
+        )
+    }
+}
+
+/**
+ * How much a SurfaceView trailer under the still covers it: 0 = still fully drawn, 1 = trailer fully up (still not drawn
+ * and its Ken Burns paused). [value] is read in the draw phase.
+ */
+class TrailerCover internal constructor(
+    val value: () -> Float,
+    val full: Boolean,
+    val onFirstFrame: () -> Unit,
+)
+
+/** Fades in 800 ms once [showing]'s first frame is rendered; back to 0 at once-ish (400 ms) when it stops. */
+@Composable
+fun rememberTrailerCover(showing: Boolean): TrailerCover {
+    var frame by remember { mutableStateOf(false) }
+    LaunchedEffect(showing) { if (!showing) frame = false }
+    val anim =
+        animateFloatAsState(
+            targetValue = if (showing && frame) 1f else 0f,
+            animationSpec = tween(if (showing) 800 else 400),
+            label = "jellytip-trailer-cover",
+        )
+    val onFirst = remember { { frame = true } }
+    // Derived: flips once at the end of the fade, so the caller doesn't recompose on every animation frame
+    val full by remember(showing) { derivedStateOf { showing && frame && anim.value >= 1f } }
+    return TrailerCover(value = { anim.value }, full = full, onFirstFrame = onFirst)
 }
 
 /**

@@ -62,7 +62,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.compose.PlayerSurface
-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -313,16 +313,16 @@ fun JellytipHomeHero(
     Box(modifier = modifier.fillMaxSize().fillFullBleed().background(JellytipPalette.Night)) {
         // Clip: the Ken Burns zoom would otherwise bleed unfaded past the hero's bottom edge (the stray grey line)
         Box(Modifier.fillMaxWidth().fillMaxHeight(JellytipHomeTokens.HERO_HEIGHT_FRACTION).clipToBounds()) {
-            // A live-game slide covers the hero: no still / Ken Burns drawn under it (weak TV GPUs)
-            if (!JellytipHeroCarousel.matchCovers) {
-                Crossfade(
-                    targetState = lastUrl,
-                    animationSpec = if (reducedMotion) snap<Float>() else tween<Float>(JellytipHomeTokens.HERO_CROSSFADE_MS),
-                    modifier = Modifier.fillMaxSize(),
-                    label = "jellytip-home-still",
-                ) { u -> if (u != null) HomeKenBurns(u, lastFocal, running = trailerUrl == null && resumed && !reducedMotion && JellytipHomeTokens.KEN_BURNS_ENABLED) }
-            }
-
+            // The trailer is a SurfaceView UNDER the still (perf: a TextureView made the app re-draw the whole hero for every
+            // video frame on the TV's GPU). The still fades out over it once the first frame is up, and back in when it stops.
+            val heroFrame = remember { mutableStateOf(false) }
+            val ownSurface = JellytipTrailerControl.owner == null
+            val trailerCover =
+                animateFloatAsState(
+                    targetValue = if (trailerUrl != null && heroFrame.value && ownSurface) 1f else 0f,
+                    animationSpec = tween(if (trailerUrl != null) 800 else 150),
+                    label = "jellytip-home-trailer-cover",
+                )
             var usedPlayer by remember { mutableStateOf(false) }
             if (trailerUrl != null) usedPlayer = true
             // Release the decoder after 2 min without a trailer
@@ -338,8 +338,20 @@ fun JellytipHomeHero(
                     sound = JellytipTrailerControl.sound,
                     httpClient = viewModel.httpClient,
                     onEnded = { JellytipTrailerControl.stop() },
-                    drawSurface = JellytipTrailerControl.owner == null,
+                    firstFrame = heroFrame,
+                    cover = trailerCover,
+                    drawSurface = ownSurface,
                 )
+            }
+            // A live-game slide covers the hero: no still / Ken Burns drawn under it (weak TV GPUs)
+            if (!JellytipHeroCarousel.matchCovers) {
+                Crossfade(
+                    targetState = lastUrl,
+                    animationSpec = if (reducedMotion) snap<Float>() else tween<Float>(JellytipHomeTokens.HERO_CROSSFADE_MS),
+                    // Read in the draw phase; at 0 (trailer fully up) the still isn't drawn at all
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - trailerCover.value },
+                    label = "jellytip-home-still",
+                ) { u -> if (u != null) HomeKenBurns(u, lastFocal, running = trailerUrl == null && resumed && !reducedMotion && JellytipHomeTokens.KEN_BURNS_ENABLED) }
             }
             // One draw node for the rail strip, the corner vignette and the bottom fade (was three full-size boxes)
             HeroScrims(scrimState)
@@ -475,10 +487,11 @@ private fun HeroTrailer(
     sound: Boolean,
     httpClient: okhttp3.OkHttpClient,
     onEnded: () -> Unit,
+    firstFrame: androidx.compose.runtime.MutableState<Boolean>,
+    cover: androidx.compose.runtime.State<Float>,
     drawSurface: Boolean = true,
 ) {
     val context = LocalContext.current
-    var firstFrame by remember { mutableStateOf(false) }
     // The studio-logo skip happens once per trailer: reset when a new url is set below
     val skippedState = remember { booleanArrayOf(false) }
     val player =
@@ -508,7 +521,7 @@ private fun HeroTrailer(
                 }
 
                 override fun onRenderedFirstFrame() {
-                    firstFrame = true
+                    firstFrame.value = true
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
@@ -528,7 +541,7 @@ private fun HeroTrailer(
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(url) {
-        firstFrame = false
+        firstFrame.value = false
         if (url != null) {
             skippedState[0] = false
             player.setMediaItem(MediaItem.fromUri(url))
@@ -544,19 +557,13 @@ private fun HeroTrailer(
     }
     // Sound on / off (OK on the trailer, the hero Sound button, Back) fades in 400 ms / out 250 ms
     LaunchedEffect(sound) { fadeVolume(player, if (sound) 1f else 0f, if (sound) 400 else 250) }
-    val alphaState =
-        animateFloatAsState(
-            targetValue = if (url != null && firstFrame) 1f else 0f,
-            animationSpec = tween(if (url != null) 800 else 150),
-            label = "jellytip-home-trailer-alpha",
-        )
-    val showSurface by remember(url) { derivedStateOf { url != null || alphaState.value > 0f } }
+    val showSurface by remember(url) { derivedStateOf { url != null || cover.value > 0f } }
     // A special that took the player over draws it in its own frame; two surfaces would fight over the decoder output
     if (drawSurface && showSurface) {
         PlayerSurface(
             player = player,
-            surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = alphaState.value },
+            surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+            modifier = Modifier.fillMaxSize(),
         )
     }
 }

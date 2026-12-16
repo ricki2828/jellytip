@@ -716,13 +716,15 @@ fun JellytipIptvDetailsContent(
                 val still = item?.backdrop ?: item?.poster
                 // Like the library: no art and no trailer = nothing drawn
                 if (still != null || trailerUrl != null) {
-                    JellytipDetailsStill(url = still, focal = null, dimmed = dimmed) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = autoTrailer && !trailerPlaying && trailerUrl != null,
-                            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(800)),
-                            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(800)),
-                        ) {
-                            if (trailerUrl != null) {
+                    val showAuto = autoTrailer && !trailerPlaying && trailerUrl != null
+                    val cover = com.github.damontecres.wholphin.jellytip.rememberTrailerCover(showAuto)
+                    JellytipDetailsStill(
+                        url = still,
+                        focal = null,
+                        dimmed = dimmed,
+                        cover = cover,
+                        behindStill = {
+                            if (showAuto && trailerUrl != null) {
                                 com.github.damontecres.wholphin.jellytip.TrailerLayer(
                                     url = trailerUrl,
                                     sound = trailerSettings.trailerSound,
@@ -732,10 +734,12 @@ fun JellytipIptvDetailsContent(
                                         autoTrailer = false
                                     },
                                     playing = autoTrailer && !trailerPlaying,
+                                    surfaceView = true,
+                                    onFirstFrame = cover.onFirstFrame,
                                 )
                             }
-                        }
-                    }
+                        },
+                    )
                 }
             },
             hero = { slot ->
