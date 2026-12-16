@@ -88,6 +88,7 @@ import com.github.damontecres.wholphin.ui.detail.series.SeriesOverviewPosition
 import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
 import com.github.damontecres.wholphin.util.ApiRequestPager
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.Flow
@@ -279,6 +280,8 @@ class DetailsShotsTest {
     private fun shot(
         name: String,
         steps: () -> Unit = {},
+        /** A Dialog window is open at the end (the CinemaSheet): capture the whole screen, not the one root. */
+        screen: Boolean = false,
         content: @Composable () -> Unit,
     ) {
         compose.mainClock.autoAdvance = false
@@ -286,7 +289,7 @@ class DetailsShotsTest {
         advance(1200)
         steps()
         advance(1800)
-        compose.onRoot().captureRoboImage(out(name))
+        if (screen) captureScreenRoboImage(out(name)) else compose.onRoot().captureRoboImage(out(name))
     }
 
     // ---- synthetic data ----
@@ -1085,13 +1088,31 @@ class DetailsShotsTest {
     @Test
     fun iptvMore() {
         val name = "details-iptv-more"
-        shot(name, steps = {
-            // System 2030: More is the round ⋯ icon (no text): focus it by its tag
-            runCatching { compose.onNodeWithTag("hero-more").requestFocus() }
-                .onFailure { println("shot $name: focus on hero-more not set (${it.message?.lineSequence()?.firstOrNull()})") }
-            pressOk(name)
-            advance(1500)
-        }) { IptvPage(iptvFilmDetail()) }
+        // The ⋯ shows only when the sheet has a line: switch the person's taste service on (its flag is private; a shot has
+        // no server), as SourceNeutralShotsTest does, so the sheet has Mark as watched and the taste lines
+        val me = com.github.damontecres.wholphin.jellytip.me.JellytipMe
+        @Suppress("UNCHECKED_CAST")
+        val available =
+            me.javaClass
+                .getDeclaredField("_available")
+                .apply { isAccessible = true }
+                .get(me) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
+        val before = available.value
+        available.value = true
+        try {
+            shot(name, steps = {
+                // System 2030: More is the round ⋯ icon (no text): focus it by its tag. Fails loudly when it is missing or
+                // does not take focus, and when OK does not open the CinemaSheet.
+                compose.onNodeWithTag("hero-more").requestFocus()
+                advance(300)
+                compose.onNodeWithTag("hero-more").assertIsFocused()
+                pressOk(name)
+                advance(1500)
+                assertEquals("OK on ⋯ opens the CinemaSheet", 1, compose.onAllNodes(hasTestTag("cinemasheet")).fetchSemanticsNodes().size)
+            }, screen = true) { IptvPage(iptvFilmDetail()) }
+        } finally {
+            available.value = before
+        }
     }
 
     @Test
