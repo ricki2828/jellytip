@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.jellytip.journeys
 
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.Text
-import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
@@ -35,7 +33,6 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,11 +63,9 @@ data class JvJourneyState(
 class JellytipJourneyV1ViewModel
     @Inject
     constructor(
-        @param:ApplicationContext private val context: Context,
         private val service: JellytipJourneysV1Service,
         private val api: JellytipApi,
         private val navigationManager: NavigationManager,
-        private val serverRepository: ServerRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(JvJourneyState())
         val state: StateFlow<JvJourneyState> = _state
@@ -80,19 +75,15 @@ class JellytipJourneyV1ViewModel
         /** The tile last focused ([JourneyOrder] key): Back lands on it. */
         var lastKey: String? = null
 
-        private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+        /** Per person (the Jellyfin user id, stable across re-logins) and per journey: the shared store. */
+        private fun readOrder(journeyId: String): List<String>? = service.orders.read(journeyId)
 
-        /** Per person (the Jellyfin user id, stable across re-logins) and per journey. */
-        private fun orderKey(journeyId: String) = JourneyOrder.storeKey(serverRepository.currentUser?.id?.toString() ?: "none", journeyId)
-
-        private fun readOrder(journeyId: String): List<String>? = runCatching { JourneyOrder.decode(prefs.getString(orderKey(journeyId), null)) }.getOrNull()
-
-        /** Save his order of the strip (null = back to the journey's own order). */
+        /** Save his order of the strip (null = back to the journey's own order). No user yet: on screen only, not saved. */
         fun saveOrder(keys: List<String>?) {
             val jid = id ?: return
             _state.update { it.copy(order = keys) }
-            prefs.edit().apply { if (keys.isNullOrEmpty()) remove(orderKey(jid)) else putString(orderKey(jid), JourneyOrder.encode(keys)) }.apply()
-            JellytipTrace.log("journeys", "order $jid ${if (keys == null) "reset" else "${keys.size} steps"}")
+            val saved = service.orders.write(jid, keys)
+            JellytipTrace.log("journeys", "order $jid ${if (keys == null) "reset" else "${keys.size} steps"}${if (saved) "" else " (not saved: no user)"}")
         }
 
         fun load(id: String) {
@@ -190,10 +181,6 @@ class JellytipJourneyV1ViewModel
                 job = null
                 load(j.summary.id)
             }
-        }
-
-        companion object {
-            const val PREFS = "jellytip_journeys"
         }
 
         private fun setStatus(status: String) {

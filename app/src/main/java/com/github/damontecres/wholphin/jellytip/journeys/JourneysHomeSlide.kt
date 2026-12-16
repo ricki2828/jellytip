@@ -51,7 +51,16 @@ fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary?
     LaunchedEffect(Unit) { service.refreshActive() }
     val active by service.active.collectAsState()
     val user = JellytipApi.shared?.currentUserKey() ?: return null
-    return active?.takeIf { it.first == user }?.second?.takeIf { it.nowIndex != null && it.nowTitle != null }
+    val base = active?.takeIf { it.first == user }?.second
+    // His order (set on the journey page): tonight's title and chapter follow it; that needs the steps, fetched only when an order exists
+    var mine by remember(base) { mutableStateOf<JvSummary?>(null) }
+    LaunchedEffect(base) {
+        val s = base ?: return@LaunchedEffect
+        val saved = service.orders.read(s.id) ?: return@LaunchedEffect
+        val j = (service.journey(s.id) as? JvLoad.Ok)?.value ?: return@LaunchedEffect
+        mine = JourneyOrder.slideSummary(s, j, saved)
+    }
+    return (mine ?: base)?.takeIf { it.nowIndex != null && it.nowTitle != null }
 }
 
 /** The slide's step label ("THE ROAD TO HEAT · STEP 3 OF 6"). */
@@ -130,11 +139,12 @@ private fun playTonight(
     scope.launch {
         try {
             val j = (service.journey(s.id) as? JvLoad.Ok)?.value
-            val now = j?.let { JourneysV1.nowIndex(it.steps) }
-            if (j == null || now == null) {
+            // Tonight in his order (the journey page's saved order; none = the server's)
+            val tonight = j?.let { JourneyOrder.tonightPlay(it, service.orders.read(s.id)) }
+            if (tonight == null) {
                 navigationManager.navigateTo(Destination.JellytipJourney(s.id, v1 = true), "home hero journey (no step)")
             } else {
-                jvPlay(scope, service, api, navigationManager, j, now)
+                jvPlay(scope, service, api, navigationManager, tonight.first, tonight.second)
             }
         } finally {
             tonightBusy.set(false)

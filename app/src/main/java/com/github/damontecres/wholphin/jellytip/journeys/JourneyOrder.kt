@@ -154,6 +154,53 @@ object JourneyOrder {
         strip: List<JvEntry>,
     ): JvJourney = j.copy(steps = strip.map { it.step })
 
+    // ---------- his order wherever tonight's step shows (journeys list hero, Home slide) ----------
+
+    /** Tonight in his order as something to play: the journey as the strip orders it and the tile's position; null = nothing to play. */
+    fun tonightPlay(
+        j: JvJourney,
+        saved: List<String>?,
+    ): Pair<JvJourney, Int>? {
+        val strip = partition(j.steps, saved).strip
+        val t = tonight(strip) ?: return null
+        return asPlayed(j, strip) to t
+    }
+
+    /** The server index of tonight's step in his order (pages that draw the steps in server order). */
+    fun tonightOrig(
+        steps: List<JvStep>,
+        saved: List<String>?,
+    ): Int? {
+        val strip = partition(steps, saved).strip
+        return tonight(strip)?.let { strip[it].orig }
+    }
+
+    /** Play server step [orig] in his order (skips counted against HIS tonight); a step not in the strip plays as before. */
+    fun playOrig(
+        j: JvJourney,
+        orig: Int,
+        saved: List<String>?,
+    ): Pair<JvJourney, Int> {
+        val strip = partition(j.steps, saved).strip
+        val pos = strip.indexOfFirst { it.orig == orig }
+        return if (pos >= 0) asPlayed(j, strip) to pos else j to orig
+    }
+
+    /**
+     * Home's journey slide in his order: tonight's title and its chapter in the strip (counts as the journey page shows them).
+     * No saved order = the server's summary unchanged; nothing left to play = nowIndex / nowTitle null (no slide).
+     */
+    fun slideSummary(
+        s: JvSummary,
+        j: JvJourney,
+        saved: List<String>?,
+    ): JvSummary {
+        if (saved.isNullOrEmpty()) return s
+        val strip = partition(j.steps, saved).strip
+        val t = tonight(strip)
+        return s.copy(nowIndex = t, nowTitle = t?.let { strip[it].step.title }, total = strip.size, done = strip.count { it.step.seen })
+    }
+
     // ---------- storage (SharedPreferences "jellytip_journeys"; per person, per journey) ----------
 
     fun storeKey(

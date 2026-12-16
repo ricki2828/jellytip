@@ -1,7 +1,9 @@
 package com.github.damontecres.wholphin.jellytip.journeys
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -160,5 +162,81 @@ class JourneyOrderTest {
         assertNull(JourneyOrder.decode("[]"))
         assertEquals(listOf("a"), JourneyOrder.decode("[\"a\", 3, null]"))
         assertEquals("order.u1.cur:road-to-heat", JourneyOrder.storeKey("u1", "cur:road-to-heat"))
+    }
+
+    // ---------- his order on the list hero and Home slide (P2-1) ----------
+
+    private val sum = JvSummary("j", "list", "J", false, "active", 1, 5, 3, null, null, 1, "Thief", null)
+
+    private val five =
+        listOf(
+            mk("Seen", JvSource.LIBRARY, 1, seen = true),
+            mk("Thief", JvSource.LIBRARY, 3),
+            mk("Missing", JvSource.MISSING, 5),
+            mk("Get me", JvSource.GETTABLE, 2),
+            mk("Heat", JvSource.LIBRARY, 4),
+        )
+
+    @Test
+    fun withoutAnOrderEverySurfaceMatchesTheServer() {
+        val j = JvJourney(sum, null, null, five)
+        assertEquals(JourneysV1.nowIndex(five), JourneyOrder.tonightOrig(five, null))
+        val (pj, pos) = JourneyOrder.tonightPlay(j, null)!!
+        assertEquals("Thief", pj.steps[pos].title)
+        assertEquals(JourneysV1.playSignals("active", five, 1), JourneysV1.playSignals("active", pj.steps, pos))
+        assertEquals(sum, JourneyOrder.slideSummary(sum, j, null))
+    }
+
+    @Test
+    fun hisOrderMovesTonightOnTheListHeroAndHome() {
+        val j = JvJourney(sum, null, null, five)
+        val mine = listOf("tmdb:4", "tmdb:1", "tmdb:3", "tmdb:2")
+        // List hero: tonight is Heat, at its server index
+        assertEquals(4, JourneyOrder.tonightOrig(five, mine))
+        // Home Play: Heat, with no skip of Thief
+        val (pj, pos) = JourneyOrder.tonightPlay(j, mine)!!
+        assertEquals("Heat", pj.steps[pos].title)
+        assertEquals(listOf(JourneysV1.Signal.Play(4)), JourneysV1.playSignals("active", pj.steps, pos))
+        // Playing a server index (list hero) in his order: Thief after Heat skips Heat, not the other way round
+        val (pj2, pos2) = JourneyOrder.playOrig(j, 1, mine)
+        assertEquals("Thief", pj2.steps[pos2].title)
+        assertEquals(listOf(JourneysV1.Signal.Skip(4), JourneysV1.Signal.Play(3)), JourneysV1.playSignals("active", pj2.steps, pos2))
+        // A step outside the strip plays as before
+        assertEquals(j to 2, JourneyOrder.playOrig(j, 2, mine))
+        // Home slide: Heat, chapter 1 of the 4-tile strip, 1 seen
+        val slide = JourneyOrder.slideSummary(sum, j, mine)
+        assertEquals("Heat", slide.nowTitle)
+        assertEquals(0, slide.nowIndex)
+        assertEquals(4, slide.total)
+        assertEquals(1, slide.done)
+        // Nothing left to play: no slide
+        val done = JvJourney(sum, null, null, five.map { it.copy(seen = true) })
+        assertNull(JourneyOrder.slideSummary(sum, done, mine).nowIndex)
+        assertNull(JourneyOrder.tonightPlay(done, mine))
+    }
+
+    @Test
+    fun theStoreIsPerPersonAndNeverSavesWithoutOne() {
+        val prefs = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("jv-order-test", android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        var user: String? = "u1"
+        val store = JourneyOrderPrefs(prefs) { user }
+        assertTrue(store.write("cur:heat", listOf("tmdb:4", "tmdb:3")))
+        assertEquals(listOf("tmdb:4", "tmdb:3"), store.read("cur:heat"))
+        assertEquals(listOf("tmdb:4", "tmdb:3"), JourneyOrder.decode(prefs.getString("order.u1.cur:heat", null)))
+        assertNull(store.read("cur:other"))
+        // Another person has their own
+        user = "u2"
+        assertNull(store.read("cur:heat"))
+        // Nobody signed in: nothing read, nothing saved (never a shared "none" order)
+        user = null
+        assertNull(store.read("cur:heat"))
+        assertFalse(store.write("cur:heat", listOf("tmdb:9")))
+        assertEquals(setOf("order.u1.cur:heat"), prefs.all.keys)
+        // Reset removes it
+        user = "u1"
+        assertTrue(store.write("cur:heat", null))
+        assertNull(store.read("cur:heat"))
+        assertTrue(prefs.all.isEmpty())
     }
 }

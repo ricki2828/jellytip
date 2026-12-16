@@ -104,6 +104,8 @@ data class JvPageState(
     val note: String? = null,
     /** The hero journey's asks, per step index (any gettable step on the path strip). */
     val asks: Map<Int, JvAsk> = emptyMap(),
+    /** His order of the hero journey's strip ([JourneyOrder]); tonight follows it. null = the journey's own. */
+    val heroOrder: List<String>? = null,
 )
 
 /** What the page can do (the view model; a fake in the shots). */
@@ -137,8 +139,11 @@ class JellytipJourneysV1ViewModel
     ) : ViewModel(),
         JvActions {
         /** The tonight step's library Backdrop URL (copied from JellytipMovieNightPage.kt:225), null for IPTV / no step. */
-        private fun libraryBackdrop(j: JvJourney): String? {
-            val st = JourneysV1.nowIndex(j.steps)?.let { j.steps.getOrNull(it) } ?: return null
+        private fun libraryBackdrop(
+            j: JvJourney,
+            order: List<String>?,
+        ): String? {
+            val st = JourneyOrder.tonightOrig(j.steps, order)?.let { j.steps.getOrNull(it) } ?: return null
             if (st.source != JvSource.LIBRARY) return null
             val uuid = st.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return null
             return images.getItemImageUrl(uuid, org.jellyfin.sdk.model.api.ImageType.BACKDROP, maxWidth = 1920)
@@ -223,12 +228,14 @@ class JellytipJourneysV1ViewModel
             for (id in candidates.take(HERO_TRIES)) {
                 while (true) {
                     when (val r = service.journey(id)) {
-                        is JvLoad.Ok ->
+                        is JvLoad.Ok -> {
+                            val order = service.orders.read(id)
                             return _state.update {
                                 // asks are per step index of THIS hero: another journey starts clean
                                 val same = it.hero?.summary?.id == id
-                                it.copy(hero = r.value, heroLibraryBackdrop = libraryBackdrop(r.value), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
+                                it.copy(hero = r.value, heroOrder = order, heroLibraryBackdrop = libraryBackdrop(r.value, order), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
                             }
+                        }
 
                         JvLoad.NotFound, JvLoad.NoRoute -> break
 
@@ -243,11 +250,14 @@ class JellytipJourneysV1ViewModel
             _state.update { it.copy(hero = null, heroFailed = false, note = null, asks = emptyMap()) }
         }
 
+        /** Play server step [index] of [j] in his order (the skip signal counts against HIS tonight). */
         override fun play(
             j: JvJourney,
             index: Int,
         ) {
-            jvPlay(viewModelScope, service, api, navigationManager, j, index)
+            val order = _state.value.heroOrder.takeIf { _state.value.hero?.summary?.id == j.summary.id }
+            val (pj, pos) = JourneyOrder.playOrig(j, index, order)
+            jvPlay(viewModelScope, service, api, navigationManager, pj, pos)
         }
 
         /** A card or the hero's See the path (focus has already said which: [focused]). */
@@ -366,7 +376,8 @@ internal fun JourneysV1Content(
 ) {
     val home = (state.home as? JvLoad.Ok)?.value
     val hero = state.hero
-    val heroNow = hero?.let { JourneysV1.nowIndex(it.steps) }
+    // Tonight in his order (the journey page's own order, same store)
+    val heroNow = hero?.let { JourneyOrder.tonightOrig(it.steps, state.heroOrder) }
     val heroStep = heroNow?.let { hero?.steps?.getOrNull(it) }
     Box(modifier.fillMaxSize().background(JellytipPalette.Night)) {
         // Backdrop of tonight's film, full width behind the hero

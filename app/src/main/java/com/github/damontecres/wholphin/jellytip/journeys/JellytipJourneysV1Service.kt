@@ -57,6 +57,8 @@ class JellytipJourneysV1Service
     constructor(
         private val api: JellytipApi,
         @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
+        /** His order of each journey's strip (journey page, list hero, Home slide all read it). */
+        val orders: JellytipJourneyOrderStore,
     ) {
         init {
             shared = this
