@@ -6,6 +6,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -18,8 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
@@ -29,6 +35,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
@@ -274,6 +281,71 @@ class JourneysShotsTest {
             assertEquals(0, count(hasTestTag("jv-get")))
             assertEquals("no Get chips for a non-admin", 0, count(hasTestTag("jv-strip-get-3")))
         }) { JourneysV1Content(page(home, heat), noop, isAdmin = false, restoreId = null) }
+    }
+
+    private fun card(title: String) = hasTestTag("jv-card") and (hasText(title) or hasAnyDescendant(hasText(title)))
+
+    /**
+     * Back on the page from a journey opened at [restoreId]. The way the TV came back: something gives the page focus first
+     * (here the host enters it on the first frame, before the page's own landing; the list's restorer puts that on Play).
+     * The page must still land on what he left from.
+     */
+    private fun comeBack(
+        restoreId: String,
+        seen: MutableList<String>,
+    ) {
+        val acts =
+            object : JvActions by noop {
+                override fun focused(id: String?) {
+                    if (id != null) seen += id
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                Frame {
+                    val host = remember { FocusRequester() }
+                    // Composed before the page: its frame wait is queued first, so it takes focus before the page lands
+                    LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        host.requestFocus()
+                    }
+                    Box(Modifier.focusRequester(host).focusGroup()) {
+                        JourneysV1Content(page(home, heat), acts, isAdmin = true, restoreId = restoreId)
+                    }
+                }
+            }
+        }
+        advance(1200)
+        logFocus("comeBack $restoreId")
+    }
+
+    @Test
+    fun backFromACardLandsOnThatCard() {
+        val seen = mutableListOf<String>()
+        comeBack("d:240", seen)
+        compose.onAllNodes(card("Kubrick in order")).onFirst().assertIsFocused()
+        compose.onNode(hasTestTag("jv-play")).assertIsNotFocused()
+        assertEquals("the page's last focus is the card again", "d:240", seen.last())
+    }
+
+    @Test
+    fun backFromACardInALowerRowLandsOnThatCard() {
+        val seen = mutableListOf<String>()
+        comeBack("d:1223", seen)
+        compose.onAllNodes(card("The Coens")).onFirst().assertIsFocused()
+        compose.onNode(hasTestTag("jv-play")).assertIsNotFocused()
+        assertEquals("d:1223", seen.last())
+    }
+
+    @Test
+    fun backFromSeeThePathLandsOnSeeThePath() {
+        // The hero's journey also has a card in Your journeys: See the path is its own return, not the card
+        val seen = mutableListOf<String>()
+        comeBack("hero:path", seen)
+        compose.onNode(hasTestTag("jv-path")).assertIsFocused()
+        compose.onAllNodes(card("The road to Heat")).onFirst().assertIsNotFocused()
+        assertEquals("hero:path", seen.last())
     }
 
     @Test
