@@ -291,7 +291,8 @@ object JellytipStageRules {
                     target = Target.Film(f.itemId),
                 )
         }
-        if (journey != null && out.size < MAX_SLOTS) out += journeySlot(journey)
+        // No film for tonight's step (blank title) = no slot, never an empty title line
+        if (journey != null && journey.nowTitle.isNotBlank() && out.size < MAX_SLOTS) out += journeySlot(journey)
         games.filter { !started(it, nowMs) }.forEach { out += game(it) }
         return out.take(MAX_SLOTS)
     }

@@ -169,5 +169,6 @@ class JellytipStageRulesTest {
         assertEquals("The Road to Heat", j.sub)
         assertEquals(Target.Journey("jv1"), j.target)
         assertEquals(listOf("j:jv1"), JellytipStageRules.slots(null, nz, now, emptyList(), journey).map { it.key })
+        assertEquals("blank film title: no slot", emptyList<String>(), JellytipStageRules.slots(null, nz, now, emptyList(), journey.copy(nowTitle = " ")).map { it.key })
     }
 }
