@@ -317,6 +317,8 @@ fun JellytipHomeHero(
             // video frame on the TV's GPU). The still fades out over it once the first frame is up, and back in when it stops.
             val heroFrame = remember { mutableStateOf(false) }
             val ownSurface = JellytipTrailerControl.owner == null
+            // Read in the still's draw phase, so a special's takeover shows the full still in the same frame the surface goes
+            val ownSurfaceState = rememberUpdatedState(ownSurface)
             val trailerCover =
                 animateFloatAsState(
                     targetValue = if (trailerUrl != null && heroFrame.value && ownSurface) 1f else 0f,
@@ -350,7 +352,7 @@ fun JellytipHomeHero(
                     targetState = lastUrl,
                     animationSpec = if (reducedMotion) snap<Float>() else tween<Float>(JellytipHomeTokens.HERO_CROSSFADE_MS),
                     // Read in the draw phase; at 0 (trailer fully up) the still isn't drawn at all
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - trailerCover.value },
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - if (ownSurfaceState.value) trailerCover.value else 0f },
                     label = "jellytip-home-still",
                 ) { u -> if (u != null) HomeKenBurns(u, lastFocal, running = trailerUrl == null && resumed && !reducedMotion && JellytipHomeTokens.KEN_BURNS_ENABLED) }
             }

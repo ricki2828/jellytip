@@ -470,7 +470,9 @@ fun rememberTrailerCover(showing: Boolean): TrailerCover {
     val onFirst = remember { { frame = true } }
     // Derived: flips once at the end of the fade, so the caller doesn't recompose on every animation frame
     val full by remember(showing) { derivedStateOf { showing && frame && anim.value >= 1f } }
-    return TrailerCover(value = { anim.value }, full = full, onFirstFrame = onFirst)
+    // Gate in the draw phase: the snap above lands a frame late, and the frame that drops the surface must already draw the full still
+    val showingState = rememberUpdatedState(showing)
+    return TrailerCover(value = { if (showingState.value) anim.value else 0f }, full = full, onFirstFrame = onFirst)
 }
 
 /**
