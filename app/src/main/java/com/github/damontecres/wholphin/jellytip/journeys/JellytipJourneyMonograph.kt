@@ -525,7 +525,7 @@ private fun FrameBody(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = if (menu) 760.dp else 540.dp)) {
         if (menu || sel == null) {
             // ⋯: the journey itself (premise, rating cap, whose it is) and what can be done with it
-            Eyebrow(listOfNotNull(if (s.curated) "CURATED JOURNEY" else "JOURNEY", j.maxRating?.let { "UP TO $it" }).joinToString(" · "), Modifier.testTag("jv-eyebrow"))
+            Eyebrow(listOfNotNull(if (s.curated) "CURATED JOURNEY" else "JOURNEY", j.maxRating?.let { "RATED UP TO $it" }).joinToString(" · "), Modifier.testTag("jv-eyebrow"))
             TitleLine(s.title, null)
             j.premise?.let {
                 Text(it, color = MonoTokens.Ivory.copy(alpha = 0.86f), fontFamily = JellytipFontFamily, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("jv-premise"))

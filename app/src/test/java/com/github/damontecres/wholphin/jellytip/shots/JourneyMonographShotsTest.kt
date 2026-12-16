@@ -411,6 +411,8 @@ class JourneyMonographShotsTest {
             advance(200)
             press(Key.DirectionCenter)
         }, measure = {
+            // The journey's maxRating ("R"): the films go up to R. Spelled out ("UP TO R" read as cut off on the TV)
+            assertEquals(1, count(hasText("CURATED JOURNEY · RATED UP TO R")))
             val frame = bounds(hasTestTag("jv-frame"))
             for (tag in listOf("jv-btn-reorder", "jv-btn-reset", "jv-btn-remove", "jv-btn-drop", "jv-btn-close")) {
                 assertEquals(tag, 1, count(hasTestTag(tag)))
