@@ -23,14 +23,19 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -104,6 +109,8 @@ data class JvPageState(
     val note: String? = null,
     /** The hero journey's asks, per step index (any gettable step on the path strip). */
     val asks: Map<Int, JvAsk> = emptyMap(),
+    /** His order of the hero journey's strip ([JourneyOrder]); tonight follows it. null = the journey's own. */
+    val heroOrder: List<String>? = null,
 )
 
 /** What the page can do (the view model; a fake in the shots). */
@@ -137,8 +144,11 @@ class JellytipJourneysV1ViewModel
     ) : ViewModel(),
         JvActions {
         /** The tonight step's library Backdrop URL (copied from JellytipMovieNightPage.kt:225), null for IPTV / no step. */
-        private fun libraryBackdrop(j: JvJourney): String? {
-            val st = JourneysV1.nowIndex(j.steps)?.let { j.steps.getOrNull(it) } ?: return null
+        private fun libraryBackdrop(
+            j: JvJourney,
+            order: List<String>?,
+        ): String? {
+            val st = JourneyOrder.tonightOrig(j.steps, order)?.let { j.steps.getOrNull(it) } ?: return null
             if (st.source != JvSource.LIBRARY) return null
             val uuid = st.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return null
             return images.getItemImageUrl(uuid, org.jellyfin.sdk.model.api.ImageType.BACKDROP, maxWidth = 1920)
@@ -154,6 +164,13 @@ class JellytipJourneysV1ViewModel
         var lastFocus: String? = null
             private set
 
+        /**
+         * Where the page lands when he comes back: [lastFocus] as he left (the card he opened, by journey id, or hero:play /
+         * hero:path). Taken when the page is hidden, so a default focus on Play while the page comes back cannot rewrite it.
+         */
+        var landOn: String? = null
+            private set
+
         override fun focused(id: String?) {
             if (id != null) lastFocus = id
         }
@@ -166,6 +183,7 @@ class JellytipJourneysV1ViewModel
                 loadJob?.cancel()
                 user = who
                 lastFocus = null
+                landOn = null
                 attempt = 0
                 _state.value = JvPageState()
             }
@@ -203,6 +221,7 @@ class JellytipJourneysV1ViewModel
         /** The page is hidden: no retries while nobody is looking (they start again on resume). */
         fun pause() {
             loadJob?.cancel()
+            landOn = lastFocus
         }
 
         override fun retry() {
@@ -223,12 +242,14 @@ class JellytipJourneysV1ViewModel
             for (id in candidates.take(HERO_TRIES)) {
                 while (true) {
                     when (val r = service.journey(id)) {
-                        is JvLoad.Ok ->
+                        is JvLoad.Ok -> {
+                            val order = service.orders.read(id)
                             return _state.update {
                                 // asks are per step index of THIS hero: another journey starts clean
                                 val same = it.hero?.summary?.id == id
-                                it.copy(hero = r.value, heroLibraryBackdrop = libraryBackdrop(r.value), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
+                                it.copy(hero = r.value, heroOrder = order, heroLibraryBackdrop = libraryBackdrop(r.value, order), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
                             }
+                        }
 
                         JvLoad.NotFound, JvLoad.NoRoute -> break
 
@@ -243,11 +264,14 @@ class JellytipJourneysV1ViewModel
             _state.update { it.copy(hero = null, heroFailed = false, note = null, asks = emptyMap()) }
         }
 
+        /** Play server step [index] of [j] in his order (the skip signal counts against HIS tonight). */
         override fun play(
             j: JvJourney,
             index: Int,
         ) {
-            jvPlay(viewModelScope, service, api, navigationManager, j, index)
+            val order = _state.value.heroOrder.takeIf { _state.value.hero?.summary?.id == j.summary.id }
+            val (pj, pos) = JourneyOrder.playOrig(j, index, order)
+            jvPlay(viewModelScope, service, api, navigationManager, pj, pos)
         }
 
         /** A card or the hero's See the path (focus has already said which: [focused]). */
@@ -332,6 +356,9 @@ internal fun jvPlay(
     }.invokeOnCompletion { jvPlayBusy.set(false) } // also when cancelled before it ever ran (scope gone)
 }
 
+/** Frames the return focus is retried for while its card / button attaches (a refused request returns true). */
+private const val RESTORE_FRAMES = 10
+
 /** A play (or Home's fetch-then-play) is under way. */
 internal val jvPlayBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -341,8 +368,12 @@ fun JellytipJourneysV1Page(
     viewModel: JellytipJourneysV1ViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
+    // Each visit (open, back from the player / a journey) lands once, on what he left from (taken when the page was hidden:
+    // a default focus on Play would otherwise rewrite lastFocus to "hero:play" before the card is tried)
+    var visit by remember { mutableIntStateOf(0) }
     // Open, and back from the player / a journey: fresh progress, cards kept in place
     LifecycleResumeEffect(Unit) {
+        visit++
         viewModel.load(again = true)
         onPauseOrDispose { viewModel.pause() }
     }
@@ -352,7 +383,7 @@ fun JellytipJourneysV1Page(
         return
     }
     val isAdmin by rememberIsJellytipAdmin()
-    JourneysV1Content(state, viewModel, isAdmin, viewModel.lastFocus, modifier)
+    JourneysV1Content(state, viewModel, isAdmin, viewModel.landOn, modifier, visit)
 }
 
 /** The page itself (pure: the shots draw it with a fixture). */
@@ -363,10 +394,12 @@ internal fun JourneysV1Content(
     isAdmin: Boolean,
     restoreId: String?,
     modifier: Modifier = Modifier,
+    visit: Int = 0,
 ) {
     val home = (state.home as? JvLoad.Ok)?.value
     val hero = state.hero
-    val heroNow = hero?.let { JourneysV1.nowIndex(it.steps) }
+    // Tonight in his order (the journey page's own order, same store)
+    val heroNow = hero?.let { JourneyOrder.tonightOrig(it.steps, state.heroOrder) }
     val heroStep = heroNow?.let { hero?.steps?.getOrNull(it) }
     Box(modifier.fillMaxSize().background(JellytipPalette.Night)) {
         // Backdrop of tonight's film, full width behind the hero
@@ -404,28 +437,63 @@ internal fun JourneysV1Content(
                 }
             }
 
-            else -> {
+            else -> key(visit) {
                 val listState = rememberLazyListState()
-                // Focus once per visit: on the restored card / button, else Play. The hero lands after the rows, so a miss is tried
-                // again then, but never once he has moved (the page holds focus) or after a refetch
-                var focusDone by remember { mutableStateOf(false) }
+                val rows = listOf("Your journeys" to home.yours, "Start something new" to home.start, "Finish what you started" to home.finish)
+                // Focus once per visit: on the card / button he left from (by journey id, or hero:play / hero:path), else Play.
+                // Something else may focus the page first (a default focus enters the list on Play): that is not him moving, so the
+                // card is still tried; a key press is him moving, and then nothing here touches focus again (nor after a refetch)
+                var landed by remember { mutableStateOf(false) }
+                var moved by remember { mutableStateOf(false) }
+                var listHasFocus by remember { mutableStateOf(false) }
+                val acts =
+                    remember(actions, restoreId) {
+                        object : JvActions by actions {
+                            override fun focused(id: String?) {
+                                if (id != null && id == restoreId) landed = true
+                                actions.focused(id)
+                            }
+                        }
+                    }
                 LaunchedEffect(home.journeys.keys, hero?.summary?.id) {
-                    if (focusDone) return@LaunchedEffect
+                    if (landed || moved) return@LaunchedEffect
                     withFrameNanos { }
-                    if (focusDone) return@LaunchedEffect
-                    // Only real focus counts (the list's onFocusChanged sets focusDone): a requester not attached yet doesn't
-                    if (restoreId == null || !restore.tryRequestFocus()) first.tryRequestFocus()
+                    if (landed || moved) return@LaunchedEffect
+                    if (restoreId != null) {
+                        // A card's row may sit below the fold (not composed): bring it in first
+                        val shown = rows.filter { (_, ids) -> home.row(ids).isNotEmpty() }
+                        val rowAt = shown.indexOfFirst { (_, ids) -> home.row(ids).any { it.id == restoreId } }
+                        if (rowAt >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.key == "row:${shown[rowAt].first}" }) {
+                            listState.scrollToItem(rowAt + 1)
+                        }
+                        // tryRequestFocus can say yes and not move focus (not attached yet): only the target's own focus counts
+                        repeat(RESTORE_FRAMES) {
+                            if (landed || moved) return@LaunchedEffect
+                            restore.tryRequestFocus()
+                            withFrameNanos { }
+                        }
+                        if (landed || moved) return@LaunchedEffect
+                    }
+                    if (!listHasFocus) first.tryRequestFocus()
                 }
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(JellytipLayout.RowGap),
                     contentPadding = PaddingValues(top = JellytipLayout.PageTop, bottom = 48.dp),
-                    modifier = Modifier.fillMaxSize().focusRestorer(first).onFocusChanged { if (it.hasFocus) focusDone = true }.testTag("jv-list"),
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .focusRestorer(first)
+                            .onFocusChanged { listHasFocus = it.hasFocus }
+                            .onPreviewKeyEvent {
+                                if (it.type == KeyEventType.KeyDown) moved = true
+                                false
+                            }.testTag("jv-list"),
                 ) {
                     item(key = "hero") {
-                        JvHero(state, hero, heroNow, isAdmin, actions, first, restore.takeIf { restoreId == "hero:play" }, restore.takeIf { restoreId == "hero:path" })
+                        JvHero(state, hero, heroNow, isAdmin, acts, first, restore.takeIf { restoreId == "hero:play" }, restore.takeIf { restoreId == "hero:path" })
                     }
-                    listOf("Your journeys" to home.yours, "Start something new" to home.start, "Finish what you started" to home.finish).forEach { (label, ids) ->
+                    rows.forEach { (label, ids) ->
                         val row = home.row(ids)
                         if (row.isEmpty()) return@forEach
                         item(key = "row:$label") {
@@ -441,7 +509,7 @@ internal fun JourneysV1Content(
                                 ) {
                                     items(row, key = { it.id }) { s ->
                                         val m = if (s.id == restoreId) Modifier.focusRequester(restore) else Modifier
-                                        JvPosterCard(s, m.onFocusChanged { f -> if (f.isFocused) actions.focused(s.id) }) { actions.open(s.id) }
+                                        JvPosterCard(s, m.onFocusChanged { f -> if (f.isFocused) acts.focused(s.id) }) { acts.open(s.id) }
                                     }
                                 }
                             }

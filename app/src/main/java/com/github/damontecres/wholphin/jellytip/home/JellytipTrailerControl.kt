@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.jellytip.home
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -99,6 +100,21 @@ object JellytipTrailerControl {
 
     /** The hero found a trailer for this item (its Trailer button shows). */
     var heroTrailerFor by mutableStateOf<UUID?>(null)
+
+    /**
+     * Items the hero has found a local trailer for, this process. [heroTrailerFor] follows the hero's item (a lower row's tile
+     * takes it over), so the stage's Trailer button reads this instead: once found for the pick it stays.
+     */
+    val trailerFound = mutableStateMapOf<UUID, Boolean>()
+
+    /** The hero found a trailer for [id]: its Trailer button shows, and keeps showing after the hero moves on. */
+    fun noteHeroTrailer(id: UUID) {
+        heroTrailerFor = id
+        if (trailerFound[id] != true) trailerFound[id] = true
+    }
+
+    /** The stage's Trailer button for [id]: a trailer was found for it, or its trailer is the one playing. */
+    fun stageHasTrailer(id: UUID): Boolean = trailerFound[id] == true || heroTrailerFor == id || (isHeroPlaying && itemId == id)
 
     /** The hero's Trailer button asked for this item's trailer with sound (the hero starts it). */
     var heroTrailerRequest by mutableStateOf<UUID?>(null)

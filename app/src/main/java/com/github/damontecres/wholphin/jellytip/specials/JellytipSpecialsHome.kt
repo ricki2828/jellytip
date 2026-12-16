@@ -78,6 +78,14 @@ sealed interface JellytipHomeEntry {
         override val key get() = "recap-card"
     }
 
+    /**
+     * System 2030 Living Night Ribbon (Home only): the first entry, directly under the stage's actions (live game, a film that
+     * fits bedtime, an alternate). Present only while the timeline has something to show; never a gap.
+     */
+    data object NightRibbon : JellytipHomeEntry {
+        override val key get() = "night-ribbon"
+    }
+
     /** A server-built row (rows=1 manifest). */
     data class Server(
         val row: JellytipServerRow,
@@ -115,12 +123,31 @@ fun jellytipHomeEntries(
     myChannels: Boolean = false,
     /** Add the "Your month" recap card below the first rows (see [JellytipHomeEntry.Recap]). */
     recap: Boolean = false,
+    /** The special Home's stage draws (System 2030): that one pick is not also a row. Null = no stage, every pick stays a row. */
+    stagePickId: String? = null,
+    /** Put the Living Night Ribbon first (see [JellytipHomeEntry.NightRibbon]); only with a stage ([stagePickId] set). */
+    ribbon: Boolean = false,
 ): List<JellytipHomeEntry> {
+    val shownSpecials = if (stagePickId != null) withoutStagePick(specials, stagePickId) else specials
     // His live games are hero carousel slides now (Ricki 22-Nov), not a row
-    val out = homeEntriesNoHero(rows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
+    val out = homeEntriesNoHero(rows, shownSpecials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
     val withChannels = if (myChannels) withMyChannels(out, rows) else out
-    return if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
+    val withRecap = if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
+    // Last, so no other insert (Continue at 0, My Channels at cw+1, the recap's "first ordinary row") counts it
+    // The ribbon belongs to the stage: never without one. Alone at entry 0 it pushed the first row to entry 1, which hid the
+    // hero buttons, made Up from the row dead and faded the ribbon away (cold launch where the timeline beat the specials)
+    return if (ribbon && stagePickId != null) listOf(JellytipHomeEntry.NightRibbon) + withRecap else withRecap
 }
+
+/**
+ * The specials without Tonight's pick: with a stage, the day's pick is on it, and any other Tonight's pick is a stale copy
+ * (yesterday's, from the answer Home holds back while today's rows wait) that must not come back as a row above the focused
+ * one. Pure. Without a stage the caller passes no id and every pick stays a row.
+ */
+internal fun withoutStagePick(
+    specials: List<JellytipSpecial>,
+    stagePickId: String,
+): List<JellytipSpecial> = specials.filterNot { it.id == stagePickId || it is JellytipSpecial.TonightsPick }
 
 /** The recap card sits after the leading block (Continue / Next Up and the IPTV rows that follow it) and the first ordinary row. */
 internal fun withRecapCard(
@@ -245,6 +272,15 @@ fun rememberJellytipSpecials(
     }
     return loaded
 }
+
+/**
+ * The index of Home's top focusable entry: 1 when entry 0 is a ribbon with no slots ([ribbonEmpty]: a removal deferred while
+ * focus was lower down leaves it in place, empty), else 0. Up from it goes to the stage; the stage's buttons take focus.
+ */
+fun homeTopEntry(
+    entries: List<JellytipHomeEntry>,
+    ribbonEmpty: Boolean,
+): Int = if (ribbonEmpty && entries.firstOrNull() is JellytipHomeEntry.NightRibbon) 1 else 0
 
 /**
  * Server rows present: Continue Watching / Next Up first, then the server rows in order (the server's list replaces the
