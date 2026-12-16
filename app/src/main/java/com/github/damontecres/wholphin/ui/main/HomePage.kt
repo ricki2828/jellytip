@@ -328,6 +328,8 @@ fun HomePage(
                     },
                     specialsPage = "home",
                     rowConfigs = rowConfigs,
+                    // My list = favourite, as the tile menu's "My list" line (onClickFavorite)
+                    onToggleMyList = { item, on -> viewModel.setFavorite(item.id, on) },
                     onLongClickExtraItem = { item -> onLongClickItem(RowColumn(-1, -1), item) },
                 )
                 // IPTV login notice: a quiet, unfocusable line (once a day per state; known adults only), never over the hero
@@ -425,6 +427,8 @@ fun HomePageContent(
     onLongClickExtraItem: ((BaseItem) -> Unit)? = null,
     /** Jellytip watchlist: row index -> IPTV-only titles drawn in that row after its library tiles (one tile per title). */
     iptvAppended: Map<Int, List<com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem>> = emptyMap(),
+    /** System 2030 stage: the + (My list) button on a library pick; null hides it. */
+    onToggleMyList: ((BaseItem, Boolean) -> Unit)? = null,
 ) {
     val pos = positionProvider?.invoke() ?: position
     var hasFocus by remember { mutableStateOf(false) }
@@ -470,6 +474,9 @@ fun HomePageContent(
     // Jellytip: "Your <month> on Jellytip" card, first days of a month only (Home only; none for kids or on a 404). Same late-arrival rule as the rows.
     val recapNow = specialsPage == "home" && com.github.damontecres.wholphin.jellytip.recap.rememberHomeRecap()
     var recap by remember { mutableStateOf(recapNow) }
+    // System 2030 Tonight's Stage (Home only): Tonight's pick is drawn as the stage (hero text + actions), not as a row, and the
+    // Living Night Ribbon is the first entry under it. Ribbon: adults only, one request per visit; late arrival deferred like the rows.
+    val stageHome = specialsPage == "home" && heroComposable != null && LocalJellytipHome.current
     // Jellytip: his live games (starred teams / followed leagues only) lead the hero carousel (Ricki 22-Nov: a slide, not a takeover row)
     val liveHeroNow = if (specialsPage == "home") com.github.damontecres.wholphin.jellytip.iptv.rememberHomeLiveHero() else null
     // Blank-text-after-wake hunt (22-Nov): Home leaves a text measurement in the trace on every resume
@@ -503,9 +510,72 @@ fun HomePageContent(
     val specialRequesters = remember { mutableMapOf<String, FocusRequester>() }
     // Specials whose requester is attached now (a saved special can be scrolled out of the lazy list)
     val composedSpecials = remember { HashMap<String, Int>() }
+    // System 2030 stage: today's Tonight's pick (library item loaded, or IPTV-only); null = no stage, the pick stays a row
+    // From the newest answer: a late pick must not wait behind the row deferral (it moves no row, it is the header)
+    val stagePick = if (stageHome) remember(liveSpecials, specials) { com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(liveSpecials, specials) } else null
+    val stagePickId = stagePick?.key
+    // With a stage the hero carousel is off; what it showed as slides goes into the ribbon (owner 16-Dec): his live games
+    // (LIVE NOW, OK = the slide's Watch) and the active journey ("CONTINUE · <journey>", only while a slot is free). The
+    // featured mix is dropped. Without a stage the carousel shows them, so the ribbon does not.
+    val homeVm = if (stageHome) androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel>() else null
+    val stageMatchActions = if (stagePick != null) com.github.damontecres.wholphin.jellytip.iptv.rememberHomeMatchActions() else null
+    val stageJourneys = if (stagePick != null) homeVm?.journeys else null
+    val stageJourney = stageJourneys?.let { com.github.damontecres.wholphin.jellytip.journeys.rememberJellytipJourneySlide(it) }
+    val ribbonLive: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.LiveGame> =
+        remember(liveHeroNow, stagePick != null) {
+            if (stagePick == null) {
+                emptyList()
+            } else if (liveHeroNow == null) {
+                // Not known yet this visit: the last visit's answer (recent only), so a live game can be there at first composition
+                com.github.damontecres.wholphin.jellytip.stage.NightRibbonLiveMemory.recall(com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty(), System.currentTimeMillis())
+            } else {
+                liveHeroNow.map {
+                    com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.LiveGame(it.fid, it.home, it.away, it.homeShort, it.awayShort, it.kickoff, it.league)
+                }
+            }
+        }
+    LaunchedEffect(ribbonLive, liveHeroNow != null) {
+        if (liveHeroNow != null && stagePick != null) {
+            val user = com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty()
+            com.github.damontecres.wholphin.jellytip.stage.NightRibbonLiveMemory.keep(user, ribbonLive, System.currentTimeMillis())
+        }
+    }
+    val ribbonJourney =
+        remember(stageJourney) {
+            stageJourney?.let {
+                com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.ActiveJourney(it.id, it.title, it.nowTitle.orEmpty(), (it.nowIndex ?: 0) + 1, it.total)
+            }
+        }
+    val ribbonSlots: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot> = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney) else emptyList()
+    // No stage, no ribbon (the entries enforce it too); this keeps the ribbon's own visit / deferral state in step
+    val ribbonNow = stagePick != null && ribbonSlots.isNotEmpty()
+    // A pick that arrives after first focus (cold launch at the day's rollover) is the case that broke once on the TV
+    LaunchedEffect(stagePickId) {
+        JellytipTrace.layout(
+            "home stage pick=" + (stagePickId ?: "none") + " live=" + (liveSpecials?.specials?.size ?: -1) + " shown=" + (specials?.specials?.size ?: -1) +
+                " stageHome=" + stageHome,
+        )
+    }
+    // Deterministic (lead 16-Dec): the ribbon is in this visit only if its data was there at Home's first composition; late
+    // data waits for the next visit (no mid-visit insert, so no reveal / animate-in). Going away still takes it out.
+    val ribbonWanted = com.github.damontecres.wholphin.jellytip.stage.rememberNightRibbonThisVisit(ribbonNow)
+    var ribbon by remember { mutableStateOf(ribbonWanted) }
+    LaunchedEffect(ribbonNow, ribbon) { JellytipTrace.layout("home ribbon now=$ribbonNow visit=$ribbonWanted shown=$ribbon slots=${ribbonSlots.size}") }
+    val ribbonShownGames = remember { HashSet<String>() }
+    val openRibbonMatch: (String) -> Unit = { fid ->
+        val f = liveHeroNow?.firstOrNull { it.fid == fid }
+        // The old slide's OK: its first button (Watch on the best channel; More = Game Centre when no channel)
+        val act = if (f != null) stageMatchActions?.buttons(f, System.currentTimeMillis() / 1000)?.firstOrNull()?.second else null
+        if (act != null) {
+            JellytipTrace.focus("night ribbon match $fid")
+            act()
+        } else {
+            homeVm?.navigationManager?.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipUpcomingSport, "night ribbon match (gone)")
+        }
+    }
     val entries =
-        remember(homeRows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap) {
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap)
+        remember(homeRows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap, stagePickId, ribbon) {
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         }
     val focusedEntry =
         remember(entries, specialFocus?.id, pos.row) {
@@ -517,7 +587,11 @@ fun HomePageContent(
     val headerItem = if (specialFocus?.showHeader == false) null else focusedItem
 
     val currentEntries by rememberUpdatedState(entries)
+    LaunchedEffect(entries) { JellytipTrace.layout("home entries " + entries.joinToString(",") { it.key }) }
     val currentFocusedEntry by rememberUpdatedState(focusedEntry)
+    // An empty ribbon left at entry 0 by a deferred removal is not a place to stand: the first row is the top then
+    val topEntry = com.github.damontecres.wholphin.jellytip.specials.homeTopEntry(entries, ribbonSlots.isEmpty())
+    val currentTopEntry by rememberUpdatedState(topEntry)
     val focusedKey = entries.getOrNull(focusedEntry)?.key
     val currentFocusedKey by rememberUpdatedState(focusedKey)
     val currentHasFocus by rememberUpdatedState(hasFocus)
@@ -526,7 +600,7 @@ fun HomePageContent(
         // A late live-sport answer is taken only if it does not move the focused row (else next visit)
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSportNow, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSportNow, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred live sport row: would move focused $key")
@@ -539,7 +613,7 @@ fun HomePageContent(
         // Same rule as the IPTV rows: a late answer that would move the focused row waits for the next visit
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannelsNow, recap = recap)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannelsNow, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred my channels row: would move focused $key")
@@ -552,7 +626,7 @@ fun HomePageContent(
         // A late recap card that would move the focused row waits for the next visit (it never takes focus itself)
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recapNow)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recapNow, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred recap card: would move focused $key")
@@ -565,7 +639,7 @@ fun HomePageContent(
         // Same rule as live sport: a late answer that would move the focused row waits for the next visit
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordingsNow, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordingsNow, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred recordings row: would move focused $key")
@@ -577,7 +651,7 @@ fun HomePageContent(
         if (upcomingNow == upcoming) return@LaunchedEffect
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcomingNow, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcomingNow, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred upcoming sport row: would move focused $key")
@@ -589,7 +663,7 @@ fun HomePageContent(
         if (remindersNow == reminders) return@LaunchedEffect
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, remindersNow, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, remindersNow, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred reminders row: would move focused $key")
@@ -621,10 +695,12 @@ fun HomePageContent(
                 iptvOnlyNext,
                 myChannels,
                 recap = recap,
+                stagePickId = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(liveSpecials)?.key else null,
+                ribbon = ribbon,
             )
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
-            JellytipTrace.layout("deferred late specials/rows: would move focused $key")
+            JellytipTrace.layout("deferred late specials/rows: would move focused $key (stage pick ${stagePickId ?: "none"} taken now)")
         } else {
             specials = liveSpecials
             serverRows = liveServerRows
@@ -646,9 +722,40 @@ fun HomePageContent(
     }
     // Jellytip: while the hero's own buttons have focus the hero holds still (no focus follow)
     var heroButtonsFocused by remember { mutableStateOf(false) }
+    val stageModel = stagePick?.let { com.github.damontecres.wholphin.jellytip.stage.rememberJellytipStageModel(it) }
+    // Focus was on the stage's actions when Home was left: Back lands there again (Ricki: Back returns to the same place)
+    var stageFocusSaved by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(heroButtonsFocused, hasFocus, stagePick != null) {
+        if (hasFocus && stagePick != null) stageFocusSaved = heroButtonsFocused
+    }
+    // The stage shows on the top entry (the ribbon / first row) and its own actions, and while Home waits to put focus back on it
+    val stageActive = stagePick != null && (focusedEntry <= topEntry || heroButtonsFocused || (stageFocusSaved && !hasFocus))
+    // Local My list state for the stage's + button (the pick's item comes from the day's specials answer, which is not refreshed)
+    var stageMyList by remember(stagePick?.key) { mutableStateOf<Boolean?>(null) }
+    // The stage button focus was on (Back from My list / trailer / ⋯ lands there again, not on Play)
+    var stageButton by rememberSaveable(stagePick?.key) { mutableStateOf("play") }
+    LaunchedEffect(ribbonWanted, heroButtonsFocused, focusedKey) {
+        if (ribbonWanted == ribbon) return@LaunchedEffect
+        // Only a removal gets here now (ribbonWanted never turns true mid-visit). Focus on the stage's actions: it goes
+        if (heroButtonsFocused) {
+            ribbon = ribbonWanted
+            return@LaunchedEffect
+        }
+        // Otherwise a vanishing ribbon that would move the focused row waits until focus is somewhere it doesn't
+        val key = currentFocusedKey
+        val candidate =
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbonWanted)
+        val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
+        if (moves) {
+            JellytipTrace.layout("deferred night ribbon: would move focused $key")
+        } else {
+            ribbon = ribbonWanted
+        }
+    }
     // Jellytip hero carousel (Ricki 22-Nov): on the top row / the hero buttons the hero rotates through his live games and
     // a featured mix; Left on the first button / Right on the last steps. Lower rows: the hero follows the focused tile.
-    val carouselOn = specialsPage == "home" && heroComposable != null && LocalJellytipHome.current
+    // With a stage the carousel is off: its live games and journey are ribbon slots (see ribbonSlots), the mix is dropped
+    val carouselOn = specialsPage == "home" && heroComposable != null && LocalJellytipHome.current && stagePick == null
     val heroMix = if (carouselOn) com.github.damontecres.wholphin.jellytip.home.rememberJellytipHeroMix(homeRows, specials, serverRows) else emptyList()
     // Journeys v1: the active journey is one slide (after the live game, before the mix)
     val journeysVm = if (carouselOn) androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel>() else null
@@ -735,8 +842,8 @@ fun HomePageContent(
     val slideMatch = (slide as? com.github.damontecres.wholphin.jellytip.home.HeroSlide.Match)?.f
     val slideJourney = (slide as? com.github.damontecres.wholphin.jellytip.home.HeroSlide.Journey)?.s
     // The hero shows the slide on the top row / its buttons, else the focused tile (specials drive it through specialFocus)
-    val heroTarget = if (carouselActive) slideTitle else focusedItem
-    val heroHeaderTarget = if (carouselActive) slideTitle else headerItem
+    val heroTarget = if (stageActive) stagePick?.item else if (carouselActive) slideTitle else focusedItem
+    val heroHeaderTarget = if (stageActive) stagePick?.item else if (carouselActive) slideTitle else headerItem
     val heroMatchTarget = if (carouselActive) slideMatch else null
     val heroJourneyTarget = if (carouselActive) slideJourney else null
     // The hero/text block follow focus 150 ms behind, so fast scrolling does not reload the hero on every tile
@@ -744,20 +851,23 @@ fun HomePageContent(
     var heroHeaderItem by remember { mutableStateOf(heroHeaderTarget) }
     var heroMatch by remember { mutableStateOf(heroMatchTarget) }
     var heroJourneyShown by remember { mutableStateOf(heroJourneyTarget) }
+    var heroStage by remember { mutableStateOf(stageActive) }
+    val latestStageActive by rememberUpdatedState(stageActive)
     // Keyed on ids, not the items: a refreshed row hands out equal-id copies of the focused tile, and keying on the
     // objects restarted this effect (debounce + trace) with focus not having moved at all
     val latestHeroTarget by rememberUpdatedState(heroTarget)
     val latestHeaderTarget by rememberUpdatedState(heroHeaderTarget)
     val latestMatchTarget by rememberUpdatedState(heroMatchTarget)
     val latestJourneyTarget by rememberUpdatedState(heroJourneyTarget)
-    LaunchedEffect(heroTarget?.id, heroHeaderTarget?.id, heroMatchTarget?.fid, heroJourneyTarget?.id, heroButtonsFocused) {
-        // Buttons focused: the hero holds still, except for the carousel's own steps
-        if (heroButtonsFocused && !carouselActive) return@LaunchedEffect
+    LaunchedEffect(heroTarget?.id, heroHeaderTarget?.id, heroMatchTarget?.fid, heroJourneyTarget?.id, heroButtonsFocused, stageActive) {
+        // Buttons focused: the hero holds still, except for the carousel's own steps (and the stage arriving or leaving)
+        if (heroButtonsFocused && !carouselActive && heroStage == stageActive) return@LaunchedEffect
         delay(HERO_DEBOUNCE_MS)
         heroItem = latestHeroTarget
         heroHeaderItem = latestHeaderTarget
         heroMatch = latestMatchTarget
         heroJourneyShown = latestJourneyTarget
+        heroStage = latestStageActive
         JellytipTrace.focus("${focusedKey ?: "-"} ${focusedItem?.name ?: "-"}")
     }
     // Same tile, fresher copy (watched state, progress): take it at once, no debounce, no trace
@@ -770,6 +880,9 @@ fun HomePageContent(
     }
 
     val heroButtonsRequester = remember { FocusRequester() }
+    // The stage's Play, always: first focus, the intro and Up from the ribbon / first row land here; heroButtonsRequester
+    // follows the button last used and is only for coming Back to the stage
+    val stagePlayRequester = remember { FocusRequester() }
     // Back from the hero buttons returns to the tile focus came from (the row's focusRestorer remembers it), not the nav rail
     DisposableEffect(heroButtonsFocused) {
         JellytipTrailerControl.heroButtonsFocused = heroButtonsFocused
@@ -790,13 +903,26 @@ fun HomePageContent(
     val currentPosition by rememberUpdatedState(pos)
     val currentOnFocusPosition by rememberUpdatedState(onFocusPosition)
     val currentOnClickPlay by rememberUpdatedState(onClickPlay)
-    BackHandler(enabled = heroButtonsFocused) {
+    // On the stage the actions are the top of Home, not a detour from a row: Back there does what Back on Home does
+    BackHandler(enabled = heroButtonsFocused && stagePick == null) {
         val special = (specialFocus?.id ?: savedSpecialId)?.let { specialRequesters[it] }
         if (special == null || !special.tryRequestFocus()) homeRowRequester(currentPosition.row)?.tryRequestFocus()
     }
 
+    val currentStagePick by rememberUpdatedState(stagePick)
+    val currentStageFocusSaved by rememberUpdatedState(stageFocusSaved)
     if (takeFocus) {
         LaunchedEffect(homeRows) {
+            // System 2030 stage: first focus on Home is Play; back on Home after leaving from the stage's actions, focus them again
+            if (!firstFocused && currentStagePick != null && (currentStageFocusSaved || (savedSpecialId == null && currentPosition.row < 0))) {
+                withFrameNanos { }
+                val stageTarget = if (currentStageFocusSaved) heroButtonsRequester else stagePlayRequester
+                if (stageTarget.tryRequestFocus("home-stage")) {
+                    withFrameNanos { }
+                    if (currentHasFocus) firstFocused = true
+                }
+                if (!firstFocused) JellytipTrace.focus("home: first focus on the stage failed")
+            }
             // Back on Home after opening something from a special: focus that special again
             val special = savedSpecialId?.let { specialRequesters[it] }
             if (!firstFocused && special != null) {
@@ -877,7 +1003,8 @@ fun HomePageContent(
             val row = homeRows.indexOfFirstOrNull { it is HomeRowLoadingState.Success && it.items.isNotEmpty() }
             if (row != null) {
                 JellytipSession.introFocusPending = false
-                rowFocusRequesters.getOrNull(row)?.tryRequestFocus()
+                // With a stage, Home starts on its Play button
+                if (currentStagePick == null || !stagePlayRequester.tryRequestFocus("intro-stage")) rowFocusRequesters.getOrNull(row)?.tryRequestFocus()
             }
         }
     }
@@ -901,13 +1028,28 @@ fun HomePageContent(
             onDispose { com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.holdAutoplay = false }
         }
         heroComposable?.invoke(heroItem, hasFocus)
+        // System 2030 stage over the film hero (trailer / stills): the left scrim keeps its text readable on any frame
+        val stageScrimAlpha by animateFloatAsState(if (heroStage && stagePick != null) 1f else 0f, tween(300), label = "jellytip-stage-scrim")
+        if (stageScrimAlpha > 0f) {
+            Box(Modifier.fillMaxSize().fillFullBleed()) {
+                com.github.damontecres.wholphin.jellytip.stage.JellytipStageScrim(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HERO_HEIGHT_FRACTION)
+                            .graphicsLayer { alpha = stageScrimAlpha },
+                )
+            }
+        }
         // Jellytip: a live-game slide of the hero carousel (the film hero skips its still underneath)
         val shownMatch = heroMatch
         val shownJourney = heroJourneyShown.takeIf { shownMatch == null }
         val shownGames = remember { HashSet<String>() }
-        DisposableEffect(shownMatch != null || shownJourney != null) {
+        // System 2030 stage with an IPTV-only pick: its own art covers the film hero (there is no library item to draw)
+        val stageIptv = if (heroStage) stagePick?.iptv else null
+        DisposableEffect(shownMatch != null || shownJourney != null || stageIptv != null) {
             // A game or a journey slide covers the film hero (it skips its still underneath)
-            com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.matchCovers = shownMatch != null || shownJourney != null
+            com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.matchCovers = shownMatch != null || shownJourney != null || stageIptv != null
             onDispose { com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.matchCovers = false }
         }
         if (shownMatch != null) {
@@ -942,15 +1084,27 @@ fun HomePageContent(
                 )
             }
         }
-        if (carouselOn) com.github.damontecres.wholphin.jellytip.iptv.SportEventsFlushOnLeave()
+        if (stageIptv != null) {
+            Box(Modifier.fillMaxSize().fillFullBleed()) {
+                com.github.damontecres.wholphin.jellytip.stage.JellytipStageBackdrop(
+                    url = stageIptv.backdrop ?: stageIptv.poster,
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HERO_HEIGHT_FRACTION),
+                )
+            }
+        }
+        // The ribbon's live games log through the same events (OK = launchFixture), so flush with a stage too
+        if (carouselOn || stagePick != null) com.github.damontecres.wholphin.jellytip.iptv.SportEventsFlushOnLeave()
         Column(
             modifier =
                 Modifier
                     .focusProperties {
                         onEnter = {
-                            val special = (specialFocus?.id ?: savedSpecialId)?.let { specialRequesters[it] }
-                            if (special == null || !special.tryRequestFocus()) {
-                                homeRowRequester(currentPosition.row)?.tryRequestFocus()
+                            // Entering Home (e.g. Right from the nav drawer) after leaving from the stage: back to its actions
+                            if (!(stagePick != null && stageFocusSaved && heroButtonsRequester.tryRequestFocus())) {
+                                val special = (specialFocus?.id ?: savedSpecialId)?.let { specialRequesters[it] }
+                                if (special == null || !special.tryRequestFocus()) {
+                                    homeRowRequester(currentPosition.row)?.tryRequestFocus()
+                                }
                             }
                         }
                     }.fillMaxSize()
@@ -980,10 +1134,12 @@ fun HomePageContent(
                 // Jellytip: the hero item can be played from Home (Up from the first row lands on these buttons)
                 val heroPlayItem = heroHeaderItem
                 val journeyScope = androidx.compose.runtime.rememberCoroutineScope()
+                // System 2030: the stage's text and actions replace the hero header and buttons while the stage is shown
+                val stageShown = heroStage && stagePick != null && stageModel != null
                 // One predicate for "the button row is drawn": the text lifts exactly when it is
                 val heroButtonsDrawn =
                     LocalJellytipHome.current && heroComposable != null &&
-                        (heroPlayItem != null || (headerMatch != null && matchActions != null) || (headerJourney != null && journeysService != null))
+                        (stageShown || heroPlayItem != null || (headerMatch != null && matchActions != null) || (headerJourney != null && journeysService != null))
                 val liftPx = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HERO_BUTTONS_LIFT_DP.dp.roundToPx() }
                 Box(
                     modifier =
@@ -999,7 +1155,22 @@ fun HomePageContent(
                             Modifier
                         },
                 ) {
-                    if (headerMatch != null) {
+                    if (stageShown && stageModel != null) {
+                        val screenHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height((screenHeight * com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HEADER_HEIGHT_FRACTION).dp),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            com.github.damontecres.wholphin.jellytip.stage.JellytipStageText(
+                                model = stageModel,
+                                modifier =
+                                    Modifier.padding(
+                                        start = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.START_PAD_PX.toDp() },
+                                        bottom = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.BOTTOM_PAD_PX.toDp() },
+                                    ),
+                            )
+                        }
+                    } else if (headerMatch != null) {
                         com.github.damontecres.wholphin.jellytip.iptv.HeroMatchHeader(headerMatch, nowSec)
                     } else if (headerJourney != null) {
                         com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroHeader(headerJourney)
@@ -1010,7 +1181,7 @@ fun HomePageContent(
                 if (heroButtonsDrawn) {
                     // Only on the top row (or while they hold focus); fades out once focus is on a lower row
                     val heroButtonsAlpha by animateFloatAsState(
-                        if (heroButtonsFocused || focusedEntry <= 0) 1f else 0f,
+                        if (heroButtonsFocused || focusedEntry <= topEntry || stageActive) 1f else 0f,
                         tween(150),
                         label = "jellytip-hero-buttons",
                     )
@@ -1053,38 +1224,124 @@ fun HomePageContent(
                         } else {
                             emptyList()
                         }
-                    com.github.damontecres.wholphin.jellytip.home.JellytipHeroActionButtons(
-                        buttons = heroButtonList,
-                        onEdge = onHeroEdge,
-                        pager = heroPager,
-                        // Sound for the hero trailer that is playing now; the next tile starts muted again (unless ui.heroSound)
-                        // Always offered (Ricki 21-Nov: no easy way to turn the sound on): the playing trailer, else the next ones
-                        soundOn = JellytipTrailerControl.heroSoundShown(),
-                        onSound = { JellytipTrailerControl.toggleHeroSound() },
-                        // Focus goes to the Play button itself; invisible buttons never take focus (Ricki 21-Nov: Up
-                        // reached the row group, not a button, so the buttons couldn't be used)
-                        firstRequester = heroButtonsRequester,
-                        focusable = heroButtonsFocused || focusedEntry <= 0,
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(
-                                    start = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.START_PAD_PX.toDp() },
-                                    bottom = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.BOTTOM_PAD_PX.toDp() },
-                                )
-                                .graphicsLayer { alpha = heroButtonsAlpha }
-                                .onFocusChanged { heroButtonsFocused = it.hasFocus }
-                                .focusGroup()
-                                .focusProperties {
-                                    // Down returns to the row (or special) focus came from
-                                    down = (specialFocus?.id ?: savedSpecialId)?.takeIf { it in composedSpecials }?.let { specialRequesters[it] }
-                                        ?: homeRowRequester(currentPosition.row) ?: FocusRequester.Default
+                    val heroButtonsModifier =
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(
+                                start = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.START_PAD_PX.toDp() },
+                                bottom = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.BOTTOM_PAD_PX.toDp() },
+                            )
+                            .graphicsLayer { alpha = heroButtonsAlpha }
+                            .onFocusChanged { heroButtonsFocused = it.hasFocus }
+                            .focusGroup()
+                            .focusProperties {
+                                // Stage: Down goes to the Living Night Ribbon when it is there (it sits right under the actions)
+                                val ribbonKey = JellytipHomeEntry.NightRibbon.key
+                                val ribbonDown =
+                                    if (stagePick != null && topEntry == 0 && entries.firstOrNull() is JellytipHomeEntry.NightRibbon && ribbonKey in composedSpecials) specialRequesters[ribbonKey] else null
+                                // Down returns to the row (or special) focus came from
+                                down = ribbonDown
+                                    ?: (specialFocus?.id ?: savedSpecialId)?.takeIf { it in composedSpecials }?.let { specialRequesters[it] }
+                                    ?: homeRowRequester(currentPosition.row) ?: FocusRequester.Default
+                            }
+                    if (stageShown && stagePick != null) {
+                        val pick = stagePick
+                        val pickItem = pick.item
+                        val pickIptv = pick.iptv
+                        val openPickDetails = {
+                            JellytipTrailerControl.stop()
+                            com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.pair = null
+                            com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then = null
+                            JellytipTrace.focus("stage details ${pickItem?.name ?: pickIptv?.title}")
+                            if (pickItem != null) {
+                                homeVm?.navigationManager?.navigateTo(pickItem.destination(), "stage info")
+                            } else if (pickIptv != null) {
+                                homeVm?.navigationManager?.navigateTo(com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen.detailsFor(pickIptv), "stage info (iptv)")
+                            }
+                            Unit
+                        }
+                        com.github.damontecres.wholphin.jellytip.stage.JellytipStageActions(
+                            playLabel =
+                                if (pickItem != null) {
+                                    com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.playLabel(pickItem.type.playable, pickItem.resumeMs)
+                                } else {
+                                    "Play"
                                 },
-                    )
+                            onPlay = {
+                                if (pickItem != null) {
+                                    // As the hero's Play: plays (resumes) a film; a series opens its page
+                                    JellytipTrailerControl.stop()
+                                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.pair = null
+                                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then = null
+                                    JellytipTrace.focus("stage play ${pickItem.name}")
+                                    if (pickItem.type.playable) {
+                                        currentOnClickPlay(RowColumn(-1, -1), pickItem)
+                                    } else {
+                                        onClickItem(RowColumn(-1, -1), pickItem)
+                                    }
+                                } else {
+                                    // IPTV-only pick: its details page, exactly as the old pick card did
+                                    openPickDetails()
+                                }
+                            },
+                            onPlayLong = { openPickDetails() },
+                            myListOn =
+                                if (pickItem != null) {
+                                    if (onToggleMyList != null) stageMyList ?: pickItem.favorite else null
+                                } else if (pickIptv != null) {
+                                    com.github.damontecres.wholphin.jellytip.iptv.IptvMyList.isOn(pickIptv)
+                                } else {
+                                    null
+                                },
+                            onMyList = {
+                                if (pickItem != null) {
+                                    val on = !(stageMyList ?: pickItem.favorite)
+                                    stageMyList = on
+                                    onToggleMyList?.invoke(pickItem, on)
+                                } else if (pickIptv != null) {
+                                    com.github.damontecres.wholphin.jellytip.iptv.IptvMyList.toggle(pickIptv.id, !com.github.damontecres.wholphin.jellytip.iptv.IptvMyList.isOn(pickIptv)) { }
+                                }
+                            },
+                            // OK on the trailer = sound for the muted hero trailer (as the hero's Trailer button). Found once for the pick, it stays
+                            // (the hero's own heroTrailerFor moves to a lower row's tile and came back only after the rest delay: up1.jpg)
+                            onTrailer =
+                                if (pickItem != null && JellytipTrailerControl.stageHasTrailer(pickItem.id)) {
+                                    { JellytipTrailerControl.heroTrailerOk(pickItem.id) }
+                                } else {
+                                    null
+                                },
+                            // "More picks for tonight" (the old pick row's after-card)
+                            onMore = {
+                                JellytipTrailerControl.stop()
+                                homeVm?.navigationManager?.navigateTo(Destination.JellytipTonight, "stage more picks")
+                            },
+                            firstRequester = heroButtonsRequester,
+                            playRequester = stagePlayRequester,
+                            focusable = heroButtonsFocused || focusedEntry <= topEntry || stageActive,
+                            lastButton = stageButton,
+                            onButtonFocused = { stageButton = it },
+                            modifier = heroButtonsModifier,
+                        )
+                    } else {
+                        com.github.damontecres.wholphin.jellytip.home.JellytipHeroActionButtons(
+                            buttons = heroButtonList,
+                            onEdge = onHeroEdge,
+                            pager = heroPager,
+                            // Sound for the hero trailer that is playing now; the next tile starts muted again (unless ui.heroSound)
+                            // Always offered (Ricki 21-Nov: no easy way to turn the sound on): the playing trailer, else the next ones
+                            soundOn = JellytipTrailerControl.heroSoundShown(),
+                            onSound = { JellytipTrailerControl.toggleHeroSound() },
+                            // Focus goes to the Play button itself; invisible buttons never take focus (Ricki 21-Nov: Up
+                            // reached the row group, not a button, so the buttons couldn't be used)
+                            firstRequester = heroButtonsRequester,
+                            focusable = heroButtonsFocused || focusedEntry <= topEntry,
+                            modifier = heroButtonsModifier,
+                        )
+                    }
                 }
             }
 
-            val heroButtonsShown = LocalJellytipHome.current && heroComposable != null && (heroHeaderItem != null || heroMatch != null || heroJourneyShown != null)
+            val heroButtonsShown = LocalJellytipHome.current && heroComposable != null && (heroHeaderItem != null || heroMatch != null || heroJourneyShown != null || (heroStage && stagePick != null))
             val density = LocalDensity.current
             val spaceAbovePx =
                 remember(density) {
@@ -1133,16 +1390,18 @@ fun HomePageContent(
                             .onPreviewKeyEvent { event ->
                                 // Up from the top row goes to the hero buttons (not left into the nav rail); the rows' own
                                 // focus groups would otherwise decide by geometry
-                                heroButtonsShown && currentFocusedEntry <= 0 &&
+                                heroButtonsShown && currentFocusedEntry <= currentTopEntry &&
                                     event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp &&
-                                    heroButtonsRequester.tryRequestFocus()
+                                    (stagePlayRequester.tryRequestFocus() || heroButtonsRequester.tryRequestFocus())
                             }.focusRequester(anyRowFocus)
                             .focusRestorer(),
                 ) {
                     items(count = entries.size, key = { entries[it].key }) { entryIndex ->
                         val entry = entries[entryIndex]
                         // Jellytip: rows above the focused one fade out completely so no clipped sliver is left at the top
-                        val aboveFocus = LocalJellytipHome.current && entryIndex < focusedEntry
+                        // The ribbon is never "above focus" while the stage holds it: focusedEntry still names the saved row
+                        // (Continue Watching = entry 1), which faded the ribbon to nothing and left its height as a dead gap
+                        val aboveFocus = LocalJellytipHome.current && entryIndex < focusedEntry && !(entry is JellytipHomeEntry.NightRibbon && stageActive)
                         val rowAlpha by animateFloatAsState(if (aboveFocus) 0f else 1f, tween(150), label = "jellytip-row-above")
                         val rowModifier =
                             Modifier
@@ -1200,6 +1459,45 @@ fun HomePageContent(
                                     },
                                     modifier =
                                         rowModifier
+                                            .focusGroup()
+                                            .focusRequester(specialRequesters.getOrPut(id) { FocusRequester() })
+                                            .then(HomeAttachedElement(id, composedSpecials)),
+                                )
+                            }
+                            return@items
+                        }
+                        if (entry is JellytipHomeEntry.NightRibbon) {
+                            val id = entry.key
+                            // Live-game impressions as the carousel logged them: SHOWN, home_hero, once per game per visit
+                            // (pos = the slot), while the ribbon is on screen
+                            // Keyed on the live answer too: slots recalled from the last visit equal the fresh ones, and SHOWN
+                            // waits for the fresh answer (liveHeroNow) to name the games
+                            LaunchedEffect(ribbonSlots, liveHeroNow != null) {
+                                ribbonSlots.forEachIndexed { i, slot ->
+                                    val fid = (slot.target as? com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Target.Match)?.fid
+                                    val f = fid?.let { k -> liveHeroNow?.firstOrNull { it.fid == k } }
+                                    if (f != null && ribbonShownGames.add(f.fid)) {
+                                        com.github.damontecres.wholphin.jellytip.iptv.JellytipSportEvents.log(
+                                            com.github.damontecres.wholphin.jellytip.iptv.SportEventRules.SHOWN,
+                                            f,
+                                            com.github.damontecres.wholphin.jellytip.iptv.SportEventRules.HOME_HERO,
+                                            pos = i + 1,
+                                        )
+                                    }
+                                }
+                            }
+                            CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
+                                com.github.damontecres.wholphin.jellytip.stage.JellytipNightRibbon(
+                                    slots = ribbonSlots,
+                                    onOpenMatch = openRibbonMatch,
+                                    onFocus = {
+                                        specialFocus = JellytipSpecialFocus(id, null, false)
+                                        savedSpecialId = id
+                                    },
+                                    modifier =
+                                        rowModifier
+                                            // On the stage's left line, under its actions
+                                            .padding(start = with(LocalDensity.current) { com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.START_PAD_PX.toDp() })
                                             .focusGroup()
                                             .focusRequester(specialRequesters.getOrPut(id) { FocusRequester() })
                                             .then(HomeAttachedElement(id, composedSpecials)),

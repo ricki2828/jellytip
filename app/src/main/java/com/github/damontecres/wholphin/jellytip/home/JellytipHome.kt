@@ -278,7 +278,7 @@ fun JellytipHomeHero(
         }
         // Looked up after the rest either way: the hero's Trailer button shows only when there is one
         val found = viewModel.localTrailer(item) ?: return@LaunchedEffect
-        JellytipTrailerControl.heroTrailerFor = item.id
+        JellytipTrailerControl.noteHeroTrailer(item.id)
         if (!trailerWanted || JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
         // One connection: a hero trailer is a library clip, never an IPTV provider stream
         if (!JellytipHeroRest.trailerUrlAllowed(found.first)) return@LaunchedEffect
