@@ -89,4 +89,17 @@ class LateStagePickTest {
         assertEquals("today's pick is on the stage at once", "pick", stage?.key)
         assertEquals("the focused row is still on top", 0, keys(yesterday, stage?.key).indexOf(before.first()))
     }
+
+    @Test
+    fun liveWithoutADrawablePickKeepsTheShownStage() {
+        val shown = JellytipSpecialsPage(listOf(pick), mapOf(itemId to item))
+        // Today's answer: no pick at all, or one whose item is not loaded (not drawable)
+        val noPick = JellytipSpecialsPage(listOf(top), emptyMap())
+        val undrawable = JellytipSpecialsPage(listOf(pick.copy(id = "pick-t", itemId = UUID(0, 7)), top), emptyMap())
+        assertEquals("pick", jellytipStagePick(noPick, shown)?.key)
+        assertEquals("pick", jellytipStagePick(undrawable, shown)?.key)
+        // A drawable live pick wins
+        assertEquals("pick", jellytipStagePick(live, null)?.key)
+        assertEquals(null, jellytipStagePick(noPick, null))
+    }
 }
