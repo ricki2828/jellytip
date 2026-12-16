@@ -3,6 +3,8 @@ package com.github.damontecres.wholphin.jellytip
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Write app-wide snapshot state (the per-item registries: logo styles, tech badges, textless thumbs, scrims)
@@ -18,43 +20,38 @@ inline fun <T> jellytipGlobalWrite(crossinline block: () -> T): T = Snapshot.glo
  * Per-key snapshot state for the app-wide registries. A `mutableStateMapOf` invalidates every reader on any write, so
  * each companion answer for one item (a tile's /backdrops call writes its tech, logo style, thumb kind) recomposed
  * every tile on screen: N tiles loading = N x N recompositions. Here a reader of one key only hears about that key.
- * Holders are created and written in the global snapshot (see [jellytipGlobalWrite]).
  *
- * 30-Oct P0 (cold-start crash in the intro): a holder created in the global snapshot after a composition's snapshot
- * was taken is in the plain map but not in that snapshot, and reading it threw "Reading a state that was created
- * after the snapshot was taken". So [get] never creates holders, every state read is guarded, and a reader that gets
- * null reads [created] so it recomposes once a holder appears and its snapshot has caught up.
+ * [get] lazily creates a per-key [MutableState] holder in the caller's snapshot so each reader subscribes ONLY to its
+ * own key (O(1) recompositions) and never to a global insert counter. Writes that create a brand-new key from outside
+ * composition allocate the holder inside [Snapshot.withMutableSnapshot] (nested under the global snapshot) so Compose
+ * attaches a pre-existing baseline record readable by any already-open composition snapshot without throwing
+ * "Reading a state that was created after the snapshot was taken".
+ *
+ * A bounded size cap ([maxEntries]) prevents unbounded memory growth across multi-day TV sessions, and [clear]
+ * notifies active readers cleanly via [clearGeneration] (which only increments on [clear], never on key inserts).
  */
-class JellytipKeyedState<K : Any, V : Any> {
-    private val holders = java.util.concurrent.ConcurrentHashMap<K, MutableState<V?>>()
+class JellytipKeyedState<K : Any, V : Any>(
+    private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
+) {
+    private val holders = ConcurrentHashMap<K, MutableState<V?>>()
+    private val evicting = AtomicBoolean(false)
 
-    /** Bumped (globally) whenever a holder is created. */
-    private val created: MutableState<Int> = jellytipGlobalWrite { mutableStateOf(0) }
+    /** Bumped (globally) ONLY on [clear], never on individual key inserts. */
+    private val clearGeneration: MutableState<Int> = jellytipGlobalWrite { mutableStateOf(0) }
 
-    private fun holder(key: K): MutableState<V?> =
-        holders[key] ?: jellytipGlobalWrite {
-            var made = false
-            val h =
-                holders.computeIfAbsent(key) {
-                    made = true
-                    mutableStateOf(null)
-                }
-            if (made) created.value = (readOrNull(created) ?: 0) + 1
-            h
-        }
-
-    /** Observed read: recomposes only when this key changes (or, while it has no readable holder, when one appears). */
+    /** Observed read: recomposes ONLY when this key changes (or when [clear] is called). */
     operator fun get(key: K): V? {
-        val h = holders[key]
-        if (h != null) {
-            try {
-                return h.value
-            } catch (_: IllegalStateException) {
-                // Created after this snapshot: fall through and wait on [created]
+        readOrNull(clearGeneration)
+        val h =
+            holders[key] ?: run {
+                evictIfNeeded()
+                holders.computeIfAbsent(key) { mutableStateOf(null) }
             }
+        return try {
+            h.value
+        } catch (_: IllegalStateException) {
+            null
         }
-        readOrNull(created)
-        return null
     }
 
     /** Unobserved check (callbacks, parsers): does [key] hold a value? */
@@ -65,10 +62,64 @@ class JellytipKeyedState<K : Any, V : Any> {
         key: K,
         value: V?,
     ) {
-        if (value == null && !holders.containsKey(key)) return
-        val h = holder(key)
-        val current = jellytipGlobalWrite { Snapshot.withoutReadObservation { readOrNull(h) } }
-        if (current != value) jellytipGlobalWrite { h.value = value }
+        val existing = holders[key]
+        if (existing == null) {
+            if (value == null) return
+            evictIfNeeded()
+            val fresh = jellytipGlobalWrite { Snapshot.withMutableSnapshot { mutableStateOf<V?>(value) } }
+            val raced = holders.putIfAbsent(key, fresh) ?: return
+            writeHolder(raced, value)
+            return
+        }
+        writeHolder(existing, value)
+    }
+
+    /** Drop all cached entries and notify active readers to re-read. */
+    fun clear() {
+        holders.clear()
+        jellytipGlobalWrite {
+            clearGeneration.value = (readOrNull(clearGeneration) ?: 0) + 1
+        }
+    }
+
+    private fun writeHolder(
+        h: MutableState<V?>,
+        value: V?,
+    ) {
+        jellytipGlobalWrite {
+            val current = Snapshot.withoutReadObservation { readOrNull(h) }
+            if (current != value) h.value = value
+        }
+    }
+
+    private fun evictIfNeeded() {
+        if (holders.size < maxEntries) return
+        if (!evicting.compareAndSet(false, true)) return
+        try {
+            val target = (maxEntries * 3) / 4
+            var toRemove = holders.size - target
+            // First pass: drop empty (null) holders from scrolled-past items that never had data.
+            val nullIter = holders.entries.iterator()
+            while (toRemove > 0 && nullIter.hasNext()) {
+                val entry = nullIter.next()
+                val v = Snapshot.withoutReadObservation { readOrNull(entry.value) }
+                if (v == null) {
+                    nullIter.remove()
+                    toRemove--
+                }
+            }
+            // Second pass: trim remaining entries down to target if still over cap.
+            if (toRemove > 0) {
+                val anyIter = holders.entries.iterator()
+                while (toRemove > 0 && anyIter.hasNext()) {
+                    anyIter.next()
+                    anyIter.remove()
+                    toRemove--
+                }
+            }
+        } finally {
+            evicting.set(false)
+        }
     }
 
     private fun <T> readOrNull(s: MutableState<T>): T? =
@@ -77,6 +128,10 @@ class JellytipKeyedState<K : Any, V : Any> {
         } catch (_: IllegalStateException) {
             null
         }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 2_000
+    }
 }
 
 /**

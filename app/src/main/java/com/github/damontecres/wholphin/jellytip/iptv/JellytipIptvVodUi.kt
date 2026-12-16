@@ -695,6 +695,7 @@ fun JellytipIptvDetailsContent(
                                         autoDone = true
                                         autoTrailer = false
                                     },
+                                    playing = autoTrailer && !trailerPlaying,
                                 )
                             }
                         }

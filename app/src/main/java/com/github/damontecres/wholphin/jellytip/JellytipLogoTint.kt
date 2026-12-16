@@ -1,15 +1,19 @@
 package com.github.damontecres.wholphin.jellytip
 
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import coil3.Image
+import coil3.toBitmap
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.serializer.toUUID
 import java.util.UUID
-import coil3.toBitmap
-import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.sqrt
 
 /**
@@ -39,6 +43,8 @@ object JellytipLogoTint {
 
     /** true = flat silhouette, false = duotone; decided once per logo URL after it has decoded. */
     private val flat = JellytipKeyedState<String, Boolean>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Per-item treatment chosen by the companion (`logoStyle` on /backdrops, `logoStyles` maps in specials/rows):
@@ -108,37 +114,43 @@ object JellytipLogoTint {
         }
     }
 
-    /** Call from the image's onSuccess; samples opaque pixels and records whether the logo is essentially single-tone. */
+    /** Call from the image's onSuccess; samples opaque pixels off the main thread and records whether the logo is essentially single-tone. */
     fun inspect(
         url: String?,
         image: Image,
     ) {
         if (url == null || !JellytipHomeTokens.WHITE_LOGO || flat.has(url)) return
-        val value: Boolean =
+        if (!inFlight.add(url)) return
+        scope.launch {
             try {
-                val w = 64
-                val bmp = image.toBitmap(w, (w * image.height / image.width.coerceAtLeast(1)).coerceIn(8, 256))
-                val px = IntArray(bmp.width * bmp.height)
-                bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-                var n = 0
-                var sum = 0.0
-                var sumSq = 0.0
-                for (c in px) {
-                    if ((c ushr 24) < 128) continue
-                    val l = (0.2126f * ((c shr 16) and 0xFF) + 0.7152f * ((c shr 8) and 0xFF) + 0.0722f * (c and 0xFF)) / 255f
-                    n++
-                    sum += l
-                    sumSq += l * l
-                }
-                if (n < 20) {
-                    true
-                } else {
-                    val mean = sum / n
-                    sqrt((sumSq / n - mean * mean).coerceAtLeast(0.0)) < FLAT_STD_DEV
-                }
-            } catch (e: Exception) {
-                true
+                if (flat.has(url)) return@launch
+                val value: Boolean =
+                    runCatching {
+                        val w = 64
+                        val bmp = image.toBitmap(w, (w * image.height / image.width.coerceAtLeast(1)).coerceIn(8, 256))
+                        val px = IntArray(bmp.width * bmp.height)
+                        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                        var n = 0
+                        var sum = 0.0
+                        var sumSq = 0.0
+                        for (c in px) {
+                            if ((c ushr 24) < 128) continue
+                            val l = (0.2126f * ((c shr 16) and 0xFF) + 0.7152f * ((c shr 8) and 0xFF) + 0.0722f * (c and 0xFF)) / 255f
+                            n++
+                            sum += l
+                            sumSq += l * l
+                        }
+                        if (n < 20) {
+                            true
+                        } else {
+                            val mean = sum / n
+                            sqrt((sumSq / n - mean * mean).coerceAtLeast(0.0)) < FLAT_STD_DEV
+                        }
+                    }.getOrDefault(true)
+                flat[url] = value
+            } finally {
+                inFlight.remove(url)
             }
-        flat[url] = value
+        }
     }
 }

@@ -299,8 +299,11 @@ private fun DetailsTitle(
             // Tall/narrow logos render tiny and unreadable; typeset the title instead
             onSuccess = { state ->
                 val image = state.result.image
-                JellytipLogoTint.inspect(logoUrl, image)
-                if (image.height > image.width * 0.6f) logoFailed = true
+                if (image.height > image.width * 0.6f) {
+                    logoFailed = true
+                } else {
+                    JellytipLogoTint.inspect(logoUrl, image)
+                }
             },
             modifier =
                 Modifier

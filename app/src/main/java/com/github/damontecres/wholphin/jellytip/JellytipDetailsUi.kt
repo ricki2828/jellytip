@@ -14,6 +14,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,10 +36,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -175,6 +177,7 @@ fun JellytipDetailsBackground(
                         trailerDone = true
                         trailerPlaying = false
                     },
+                    playing = trailerPlaying,
                 )
             }
         }
@@ -197,29 +200,50 @@ fun JellytipDetailsStill(
     modifier: Modifier = Modifier,
     underScrim: @Composable BoxScope.() -> Unit = {},
 ) {
+    val reducedMotion = rememberReducedMotion()
     // The page content is inset by the collapsed nav drawer (+ padding); bleed back out so the still covers
     // the whole screen behind the drawer, whose icons sit on top of the left scrim.
     Box(modifier = modifier.fillFullBleed().background(Color.Black)) {
         url?.let { KenBurnsImage(it, focal) }
         underScrim()
-        // Soft vignette from the bottom-left corner only, behind the text block; denser on bright or busy art
-        val scrim by animateFloatAsState(JellytipScrim.strength(url), tween(400), label = "jellytip-scrim")
+        // Soft vignette from the bottom-left corner only, behind the text block; denser on bright or busy art.
+        // State is read in the draw phase so animating scrim strength never recomposes the backdrop.
+        val scrimState =
+            animateFloatAsState(
+                JellytipScrim.strength(url),
+                if (reducedMotion) snap<Float>() else tween<Float>(400),
+                label = "jellytip-scrim",
+            )
         Box(
             Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val rx = size.width * JellytipScrim.lerp(1.2f, 1.6f, scrim)
-                    val ry = size.height * JellytipScrim.lerp(0.95f, 1.2f, scrim)
-                    val k = ry / rx
-                    val brush =
-                        Brush.radialGradient(
-                            0f to NIGHT.copy(alpha = JellytipScrim.lerp(0.88f, 0.95f, scrim)),
-                            0.32f to NIGHT.copy(alpha = JellytipScrim.lerp(0.55f, 0.85f, scrim)),
-                            0.62f to Color.Transparent,
-                            center = Offset(0f, size.height),
-                            radius = rx,
-                        )
+                    var cachedS = Float.NaN
+                    var cachedK = 1f
+                    var cachedBrush: Brush? = null
                     onDrawBehind {
+                        if (size.width <= 0f || size.height <= 0f) return@onDrawBehind
+                        val s = scrimState.value
+                        val brush =
+                            if (s == cachedS && cachedBrush != null) {
+                                cachedBrush!!
+                            } else {
+                                val rx = size.width * JellytipScrim.lerp(1.2f, 1.6f, s)
+                                val ry = size.height * JellytipScrim.lerp(0.95f, 1.2f, s)
+                                cachedK = ry / rx
+                                Brush
+                                    .radialGradient(
+                                        0f to NIGHT.copy(alpha = JellytipScrim.lerp(0.88f, 0.95f, s)),
+                                        0.32f to NIGHT.copy(alpha = JellytipScrim.lerp(0.55f, 0.85f, s)),
+                                        0.62f to Color.Transparent,
+                                        center = Offset(0f, size.height),
+                                        radius = rx,
+                                    ).also {
+                                        cachedS = s
+                                        cachedBrush = it
+                                    }
+                            }
+                        val k = cachedK
                         withTransform({ scale(1f, k, pivot = Offset(0f, size.height)) }) {
                             drawRect(
                                 brush,
@@ -237,17 +261,44 @@ fun JellytipDetailsStill(
                 .fillMaxWidth()
                 .fillMaxHeight(JellytipScrim.BAND_HEIGHT_FRACTION)
                 .align(Alignment.BottomStart)
-                .background(
-                    Brush.verticalGradient(
-                        0f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(0f, scrim)),
-                        0.5f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(0.5f, scrim)),
-                        1f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(1f, scrim)),
-                    ),
-                ),
+                .drawWithCache {
+                    var cachedS = Float.NaN
+                    var cachedBand: Brush? = null
+                    onDrawBehind {
+                        val s = scrimState.value
+                        val band =
+                            if (s == cachedS && cachedBand != null) {
+                                cachedBand!!
+                            } else {
+                                Brush
+                                    .verticalGradient(
+                                        0f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(0f, s)),
+                                        0.5f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(0.5f, s)),
+                                        1f to NIGHT.copy(alpha = JellytipScrim.bandAlpha(1f, s)),
+                                    ).also {
+                                        cachedS = s
+                                        cachedBand = it
+                                    }
+                            }
+                        drawRect(band)
+                    }
+                },
         )
-        // Focus is down in the rows below the header: calm the picture right down
-        val dim by animateFloatAsState(if (dimmed) 0.75f else 0f, tween(350), label = "jellytip-dim")
-        if (dim > 0f) Box(Modifier.fillMaxSize().background(NIGHT.copy(alpha = dim)))
+        // Focus is down in the rows below the header: calm the picture right down (draw-phase read, zero recompositions)
+        val dimState =
+            animateFloatAsState(
+                if (dimmed) 0.75f else 0f,
+                if (reducedMotion) snap<Float>() else tween<Float>(350),
+                label = "jellytip-dim",
+            )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val a = dimState.value
+                    if (a > 0f) drawRect(NIGHT.copy(alpha = a))
+                },
+        )
     }
 }
 
@@ -268,15 +319,23 @@ private fun KenBurnsImage(
     url: String,
     focal: JellytipFocal?,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val progress = remember(url) { Animatable(0f) }
-    LaunchedEffect(url) {
-        progress.animateTo(1f, tween(KEN_BURNS_MS + 4_000, easing = LinearEasing))
+    LaunchedEffect(url, reducedMotion) {
+        if (!reducedMotion) {
+            progress.animateTo(1f, tween(KEN_BURNS_MS + 4_000, easing = LinearEasing))
+        }
     }
     // Alternate pan direction per image, deterministically
     val direction = if (abs(url.hashCode()) % 2 == 0) 1f else -1f
-    // Fade in once when decoded (no pop over the night background)
+    // Fade in once when decoded (no pop over the night background); read in graphicsLayer to avoid recomposition
     var shown by remember(url) { mutableStateOf(false) }
-    val fade by animateFloatAsState(if (shown) 1f else 0f, tween(450), label = "jellytip-details-still")
+    val fadeState =
+        animateFloatAsState(
+            if (shown) 1f else 0f,
+            if (reducedMotion) snap<Float>() else tween<Float>(450),
+            label = "jellytip-details-still",
+        )
     AsyncImage(
         model = url,
         contentDescription = null,
@@ -290,13 +349,13 @@ private fun KenBurnsImage(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    alpha = fade
+                    alpha = fadeState.value
                     val p = progress.value
                     val scale = 1f + com.github.damontecres.wholphin.jellytip.home.KEN_BURNS_MAX_ZOOM * p
                     transformOrigin = focalOrigin(focal)
                     scaleX = scale
                     scaleY = scale
-                    translationX = direction * size.width * 0.008f * (p - 0.5f)
+                    translationX = if (reducedMotion) 0f else direction * size.width * 0.008f * (p - 0.5f)
                 },
     )
 }
@@ -307,8 +366,13 @@ internal fun TrailerLayer(
     sound: Boolean,
     httpClient: okhttp3.OkHttpClient,
     onEnded: () -> Unit,
+    playing: Boolean = true,
 ) {
+    // Release ExoPlayer and its hardware MediaCodec decoder immediately when playback stops
+    // instead of holding the decoder open during AnimatedVisibility's 800 ms exit fade.
+    if (!playing) return
     val context = LocalContext.current
+    val currentOnEnded by rememberUpdatedState(onEnded)
     var firstFrame by remember(url) { mutableStateOf(false) }
     val player =
         remember(url) {
@@ -329,7 +393,7 @@ internal fun TrailerLayer(
         val listener =
             object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_ENDED) onEnded()
+                    if (playbackState == Player.STATE_ENDED) currentOnEnded()
                 }
 
                 override fun onRenderedFirstFrame() {
@@ -337,12 +401,13 @@ internal fun TrailerLayer(
                 }
 
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    onEnded()
+                    currentOnEnded()
                 }
             }
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            player.stop()
             player.release()
         }
     }
@@ -353,7 +418,7 @@ internal fun TrailerLayer(
         modifier =
             Modifier
                 .fillMaxSize()
-                .alpha(if (firstFrame) 1f else 0f),
+                .graphicsLayer { alpha = if (firstFrame) 1f else 0f },
     )
 }
 

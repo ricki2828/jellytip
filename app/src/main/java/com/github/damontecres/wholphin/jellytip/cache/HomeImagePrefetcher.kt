@@ -5,17 +5,18 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.allowRgb565
 import coil3.size.Scale
 import com.github.damontecres.wholphin.data.model.BaseItem
 import androidx.compose.ui.unit.Dp
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.jellytip.cards.jellytipTitledCard
 import com.github.damontecres.wholphin.jellytip.cards.selectJellytipCardArt
 import com.github.damontecres.wholphin.jellytip.home.jellytipRowOptions
 import com.github.damontecres.wholphin.jellytip.specials.JellytipSpecial
 import com.github.damontecres.wholphin.jellytip.specials.JellytipSpecialsPage
 import com.github.damontecres.wholphin.jellytip.specials.SpecialTokens
 import com.github.damontecres.wholphin.services.ImageUrlService
-import com.github.damontecres.wholphin.ui.components.ViewOptionImageType
 import com.github.damontecres.wholphin.ui.playback.scale
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -69,14 +70,28 @@ class HomeImagePrefetcher
             return row.items.take(count).mapNotNull { item ->
                 if (item == null || item.type == BaseItemKind.GENRE || item.type == BaseItemKind.STUDIO) return@mapNotNull null
                 val episode = item.type == BaseItemKind.EPISODE
-                val imageType =
-                    when {
-                        episode -> options.episodeImageType.imageType
-                        options.imageType == ViewOptionImageType.THUMB -> ImageType.BACKDROP
-                        else -> options.imageType.imageType
-                    }
                 val ratio = if (episode) options.episodeAspectRatio.ratio else options.aspectRatio.ratio
                 val scale = if (episode) options.episodeContentScale.scale else options.contentScale.scale
+                val widthPx = (options.heightDp * ratio * density).roundToInt()
+                if (jellytipTitledCard(item, ratio)) {
+                    val rankedId = item.data.seriesId?.takeIf { episode } ?: item.id
+                    val art =
+                        selectJellytipCardArt(
+                            service = imageUrlService,
+                            item = item,
+                            widthPx = widthPx,
+                            heightPx = heightPx,
+                            backdropIndex = JellytipApi.shared?.peekBestBackdropIndex(rankedId),
+                        )
+                    val url = art.baseUrl ?: return@mapNotNull null
+                    return@mapNotNull ThumbSpec(
+                        url = url,
+                        width = widthPx,
+                        height = heightPx,
+                        fill = true,
+                    )
+                }
+                val imageType = if (episode) options.episodeImageType.imageType else options.imageType.imageType
                 val url =
                     item.imageUrlOverride
                         ?: imageUrlService.getItemImageUrl(
@@ -88,7 +103,7 @@ class HomeImagePrefetcher
                         ) ?: return@mapNotNull null
                 ThumbSpec(
                     url = url,
-                    width = (heightPx * ratio).roundToInt(),
+                    width = widthPx,
                     height = heightPx,
                     fill = scale != ContentScale.Fit && scale != ContentScale.Inside,
                 )
@@ -284,6 +299,7 @@ class HomeImagePrefetcher
                     .data(spec.url)
                     .size(spec.width, spec.height)
                     .scale(if (spec.fill) Scale.FILL else Scale.FIT)
+                    .allowRgb565(true)
                     .build(),
             )
         }
@@ -292,7 +308,6 @@ class HomeImagePrefetcher
             url: String,
             toMemory: Boolean,
         ) {
-            val metrics = context.resources.displayMetrics
             execute(
                 ImageRequest
                     .Builder(context)

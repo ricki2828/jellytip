@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.allowRgb565
 import kotlinx.coroutines.withTimeoutOrNull
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipApi
@@ -226,8 +229,17 @@ fun JellytipTitledArt(
     val showText = !art.titledAlready && !showLogo
     Box(modifier = modifier.fillMaxSize().background(Color(0xFF141414))) {
         if (art.baseUrl != null && !baseError) {
+            val context = LocalContext.current
+            val baseRequest =
+                remember(art.baseUrl, context) {
+                    ImageRequest
+                        .Builder(context)
+                        .data(art.baseUrl)
+                        .allowRgb565(true)
+                        .build()
+                }
             AsyncImage(
-                model = art.baseUrl,
+                model = baseRequest,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 onError = {

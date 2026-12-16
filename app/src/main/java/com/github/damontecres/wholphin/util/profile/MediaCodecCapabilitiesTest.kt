@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.util.profile
 // Copied from https://github.com/jellyfin/jellyfin-androidtv/blob/v0.19.7/app/src/main/java/org/jellyfin/androidtv/util/profile/MediaCodecCapabilitiesTest.kt
 
 import android.content.Context
+import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.media.MediaFormat
@@ -256,6 +257,11 @@ class MediaCodecCapabilitiesTest(
 
     fun supportsVc1(): Boolean = hasCodecForMime(MimeTypes.VIDEO_VC1)
 
+    private fun isSoftwareDecoder(info: MediaCodecInfo): Boolean =
+        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isSoftwareOnly) ||
+            info.name.startsWith("c2.android.", ignoreCase = true) ||
+            info.name.startsWith("OMX.google.", ignoreCase = true)
+
     private fun getDecoderLevel(
         mime: String,
         profile: Int,
@@ -263,7 +269,7 @@ class MediaCodecCapabilitiesTest(
         var maxLevel = 0
 
         for (info in mediaCodecList.codecInfos) {
-            if (info.isEncoder) continue
+            if (info.isEncoder || isSoftwareDecoder(info)) continue
 
             try {
                 val capabilities = info.getCapabilitiesForType(mime)
@@ -286,7 +292,7 @@ class MediaCodecCapabilitiesTest(
         level: Int,
     ): Boolean {
         for (info in mediaCodecList.codecInfos) {
-            if (info.isEncoder) continue
+            if (info.isEncoder || isSoftwareDecoder(info)) continue
 
             try {
                 val capabilities = info.getCapabilitiesForType(mime)
@@ -315,7 +321,7 @@ class MediaCodecCapabilitiesTest(
 
     private fun hasCodecForMime(mime: String): Boolean {
         for (info in mediaCodecList.codecInfos) {
-            if (info.isEncoder) continue
+            if (info.isEncoder || isSoftwareDecoder(info)) continue
 
             if (info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) {
                 Timber.i("found codec %s for mime %s", info.name, mime)
@@ -330,7 +336,7 @@ class MediaCodecCapabilitiesTest(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
 
         for (info in mediaCodecList.codecInfos) {
-            if (info.isEncoder) continue
+            if (info.isEncoder || isSoftwareDecoder(info)) continue
 
             try {
                 val types = info.getSupportedTypes()
@@ -351,7 +357,7 @@ class MediaCodecCapabilitiesTest(
         var maxHeight = 0
 
         for (info in mediaCodecList.codecInfos) {
-            if (info.isEncoder) continue
+            if (info.isEncoder || isSoftwareDecoder(info)) continue
 
             try {
                 val capabilities = info.getCapabilitiesForType(mime)

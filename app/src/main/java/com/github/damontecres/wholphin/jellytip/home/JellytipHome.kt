@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -375,18 +376,29 @@ private fun HeroScrims(scrim: androidx.compose.runtime.State<Float>) {
                         0.60f to JellytipPalette.Night.copy(alpha = 0.40f),
                         0.9f to JellytipPalette.Night,
                     )
+                val railSize = androidx.compose.ui.geometry.Size(railW, size.height)
+                var cachedScrim = Float.NaN
+                var cachedVignette: Brush? = null
                 onDrawBehind {
                     val s = scrim.value
-                    drawRect(rail, size = androidx.compose.ui.geometry.Size(railW, size.height))
-                    drawRect(
-                        Brush.radialGradient(
-                            0f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(JellytipHomeTokens.VIGNETTE_ALPHA, 0.94f, s)),
-                            0.55f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(0.40f, 0.80f, s)),
-                            1f to Color.Transparent,
-                            center = androidx.compose.ui.geometry.Offset(0f, Float.POSITIVE_INFINITY),
-                            radius = JellytipScrim.lerp(1400f, 2100f, s),
-                        ),
-                    )
+                    val vignette =
+                        if (s == cachedScrim && cachedVignette != null) {
+                            cachedVignette!!
+                        } else {
+                            Brush
+                                .radialGradient(
+                                    0f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(JellytipHomeTokens.VIGNETTE_ALPHA, 0.94f, s)),
+                                    0.55f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(0.40f, 0.80f, s)),
+                                    1f to Color.Transparent,
+                                    center = androidx.compose.ui.geometry.Offset(0f, Float.POSITIVE_INFINITY),
+                                    radius = JellytipScrim.lerp(1400f, 2100f, s),
+                                ).also {
+                                    cachedScrim = s
+                                    cachedVignette = it
+                                }
+                        }
+                    drawRect(rail, size = railSize)
+                    drawRect(vignette)
                     drawRect(fade)
                 }
             },
@@ -532,17 +544,19 @@ private fun HeroTrailer(
     }
     // Sound on / off (OK on the trailer, the hero Sound button, Back) fades in 400 ms / out 250 ms
     LaunchedEffect(sound) { fadeVolume(player, if (sound) 1f else 0f, if (sound) 400 else 250) }
-    val alpha by animateFloatAsState(
-        targetValue = if (url != null && firstFrame) 1f else 0f,
-        animationSpec = tween(if (url != null) 800 else 150),
-        label = "jellytip-home-trailer-alpha",
-    )
+    val alphaState =
+        animateFloatAsState(
+            targetValue = if (url != null && firstFrame) 1f else 0f,
+            animationSpec = tween(if (url != null) 800 else 150),
+            label = "jellytip-home-trailer-alpha",
+        )
+    val showSurface by remember(url) { derivedStateOf { url != null || alphaState.value > 0f } }
     // A special that took the player over draws it in its own frame; two surfaces would fight over the decoder output
-    if (drawSurface && (alpha > 0f || url != null)) {
+    if (drawSurface && showSurface) {
         PlayerSurface(
             player = player,
             surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
-            modifier = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = alphaState.value },
         )
     }
 }

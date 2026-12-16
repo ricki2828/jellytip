@@ -2,6 +2,11 @@ package com.github.damontecres.wholphin.jellytip
 
 import coil3.Image
 import coil3.toBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.sqrt
 
 /**
@@ -11,6 +16,8 @@ import kotlin.math.sqrt
  */
 object JellytipScrim {
     private val strengths = JellytipKeyedState<String, Float>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
 
     fun strength(url: String?): Float = url?.let { strengths[it] } ?: 0f
 
@@ -48,40 +55,49 @@ object JellytipScrim {
         return t * t * (3f - 2f * t)
     }
 
+    /** Offloads GPU->CPU bitmap readback and luminance sampling onto [Dispatchers.Default], deduplicated per URL. */
     fun inspect(
         url: String?,
         image: Image,
     ) {
         if (url == null || strengths.has(url)) return
-        val value: Float =
+        if (!inFlight.add(url)) return
+        scope.launch {
             try {
-                val w = 64
-                val h = (w * image.height / image.width.coerceAtLeast(1)).coerceIn(8, 256)
-                val bmp = image.toBitmap(w, h)
-                val y0 = (bmp.height * 0.55f).toInt()
-                // Under the text block (left 45%) and under the review / scores (right 45%): the denser one decides
-                fun region(
-                    xa: Int,
-                    xb: Int,
-                ): Float {
-                    val rw = (xb - xa).coerceAtLeast(1)
-                    val px = IntArray(rw * (bmp.height - y0))
-                    bmp.getPixels(px, 0, rw, xa, y0, rw, bmp.height - y0)
-                    var sum = 0.0
-                    var sumSq = 0.0
-                    for (c in px) {
-                        val l = (0.2126f * ((c shr 16) and 0xFF) + 0.7152f * ((c shr 8) and 0xFF) + 0.0722f * (c and 0xFF)) / 255f
-                        sum += l
-                        sumSq += l * l
-                    }
-                    val mean = (sum / px.size).toFloat()
-                    val std = sqrt((sumSq / px.size - mean * mean).coerceAtLeast(0.0)).toFloat()
-                    return strengthOf(mean, std)
-                }
-                maxOf(region(0, (bmp.width * 0.45f).toInt()), region((bmp.width * 0.55f).toInt(), bmp.width))
-            } catch (e: Exception) {
-                0f
+                if (strengths.has(url)) return@launch
+                val value: Float =
+                    runCatching {
+                        val w = 64
+                        val h = (w * image.height / image.width.coerceAtLeast(1)).coerceIn(8, 256)
+                        val bmp = image.toBitmap(w, h)
+                        val y0 = (bmp.height * 0.55f).toInt().coerceIn(0, (bmp.height - 1).coerceAtLeast(0))
+                        // Under the text block (left 45%) and under the review / scores (right 45%): the denser one decides
+                        fun region(
+                            xa: Int,
+                            xb: Int,
+                        ): Float {
+                            val rw = (xb - xa).coerceAtLeast(1)
+                            val rh = (bmp.height - y0).coerceAtLeast(1)
+                            val px = IntArray(rw * rh)
+                            bmp.getPixels(px, 0, rw, xa, y0, rw, rh)
+                            var sum = 0.0
+                            var sumSq = 0.0
+                            for (c in px) {
+                                val l =
+                                    (0.2126f * ((c shr 16) and 0xFF) + 0.7152f * ((c shr 8) and 0xFF) + 0.0722f * (c and 0xFF)) / 255f
+                                sum += l
+                                sumSq += l * l
+                            }
+                            val mean = (sum / px.size).toFloat()
+                            val std = sqrt((sumSq / px.size - mean * mean).coerceAtLeast(0.0)).toFloat()
+                            return strengthOf(mean, std)
+                        }
+                        maxOf(region(0, (bmp.width * 0.45f).toInt()), region((bmp.width * 0.55f).toInt(), bmp.width))
+                    }.getOrDefault(0f)
+                strengths[url] = value
+            } finally {
+                inFlight.remove(url)
             }
-        strengths[url] = value
+        }
     }
 }

@@ -373,9 +373,13 @@ class WholphinRenderersFactory(
                     ) as Renderer
                 out.add(extensionRendererIndex++, renderer)
                 Timber.i("Loaded Libdav1dVideoRenderer.")
-            } catch (e: Exception) {
-                // The extension is present, but instantiation failed.
-                throw java.lang.IllegalStateException("Error instantiating AV1 extension", e)
+            } catch (e: ClassNotFoundException) {
+                // Expected when the AV1 extension module is absent or stripped.
+                Timber.w(e, "Libdav1dVideoRenderer not available; skipping AV1 software extension renderer")
+            } catch (e: ReflectiveOperationException) {
+                Timber.w(e, "Failed to instantiate Libdav1dVideoRenderer; skipping AV1 software extension renderer")
+            } catch (e: LinkageError) {
+                Timber.w(e, "Failed to link Libdav1dVideoRenderer; skipping AV1 software extension renderer")
             }
         }
     }
