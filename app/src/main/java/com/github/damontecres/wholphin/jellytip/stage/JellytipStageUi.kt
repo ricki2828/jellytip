@@ -81,7 +81,8 @@ internal object StageTokens {
     val QUOTE = 13.sp
 
     val SLOT_W = 250.dp
-    val SLOT_H = 72.dp
+    // Four lines: label, title, time, sub (the time used to share the label's line and cut "UP NEXT · FITS BEDTIME")
+    val SLOT_H = 96.dp
     val SLOT_GAP = 10.dp
     val ROUND = 40.dp
     val TEXT_W = 560.dp
@@ -478,19 +479,8 @@ private fun RibbonSlot(
                     letterSpacing = 0.08.em,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.testTag("ribbon-label-" + slot.key),
                 )
-                Spacer(Modifier.weight(1f))
-                slot.time?.let {
-                    Text(
-                        it.uppercase(),
-                        color = StageTokens.Muted,
-                        fontFamily = JellytipFontFamily,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
             }
             Text(
                 slot.title,
@@ -501,6 +491,18 @@ private fun RibbonSlot(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            // The time on its own line under the title
+            slot.time?.let {
+                Text(
+                    it,
+                    color = StageTokens.Muted,
+                    fontFamily = JellytipFontFamily,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("ribbon-time-" + slot.key),
+                )
+            }
             slot.sub?.let {
                 Text(
                     it,

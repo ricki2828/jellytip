@@ -18,7 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
@@ -40,6 +42,7 @@ import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Target
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageText
 import com.github.damontecres.wholphin.jellytip.stage.StageModel
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -174,4 +177,28 @@ class Tv2030StageShotsTest {
         shot("tv2030-ribbon-live", "ribbon-g:1") {
             Box(Modifier.fillMaxSize().padding(48.dp)) { JellytipNightRibbonView(listOf(game, fits, later), restoreKey = null, onFocusSlot = {}, onOpen = {}) }
         }
+
+    private fun layoutOf(tag: String): TextLayoutResult {
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        val out = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(out)
+        return out.single()
+    }
+
+    /** The three longest labels and the longest time range (across am/pm) are shown whole, never cut with "…". */
+    @Test
+    fun ribbonLabelsFit() {
+        val longTime = later.copy(key = "g:3", time = "11:30 am – 1:05 pm")
+        val slots = listOf(fits, longTime, game)
+        shot("tv2030-ribbon-labels", "ribbon-f:1") {
+            Box(Modifier.fillMaxSize().padding(48.dp)) { JellytipNightRibbonView(slots, restoreKey = null, onFocusSlot = {}, onOpen = {}) }
+        }
+        for (s in slots) {
+            for (tag in listOf("ribbon-label-" + s.key, "ribbon-time-" + s.key)) {
+                val r = layoutOf(tag)
+                assertFalse("$tag cut: ${r.layoutInput.text}", r.isLineEllipsized(0))
+                assertFalse("$tag overflows: ${r.layoutInput.text}", r.hasVisualOverflow)
+            }
+        }
+    }
 }

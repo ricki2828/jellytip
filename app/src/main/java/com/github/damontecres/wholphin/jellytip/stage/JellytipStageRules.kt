@@ -114,7 +114,7 @@ object JellytipStageRules {
         val key: String,
         val kind: SlotKind,
         val label: String,
-        /** Right-aligned time ("8:15 – 10:05 pm", "until 11:58 pm"); null = no readable time. */
+        /** Time line under the title ("8:15 – 10:05 pm", "until 11:58 pm"); null = no readable time. */
         val time: String?,
         val title: String,
         /** One sub line from real fields only; null = none. */
