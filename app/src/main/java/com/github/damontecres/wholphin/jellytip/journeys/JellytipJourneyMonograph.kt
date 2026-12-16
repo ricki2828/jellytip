@@ -536,12 +536,14 @@ private fun FrameBody(
             (st.why ?: st.iptv?.overview?.takeIf { it.isNotBlank() })?.let {
                 Text(it, color = MonoTokens.Ivory.copy(alpha = 0.86f), fontFamily = JellytipFontFamily, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("jv-step-why"))
             }
+            // This step's own status only: its ask (asks[orig]), never the page-wide last-ask `note` (one step's ask must not show on
+            // another). Every note comes from an ask, so each ask's text still shows, on its own step.
             val line =
                 when {
                     // An admin is told what OK does (the old page's wording); "an admin can get it" is the non-admin's line
-                    JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET -> ask?.let { JourneysV1.askText(it) } ?: note ?: GET_HINT
+                    JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET -> ask?.let { JourneysV1.askText(it) } ?: GET_HINT
                     !st.source.playable -> JourneysV1.missingReason(st)
-                    else -> note
+                    else -> null
                 }
             line?.let { Text(it, color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("jv-step-get")) }
         }

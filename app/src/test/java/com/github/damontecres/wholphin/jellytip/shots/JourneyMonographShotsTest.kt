@@ -41,6 +41,8 @@ import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyOrder
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyV1Content
 import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1
+import com.github.damontecres.wholphin.jellytip.journeys.JvAsk
+import com.github.damontecres.wholphin.jellytip.journeys.JvAskState
 import com.github.damontecres.wholphin.jellytip.journeys.JvJourney
 import com.github.damontecres.wholphin.jellytip.journeys.JvJourneyState
 import com.github.damontecres.wholphin.jellytip.journeys.JvLoad
@@ -422,6 +424,28 @@ class JourneyMonographShotsTest {
         press(Key.DirectionUp)
         compose.onNode(hasTestTag("jv-btn-keep")).assertIsFocused()
         assertEquals(1, count(hasText("Yes, drop it")))
+    }
+
+    /** P2-6: an ask on Manhunter (tile 3) shows on Manhunter only; scrubbing to Thief (tile 2) shows none of it. */
+    @Test
+    fun oneStepsAskNeverShowsOnAnother() {
+        val onItsWay = JourneysV1.askText(JvAsk(JvAskState.QUEUED))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                // `note` is the page-wide last-ask text the view model sets with it
+                JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(road), note = onItsWay, asks = mapOf(3 to JvAsk(JvAskState.QUEUED))), isAdmin = true, restoreKey = null, actions = noop, onRetry = {})
+            }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-tile-2")).requestFocus()
+        advance(400)
+        assertEquals(1, count(hasText("Thief (1981)")))
+        assertEquals("Manhunter's ask on Thief's frame", 0, count(hasText(onItsWay)))
+        assertEquals(0, count(hasTestTag("jv-step-get")))
+        compose.onNode(hasTestTag("jv-tile-3")).requestFocus()
+        advance(400)
+        assertEquals(1, count(hasText(onItsWay)))
     }
 
     @Test
