@@ -264,7 +264,8 @@ internal fun JellytipCinemaSheetContent(
     val sections = remember(rows, isAdmin) { JellytipCinemaSheetModel.sections(rows, isAdmin) }
     val first = remember { FocusRequester() }
     val last = remember { FocusRequester() }
-    val ordered = sections.flatMap { it.rows }
+    // First focus and the wrap ends skip disabled lines (a disabled first line would leave the sheet with no focus)
+    val ordered = sections.flatMap { it.rows }.filter { it.enabled }
     val firstRow = ordered.firstOrNull()
     val lastRow = ordered.lastOrNull()
     LaunchedEffect(Unit) {
