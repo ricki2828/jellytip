@@ -34,7 +34,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.DrawerValue
@@ -197,8 +197,15 @@ class Tv2030DrawerShotsTest {
         }
         compose.onRoot().captureRoboImage(out(name))
         if (open) {
-            // Settings stays reachable (scrolled into view: the list may run past one screen)
-            compose.onNodeWithTag("rail").performScrollToNode(hasTestTag("settings"))
+            // Settings stays reachable (scrolled into view: the list may run past one screen). One ScrollToIndex to the last
+            // item, not performScrollToNode: that one loops on scrollBy until the node appears, and with the paused test clock
+            // the list never moves, so it spun until the heap ran out (CI 49827050851)
+            val r = JellytipRooms.layout(items)
+            val lit = { room: List<IndexedValue<NavDrawerItem>> -> if (JellytipRooms.selected(room, selectedIndex)) room.size else 0 }
+            val count =
+                1 + (if (r.watch.isEmpty()) 0 else 1 + lit(r.watch)) + (if (r.live.isEmpty()) 0 else 1 + lit(r.live)) +
+                    (if (r.journeys != null) 1 else 0) + 1 + r.others.size + 1
+            compose.onNodeWithTag("rail").performScrollToIndex(count - 1)
             advance(500)
             assertTrue("$name: Settings reachable", compose.onAllNodes(hasTestTag("settings"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         }
