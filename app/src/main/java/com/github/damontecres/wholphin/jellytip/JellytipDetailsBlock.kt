@@ -290,7 +290,8 @@ fun JellytipDetailsBlockContent(
                                 .background(
                                     if (focused) Color.White.copy(alpha = 0.12f) else Color.Transparent,
                                     RoundedCornerShape(sizes.px(4f)),
-                                ).clickable(interactionSource = source, indication = null, onClick = onOverview),
+                                ).clickable(interactionSource = source, indication = null, onClick = onOverview)
+                                .testTag("hero-overview"),
                     )
                 }
 
@@ -429,9 +430,12 @@ private fun HeroActionRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier =
+            // focusRestorer BEFORE focusGroup (as the Home stage's actions row): focus properties configure the focus target that
+            // follows them, so after focusGroup (the order this row inherited) the restorer configured each button, not the row,
+            // and D-pad Down into the row from the synopsis line took the geometrically nearest button (⋯) instead of Play
             rowModifier
-                .focusGroup()
                 .focusRestorer(fallback)
+                .focusGroup()
                 .padding(top = 6.dp)
                 .testTag("hero-actions"),
     ) {

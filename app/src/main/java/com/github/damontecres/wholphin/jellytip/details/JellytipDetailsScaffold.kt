@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.github.damontecres.wholphin.jellytip.BoxScopeDownHint
+import com.github.damontecres.wholphin.jellytip.HoldOpeningFocus
 import com.github.damontecres.wholphin.jellytip.RestoreFocusOnResume
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 
@@ -147,16 +148,22 @@ fun JellytipDetailsScaffold(
         listState.scrollToItem(0)
         if (openAt == null) heroFocus.tryRequestFocus()
     }
+    // While an openAt landing is in flight nothing is focused yet: the resume hook below must not take that as "focus was lost"
+    // and put it on the hero (which would close the sections and land Back-from-playback on Play again)
+    var openingAt by remember { mutableStateOf(openAt != null) }
+    // The key count when this title opened: "no key pressed since" tells focus that came by itself apart from focus the person moved
+    val openKeys = remember(pageKey) { keyTouches[0] }
     LaunchedEffect(state.topFocused) {
         if (state.topFocused) {
+            // Focus that landed on the hero by itself while an openAt landing is in flight (the window getting focus back as
+            // the sheet that opened this page closes enters the synopsis line) must not cancel the landing: it used to set
+            // sectionsActive false, which cancelled the landing effect before its hero fallback, leaving focus on the synopsis
+            if (openingAt && keyTouches[0] == openKeys) return@LaunchedEffect
             state.sectionsActive = false
             lastSection.value = null
         }
     }
     var pageHasFocus by remember { mutableStateOf(false) }
-    // While an openAt landing is in flight nothing is focused yet: the resume hook below must not take that as "focus was lost"
-    // and put it on the hero (which would close the sections and land Back-from-playback on Play again)
-    var openingAt by remember { mutableStateOf(openAt != null) }
     // Back to a page left from a lower section: wait (up to OPEN_AT_WAIT_MS) for that section to exist, then open and focus
     // it; if it never comes back (the list changed) or the person already moved on, stay on the hero (Play)
     LaunchedEffect(restoreAt) {
@@ -235,6 +242,13 @@ fun JellytipDetailsScaffold(
     val headerAlpha by animateFloatAsState(if (state.topFocused) 1f else 0f, tween(250), label = "jellytip-header")
 
     RestoreFocusOnResume(heroFocus, pageHasFocus || openingAt)
+    // First focus stays on the hero buttons (Play) until a key is pressed, whatever takes it by itself meanwhile
+    HoldOpeningFocus(
+        target = heroFocus,
+        onTarget = { state.buttonRowFocused },
+        keyTouches = keyTouches,
+        enabled = { !openingAt && !state.sectionsActive && !restoring },
+    )
     Box(
         modifier =
             modifier

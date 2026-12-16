@@ -1,6 +1,8 @@
 package com.github.damontecres.wholphin.ui.detail.episode
 
+import com.github.damontecres.wholphin.jellytip.HoldOpeningFocus
 import com.github.damontecres.wholphin.jellytip.RestoreFocusOnResume
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -283,7 +285,22 @@ fun EpisodeDetailsContent(
     RequestOrRestoreFocus(focusRequesters.getOrNull(position))
     var pageHasFocus by remember { mutableStateOf(false) }
     RestoreFocusOnResume(focusRequesters[HEADER_ROW], pageHasFocus)
-    Box(modifier = modifier.onFocusChanged { pageHasFocus = it.hasFocus }) {
+    // First focus stays on Play until a key is pressed: the one request above can lose to the window getting focus back as
+    // the sheet that opened this page closes, which enters the first focusable node (the synopsis line)
+    val keyTouches = remember { intArrayOf(0) }
+    HoldOpeningFocus(
+        target = focusRequesters[HEADER_ROW],
+        onTarget = { buttonRowFocused },
+        keyTouches = keyTouches,
+    )
+    Box(
+        modifier =
+            modifier
+                .onPreviewKeyEvent {
+                    keyTouches[0]++
+                    false
+                }.onFocusChanged { pageHasFocus = it.hasFocus },
+    ) {
         JellytipDetailsBackground(ep, emptyList(), buttonRowFocused)
         JellytipBreadcrumb(
             crumbs =

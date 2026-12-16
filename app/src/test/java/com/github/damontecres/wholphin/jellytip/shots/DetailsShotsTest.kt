@@ -681,6 +681,79 @@ class DetailsShotsTest {
         }) { SeriesPage(list, initialEpisodeIndex = 3, consumeReturnToEpisodes = { true }) }
     }
 
+    /**
+     * TV finding 16-Dec: a series opened from the Home sheet had first focus on the synopsis line, not Play. The window getting
+     * focus back as the sheet closes enters the first focusable node by itself; here that is a semantics focus request on the
+     * synopsis (no key press). The page must put first focus back on Play, and Right from there must land on + (My list).
+     * Asserts fail loudly; no runCatching.
+     */
+    private fun firstFocusPlayThenRight(
+        name: String,
+        content: @Composable () -> Unit,
+    ) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Tv { Frame { content() } } }
+        advance(1200)
+        compose.onNodeWithTag("hero-play").assertIsFocused()
+        compose.onNodeWithTag("hero-overview").requestFocus()
+        advance(600)
+        compose.onNodeWithTag("hero-play").assertIsFocused()
+        compose.onRoot().performKeyInput {
+            keyDown(Key.DirectionRight)
+            keyUp(Key.DirectionRight)
+        }
+        advance(300)
+        compose.onNodeWithTag("hero-mylist").assertIsFocused()
+        compose.onRoot().captureRoboImage(out(name))
+    }
+
+    @Test
+    fun seriesFirstFocusIsPlay() {
+        firstFocusPlayThenRight("details-series-first-focus") { SeriesPage(EpisodeList.Loading) }
+    }
+
+    @Test
+    fun episodeFirstFocusIsPlay() {
+        firstFocusPlayThenRight("details-episode-first-focus") {
+            EpisodeDetailsContent(
+                preferences = prefs,
+                ep = episodes()[2],
+                chosenStreams = null,
+                playOnClick = {},
+                overviewOnClick = {},
+                watchOnClick = {},
+                favoriteOnClick = {},
+                moreOnClick = {},
+                prevId = uuid("episode:1:2"),
+                nextId = uuid("episode:1:4"),
+                onGoToEpisode = {},
+                onOpenSeries = {},
+                onOpenSeason = {},
+                canDelete = false,
+                onConfirmDelete = {},
+                onChooseVersion = {},
+            )
+        }
+    }
+
+    /**
+     * The same finding on a page opened at an episode (an episode tile's Details opens its series there): focus arriving by
+     * itself on the synopsis while the page lands on the episode row used to cancel the landing and leave focus on the synopsis.
+     */
+    @Test
+    fun seriesOpenAtEpisodeSurvivesStrayFocus() {
+        val name = "details-series-open-at-stray-focus"
+        val list = episodeList(name, episodes()) ?: error("$name: no episode list")
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Tv { Frame { SeriesPage(list, initialEpisodeIndex = 3, consumeReturnToEpisodes = { true }) } } }
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        compose.onNodeWithTag("hero-overview").requestFocus()
+        advance(2500)
+        compose.onNodeWithTag("jellytip-episode-tile-4").assertIsFocused()
+        compose.onRoot().captureRoboImage(out(name))
+    }
+
     // ---- split series: library seasons 1-2 + IPTV-only season 3, and IPTV E4 interleaved into library season 1 ----
 
     /** Season 1 without E4: the IPTV copy supplies it. */

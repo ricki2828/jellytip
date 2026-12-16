@@ -88,3 +88,36 @@ fun RestoreFocusOnResume(
         onPauseOrDispose { }
     }
 }
+
+/**
+ * A details page's first focus is [target] (the hero's Play row) until the person presses a key. A request made once at
+ * open is not enough: when the page opens from a sheet / menu (its own window), the app window gets focus back as that
+ * closes, and if nothing here holds focus at that moment Android enters the first focusable node, the synopsis line above
+ * the buttons. So for [windowMs] after open, while no key has been pressed ([keyTouches] is the page's key count) and
+ * [enabled] (no section landing in flight), focus that is not on the target is put back on it.
+ */
+@Composable
+fun HoldOpeningFocus(
+    target: androidx.compose.ui.focus.FocusRequester,
+    onTarget: () -> Boolean,
+    keyTouches: IntArray,
+    enabled: () -> Boolean = { true },
+    windowMs: Long = 2500L,
+) {
+    val isOn by androidx.compose.runtime.rememberUpdatedState(onTarget)
+    val isEnabled by androidx.compose.runtime.rememberUpdatedState(enabled)
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val base = keyTouches[0]
+        var waited = 0L
+        while (waited <= windowMs && keyTouches[0] == base) {
+            if (isEnabled() && !isOn()) {
+                try {
+                    target.requestFocus()
+                } catch (_: IllegalStateException) {
+                }
+            }
+            kotlinx.coroutines.delay(50L)
+            waited += 50L
+        }
+    }
+}
