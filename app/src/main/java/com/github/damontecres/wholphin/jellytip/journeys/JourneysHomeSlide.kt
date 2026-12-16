@@ -52,16 +52,31 @@ fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary?
     val active by service.active.collectAsState()
     val user = JellytipApi.shared?.currentUserKey() ?: return null
     val base = active?.takeIf { it.first == user }?.second
-    // His order (set on the journey page): tonight's title and chapter follow it; that needs the steps, fetched only when an order exists
-    var mine by remember(base) { mutableStateOf<JvSummary?>(null) }
+    // His order (set on the journey page): tonight's title and chapter follow it; that needs the steps, fetched only when an order
+    // exists. The last result is kept (per person and journey, across Home visits) while it refetches, and when a refetch fails, so
+    // the slide never flips back to the server's tonight and its title never disagrees with what Play plays.
+    val cacheKey = base?.let { "$user|${it.id}" }
+    var mine by remember(cacheKey) { mutableStateOf(cacheKey?.let { slideCache[it] }) }
     LaunchedEffect(base) {
         val s = base ?: return@LaunchedEffect
-        val saved = service.orders.read(s.id) ?: return@LaunchedEffect
-        val j = (service.journey(s.id) as? JvLoad.Ok)?.value ?: return@LaunchedEffect
-        mine = JourneyOrder.slideSummary(s, j, saved)
+        val k = cacheKey ?: return@LaunchedEffect
+        val saved = service.orders.read(s.id)
+        if (saved == null) {
+            // No order (or it was reset): the server's tonight is his
+            slideCache.remove(k)
+            mine = null
+            return@LaunchedEffect
+        }
+        val j = (service.journey(s.id) as? JvLoad.Ok)?.value ?: return@LaunchedEffect // failed: keep the last result
+        val fresh = JourneyOrder.slideSummary(s, j, saved)
+        slideCache[k] = fresh
+        mine = fresh
     }
-    return (mine ?: base)?.takeIf { it.nowIndex != null && it.nowTitle != null }
+    return (mine?.takeIf { it.id == base?.id } ?: base)?.takeIf { it.nowIndex != null && it.nowTitle != null }
 }
+
+/** The Home slide in his order, last computed, per "<person>|<journey>" (kept while a refetch runs or fails). */
+private val slideCache = java.util.concurrent.ConcurrentHashMap<String, JvSummary>()
 
 /** The slide's step label ("THE ROAD TO HEAT · STEP 3 OF 6"). */
 fun journeySlideKicker(s: JvSummary): String = JourneysV1.kicker(s.title, s.nowIndex ?: 0, s.total.coerceAtLeast((s.nowIndex ?: 0) + 1))
