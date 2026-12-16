@@ -2766,3 +2766,7 @@ button.overview.open {
 .login-status.warn {
   color: var(--warm);
 }
+a.btn {
+  display: inline-block;
+  text-decoration: none;
+}
