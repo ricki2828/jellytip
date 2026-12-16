@@ -148,8 +148,8 @@ fun Backdrop(
                     },
         )
     }
-    // No image and the drawer shut: every draw below lands on an empty offscreen layer (Home, most hubs), so skip the layer
-    if (backdropStyle != BackdropStyle.BACKDROP_NONE && (backdrop.imageUrl != null || drawerIsOpen)) {
+    // No image, drawer shut, and no kept colours: nothing below shows (the Multiply top scrim paints even on an empty layer), so skip the layer
+    if (backdropStyle != BackdropStyle.BACKDROP_NONE && (backdrop.imageUrl != null || drawerIsOpen || (enableTopScrim && backdrop.hasColors))) {
         Box(
             modifier = modifier.fillMaxSize(),
         ) {
