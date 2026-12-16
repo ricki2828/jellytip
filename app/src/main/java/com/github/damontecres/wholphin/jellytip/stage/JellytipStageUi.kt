@@ -67,6 +67,9 @@ import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 internal object StageTokens {
     val Void = Color(0xFF08080A)
     val Ivory = Color(0xFFF2F0EC)
+    /** The focused Play pill: a warmer ivory than the text, so focus reads at a glance. */
+    val WarmIvory = Color(0xFFF7EAD2)
+    val PillRest = Color(0x29F2F0EC)
     val InkSecondary = Color(0xA3F2F0EC)
     val Muted = Color(0x8CF2F0EC)
     val Jelly = Color(0xFFE2264D)
@@ -288,17 +291,21 @@ internal fun JellytipStageActions(
             onLongClick = onPlayLong,
             shape = ClickableSurfaceDefaults.shape(pill),
             scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
+            // Quiet at rest (glass + ivory text), warm-ivory fill and a lift when focused: focus on Play is plain to see
+            // even when the ribbon below holds it
             colors =
                 ClickableSurfaceDefaults.colors(
-                    containerColor = StageTokens.Ivory.copy(alpha = 0.92f),
-                    contentColor = StageTokens.Void,
-                    focusedContainerColor = StageTokens.Ivory,
+                    containerColor = StageTokens.PillRest,
+                    contentColor = StageTokens.Ivory,
+                    focusedContainerColor = StageTokens.WarmIvory,
                     focusedContentColor = StageTokens.Void,
                 ),
             border =
                 ClickableSurfaceDefaults.border(
+                    border = Border(androidx.compose.foundation.BorderStroke(1.dp, StageTokens.Hairline), shape = pill),
                     focusedBorder = Border(androidx.compose.foundation.BorderStroke(2.dp, StageTokens.Ivory), inset = (-3).dp, shape = pill),
                 ),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(StageTokens.WarmIvory.copy(alpha = 0.45f), 12.dp)),
             modifier =
                 canFocus
                     .stageButton(STAGE_PLAY)
