@@ -521,7 +521,7 @@ fun HomePageContent(
     val stageMatchActions = if (stagePick != null) com.github.damontecres.wholphin.jellytip.iptv.rememberHomeMatchActions() else null
     val stageJourneys = if (stagePick != null) homeVm?.journeys else null
     val stageJourney = stageJourneys?.let { com.github.damontecres.wholphin.jellytip.journeys.rememberJellytipJourneySlide(it) }
-    val ribbonLive =
+    val ribbonLive: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.LiveGame> =
         remember(liveHeroNow, stagePick != null) {
             if (stagePick == null) {
                 emptyList()
@@ -537,7 +537,7 @@ fun HomePageContent(
                 com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.ActiveJourney(it.id, it.title, it.nowTitle.orEmpty(), (it.nowIndex ?: 0) + 1, it.total)
             }
         }
-    val ribbonSlots = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney) else emptyList()
+    val ribbonSlots: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot> = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney) else emptyList()
     val ribbonNow = ribbonSlots.isNotEmpty()
     var ribbon by remember { mutableStateOf(ribbonNow) }
     val openRibbonMatch: (String) -> Unit = { fid ->
@@ -1053,7 +1053,8 @@ fun HomePageContent(
                 )
             }
         }
-        if (carouselOn) com.github.damontecres.wholphin.jellytip.iptv.SportEventsFlushOnLeave()
+        // The ribbon's live games log through the same events (OK = launchFixture), so flush with a stage too
+        if (carouselOn || stagePick != null) com.github.damontecres.wholphin.jellytip.iptv.SportEventsFlushOnLeave()
         Column(
             modifier =
                 Modifier
