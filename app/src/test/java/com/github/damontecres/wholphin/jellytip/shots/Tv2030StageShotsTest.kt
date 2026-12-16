@@ -89,9 +89,22 @@ class Tv2030StageShotsTest {
         b.asImage()
     }
 
+    /** A white title card (a distributor ident, a bright frame): the stage's text must stay readable on it. */
+    private val white by lazy {
+        val b = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(0xFFFFFFFF.toInt())
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0xFFDADADA.toInt()
+        c.drawRect(180f, 200f, 760f, 300f, p)
+        b.asImage()
+    }
+
+    private var bright = false
+
     @Composable
     private fun Tv(content: @Composable () -> Unit) {
-        val handler = AsyncImagePreviewHandler { photo }
+        val handler = AsyncImagePreviewHandler { if (bright) white else photo }
         CompositionLocalProvider(LocalInspectionMode provides true, LocalAsyncImagePreviewHandler provides handler) {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Box(Modifier.fillMaxSize().background(JellytipPalette.Night)) { content() }
@@ -195,7 +208,9 @@ class Tv2030StageShotsTest {
     @Test
     fun ribbonLabelsFit() {
         val longTime = later.copy(key = "g:3", time = "11:30 am – 1:05 pm")
-        val slots = listOf(fits, longTime, game)
+        // The three longest labels: UP NEXT · FITS BEDTIME, CONTINUE JOURNEY, LATER TONIGHT
+        val journey = JellytipStageRules.journeySlot(JellytipStageRules.ActiveJourney("jv1", "The 21st Century's 100 Greatest Films", "Inside Llewyn Davis", step = 11, total = 102))
+        val slots = listOf(fits, journey, longTime)
         shot("tv2030-ribbon-labels", "ribbon-f:1") {
             Box(Modifier.fillMaxSize().padding(48.dp)) { JellytipNightRibbonView(slots, restoreKey = null, onFocusSlot = {}, onOpen = {}) }
         }
@@ -218,5 +233,12 @@ class Tv2030StageShotsTest {
         shot("tv2030-ribbon-kept", "ribbon-m:fx1") {
             Box(Modifier.fillMaxSize().padding(48.dp)) { JellytipNightRibbonView(listOf(match, fits, journey), restoreKey = null, onFocusSlot = {}, onOpen = {}) }
         }
+    }
+
+    /** Text over a white backdrop: the 2030 left scrim (obsidian 0.92 over the text column) keeps it readable. */
+    @Test
+    fun stageOverWhiteBackdrop() {
+        bright = true
+        shot("tv2030-stage-white", "stage-play") { Stage(listOf(fits)) }
     }
 }

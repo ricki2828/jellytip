@@ -141,7 +141,7 @@ object JellytipStageRules {
         val total: Int,
     )
 
-    const val CONTINUE = "CONTINUE"
+    const val CONTINUE = "CONTINUE JOURNEY"
 
     /** Within this of the fixture's kick-off, a timeline game with both teams in its title is the same game. */
     private const val SAME_GAME_S = 30 * 60L
@@ -190,15 +190,15 @@ object JellytipStageRules {
             target = Target.Match(f.fid),
         )
 
-    /** The active journey as a slot: "CONTINUE · <JOURNEY>", tonight's film, "Step n of m". */
+    /** The active journey as a slot: "CONTINUE JOURNEY", tonight's film, "Step n of m", the journey's name (fixed label: a long name ellipsized it). */
     fun journeySlot(j: ActiveJourney): Slot =
         Slot(
             key = "j:" + j.id,
             kind = SlotKind.JOURNEY,
-            label = CONTINUE + " · " + j.title.uppercase(Locale.ENGLISH),
-            time = null,
+            label = CONTINUE,
+            time = "Step ${j.step} of ${j.total.coerceAtLeast(j.step)}",
             title = j.nowTitle,
-            sub = "Step ${j.step} of ${j.total.coerceAtLeast(j.step)}",
+            sub = j.title,
             target = Target.Journey(j.id),
         )
 

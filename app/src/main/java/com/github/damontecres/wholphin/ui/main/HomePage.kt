@@ -540,6 +540,8 @@ fun HomePageContent(
     val ribbonSlots: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot> = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney) else emptyList()
     val ribbonNow = ribbonSlots.isNotEmpty()
     var ribbon by remember { mutableStateOf(ribbonNow) }
+    // There when Home was first drawn (e.g. back from a page): no opening animation
+    val ribbonAtStart = remember { ribbonNow }
     val openRibbonMatch: (String) -> Unit = { fid ->
         val f = liveHeroNow?.firstOrNull { it.fid == fid }
         // The old slide's OK: its first button (Watch on the best channel; More = Game Centre when no channel)
@@ -1002,6 +1004,19 @@ fun HomePageContent(
             onDispose { com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.holdAutoplay = false }
         }
         heroComposable?.invoke(heroItem, hasFocus)
+        // System 2030 stage over the film hero (trailer / stills): the left scrim keeps its text readable on any frame
+        val stageScrimAlpha by animateFloatAsState(if (heroStage && stagePick != null) 1f else 0f, tween(300), label = "jellytip-stage-scrim")
+        if (stageScrimAlpha > 0f) {
+            Box(Modifier.fillMaxSize().fillFullBleed()) {
+                com.github.damontecres.wholphin.jellytip.stage.JellytipStageScrim(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HERO_HEIGHT_FRACTION)
+                            .graphicsLayer { alpha = stageScrimAlpha },
+                )
+            }
+        }
         // Jellytip: a live-game slide of the hero carousel (the film hero skips its still underneath)
         val shownMatch = heroMatch
         val shownJourney = heroJourneyShown.takeIf { shownMatch == null }
@@ -1358,7 +1373,9 @@ fun HomePageContent(
                     items(count = entries.size, key = { entries[it].key }) { entryIndex ->
                         val entry = entries[entryIndex]
                         // Jellytip: rows above the focused one fade out completely so no clipped sliver is left at the top
-                        val aboveFocus = LocalJellytipHome.current && entryIndex < focusedEntry
+                        // The ribbon is never "above focus" while the stage holds it: focusedEntry still names the saved row
+                        // (Continue Watching = entry 1), which faded the ribbon to nothing and left its height as a dead gap
+                        val aboveFocus = LocalJellytipHome.current && entryIndex < focusedEntry && !(entry is JellytipHomeEntry.NightRibbon && stageActive)
                         val rowAlpha by animateFloatAsState(if (aboveFocus) 0f else 1f, tween(150), label = "jellytip-row-above")
                         val rowModifier =
                             Modifier
@@ -1429,6 +1446,7 @@ fun HomePageContent(
                                 com.github.damontecres.wholphin.jellytip.stage.JellytipNightRibbon(
                                     slots = ribbonSlots,
                                     onOpenMatch = openRibbonMatch,
+                                    animateIn = !ribbonAtStart,
                                     onFocus = {
                                         specialFocus = JellytipSpecialFocus(id, null, false)
                                         savedSpecialId = id

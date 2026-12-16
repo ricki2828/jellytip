@@ -163,9 +163,10 @@ class JellytipStageRulesTest {
         val free = JellytipStageRules.slots(Timeline(false, listOf(filmA, laterGame)), nz, now, emptyList(), journey)
         assertEquals("journey before games later tonight", listOf("f:" + filmA.itemId, "j:jv1", "g:Later v Game|2026-12-02T21:40:00+13:00"), free.map { it.key })
         val j = free[1]
-        assertEquals("CONTINUE · THE ROAD TO HEAT", j.label)
+        assertEquals("CONTINUE JOURNEY", j.label)
         assertEquals("Thief", j.title)
-        assertEquals("Step 3 of 6", j.sub)
+        assertEquals("Step 3 of 6", j.time)
+        assertEquals("The Road to Heat", j.sub)
         assertEquals(Target.Journey("jv1"), j.target)
         assertEquals(listOf("j:jv1"), JellytipStageRules.slots(null, nz, now, emptyList(), journey).map { it.key })
     }

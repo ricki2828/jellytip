@@ -1,5 +1,9 @@
 package com.github.damontecres.wholphin.jellytip.stage
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -11,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -233,6 +238,8 @@ fun JellytipNightRibbon(
     /** OK on a carousel live game: the old slide's OK (Watch on the best channel, else Game Centre). */
     onOpenMatch: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** It arrived after Home was drawn: grow open instead of appearing at full height. */
+    animateIn: Boolean = false,
     viewModel: JellytipNightRibbonViewModel = hiltViewModel(),
 ) {
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
@@ -259,20 +266,24 @@ fun JellytipNightRibbon(
         }
         shown = cand
     }
-    JellytipNightRibbonView(
-        slots = shown,
-        restoreKey = JellytipStageRules.restoreKey(shown, lastKey),
-        onFocusSlot = { key ->
-            focusedKey = key
-            lastKey = key
-            onFocus()
-        },
-        onOpen = { slot ->
-            val target = slot.target
-            if (target is JellytipStageRules.Target.Match) onOpenMatch(target.fid) else viewModel.open(target)
-        },
-        modifier = modifier,
-        onBlurSlot = { key -> if (focusedKey == key) focusedKey = null },
-        requesters = requesters,
-    )
+    // Arriving late it grows open (rows below slide down) instead of jumping in at full height
+    val appear = remember { MutableTransitionState(!animateIn).apply { targetState = true } }
+    AnimatedVisibility(visibleState = appear, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn()) {
+        JellytipNightRibbonView(
+            slots = shown,
+            restoreKey = JellytipStageRules.restoreKey(shown, lastKey),
+            onFocusSlot = { key ->
+                focusedKey = key
+                lastKey = key
+                onFocus()
+            },
+            onOpen = { slot ->
+                val target = slot.target
+                if (target is JellytipStageRules.Target.Match) onOpenMatch(target.fid) else viewModel.open(target)
+            },
+            modifier = modifier,
+            onBlurSlot = { key -> if (focusedKey == key) focusedKey = null },
+            requesters = requesters,
+        )
+    }
 }

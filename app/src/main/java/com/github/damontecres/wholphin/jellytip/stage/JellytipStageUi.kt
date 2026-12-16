@@ -70,6 +70,8 @@ internal object StageTokens {
     /** The focused Play pill: a warmer ivory than the text, so focus reads at a glance. */
     val WarmIvory = Color(0xFFF7EAD2)
     val PillRest = Color(0x29F2F0EC)
+    /** Obsidian over the text column (the 2030 left scrim). */
+    const val SCRIM = 0.92f
     val InkSecondary = Color(0xA3F2F0EC)
     val Muted = Color(0x8CF2F0EC)
     val Jelly = Color(0xFFE2264D)
@@ -419,12 +421,29 @@ internal fun JellytipStageBackdrop(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        JellytipStageScrim()
+    }
+}
+
+/**
+ * The 2030 left scrim the stage's text sits on (over any backdrop: the hero trailer, a white distributor card, bright
+ * faces): obsidian at 0.92 across the text column, gone by 60% of the width, plus a fade into the rows at the bottom.
+ */
+@Composable
+internal fun JellytipStageScrim(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Brush.horizontalGradient(0f to StageTokens.Void.copy(alpha = 0.88f), 0.45f to StageTokens.Void.copy(alpha = 0.5f), 0.8f to Color.Transparent)),
+                .background(
+                    Brush.horizontalGradient(
+                        0f to StageTokens.Void.copy(alpha = StageTokens.SCRIM),
+                        0.38f to StageTokens.Void.copy(alpha = StageTokens.SCRIM),
+                        0.6f to Color.Transparent,
+                    ),
+                ),
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to StageTokens.Void)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to StageTokens.Void)))
     }
 }
 
