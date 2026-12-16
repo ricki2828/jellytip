@@ -544,6 +544,7 @@ fun HomePageContent(
     val ribbonAtStart = remember { ribbonNow }
     // Opened once this visit: scrolled away and back (the lazy item is rebuilt) it is simply there
     var ribbonOpened by remember { mutableStateOf(false) }
+    val ribbonShownGames = remember { HashSet<String>() }
     val openRibbonMatch: (String) -> Unit = { fid ->
         val f = liveHeroNow?.firstOrNull { it.fid == fid }
         // The old slide's OK: its first button (Watch on the best channel; More = Game Centre when no channel)
@@ -1452,6 +1453,22 @@ fun HomePageContent(
                         }
                         if (entry is JellytipHomeEntry.NightRibbon) {
                             val id = entry.key
+                            // Live-game impressions as the carousel logged them: SHOWN, home_hero, once per game per visit
+                            // (pos = the slot), while the ribbon is on screen
+                            LaunchedEffect(ribbonSlots) {
+                                ribbonSlots.forEachIndexed { i, slot ->
+                                    val fid = (slot.target as? com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Target.Match)?.fid
+                                    val f = fid?.let { k -> liveHeroNow?.firstOrNull { it.fid == k } }
+                                    if (f != null && ribbonShownGames.add(f.fid)) {
+                                        com.github.damontecres.wholphin.jellytip.iptv.JellytipSportEvents.log(
+                                            com.github.damontecres.wholphin.jellytip.iptv.SportEventRules.SHOWN,
+                                            f,
+                                            com.github.damontecres.wholphin.jellytip.iptv.SportEventRules.HOME_HERO,
+                                            pos = i + 1,
+                                        )
+                                    }
+                                }
+                            }
                             CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
                                 com.github.damontecres.wholphin.jellytip.stage.JellytipNightRibbon(
                                     slots = ribbonSlots,
