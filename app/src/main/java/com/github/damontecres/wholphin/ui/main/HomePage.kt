@@ -83,7 +83,6 @@ import com.github.damontecres.wholphin.jellytip.specials.rememberJellytipSpecial
 import com.github.damontecres.wholphin.jellytip.specials.rememberJellytipRows
 import com.github.damontecres.wholphin.jellytip.rows.JellytipServerRowView
 import com.github.damontecres.wholphin.jellytip.home.JellytipCarouselRows
-import com.github.damontecres.wholphin.jellytip.stage.revealInsertedTop
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.ui.cards.ItemRowTitle
 import com.github.damontecres.wholphin.jellytip.fillFullBleed
@@ -526,12 +525,21 @@ fun HomePageContent(
         remember(liveHeroNow, stagePick != null) {
             if (stagePick == null) {
                 emptyList()
+            } else if (liveHeroNow == null) {
+                // Not known yet this visit: the last visit's answer (recent only), so a live game can be there at first composition
+                com.github.damontecres.wholphin.jellytip.stage.NightRibbonLiveMemory.recall(com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty(), System.currentTimeMillis())
             } else {
-                liveHeroNow.orEmpty().map {
+                liveHeroNow.map {
                     com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.LiveGame(it.fid, it.home, it.away, it.homeShort, it.awayShort, it.kickoff, it.league)
                 }
             }
         }
+    LaunchedEffect(ribbonLive, liveHeroNow != null) {
+        if (liveHeroNow != null && stagePick != null) {
+            val user = com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty()
+            com.github.damontecres.wholphin.jellytip.stage.NightRibbonLiveMemory.keep(user, ribbonLive, System.currentTimeMillis())
+        }
+    }
     val ribbonJourney =
         remember(stageJourney) {
             stageJourney?.let {
@@ -539,7 +547,7 @@ fun HomePageContent(
             }
         }
     val ribbonSlots: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot> = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney) else emptyList()
-    // No stage, no ribbon (the entries enforce it too); this keeps the ribbon's own deferral / reveal state in step
+    // No stage, no ribbon (the entries enforce it too); this keeps the ribbon's own visit / deferral state in step
     val ribbonNow = stagePick != null && ribbonSlots.isNotEmpty()
     // A pick that arrives after first focus (cold launch at the day's rollover) is the case that broke once on the TV
     LaunchedEffect(stagePickId) {
@@ -548,12 +556,11 @@ fun HomePageContent(
                 " stageHome=" + stageHome,
         )
     }
-    var ribbon by remember { mutableStateOf(ribbonNow) }
-    LaunchedEffect(ribbonNow, ribbon) { JellytipTrace.layout("home ribbon now=$ribbonNow shown=$ribbon slots=${ribbonSlots.size}") }
-    // There when Home was first drawn (e.g. back from a page): no opening animation
-    val ribbonAtStart = remember { ribbonNow }
-    // Opened once this visit: scrolled away and back (the lazy item is rebuilt) it is simply there
-    var ribbonOpened by remember { mutableStateOf(false) }
+    // Deterministic (lead 16-Dec): the ribbon is in this visit only if its data was there at Home's first composition; late
+    // data waits for the next visit (no mid-visit insert, so no reveal / animate-in). Going away still takes it out.
+    val ribbonWanted = com.github.damontecres.wholphin.jellytip.stage.rememberNightRibbonThisVisit(ribbonNow)
+    var ribbon by remember { mutableStateOf(ribbonWanted) }
+    LaunchedEffect(ribbonNow, ribbon) { JellytipTrace.layout("home ribbon now=$ribbonNow visit=$ribbonWanted shown=$ribbon slots=${ribbonSlots.size}") }
     val ribbonShownGames = remember { HashSet<String>() }
     val openRibbonMatch: (String) -> Unit = { fid ->
         val f = liveHeroNow?.firstOrNull { it.fid == fid }
@@ -724,35 +731,23 @@ fun HomePageContent(
     var stageMyList by remember(stagePick?.key) { mutableStateOf<Boolean?>(null) }
     // The stage button focus was on (Back from My list / trailer / ⋯ lands there again, not on Play)
     var stageButton by rememberSaveable(stagePick?.key) { mutableStateOf("play") }
-    LaunchedEffect(ribbonNow, heroButtonsFocused, focusedKey) {
-        if (ribbonNow == ribbon) return@LaunchedEffect
-        // Focus on the stage's actions: the ribbon goes in (or out) below them, nothing under focus moves
+    LaunchedEffect(ribbonWanted, heroButtonsFocused, focusedKey) {
+        if (ribbonWanted == ribbon) return@LaunchedEffect
+        // Only a removal gets here now (ribbonWanted never turns true mid-visit). Focus on the stage's actions: it goes
         if (heroButtonsFocused) {
-            ribbon = ribbonNow
+            ribbon = ribbonWanted
             return@LaunchedEffect
         }
-        // Otherwise a late (or vanishing) ribbon that would move the focused row waits until focus is somewhere it doesn't
+        // Otherwise a vanishing ribbon that would move the focused row waits until focus is somewhere it doesn't
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbonNow)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbonWanted)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred night ribbon: would move focused $key")
         } else {
-            ribbon = ribbonNow
+            ribbon = ribbonWanted
         }
-    }
-    // Whenever the ribbon goes in (actions focused, drawer open, before first focus...) while the list is at its top: the keyed
-    // list keeps its anchor on the old first row, so show the ribbon (else it sits above the viewport and Down skips it).
-    // Index 1 at offset 0 = the anchor has already moved past the new entry 0.
-    val ribbonWas = remember { booleanArrayOf(ribbon) }
-    LaunchedEffect(ribbon) {
-        val was = ribbonWas[0]
-        ribbonWas[0] = ribbon
-        if (was || !ribbon) return@LaunchedEffect
-        val i = listState.firstVisibleItemIndex
-        val atTop = i == 0 || (i == 1 && listState.firstVisibleItemScrollOffset == 0)
-        if (atTop) listState.revealInsertedTop()
     }
     // Jellytip hero carousel (Ricki 22-Nov): on the top row / the hero buttons the hero rotates through his live games and
     // a featured mix; Left on the first button / Right on the last steps. Lower rows: the hero follows the focused tile.
@@ -1304,7 +1299,8 @@ fun HomePageContent(
                                     com.github.damontecres.wholphin.jellytip.iptv.IptvMyList.toggle(pickIptv.id, !com.github.damontecres.wholphin.jellytip.iptv.IptvMyList.isOn(pickIptv)) { }
                                 }
                             },
-                            // OK on the trailer = sound for the muted hero trailer (as the hero's Trailer button); none found yet = dimmed
+                            // OK on the trailer = sound for the muted hero trailer (as the hero's Trailer button). Found once for the pick, it stays
+                            // (the hero's own heroTrailerFor moves to a lower row's tile and came back only after the rest delay: up1.jpg)
                             onTrailer =
                                 if (pickItem != null && JellytipTrailerControl.stageHasTrailer(pickItem.id)) {
                                     { JellytipTrailerControl.heroTrailerOk(pickItem.id) }
@@ -1489,8 +1485,6 @@ fun HomePageContent(
                                 com.github.damontecres.wholphin.jellytip.stage.JellytipNightRibbon(
                                     slots = ribbonSlots,
                                     onOpenMatch = openRibbonMatch,
-                                    animateIn = !ribbonAtStart && !ribbonOpened,
-                                    onOpened = { ribbonOpened = true },
                                     onFocus = {
                                         specialFocus = JellytipSpecialFocus(id, null, false)
                                         savedSpecialId = id

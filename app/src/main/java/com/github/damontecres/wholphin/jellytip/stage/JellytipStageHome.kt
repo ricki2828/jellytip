@@ -1,9 +1,5 @@
 package com.github.damontecres.wholphin.jellytip.stage
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -198,13 +193,52 @@ fun rememberHomeNightRibbon(
 }
 
 /**
- * The ribbon (a new entry 0) went in while focus was on the stage's actions, above the list. LazyColumn keeps its scroll
- * anchored on the old first item's key, so the ribbon would sit above the viewport: not seen, not composed, and Down from
- * the actions would skip it. One frame for the list to take the new entry, then the top.
+ * Whether the ribbon is in Home this visit (lead 16-Dec, after the late reveal failed on the TV twice): only if its data was
+ * there when Home first composed for this visit ([now] at the first composition). Data that arrives later waits for the next
+ * Home visit (Home leaves composition when another page opens). Data that goes away takes the ribbon out for the rest of the
+ * visit: coming back would be a mid-visit insert at entry 0 again.
  */
-suspend fun androidx.compose.foundation.lazy.LazyListState.revealInsertedTop() {
-    withFrameNanos { }
-    scrollToItem(0)
+@Composable
+fun rememberNightRibbonThisVisit(now: Boolean): Boolean {
+    // A latch, not snapshot state: it only changes in the same composition as [now], which is what recomposes the caller
+    val open = remember { booleanArrayOf(now) }
+    if (!now) open[0] = false
+    return JellytipStageRules.ribbonThisVisit(open[0], now)
+}
+
+/**
+ * The ribbon's live games from the last Home visit, for the same person: Home's fixtures answer starts unknown (null) on every
+ * visit, so without this a live game could never be there at Home's first composition. Kept only [MAX_AGE_MS] (about two of
+ * Home's one-minute polls, so an ended game is not "LIVE NOW" for long); the fresh answer replaces it.
+ */
+object NightRibbonLiveMemory {
+    const val MAX_AGE_MS = 2 * 60_000L
+
+    private class Kept(
+        val user: String,
+        val atMs: Long,
+        val games: List<JellytipStageRules.LiveGame>,
+    )
+
+    @Volatile
+    private var last: Kept? = null
+
+    fun keep(
+        user: String,
+        games: List<JellytipStageRules.LiveGame>,
+        nowMs: Long,
+    ) {
+        last = Kept(user, nowMs, games)
+    }
+
+    fun recall(
+        user: String,
+        nowMs: Long,
+    ): List<JellytipStageRules.LiveGame> =
+        last
+            ?.takeIf { it.user == user && user.isNotEmpty() && nowMs - it.atMs in 0..MAX_AGE_MS }
+            ?.games
+            .orEmpty()
 }
 
 @HiltViewModel
@@ -249,10 +283,6 @@ fun JellytipNightRibbon(
     /** OK on a carousel live game: the old slide's OK (Watch on the best channel, else Game Centre). */
     onOpenMatch: (String) -> Unit,
     modifier: Modifier = Modifier,
-    /** It arrived after Home was drawn and has not opened yet this visit: grow open instead of appearing at full height. */
-    animateIn: Boolean = false,
-    /** The opening is over (Home keeps it: this item is disposed when scrolled away, and must not open again on return). */
-    onOpened: () -> Unit = {},
     viewModel: JellytipNightRibbonViewModel = hiltViewModel(),
 ) {
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
@@ -279,27 +309,20 @@ fun JellytipNightRibbon(
         }
         shown = cand
     }
-    // Arriving late it grows open (rows below slide down) instead of jumping in at full height
-    val appear = remember { MutableTransitionState(!animateIn).apply { targetState = true } }
-    LaunchedEffect(appear.isIdle, appear.currentState) {
-        if (appear.isIdle && appear.currentState) onOpened()
-    }
-    AnimatedVisibility(visibleState = appear, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn()) {
-        JellytipNightRibbonView(
-            slots = shown,
-            restoreKey = JellytipStageRules.restoreKey(shown, lastKey),
-            onFocusSlot = { key ->
-                focusedKey = key
-                lastKey = key
-                onFocus()
-            },
-            onOpen = { slot ->
-                val target = slot.target
-                if (target is JellytipStageRules.Target.Match) onOpenMatch(target.fid) else viewModel.open(target)
-            },
-            modifier = modifier,
-            onBlurSlot = { key -> if (focusedKey == key) focusedKey = null },
-            requesters = requesters,
-        )
-    }
+    JellytipNightRibbonView(
+        slots = shown,
+        restoreKey = JellytipStageRules.restoreKey(shown, lastKey),
+        onFocusSlot = { key ->
+            focusedKey = key
+            lastKey = key
+            onFocus()
+        },
+        onOpen = { slot ->
+            val target = slot.target
+            if (target is JellytipStageRules.Target.Match) onOpenMatch(target.fid) else viewModel.open(target)
+        },
+        modifier = modifier,
+        onBlurSlot = { key -> if (focusedKey == key) focusedKey = null },
+        requesters = requesters,
+    )
 }

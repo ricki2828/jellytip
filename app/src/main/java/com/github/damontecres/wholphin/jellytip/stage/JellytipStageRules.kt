@@ -234,6 +234,15 @@ object JellytipStageRules {
 
     const val MAX_SLOTS = 3
 
+    /**
+     * The ribbon is in Home this visit only when its data was there at Home's first composition and has not gone since
+     * ([openSinceStart]), and is there [now]. Late (or gone-then-back) data never inserts it mid-visit: next visit.
+     */
+    fun ribbonThisVisit(
+        openSinceStart: Boolean,
+        now: Boolean,
+    ): Boolean = openSinceStart && now
+
     fun label(kind: SlotKind): String =
         when (kind) {
             SlotKind.LIVE_NOW -> "LIVE NOW"
