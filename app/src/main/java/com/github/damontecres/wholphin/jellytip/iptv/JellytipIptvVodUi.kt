@@ -582,7 +582,6 @@ fun JellytipIptvDetailsContent(
         }
     val playWord = stringResource(R.string.play)
     val resumeWord = stringResource(R.string.resume)
-    val restartWord = stringResource(R.string.restart)
     val moreAvailable by com.github.damontecres.wholphin.jellytip.me.JellytipMe.available.collectAsState()
     // Recommend to a friend (shares the title id only, never opens a stream): the last button, after More
     val recommend =
@@ -628,7 +627,8 @@ fun JellytipIptvDetailsContent(
                     add(
                         com.github.damontecres.wholphin.jellytip.JellytipSheetRow(
                             id = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.Id.PLAY_FROM_START,
-                            label = restartWord,
+                            // The library sheet's word (title menu "Play from start"), not the hero's old "Restart"
+                            label = JellytipTitleMenu.PLAY_FROM_START,
                             hint = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.clock(0L),
                         ) { playMovie(fromStart = true) },
                     )
