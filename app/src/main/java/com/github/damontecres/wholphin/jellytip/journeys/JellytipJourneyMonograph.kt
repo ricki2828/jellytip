@@ -196,7 +196,13 @@ internal fun JourneyMonograph(
     fun openDetails(e: JvEntry) {
         selectedKey = e.key
         actions.focused(e.key)
-        if (e.step.source.playable) actions.details(e.step) else panel = JvPanel.STEP
+        if (e.step.source.playable) {
+            actions.details(e.step)
+        } else {
+            // The strip (and the focused tile / Details) leave composition: focus goes into the panel, never nowhere
+            panel = JvPanel.STEP
+            toFirstAction++
+        }
     }
 
     androidx.activity.compose.BackHandler(enabled = moving != null || panel != JvPanel.NONE || menu) {

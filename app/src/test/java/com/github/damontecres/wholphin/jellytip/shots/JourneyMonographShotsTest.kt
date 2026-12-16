@@ -310,6 +310,32 @@ class JourneyMonographShotsTest {
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
     }
 
+    /** OK on a gettable tile opens its detail with "+ Get it" focused; Back closes it onto the same tile (P1-1). */
+    @Test
+    fun okOnGettableTileFocusesThePanelAndBackReturnsToTheTile() {
+        var back: androidx.activity.OnBackPressedDispatcher? = null
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                Page()
+            }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-tile-3")).requestFocus()
+        advance(300)
+        press(Key.DirectionCenter)
+        advance(400)
+        assertEquals(1, count(hasTestTag("jv-step-panel")))
+        compose.onNode(hasTestTag("jv-panel-get")).assertIsFocused()
+        compose.onRoot().captureRoboImage(out("tv2030-journey-gettable-ok"))
+        compose.runOnUiThread { back!!.onBackPressed() }
+        advance(500)
+        assertEquals(0, count(hasTestTag("jv-step-panel")))
+        compose.onNode(hasTestTag("jv-tile-3")).assertIsFocused()
+        assertEquals(1, count(hasText("Manhunter (1986)")))
+    }
+
     @Test
     fun gettableDetailPanel() {
         val manhunter = JourneyOrder.keys(road.steps)[3]
