@@ -333,7 +333,12 @@ class JourneyMonographShotsTest {
         assertEquals(1, count(hasTestTag("jv-step-panel")))
         compose.onNode(hasTestTag("jv-panel-get")).assertIsFocused()
         compose.onRoot().captureRoboImage(out("tv2030-journey-gettable-ok"))
+        // The panel's Back is armed (else Back would leave the page), then Back as the remote sends it
+        assertEquals("an enabled Back callback while the panel is open", true, back!!.hasEnabledCallbacks())
         compose.runOnUiThread { back!!.onBackPressed() }
+        // The state write happens outside composition: let the snapshot apply and schedule the recompose before the clock moves
+        // (advance() alone runs the clock first and, with autoAdvance off, the pending recompose never ran: the panel stayed)
+        compose.waitForIdle()
         advance(500)
         assertEquals(0, count(hasTestTag("jv-step-panel")))
         compose.onNode(hasTestTag("jv-tile-3")).assertIsFocused()
