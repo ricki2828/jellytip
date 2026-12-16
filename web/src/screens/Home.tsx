@@ -46,7 +46,7 @@ import { heroPlaying, heroSubscribe } from "../lib/heroTrailer";
 const MAX_CAROUSEL_ROWS = 10;
 const MAX_LETTERBOXD_ROWS = 6;
 const ROW_LIMIT = 24;
-const GATE_MS = 1200; // first paint of the rows waits this long at most for rows, specials, prefs and watched data together
+const GATE_MS = 350; // first paint of the rows waits this long at most for specials and watched data (deferred prefs apply cleanly when they arrive)
 
 /** Rows the quality filter may judge by their library ids: plain lists. Ranked, person, collection and IPTV rows are shown as sent. */
 const filterable = (r: ServerRow) => r.layout !== "franchise" && !r.person && !r.collection && !r.order.length && !r.missing.length && !r.iptvItems.length && !r.id.startsWith("trending-top10");
@@ -538,14 +538,14 @@ export function Home() {
     return out;
   }, [rows, carousels, lists, specials]);
 
-  // Rows, specials and prefs are all in (or GATE_MS has passed) before the first plan, so nothing lands above a row late
+  // Rows and specials (plus watched ratio, capped at GATE_MS) are ready before the first plan; deferred personal prefs apply cleanly when they arrive
   const [gateOpen, setGateOpen] = useState(false);
   useEffect(() => {
     setGateOpen(false);
     const t = window.setTimeout(() => setGateOpen(true), GATE_MS);
     return () => window.clearTimeout(t);
   }, [reload]);
-  const inputsReady = rowsReady && specialsReady && personal !== undefined;
+  const inputsReady = rowsReady && specialsReady;
   const [watched, setWatched] = useState<ReadonlySet<string> | null>(null);
   const [watchedReady, setWatchedReady] = useState(false);
   useEffect(() => setWatchedReady(false), [rows]);

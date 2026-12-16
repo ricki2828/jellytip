@@ -5,7 +5,6 @@ import { useRoute } from "./lib/router";
 import { MatchInfoHost } from "./components/MatchInfo";
 import { SportSetup } from "./components/SportSetup";
 import { SportMuteHost } from "./components/SportMute";
-import { RemindersPage } from "./screens/iptv/RemindersPage";
 import { ReminderNudge } from "./components/Reminders";
 import { KickoffCard } from "./components/KickoffCard";
 import { Nav } from "./components/Nav";
@@ -14,40 +13,43 @@ import { WatchTabs } from "./components/WatchTabs";
 import { LiveHome } from "./components/LiveHome";
 import { LIVE_ROUTES, WATCH_ROUTES } from "./lib/navModel";
 import { Login } from "./screens/Login";
-import { FantasyPage } from "./screens/FantasyPage";
 import { Home } from "./screens/Home";
-import { Library } from "./screens/Library";
-import { Browse } from "./screens/Browse";
 import { myListRow } from "./lib/myList";
-import { Details } from "./screens/Details";
-import { Player } from "./screens/Player";
-import { Collections } from "./screens/Collections";
-import { CollectionRow } from "./screens/CollectionRow";
-import { Search } from "./screens/Search";
-import { Tonight } from "./screens/Tonight";
-import { Channels } from "./screens/Channels";
-import { MovieNight } from "./screens/MovieNight";
-import { Downloads } from "./screens/Downloads";
-import { Person } from "./screens/Person";
-import { Collection } from "./screens/Collection";
-import { Discover } from "./screens/Discover";
-import { Manage } from "./screens/Manage";
-import { FreeSpace } from "./screens/FreeSpace";
-import { Recap } from "./screens/Recap";
-import { Settings } from "./screens/Settings";
-import { ListPage } from "./screens/ListPage";
-import { Taste } from "./screens/Taste";
-import { Inbox } from "./screens/Inbox";
-import { Journeys } from "./screens/Journeys";
-import { HomeMovies } from "./screens/HomeMovies";
-import { Journey } from "./screens/Journey";
 import { TileMenuHost } from "./components/TasteButtons";
 import { parseLiveExtras, parseTarget } from "./lib/iptvPlay";
 import { VOD_ID_RE } from "./lib/iptvVod";
 import { isNative } from "./lib/native";
 import { go, isRestoring } from "./lib/router";
 
+// Non-Home screens load on demand so the initial Home bundle stays lean
+const Library = lazy(() => import("./screens/Library").then((m) => ({ default: m.Library })));
+const Browse = lazy(() => import("./screens/Browse").then((m) => ({ default: m.Browse })));
+const Details = lazy(() => import("./screens/Details").then((m) => ({ default: m.Details })));
+const Player = lazy(() => import("./screens/Player").then((m) => ({ default: m.Player })));
+const Collections = lazy(() => import("./screens/Collections").then((m) => ({ default: m.Collections })));
+const CollectionRow = lazy(() => import("./screens/CollectionRow").then((m) => ({ default: m.CollectionRow })));
+const Search = lazy(() => import("./screens/Search").then((m) => ({ default: m.Search })));
+const Tonight = lazy(() => import("./screens/Tonight").then((m) => ({ default: m.Tonight })));
+const Channels = lazy(() => import("./screens/Channels").then((m) => ({ default: m.Channels })));
+const MovieNight = lazy(() => import("./screens/MovieNight").then((m) => ({ default: m.MovieNight })));
+const Downloads = lazy(() => import("./screens/Downloads").then((m) => ({ default: m.Downloads })));
+const Person = lazy(() => import("./screens/Person").then((m) => ({ default: m.Person })));
+const Collection = lazy(() => import("./screens/Collection").then((m) => ({ default: m.Collection })));
+const Discover = lazy(() => import("./screens/Discover").then((m) => ({ default: m.Discover })));
+const Manage = lazy(() => import("./screens/Manage").then((m) => ({ default: m.Manage })));
+const FreeSpace = lazy(() => import("./screens/FreeSpace").then((m) => ({ default: m.FreeSpace })));
+const Recap = lazy(() => import("./screens/Recap").then((m) => ({ default: m.Recap })));
+const Settings = lazy(() => import("./screens/Settings").then((m) => ({ default: m.Settings })));
+const ListPage = lazy(() => import("./screens/ListPage").then((m) => ({ default: m.ListPage })));
+const Taste = lazy(() => import("./screens/Taste").then((m) => ({ default: m.Taste })));
+const Inbox = lazy(() => import("./screens/Inbox").then((m) => ({ default: m.Inbox })));
+const Journeys = lazy(() => import("./screens/Journeys").then((m) => ({ default: m.Journeys })));
+const Journey = lazy(() => import("./screens/Journey").then((m) => ({ default: m.Journey })));
+const HomeMovies = lazy(() => import("./screens/HomeMovies").then((m) => ({ default: m.HomeMovies })));
+const FantasyPage = lazy(() => import("./screens/FantasyPage").then((m) => ({ default: m.FantasyPage })));
+
 // IPTV screens (and mpegts.js / hls.js behind them) load only when someone opens them
+const RemindersPage = lazy(() => import("./screens/iptv/RemindersPage").then((m) => ({ default: m.RemindersPage })));
 const IptvSettings = lazy(() => import("./screens/iptv/IptvSettings").then((m) => ({ default: m.IptvSettings })));
 const RecordingsPage = lazy(() => import("./screens/iptv/RecordingsPage").then((m) => ({ default: m.RecordingsPage })));
 const UpcomingPage = lazy(() => import("./screens/iptv/UpcomingPage").then((m) => ({ default: m.UpcomingPage })));
@@ -102,7 +104,9 @@ export function App() {
     return (
       <>
         <KickoffCard key={session.userId} />
-        <Player key={route.query.get("ch") ? `${route.params.id}:${route.query.get("start")}` : route.params.id} id={route.params.id} startParam={route.query.get("start")} thenId={route.query.get("then")} chId={route.query.get("ch")} offSchedule={route.query.get("off") === "1"} />
+        <Suspense fallback={null}>
+          <Player key={route.query.get("ch") ? `${route.params.id}:${route.query.get("start")}` : route.params.id} id={route.params.id} startParam={route.query.get("start")} thenId={route.query.get("then")} chId={route.query.get("ch")} offSchedule={route.query.get("off") === "1"} />
+        </Suspense>
       </>
     );
 
@@ -121,36 +125,36 @@ export function App() {
         {route.name === "live" && <LiveHome />}
         {liveHub && <LiveTabs current={route.name} />}
         {watchHub && <WatchTabs current={route.name} />}
-        {route.name === "fantasy" && <FantasyPage />}
         {route.name === "home" && <Home />}
-        {route.name === "movies" && <Library key="movie" kind="movie" />}
-        {route.name === "shows" && <Library key="tv" kind="tv" />}
-        {route.name === "moviesall" && <Browse key="movie" kind="movie" query={route.query} />}
-        {route.name === "showsall" && <Browse key="tv" kind="tv" query={route.query} />}
-        {route.name === "mylistmovies" && <CollectionRow key="my-movies" id="my-movies" load={() => myListRow("movie")} missingText="Nothing in your list yet. Add films with + My list." />}
-        {route.name === "mylistshows" && <CollectionRow key="my-shows" id="my-shows" load={() => myListRow("tv")} missingText="Nothing in your list yet. Add shows with + My list." />}
-        {route.name === "search" && <Search key={session.userId} initial={route.query.get("q") ?? ""} />}
-        {route.name === "tonight" && <Tonight key={session.userId} />}
-        {route.name === "channels" && <Channels key={session.userId} />}
-        {route.name === "movienight" && <MovieNight key={session.userId} joinParam={route.query.get("join")} />}
-        {route.name === "downloads" && isNative && <Downloads />}
-        {route.name === "collections" && <Collections />}
-        {route.name === "collectionrow" && <CollectionRow key={route.params.id} id={route.params.id} />}
-        {route.name === "person" && <Person key={route.params.id} id={route.params.id} name={route.query.get("name")} />}
-        {route.name === "discover" && session.isAdmin && <Discover />}
-        {route.name === "manage" && session.isAdmin && <Manage key={route.query.get("item") ?? ""} itemId={route.query.get("item")} />}
-        {route.name === "freespace" && session.isAdmin && <FreeSpace />}
-        {route.name === "recap" && <Recap key={session.userId} month={route.query.get("month")} />}
-        {route.name === "collection" && <Collection key={route.params.id} tmdbId={Number(route.params.id)} />}
-        {route.name === "item" && <Details key={route.params.id} id={route.params.id} />}
-        {route.name === "settings" && <Settings />}
-        {route.name === "taste" && <Taste />}
-        {route.name === "inbox" && <Inbox />}
-        {route.name === "homevideos" && <HomeMovies key={`${session?.userId}:${route.params.lib}:${route.params.folder ?? ""}`} lib={route.params.lib} folder={route.params.folder ?? null} photo={route.query.get("photo")} />}
-        {route.name === "journeys" && <Journeys key={session?.userId} />}
-        {route.name === "journey" && <Journey key={`${session?.userId}:${route.params.id}`} id={route.params.id} />}
-        {route.name === "list" && <ListPage key={route.params.id} slug={route.params.id} />}
         <Suspense fallback={null}>
+          {route.name === "fantasy" && <FantasyPage />}
+          {route.name === "movies" && <Library key="movie" kind="movie" />}
+          {route.name === "shows" && <Library key="tv" kind="tv" />}
+          {route.name === "moviesall" && <Browse key="movie" kind="movie" query={route.query} />}
+          {route.name === "showsall" && <Browse key="tv" kind="tv" query={route.query} />}
+          {route.name === "mylistmovies" && <CollectionRow key="my-movies" id="my-movies" load={() => myListRow("movie")} missingText="Nothing in your list yet. Add films with + My list." />}
+          {route.name === "mylistshows" && <CollectionRow key="my-shows" id="my-shows" load={() => myListRow("tv")} missingText="Nothing in your list yet. Add shows with + My list." />}
+          {route.name === "search" && <Search key={session.userId} initial={route.query.get("q") ?? ""} />}
+          {route.name === "tonight" && <Tonight key={session.userId} />}
+          {route.name === "channels" && <Channels key={session.userId} />}
+          {route.name === "movienight" && <MovieNight key={session.userId} joinParam={route.query.get("join")} />}
+          {route.name === "downloads" && isNative && <Downloads />}
+          {route.name === "collections" && <Collections />}
+          {route.name === "collectionrow" && <CollectionRow key={route.params.id} id={route.params.id} />}
+          {route.name === "person" && <Person key={route.params.id} id={route.params.id} name={route.query.get("name")} />}
+          {route.name === "discover" && session.isAdmin && <Discover />}
+          {route.name === "manage" && session.isAdmin && <Manage key={route.query.get("item") ?? ""} itemId={route.query.get("item")} />}
+          {route.name === "freespace" && session.isAdmin && <FreeSpace />}
+          {route.name === "recap" && <Recap key={session.userId} month={route.query.get("month")} />}
+          {route.name === "collection" && <Collection key={route.params.id} tmdbId={Number(route.params.id)} />}
+          {route.name === "item" && <Details key={route.params.id} id={route.params.id} />}
+          {route.name === "settings" && <Settings />}
+          {route.name === "taste" && <Taste />}
+          {route.name === "inbox" && <Inbox />}
+          {route.name === "homevideos" && <HomeMovies key={`${session?.userId}:${route.params.lib}:${route.params.folder ?? ""}`} lib={route.params.lib} folder={route.params.folder ?? null} photo={route.query.get("photo")} />}
+          {route.name === "journeys" && <Journeys key={session?.userId} />}
+          {route.name === "journey" && <Journey key={`${session?.userId}:${route.params.id}`} id={route.params.id} />}
+          {route.name === "list" && <ListPage key={route.params.id} slug={route.params.id} />}
           {route.name === "iptv" && <IptvSettings />}
           {route.name === "livetv" && <LiveTv />}
           {route.name === "recordings" && <RecordingsPage />}

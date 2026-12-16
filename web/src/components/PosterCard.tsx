@@ -55,7 +55,7 @@ export function PosterCard({ item, width = 150, onOpen, onFocus, autoFocus, fade
   const cls = `poster${faded ? " faded" : ""}${lit ? " lit" : ""}${techShown ? " has-tech" : ""}`;
   const inner = (
     <>
-      {hasImg && <img className={loaded ? "in" : undefined} src={url} alt="" decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
+      {hasImg && <img className={loaded ? "in" : undefined} src={url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
       {overlay && <span className="poster-fade" />}
       {(!hasImg || !loaded || overlay) && <span className={`poster-title${hasImg && !loaded ? " pending" : ""}`}>{name}</span>}
       {chip && <span className="card-tag">{chip}</span>}
