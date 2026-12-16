@@ -514,7 +514,7 @@ private fun FrameBody(
             }
             val line =
                 when {
-                    JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET -> ask?.let { JourneysV1.askText(it) } ?: note
+                    JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET -> ask?.let { JourneysV1.askText(it) } ?: note ?: JourneysV1.missingReason(st)
                     !st.source.playable -> JourneysV1.missingReason(st)
                     else -> note
                 }

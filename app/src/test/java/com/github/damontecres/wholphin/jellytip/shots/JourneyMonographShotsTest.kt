@@ -1,0 +1,285 @@
+package com.github.damontecres.wholphin.jellytip.shots
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import coil3.annotation.ExperimentalCoilApi
+import coil3.asImage
+import coil3.compose.AsyncImagePreviewHandler
+import coil3.compose.LocalAsyncImagePreviewHandler
+import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
+import com.github.damontecres.wholphin.jellytip.journeys.JourneyOrder
+import com.github.damontecres.wholphin.jellytip.journeys.JourneyV1Content
+import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1
+import com.github.damontecres.wholphin.jellytip.journeys.JvJourney
+import com.github.damontecres.wholphin.jellytip.journeys.JvJourneyState
+import com.github.damontecres.wholphin.jellytip.journeys.JvLoad
+import com.github.damontecres.wholphin.jellytip.journeys.JvMonoActions
+import com.github.damontecres.wholphin.jellytip.journeys.JvSource
+import com.github.damontecres.wholphin.jellytip.journeys.JvStep
+import com.github.damontecres.wholphin.ui.theme.colors.Jellytip2030ThemeColors
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/*
+ * System 2030 "Journeys Monograph" (slice 2, card D2): the frame on tonight's step, scrubbing to another tile, a held tile in
+ * move mode, a gettable step's in-page detail. 8 steps: library / IPTV seen, library tonight, gettable, library, missing, IPTV,
+ * missing. Synthetic art (a gradient per URL), TMDB-shaped URLs only. 960x540 dp, keyboard input mode, Obsidian 2030 scheme.
+ */
+@OptIn(ExperimentalCoilApi::class, ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
+class JourneyMonographShotsTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Before
+    fun record() {
+        System.setProperty("roborazzi.test.record", "true")
+    }
+
+    private fun out(name: String) = "build/outputs/roborazzi/$name.png"
+
+    private val base = "https://api.example"
+
+    private val heat by lazy {
+        val fixture = JSONObject(javaClass.classLoader!!.getResourceAsStream("jellytip/journeys-v1-fixture.json")!!.bufferedReader().readText())
+        JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!!
+    }
+
+    private fun tmdb(
+        size: String,
+        name: String,
+    ) = "https://image.tmdb.org/t/p/$size/$name.jpg"
+
+    /** The fixture journey, every step with art, plus an IPTV film and a second missing one: 8 steps. */
+    private val road by lazy {
+        val art = heat.steps.map { it.copy(backdrop = tmdb("w1280", "s${it.n}"), poster = tmdb("w342", "p${it.n}")) }
+        val vice =
+            JvStep(
+                n = 7,
+                tmdbId = 1489,
+                title = "Miami Vice",
+                year = 2006,
+                runtimeMin = 132,
+                rating = 6.1,
+                why = "The city at night again, shot on video, all surface and nerve.",
+                source = JvSource.IPTV,
+                itemId = null,
+                iptv = IptvVodItem(id = "v:p1:m:9007", kind = "movie", tmdbId = 1489, title = "Miami Vice", year = 2006, quality = listOf("hd"), poster = null, backdrop = null, overview = "", rating = 6.1, providerName = null, progress = null),
+                seen = false,
+                rewatch = false,
+                skipped = false,
+                poster = tmdb("w342", "p7"),
+                backdrop = tmdb("w1280", "s7"),
+            )
+        val insider = vice.copy(n = 8, tmdbId = 9008, title = "The Insider", year = 1999, runtimeMin = 157, why = null, source = JvSource.MISSING, iptv = null)
+        heat.copy(summary = heat.summary.copy(total = 8, playable = 5), steps = art + vice + insider)
+    }
+
+    private val noop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
+
+    private val keyboardMode =
+        object : InputModeManager {
+            override val inputMode = InputMode.Keyboard
+
+            override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
+        }
+
+    private fun art(seed: Int) =
+        run {
+            val w = 480
+            val h = 270
+            val hue = (seed * 47) % 360
+            val top = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.55f, 0.32f))
+            val bottom = android.graphics.Color.HSVToColor(floatArrayOf(((hue + 40) % 360).toFloat(), 0.65f, 0.7f))
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), top, bottom, Shader.TileMode.CLAMP)
+            Canvas(b).drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+            p.shader = null
+            p.color = 0xFFF5E6C8.toInt()
+            Canvas(b).drawCircle(w * 0.72f, h * 0.42f, h * 0.2f, p)
+            b.asImage()
+        }
+
+    @Composable
+    private fun Tv(content: @Composable () -> Unit) {
+        val handler = AsyncImagePreviewHandler { request -> art(request.data.toString().hashCode() and 0xFFFF) }
+        CompositionLocalProvider(
+            LocalInspectionMode provides true,
+            LocalAsyncImagePreviewHandler provides handler,
+            LocalInputModeManager provides keyboardMode,
+        ) {
+            MaterialTheme(colorScheme = Jellytip2030ThemeColors.darkScheme) {
+                Surface(Modifier.fillMaxSize()) {
+                    // The nav rail's room, as the app draws the page
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF08080A)).padding(start = 72.dp, end = 16.dp)) { content() }
+                }
+            }
+        }
+    }
+
+    private fun advance(ms: Long) {
+        compose.mainClock.advanceTimeBy(ms)
+        compose.waitForIdle()
+    }
+
+    private fun bounds(matcher: SemanticsMatcher) = compose.onAllNodes(matcher, useUnmergedTree = true).onFirst().getUnclippedBoundsInRoot()
+
+    private fun count(matcher: SemanticsMatcher) = compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** Inside the 960x540 safe area (48 / 912 / 27 / 513). */
+    private fun inSafe(
+        name: String,
+        what: String,
+        matcher: SemanticsMatcher,
+    ) {
+        val b = bounds(matcher)
+        println("shot $name: $what left=${b.left.value} right=${b.right.value} top=${b.top.value} bottom=${b.bottom.value}")
+        assertTrue("$name: $what left ${b.left.value} < 48", b.left.value >= 48f)
+        assertTrue("$name: $what right ${b.right.value} > 912", b.right.value <= 912f)
+        assertTrue("$name: $what top ${b.top.value} < 27", b.top.value >= 27f)
+        assertTrue("$name: $what bottom ${b.bottom.value} > 513", b.bottom.value <= 513f)
+    }
+
+    private fun shot(
+        name: String,
+        steps: () -> Unit = {},
+        measure: () -> Unit = {},
+        content: @Composable () -> Unit,
+    ) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Tv { content() } }
+        advance(700)
+        steps()
+        advance(700)
+        measure()
+        compose.onRoot().captureRoboImage(out(name))
+    }
+
+    @Composable
+    private fun Page(
+        j: JvJourney = road,
+        isAdmin: Boolean = true,
+        moving: String? = null,
+        panel: String? = null,
+    ) = JourneyV1Content(
+        state = JvJourneyState(load = JvLoad.Ok(j)),
+        isAdmin = isAdmin,
+        restoreKey = null,
+        actions = noop,
+        onRetry = {},
+        movingAtStart = moving,
+        panelAtStart = panel,
+    )
+
+    @Test
+    fun frameOnTonight() {
+        shot("tv2030-journey-frame", measure = {
+            compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
+            // 8 steps, 2 missing: 6 tiles + "2 not available"; Thief is chapter 3 of 6 and tonight's
+            assertEquals(1, count(hasText("CHAPTER 03 OF 06 · TONIGHT'S SELECTION")))
+            assertEquals(1, count(hasText("Thief (1981)")))
+            assertEquals(1, count(hasText("Play Step 3")))
+            assertEquals(1, count(hasText("Journeys · The road to Heat")))
+            assertEquals(1, count(hasText("2 of 8 watched · 5 ready to play")))
+            assertEquals(1, count(hasTestTag("jv-mark-tonight")))
+            assertEquals(2, count(hasTestTag("jv-mark-seen")))
+            assertEquals(1, count(hasTestTag("jv-mark-get")))
+            assertEquals(1, count(hasText("2 not available")))
+            assertEquals("no phantom titles", 0, count(hasText("Collateral", substring = true)))
+            assertEquals(0, count(hasText("The Insider", substring = true)))
+            inSafe("frame", "frame", hasTestTag("jv-frame"))
+            inSafe("frame", "strip", hasTestTag("jv-steps"))
+            inSafe("frame", "header", hasTestTag("jv-header"))
+            inSafe("frame", "Play", hasTestTag("jv-btn-play"))
+            val f = bounds(hasTestTag("jv-frame"))
+            println("shot frame: aspect ${(f.right - f.left).value / (f.bottom - f.top).value}")
+        }) { Page() }
+    }
+
+    @Test
+    fun scrubToAnotherTile() {
+        shot("tv2030-journey-scrub", steps = {
+            // Focus alone moves the frame (no OK): Heat is chapter 5
+            compose.onNode(hasTestTag("jv-tile-4")).requestFocus()
+        }, measure = {
+            compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
+            assertEquals(1, count(hasText("CHAPTER 05 OF 06")))
+            assertEquals(1, count(hasText("Heat (1995)")))
+            assertEquals(1, count(hasText("Play Step 5")))
+            assertEquals(1, count(hasText("The destination.")))
+        }) { Page() }
+    }
+
+    @Test
+    fun moveMode() {
+        val heatKey = JourneyOrder.keys(road.steps)[4]
+        shot("tv2030-journey-move", steps = {
+            compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
+            // Left moves the held tile one place earlier: Heat before Manhunter, chapter numbers follow
+            compose.onNode(hasTestTag("jv-tile-4")).performKeyInput { pressKey(Key.DirectionLeft) }
+        }, measure = {
+            compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
+            assertEquals(1, count(hasTestTag("jv-held")))
+            assertTrue("Heat moved before Manhunter", bounds(hasTestTag("jv-tile-4")).left < bounds(hasTestTag("jv-tile-3")).left)
+            assertEquals(1, count(hasText("CHAPTER 04 OF 06")))
+            assertEquals("the not-available line steps aside while moving", 0, count(hasTestTag("jv-not-available")))
+        }) { Page(moving = heatKey) }
+    }
+
+    @Test
+    fun gettableDetailPanel() {
+        val manhunter = JourneyOrder.keys(road.steps)[3]
+        shot("tv2030-journey-gettable", measure = {
+            compose.onNode(hasTestTag("jv-panel-get")).assertIsFocused()
+            assertEquals(1, count(hasText("Manhunter (1986)")))
+            assertEquals(1, count(hasText("The same eye on a darker job.")))
+            assertEquals(1, count(hasText("Not here yet. OK to get it.")))
+            assertEquals(1, count(hasText("+ Get it")))
+            assertEquals(1, count(hasText("Back to the journey")))
+            inSafe("gettable", "panel", hasTestTag("jv-step-panel"))
+        }) { Page(panel = manhunter) }
+    }
+}
