@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.home
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -314,13 +315,13 @@ fun JellytipHomeHero(
         // Clip: the Ken Burns zoom would otherwise bleed unfaded past the hero's bottom edge (the stray grey line)
         Box(Modifier.fillMaxWidth().fillMaxHeight(JellytipHomeTokens.HERO_HEIGHT_FRACTION).clipToBounds()) {
             // A live-game slide covers the hero: no still / Ken Burns drawn under it (weak TV GPUs)
-            if (!JellytipHeroCarousel.matchCovers) {
+            if (!JellytipHeroCarousel.matchCovers && !JellytipPerfLab.off("still")) {
                 Crossfade(
                     targetState = lastUrl,
                     animationSpec = if (reducedMotion) snap<Float>() else tween<Float>(JellytipHomeTokens.HERO_CROSSFADE_MS),
                     modifier = Modifier.fillMaxSize(),
                     label = "jellytip-home-still",
-                ) { u -> if (u != null) HomeKenBurns(u, lastFocal, running = trailerUrl == null && resumed && !reducedMotion && JellytipHomeTokens.KEN_BURNS_ENABLED) }
+                ) { u -> if (u != null) HomeKenBurns(u, lastFocal, running = trailerUrl == null && resumed && !reducedMotion && JellytipHomeTokens.KEN_BURNS_ENABLED && !JellytipPerfLab.off("kb")) }
             }
 
             var usedPlayer by remember { mutableStateOf(false) }
@@ -342,7 +343,7 @@ fun JellytipHomeHero(
                 )
             }
             // One draw node for the rail strip, the corner vignette and the bottom fade (was three full-size boxes)
-            HeroScrims(scrimState)
+            if (!JellytipPerfLab.off("scrims")) HeroScrims(scrimState)
         }
     }
 }
@@ -619,13 +620,13 @@ fun JellytipHomeHeader(
             ) {
                 val logoUrl = rememberLogoUrl(item)
                 var logoFailed by remember(logoUrl) { mutableStateOf(false) }
-                if (showLogo && logoUrl != null && !logoFailed) {
+                if (showLogo && logoUrl != null && !logoFailed && !JellytipPerfLab.off("logo")) {
                     AsyncImage(
                         model = logoUrl,
                         contentDescription = title,
                         contentScale = ContentScale.Fit,
                         alignment = Alignment.CenterStart,
-                        colorFilter = JellytipLogoTint.filter(logoUrl, item),
+                        colorFilter = if (JellytipPerfLab.off("logotint")) null else JellytipLogoTint.filter(logoUrl, item),
                         onSuccess = { JellytipLogoTint.inspect(logoUrl, it.result.image) },
                         onError = { logoFailed = true },
                         modifier =

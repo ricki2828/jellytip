@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.compose.ui.BiasAlignment
 import com.github.damontecres.wholphin.jellytip.cache.ImagePick
 import com.github.damontecres.wholphin.jellytip.cache.focalAlignment
@@ -204,7 +205,7 @@ fun JellytipDetailsStill(
     // The page content is inset by the collapsed nav drawer (+ padding); bleed back out so the still covers
     // the whole screen behind the drawer, whose icons sit on top of the left scrim.
     Box(modifier = modifier.fillFullBleed().background(Color.Black)) {
-        url?.let { KenBurnsImage(it, focal) }
+        url?.takeIf { !JellytipPerfLab.off("still") }?.let { KenBurnsImage(it, focal) }
         underScrim()
         // Soft vignette from the bottom-left corner only, behind the text block; denser on bright or busy art.
         // State is read in the draw phase so animating scrim strength never recomposes the backdrop.
@@ -222,7 +223,7 @@ fun JellytipDetailsStill(
                     var cachedK = 1f
                     var cachedBrush: Brush? = null
                     onDrawBehind {
-                        if (size.width <= 0f || size.height <= 0f) return@onDrawBehind
+                        if (size.width <= 0f || size.height <= 0f || JellytipPerfLab.off("scrims")) return@onDrawBehind
                         val s = scrimState.value
                         val brush =
                             if (s == cachedS && cachedBrush != null) {
@@ -265,6 +266,7 @@ fun JellytipDetailsStill(
                     var cachedS = Float.NaN
                     var cachedBand: Brush? = null
                     onDrawBehind {
+                        if (JellytipPerfLab.off("scrims")) return@onDrawBehind
                         val s = scrimState.value
                         val band =
                             if (s == cachedS && cachedBand != null) {
@@ -296,7 +298,7 @@ fun JellytipDetailsStill(
                 .fillMaxSize()
                 .drawBehind {
                     val a = dimState.value
-                    if (a > 0f) drawRect(NIGHT.copy(alpha = a))
+                    if (a > 0f && !JellytipPerfLab.off("scrims")) drawRect(NIGHT.copy(alpha = a))
                 },
         )
     }
@@ -322,7 +324,7 @@ private fun KenBurnsImage(
     val reducedMotion = rememberReducedMotion()
     val progress = remember(url) { Animatable(0f) }
     LaunchedEffect(url, reducedMotion) {
-        if (!reducedMotion) {
+        if (!reducedMotion && !JellytipPerfLab.off("kb")) {
             progress.animateTo(1f, tween(KEN_BURNS_MS + 4_000, easing = LinearEasing))
         }
     }

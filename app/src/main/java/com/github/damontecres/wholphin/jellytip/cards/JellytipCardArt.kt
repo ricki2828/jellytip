@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.cards
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import com.github.damontecres.wholphin.ui.logCoilError
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -228,7 +229,7 @@ fun JellytipTitledArt(
     val showLogo = !art.titledAlready && art.logoUrl != null && !logoError
     val showText = !art.titledAlready && !showLogo
     Box(modifier = modifier.fillMaxSize().background(Color(0xFF141414))) {
-        if (art.baseUrl != null && !baseError) {
+        if (art.baseUrl != null && !baseError && !JellytipPerfLab.off("cardimg")) {
             val context = LocalContext.current
             val baseRequest =
                 remember(art.baseUrl, context) {
@@ -249,7 +250,7 @@ fun JellytipTitledArt(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (!art.titledAlready) {
+        if (!art.titledAlready && !JellytipPerfLab.off("cardscrim")) {
             Box(
                 Modifier
                     .align(Alignment.BottomStart)

@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -35,17 +36,17 @@ object JellytipFocus {
     val WIDE_CARD_WIDTH = 150.dp
 
     @Composable
-    fun scale() = CardDefaults.scale(focusedScale = SCALE)
+    fun scale() = CardDefaults.scale(focusedScale = if (JellytipPerfLab.off("focusfx")) 1f else SCALE)
 
     @Composable
-    fun scaleFor(width: androidx.compose.ui.unit.Dp) = CardDefaults.scale(focusedScale = if (width >= WIDE_CARD_WIDTH) WIDE_SCALE else SCALE)
+    fun scaleFor(width: androidx.compose.ui.unit.Dp) = CardDefaults.scale(focusedScale = if (JellytipPerfLab.off("focusfx")) 1f else if (width >= WIDE_CARD_WIDTH) WIDE_SCALE else SCALE)
 
     @Composable
     fun border(shape: Shape = MaterialTheme.shapes.medium) =
-        CardDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, Cream.copy(alpha = 0.92f)), shape = shape))
+        if (JellytipPerfLab.off("focusfx")) CardDefaults.border() else CardDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, Cream.copy(alpha = 0.92f)), shape = shape))
 
     @Composable
-    fun glow() = CardDefaults.glow(focusedGlow = Glow(Color.Black.copy(alpha = 0.55f), 14.dp))
+    fun glow() = if (JellytipPerfLab.off("focusfx")) CardDefaults.glow() else CardDefaults.glow(focusedGlow = Glow(Color.Black.copy(alpha = 0.55f), 14.dp))
 }
 
 /** True while focus is inside the enclosing card row (provided by [Modifier.trackRowFocus] users). */
@@ -54,6 +55,7 @@ val LocalJellytipRowFocused = compositionLocalOf { false }
 /** Dims a card to 68% when its row has focus but the card itself does not — deferred to graphicsLayer (zero 60fps recomposition). */
 @Composable
 fun Modifier.jellytipSiblingDim(focused: Boolean): Modifier {
+    if (JellytipPerfLab.off("sibdim")) return this
     val rowFocused = LocalJellytipRowFocused.current
     val a = animateFloatAsState(if (rowFocused && !focused) JellytipFocus.DIM_ALPHA else 1f, tween(160), label = "jellytip-dim")
     return graphicsLayer { alpha = a.value }

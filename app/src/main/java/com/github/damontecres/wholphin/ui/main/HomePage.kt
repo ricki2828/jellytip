@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.main
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -1037,7 +1038,7 @@ fun HomePageContent(
                         Modifier
                             .fillMaxWidth()
                             .fillMaxHeight(com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens.HERO_HEIGHT_FRACTION)
-                            .graphicsLayer { alpha = stageScrimAlpha },
+                            .then(if (JellytipPerfLab.off("stage")) Modifier else Modifier.graphicsLayer { alpha = stageScrimAlpha }),
                 )
             }
         }
@@ -1406,7 +1407,7 @@ fun HomePageContent(
                         val rowModifier =
                             Modifier
                                 .animateItem(placementSpec = null)
-                                .graphicsLayer { alpha = rowAlpha }
+                                .then(if (JellytipPerfLab.off("rowalpha")) Modifier else Modifier.graphicsLayer { alpha = rowAlpha })
                                 .padding(bottom = 8.dp)
                         if (entry is JellytipHomeEntry.UpcomingSport) {
                             val id = entry.key

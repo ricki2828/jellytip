@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.stage
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -414,7 +415,7 @@ internal fun JellytipStageBackdrop(
 ) {
     var failed by remember(url) { mutableStateOf(false) }
     Box(modifier.fillMaxSize().background(StageTokens.Void)) {
-        if (url != null && !failed) {
+        if (url != null && !failed && !JellytipPerfLab.off("stage")) {
             AsyncImage(
                 model = url,
                 contentDescription = null,
@@ -434,6 +435,7 @@ internal fun JellytipStageBackdrop(
  */
 @Composable
 internal fun JellytipStageScrim(modifier: Modifier = Modifier) {
+    if (JellytipPerfLab.off("stage")) return
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier

@@ -21,6 +21,7 @@
 
 package com.github.damontecres.wholphin.ui.nav
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -322,6 +323,7 @@ private fun DrawerSheet(
     Box(
         modifier =
             internalModifier.drawBehind {
+                if (JellytipPerfLab.off("drawerscrim")) return@drawBehind
                 if (panelAlpha < 1f) {
                     drawRect(
                         brush =

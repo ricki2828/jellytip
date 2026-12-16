@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.cards
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -169,7 +170,7 @@ fun JellytipTile(
         SpecialCard(width, height, onClick, onLongClick, modifier) {
             val url = model.art.baseUrl
             var failed by remember(url) { mutableStateOf(false) }
-            if (url != null && !failed) {
+            if (url != null && !failed && !JellytipPerfLab.off("cardimg")) {
                 AsyncImage(
                     model = url,
                     contentDescription = model.title,

@@ -2,6 +2,7 @@
 
 package com.github.damontecres.wholphin.ui.nav
 
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerfLab
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -79,7 +80,7 @@ fun Backdrop(
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val baseBackgroundColor = MaterialTheme.colorScheme.background
-    if (backdrop.hasColors &&
+    if (!JellytipPerfLab.off("backdrop") && backdrop.hasColors &&
         (backdropStyle == BackdropStyle.BACKDROP_DYNAMIC_COLOR || backdropStyle == BackdropStyle.UNRECOGNIZED)
     ) {
         val animPrimary by animateColorAsState(
@@ -148,7 +149,7 @@ fun Backdrop(
                     },
         )
     }
-    if (backdropStyle != BackdropStyle.BACKDROP_NONE) {
+    if (!JellytipPerfLab.off("backdrop") && backdropStyle != BackdropStyle.BACKDROP_NONE) {
         Box(
             modifier = modifier.fillMaxSize(),
         ) {
