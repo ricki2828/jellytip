@@ -28,18 +28,26 @@ class JellytipStageEntriesTest {
 
     @Test
     fun stageTakesThePickOtherSpecialsStay() {
-        assertEquals(listOf("row-0", "row-1", "special-top"), keys(jellytipHomeEntries(listOf(cw, films), listOf(pick, top10), leadingRows = 1, pickOnStage = true)))
-        assertEquals(listOf(top10), withoutStagePick(listOf(pick, top10)))
+        assertEquals(listOf("row-0", "row-1", "special-top"), keys(jellytipHomeEntries(listOf(cw, films), listOf(pick, top10), leadingRows = 1, stagePickId = pick.id)))
+        assertEquals(listOf(top10), withoutStagePick(listOf(pick, top10), pick.id))
+        // Another pick (no stage for it) keeps its row
+        assertEquals(listOf(pick, top10), withoutStagePick(listOf(pick, top10), "other"))
     }
 
     @Test
     fun ribbonIsFirstBeforeEverythingElse() {
-        val e = jellytipHomeEntries(listOf(cw, films, films, films), listOf(pick), leadingRows = 1, myChannels = true, recap = true, iptvContinue = true, pickOnStage = true, ribbon = true)
+        val e = jellytipHomeEntries(listOf(cw, films, films, films), listOf(pick), leadingRows = 1, myChannels = true, recap = true, iptvContinue = true, stagePickId = pick.id, ribbon = true)
         assertEquals("night-ribbon", e.first().key)
         assertEquals(1, e.count { it is JellytipHomeEntry.NightRibbon })
         // The other inserts are where they are without the ribbon
-        val without = jellytipHomeEntries(listOf(cw, films, films, films), listOf(pick), leadingRows = 1, myChannels = true, recap = true, iptvContinue = true, pickOnStage = true)
+        val without = jellytipHomeEntries(listOf(cw, films, films, films), listOf(pick), leadingRows = 1, myChannels = true, recap = true, iptvContinue = true, stagePickId = pick.id)
         assertEquals(keys(without), keys(e).drop(1))
+    }
+
+    @Test
+    fun noStageThePickStaysARow() {
+        // Home with no stage drawn (e.g. the pick's item did not load) passes no id: the pick row and its "More picks" stay
+        assertEquals(listOf("row-0", "special-pick", "row-1"), keys(jellytipHomeEntries(listOf(cw, films), listOf(pick), leadingRows = 1, stagePickId = null)))
     }
 
     @Test

@@ -512,9 +512,12 @@ fun HomePageContent(
     val specialRequesters = remember { mutableMapOf<String, FocusRequester>() }
     // Specials whose requester is attached now (a saved special can be scrolled out of the lazy list)
     val composedSpecials = remember { HashMap<String, Int>() }
+    // System 2030 stage: today's Tonight's pick (library item loaded, or IPTV-only); null = no stage, the pick stays a row
+    val stagePick = if (stageHome) remember(specials) { com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(specials) } else null
+    val stagePickId = stagePick?.key
     val entries =
-        remember(homeRows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap, stageHome, ribbon) {
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, pickOnStage = stageHome, ribbon = ribbon)
+        remember(homeRows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap, stagePickId, ribbon) {
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         }
     val focusedEntry =
         remember(entries, specialFocus?.id, pos.row) {
@@ -535,7 +538,7 @@ fun HomePageContent(
         // A late live-sport answer is taken only if it does not move the focused row (else next visit)
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSportNow, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, pickOnStage = stageHome, ribbon = ribbon)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSportNow, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred live sport row: would move focused $key")
@@ -548,7 +551,7 @@ fun HomePageContent(
         // Same rule as the IPTV rows: a late answer that would move the focused row waits for the next visit
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannelsNow, recap = recap, pickOnStage = stageHome, ribbon = ribbon)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannelsNow, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred my channels row: would move focused $key")
@@ -561,7 +564,7 @@ fun HomePageContent(
         // A late recap card that would move the focused row waits for the next visit (it never takes focus itself)
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recapNow, pickOnStage = stageHome, ribbon = ribbon)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recapNow, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred recap card: would move focused $key")
@@ -574,7 +577,7 @@ fun HomePageContent(
         // Same rule as live sport: a late answer that would move the focused row waits for the next visit
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordingsNow, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, pickOnStage = stageHome, ribbon = ribbon)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordingsNow, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred recordings row: would move focused $key")
@@ -586,7 +589,7 @@ fun HomePageContent(
         if (upcomingNow == upcoming) return@LaunchedEffect
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcomingNow, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, pickOnStage = stageHome, ribbon = ribbon)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcomingNow, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred upcoming sport row: would move focused $key")
@@ -598,7 +601,7 @@ fun HomePageContent(
         if (remindersNow == reminders) return@LaunchedEffect
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, remindersNow, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, pickOnStage = stageHome, ribbon = ribbon)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, remindersNow, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred reminders row: would move focused $key")
@@ -630,7 +633,7 @@ fun HomePageContent(
                 iptvOnlyNext,
                 myChannels,
                 recap = recap,
-                pickOnStage = stageHome,
+                stagePickId = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(liveSpecials)?.key else null,
                 ribbon = ribbon,
             )
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
@@ -657,8 +660,6 @@ fun HomePageContent(
     }
     // Jellytip: while the hero's own buttons have focus the hero holds still (no focus follow)
     var heroButtonsFocused by remember { mutableStateOf(false) }
-    // System 2030 stage: today's Tonight's pick (library item loaded, or IPTV-only); null = no stage, the old hero carousel stays
-    val stagePick = if (stageHome) remember(specials) { com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(specials) } else null
     val stageModel = stagePick?.let { com.github.damontecres.wholphin.jellytip.stage.rememberJellytipStageModel(it) }
     // Focus was on the stage's actions when Home was left: Back lands there again (Ricki: Back returns to the same place)
     var stageFocusSaved by rememberSaveable { mutableStateOf(false) }
@@ -680,7 +681,7 @@ fun HomePageContent(
         // Otherwise a late (or vanishing) ribbon that would move the focused row waits until focus is somewhere it doesn't
         val key = currentFocusedKey
         val candidate =
-            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, pickOnStage = stageHome, ribbon = ribbonNow)
+            jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbonNow)
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
             JellytipTrace.layout("deferred night ribbon: would move focused $key")

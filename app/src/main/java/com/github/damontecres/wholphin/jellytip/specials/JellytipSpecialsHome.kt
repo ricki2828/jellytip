@@ -123,12 +123,12 @@ fun jellytipHomeEntries(
     myChannels: Boolean = false,
     /** Add the "Your month" recap card below the first rows (see [JellytipHomeEntry.Recap]). */
     recap: Boolean = false,
-    /** Home's stage draws Tonight's pick (System 2030): the pick is not also a row. */
-    pickOnStage: Boolean = false,
+    /** The special Home's stage draws (System 2030): that one pick is not also a row. Null = no stage, every pick stays a row. */
+    stagePickId: String? = null,
     /** Put the Living Night Ribbon first (see [JellytipHomeEntry.NightRibbon]). */
     ribbon: Boolean = false,
 ): List<JellytipHomeEntry> {
-    val shownSpecials = if (pickOnStage) withoutStagePick(specials) else specials
+    val shownSpecials = if (stagePickId != null) withoutStagePick(specials, stagePickId) else specials
     // His live games are hero carousel slides now (Ricki 22-Nov), not a row
     val out = homeEntriesNoHero(rows, shownSpecials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
     val withChannels = if (myChannels) withMyChannels(out, rows) else out
@@ -138,7 +138,10 @@ fun jellytipHomeEntries(
 }
 
 /** The specials without Tonight's pick (it is on the stage). Pure. */
-internal fun withoutStagePick(specials: List<JellytipSpecial>): List<JellytipSpecial> = specials.filterNot { it is JellytipSpecial.TonightsPick }
+internal fun withoutStagePick(
+    specials: List<JellytipSpecial>,
+    stagePickId: String,
+): List<JellytipSpecial> = specials.filterNot { it.id == stagePickId }
 
 /** The recap card sits after the leading block (Continue / Next Up and the IPTV rows that follow it) and the first ordinary row. */
 internal fun withRecapCard(
