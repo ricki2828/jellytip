@@ -335,7 +335,14 @@ internal fun JellytipStageActions(
                 modifier = canFocus.stageButton(STAGE_MYLIST).testTag("stage-mylist"),
             )
         }
-        // Trailer: a film-strip glyph, never a second play triangle next to Play. No trailer = no button (a disabled TV
+        RoundButton(
+            icon = null,
+            text = "⋯",
+            contentDescription = "More picks for tonight",
+            onClick = onMore,
+            modifier = canFocus.stageButton(STAGE_MORE).testTag("stage-more"),
+        )
+        // Last (it appears late, once the trailer is ready: nothing shifts under focus). Trailer: a film-strip glyph, never a second play triangle next to Play. No trailer = no button (a disabled TV
         // Surface can still take D-pad focus, so it is left out rather than dimmed)
         if (onTrailer != null) {
             RoundButton(
@@ -347,13 +354,6 @@ internal fun JellytipStageActions(
                 modifier = canFocus.stageButton(STAGE_TRAILER).testTag("stage-trailer"),
             )
         }
-        RoundButton(
-            icon = null,
-            text = "⋯",
-            contentDescription = "More picks for tonight",
-            onClick = onMore,
-            modifier = canFocus.stageButton(STAGE_MORE).testTag("stage-more"),
-        )
     }
 }
 
