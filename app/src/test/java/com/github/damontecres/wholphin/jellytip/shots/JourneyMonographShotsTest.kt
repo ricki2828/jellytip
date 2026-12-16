@@ -259,14 +259,55 @@ class JourneyMonographShotsTest {
         shot("tv2030-journey-move", steps = {
             compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
             // Left moves the held tile one place earlier: Heat before Manhunter, chapter numbers follow
-            compose.onNode(hasTestTag("jv-tile-4")).performKeyInput { pressKey(Key.DirectionLeft) }
+            press(Key.DirectionLeft)
         }, measure = {
+            println("shot move: tiles left-to-right ${tileOrder()}")
             compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
             assertEquals(1, count(hasTestTag("jv-held")))
             assertTrue("Heat moved before Manhunter", bounds(hasTestTag("jv-tile-4")).left < bounds(hasTestTag("jv-tile-3")).left)
             assertEquals(1, count(hasText("CHAPTER 04 OF 06")))
             assertEquals("the not-available line steps aside while moving", 0, count(hasTestTag("jv-not-available")))
         }) { Page(moving = heatKey) }
+    }
+
+    /** Tile tags sorted by their left edge (what the strip shows, in order). */
+    private fun tileOrder() =
+        (0 until road.steps.size)
+            .filter { count(hasTestTag("jv-tile-$it")) > 0 }
+            .sortedBy { bounds(hasTestTag("jv-tile-$it")).left.value }
+            .map { road.steps[it].title }
+
+    private fun press(key: Key) {
+        compose.onRoot().performKeyInput {
+            keyDown(key)
+            keyUp(key)
+        }
+        advance(300)
+    }
+
+    @Test
+    fun moveThenOkSavesHisOrder() {
+        val saved = mutableListOf<List<String>?>()
+        val actions = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = { saved += it }, focused = {})
+        val keys = JourneyOrder.keys(road.steps)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(road)), isAdmin = true, restoreKey = null, actions = actions, onRetry = {}, movingAtStart = keys[4])
+            }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
+        press(Key.DirectionLeft)
+        press(Key.DirectionLeft)
+        println("move-ok: after two Lefts ${tileOrder()}")
+        // OK drops the held tile: his order is saved once, Heat two places earlier (before Thief and Manhunter)
+        press(Key.DirectionCenter)
+        advance(400)
+        assertEquals(1, saved.size)
+        assertEquals(listOf(keys[0], keys[1], keys[4], keys[2], keys[3], keys[6]), saved.single())
+        assertEquals("move mode ends", 0, count(hasTestTag("jv-held")))
+        compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
     }
 
     @Test

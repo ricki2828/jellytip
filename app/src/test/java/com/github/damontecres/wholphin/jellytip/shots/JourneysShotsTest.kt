@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -41,7 +42,8 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
@@ -429,11 +431,16 @@ class JourneysShotsTest {
 
     private fun stepCard(title: String) = hasClickAction() and hasAnyAncestor(hasTestTag("jv-steps")) and hasText(title, substring = true)
 
-    /** Opens the ⋯ (journey actions) the way OK does. */
-    private fun openMore() {
-        compose.onNode(hasTestTag("jv-btn-more")).performClick()
+    /** OK on [tag] the way the remote does it: focus, then D-pad centre (TV Surfaces ignore touch clicks). */
+    private fun ok(tag: String) {
+        compose.onNode(hasTestTag(tag)).requestFocus()
+        advance(200)
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter, 60) }
         advance(400)
     }
+
+    /** Opens the ⋯ (journey actions). */
+    private fun openMore() = ok("jv-btn-more")
 
     @Test
     fun pathBeforeStartPlayIsTheWayIn() {
@@ -515,8 +522,7 @@ class JourneysShotsTest {
         shot("jv-12-missing", steps = {
             // Ricki: no clutter. A missing step is no tile; one quiet line lists it
             assertEquals(0, count(stepCard("Collateral")))
-            compose.onNode(hasTestTag("jv-not-available")).performClick()
-            advance(400)
+            ok("jv-not-available")
         }, measure = {
             assertEquals(1, count(hasText("Collateral (2004)")))
             assertEquals(1, count(hasText("Not in the library or on TV, and it can't be fetched")))

@@ -92,7 +92,7 @@ internal object MonoTokens {
     /** The frame's own aspect (2.39:1); on a 16:9 screen the height cap can make it a little wider. */
     const val ASPECT = 2.39f
     val STRIP_H = 126.dp
-    val TILE_W = 124.dp
+    val TILE_W = 110.dp
     val THUMB_H = 60.dp
     val BUTTON_H = 40.dp
 }
@@ -400,18 +400,19 @@ internal class MonoReqs(
 private fun MonoHeader(j: JvJourney) {
     val s = j.summary
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().testTag("jv-header")) {
-        Text(
-            "Journeys · ${s.title}",
-            color = MonoTokens.Ivory,
-            fontFamily = JellytipFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = 17.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (s.curated) CuratedPill(Modifier.testTag("jv-curated"))
-        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+            Text(
+                "Journeys · ${s.title}",
+                color = MonoTokens.Ivory,
+                fontFamily = JellytipFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 17.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (s.curated) CuratedPill(Modifier.testTag("jv-curated"))
+        }
         if (s.status == "active") {
             Text("In your journeys", color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-yours"))
             Text("·", color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp)
@@ -674,7 +675,21 @@ private fun MonoStrip(
                     if (had && !it.hasFocus) onLeave()
                     had = it.hasFocus
                 }
-                .testTag("jv-steps"),
+                // Move mode: Left / Right move the held tile, at the row (an ancestor of every tile, ahead of the tile's own handling)
+                .onPreviewKeyEvent { ev ->
+                    if (moving == null || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.key) {
+                        Key.DirectionLeft -> {
+                            onMove(-1)
+                            true // consumed at the ends too: a held tile doesn't hand focus to its neighbour
+                        }
+                        Key.DirectionRight -> {
+                            onMove(1)
+                            true
+                        }
+                        else -> false
+                    }
+                }.testTag("jv-steps"),
     ) {
         itemsIndexed(strip, key = { _, e -> e.key }) { i, e ->
             val held = e.key == moving
@@ -694,20 +709,7 @@ private fun MonoStrip(
                         .focusRequester(req(e.key))
                         .then(up)
                         .onFocusChanged { if (it.isFocused) onFocus(e) }
-                        .onPreviewKeyEvent { ev ->
-                            if (!held || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (ev.key) {
-                                Key.DirectionLeft -> {
-                                    onMove(-1)
-                                    true // consumed at the ends too: a held tile doesn't hand focus to its neighbour
-                                }
-                                Key.DirectionRight -> {
-                                    onMove(1)
-                                    true
-                                }
-                                else -> false
-                            }
-                        }.testTag("jv-tile-${e.orig}"),
+                        .testTag("jv-tile-${e.orig}"),
                 onClick = { onClick(e) },
                 onLongClick = { onLongClick(e) },
             )
@@ -721,7 +723,7 @@ private fun MonoStrip(
                     scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
                     border = JellytipSurfaceFocus.border(shape),
                     colors = JellytipSurfaceFocus.colors(container = Color.Transparent, content = MonoTokens.Muted),
-                    modifier = Modifier.focusRequester(missingReq).then(up).width(104.dp).height(MonoTokens.STRIP_H - 12.dp).testTag("jv-not-available"),
+                    modifier = Modifier.focusRequester(missingReq).then(up).width(80.dp).height(MonoTokens.STRIP_H - 12.dp).testTag("jv-not-available"),
                 ) {
                     Text(
                         JourneyOrder.notAvailableLine(notAvailable).orEmpty(),
