@@ -21,8 +21,8 @@ data class JvParts(
     val notAvailable: List<JvEntry>,
 )
 
-/** A tile's single status mark (Ricki: ONE status per step). */
-enum class JvMark { TONIGHT, SEEN, GET, NONE }
+/** A tile's single status mark (Ricki: ONE status per step: Seen / Tonight / Skipped / + Get / none, in that priority). */
+enum class JvMark { TONIGHT, SEEN, SKIPPED, GET, NONE }
 
 object JourneyOrder {
     /** The key a step keeps across refetches: TMDB id, else library id, else IPTV id, else its place and title. */
@@ -104,6 +104,7 @@ object JourneyOrder {
         when {
             e.step.seen -> JvMark.SEEN
             pos == tonight -> JvMark.TONIGHT
+            e.step.skipped -> JvMark.SKIPPED
             e.step.source == JvSource.GETTABLE -> JvMark.GET
             else -> JvMark.NONE
         }

@@ -114,6 +114,24 @@ class JourneyOrderTest {
     }
 
     @Test
+    fun skippedIsItsOwnMarkBelowSeenAndTonight() {
+        val steps =
+            listOf(
+                mk("Seen and skipped", JvSource.LIBRARY, 1, seen = true, skipped = true),
+                mk("Passed over", JvSource.LIBRARY, 2, skipped = true),
+                mk("Tonight", JvSource.LIBRARY, 3),
+                mk("Skipped gettable", JvSource.GETTABLE, 4, skipped = true),
+            )
+        val strip = JourneyOrder.partition(steps, null).strip
+        val t = JourneyOrder.tonight(strip)
+        assertEquals(listOf(JvMark.SEEN, JvMark.SKIPPED, JvMark.TONIGHT, JvMark.SKIPPED), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
+        // Every playable step skipped: tonight falls back to the first skipped one, and TONIGHT wins over Skipped
+        val allSkipped = JourneyOrder.partition(listOf(mk("A", JvSource.LIBRARY, 1, skipped = true), mk("B", JvSource.LIBRARY, 2, skipped = true)), null).strip
+        val t2 = JourneyOrder.tonight(allSkipped)
+        assertEquals(listOf(JvMark.TONIGHT, JvMark.SKIPPED), allSkipped.mapIndexed { i, e -> JourneyOrder.mark(e, i, t2) })
+    }
+
+    @Test
     fun onlyOneMarkPerTile() {
         val steps = listOf(mk("Seen", JvSource.LIBRARY, 1, seen = true), mk("Thief", JvSource.LIBRARY, 2), mk("Get", JvSource.GETTABLE, 3), mk("Heat", JvSource.IPTV, 4))
         val strip = JourneyOrder.partition(steps, null).strip

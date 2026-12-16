@@ -109,11 +109,12 @@ class JourneyMonographShotsTest {
                 iptv = IptvVodItem(id = "v:p1:m:9007", kind = "movie", tmdbId = 1489, title = "Miami Vice", year = 2006, quality = listOf("hd"), poster = null, backdrop = null, overview = "", rating = 6.1, providerName = null, progress = null),
                 seen = false,
                 rewatch = false,
-                skipped = false,
+                // Passed over once (a later step was played): the Skipped mark
+                skipped = true,
                 poster = tmdb("w342", "p7"),
                 backdrop = tmdb("w1280", "s7"),
             )
-        val insider = vice.copy(n = 8, tmdbId = 9008, title = "The Insider", year = 1999, runtimeMin = 157, why = null, source = JvSource.MISSING, iptv = null)
+        val insider = vice.copy(n = 8, tmdbId = 9008, title = "The Insider", year = 1999, runtimeMin = 157, why = null, source = JvSource.MISSING, iptv = null, skipped = false)
         heat.copy(summary = heat.summary.copy(total = 8, playable = 5), steps = art + vice + insider)
     }
 
@@ -227,6 +228,7 @@ class JourneyMonographShotsTest {
             assertEquals(1, count(hasTestTag("jv-mark-tonight")))
             assertEquals(2, count(hasTestTag("jv-mark-seen")))
             assertEquals(1, count(hasTestTag("jv-mark-get")))
+            assertEquals(1, count(hasTestTag("jv-mark-skipped")))
             assertEquals(1, count(hasText("2 not available")))
             assertEquals("no phantom titles", 0, count(hasText("Collateral", substring = true)))
             assertEquals(0, count(hasText("The Insider", substring = true)))

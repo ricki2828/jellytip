@@ -793,7 +793,7 @@ private fun StripTile(
                 .onFocusChanged { focused = it.isFocused }
                 .width(MonoTokens.TILE_W)
                 // Seen: dimmed, full again under focus (graphicsLayer: no recomposition while scrubbing)
-                .graphicsLayer { alpha = if (mark == JvMark.SEEN && !focused) 0.5f else 1f },
+                .graphicsLayer { alpha = if (!focused && mark == JvMark.SEEN) 0.5f else if (!focused && mark == JvMark.SKIPPED) 0.62f else 1f },
     ) {
         Column(Modifier.padding(6.dp)) {
             Box(Modifier.fillMaxWidth().height(MonoTokens.THUMB_H).background(MonoTokens.Thumb, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp))) {
@@ -821,7 +821,7 @@ private fun StripTile(
     }
 }
 
-/** The one status mark: TONIGHT (red chip), Seen (tick), + Get (or the ask's state); nothing for plain library / IPTV. */
+/** The one status mark: TONIGHT (red chip), Seen (tick), Skipped, + Get (or the ask's state); nothing for plain library / IPTV. */
 @Composable
 private fun MarkChip(
     mark: JvMark,
@@ -833,6 +833,8 @@ private fun MarkChip(
             Text("TONIGHT", color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.sp, letterSpacing = 0.8.sp, modifier = modifier.background(MonoTokens.Jelly, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-tonight"))
         JvMark.SEEN ->
             Text("✓", color = MonoTokens.Void, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = modifier.size(18.dp).background(MonoTokens.Ivory.copy(alpha = 0.9f), CircleShape).padding(top = 1.dp).testTag("jv-mark-seen"), textAlign = TextAlign.Center)
+        JvMark.SKIPPED ->
+            Text("Skipped", color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1, modifier = modifier.background(MonoTokens.Void.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-skipped"))
         JvMark.GET ->
             Text(askLabel ?: "+ Get", color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1, modifier = modifier.background(MonoTokens.Void.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).border(1.dp, MonoTokens.Hairline, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-get"))
         JvMark.NONE -> Unit
