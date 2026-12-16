@@ -320,7 +320,8 @@ fun JellytipHomeHero(
             val trailerCover =
                 animateFloatAsState(
                     targetValue = if (trailerUrl != null && heroFrame.value && ownSurface) 1f else 0f,
-                    animationSpec = tween(if (trailerUrl != null) 800 else 150),
+                    // A special taking the player over removes this surface at once: snap, or the still would show half-faded over Night
+                    animationSpec = if (!ownSurface) snap<Float>() else tween<Float>(if (trailerUrl != null) 800 else 150),
                     label = "jellytip-home-trailer-cover",
                 )
             var usedPlayer by remember { mutableStateOf(false) }

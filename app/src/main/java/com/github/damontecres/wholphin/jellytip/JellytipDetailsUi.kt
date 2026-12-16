@@ -455,7 +455,7 @@ class TrailerCover internal constructor(
     val onFirstFrame: () -> Unit,
 )
 
-/** Fades in 800 ms once [showing]'s first frame is rendered; back to 0 at once-ish (400 ms) when it stops. */
+/** Fades in 800 ms once [showing]'s first frame is rendered; back to 0 at once when it stops (the surface goes with it). */
 @Composable
 fun rememberTrailerCover(showing: Boolean): TrailerCover {
     var frame by remember { mutableStateOf(false) }
@@ -463,7 +463,8 @@ fun rememberTrailerCover(showing: Boolean): TrailerCover {
     val anim =
         animateFloatAsState(
             targetValue = if (showing && frame) 1f else 0f,
-            animationSpec = tween(if (showing) 800 else 400),
+            // Stop = snap: the surface is gone at once, so a fade would show the still rising from black
+            animationSpec = if (showing) tween<Float>(800) else snap<Float>(),
             label = "jellytip-trailer-cover",
         )
     val onFirst = remember { { frame = true } }
