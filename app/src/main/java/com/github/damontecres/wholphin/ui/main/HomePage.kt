@@ -706,6 +706,8 @@ fun HomePageContent(
     val stageActive = stagePick != null && (focusedEntry <= 0 || heroButtonsFocused || (stageFocusSaved && !hasFocus))
     // Local My list state for the stage's + button (the pick's item comes from the day's specials answer, which is not refreshed)
     var stageMyList by remember(stagePick?.key) { mutableStateOf<Boolean?>(null) }
+    // The stage button focus was on (Back from My list / trailer / ⋯ lands there again, not on Play)
+    var stageButton by rememberSaveable(stagePick?.key) { mutableStateOf("play") }
     LaunchedEffect(ribbonNow, heroButtonsFocused, focusedKey) {
         if (ribbonNow == ribbon) return@LaunchedEffect
         // Focus on the stage's actions: the ribbon goes in (or out) below them, nothing under focus moves
@@ -1274,6 +1276,8 @@ fun HomePageContent(
                             },
                             firstRequester = heroButtonsRequester,
                             focusable = heroButtonsFocused || focusedEntry <= 0 || stageActive,
+                            lastButton = stageButton,
+                            onButtonFocused = { stageButton = it },
                             modifier = heroButtonsModifier,
                         )
                     } else {

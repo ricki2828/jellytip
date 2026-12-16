@@ -269,8 +269,18 @@ internal fun JellytipStageActions(
     modifier: Modifier = Modifier,
     firstRequester: FocusRequester? = null,
     focusable: Boolean = true,
+    /** The button focus last sat on ([STAGE_PLAY] / [STAGE_MYLIST] / [STAGE_TRAILER] / [STAGE_MORE]): [firstRequester] is on it. */
+    lastButton: String = STAGE_PLAY,
+    onButtonFocused: (String) -> Unit = {},
 ) {
     val canFocus = Modifier.focusProperties { canFocus = focusable }
+    // Back to Home lands on the button that was used (Ricki: Back returns to the same place); gone = Play
+    val shown = listOfNotNull(STAGE_PLAY, STAGE_MYLIST.takeIf { myListOn != null }, STAGE_TRAILER.takeIf { onTrailer != null }, STAGE_MORE)
+    val target = lastButton.takeIf { it in shown } ?: STAGE_PLAY
+    fun Modifier.stageButton(id: String): Modifier =
+        this
+            .let { m -> if (firstRequester != null && id == target) m.focusRequester(firstRequester) else m }
+            .onFocusChanged { if (it.hasFocus) onButtonFocused(id) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         val pill = RoundedCornerShape(8.dp)
         Surface(
@@ -291,7 +301,7 @@ internal fun JellytipStageActions(
                 ),
             modifier =
                 canFocus
-                    .let { m -> if (firstRequester != null) m.focusRequester(firstRequester) else m }
+                    .stageButton(STAGE_PLAY)
                     .height(StageTokens.ROUND)
                     .testTag("stage-play"),
         ) {
@@ -310,7 +320,7 @@ internal fun JellytipStageActions(
                 text = null,
                 contentDescription = if (myListOn) "Remove from My list" else "Add to My list",
                 onClick = onMyList,
-                modifier = canFocus.testTag("stage-mylist"),
+                modifier = canFocus.stageButton(STAGE_MYLIST).testTag("stage-mylist"),
             )
         }
         // Trailer: a film-strip glyph, never a second play triangle next to Play. No trailer = no button (a disabled TV
@@ -322,7 +332,7 @@ internal fun JellytipStageActions(
                 fontAwesome = true,
                 contentDescription = "Trailer",
                 onClick = onTrailer,
-                modifier = canFocus.testTag("stage-trailer"),
+                modifier = canFocus.stageButton(STAGE_TRAILER).testTag("stage-trailer"),
             )
         }
         RoundButton(
@@ -330,10 +340,15 @@ internal fun JellytipStageActions(
             text = "⋯",
             contentDescription = "More picks for tonight",
             onClick = onMore,
-            modifier = canFocus.testTag("stage-more"),
+            modifier = canFocus.stageButton(STAGE_MORE).testTag("stage-more"),
         )
     }
 }
+
+internal const val STAGE_PLAY = "play"
+internal const val STAGE_MYLIST = "mylist"
+internal const val STAGE_TRAILER = "trailer"
+internal const val STAGE_MORE = "more"
 
 @Composable
 private fun RoundButton(
