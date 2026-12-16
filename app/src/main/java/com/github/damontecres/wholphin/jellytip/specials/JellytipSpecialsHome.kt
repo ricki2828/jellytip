@@ -78,6 +78,14 @@ sealed interface JellytipHomeEntry {
         override val key get() = "recap-card"
     }
 
+    /**
+     * System 2030 Living Night Ribbon (Home only): the first entry, directly under the stage's actions (live game, a film that
+     * fits bedtime, an alternate). Present only while the timeline has something to show; never a gap.
+     */
+    data object NightRibbon : JellytipHomeEntry {
+        override val key get() = "night-ribbon"
+    }
+
     /** A server-built row (rows=1 manifest). */
     data class Server(
         val row: JellytipServerRow,
@@ -115,12 +123,22 @@ fun jellytipHomeEntries(
     myChannels: Boolean = false,
     /** Add the "Your month" recap card below the first rows (see [JellytipHomeEntry.Recap]). */
     recap: Boolean = false,
+    /** Home's stage draws Tonight's pick (System 2030): the pick is not also a row. */
+    pickOnStage: Boolean = false,
+    /** Put the Living Night Ribbon first (see [JellytipHomeEntry.NightRibbon]). */
+    ribbon: Boolean = false,
 ): List<JellytipHomeEntry> {
+    val shownSpecials = if (pickOnStage) withoutStagePick(specials) else specials
     // His live games are hero carousel slides now (Ricki 22-Nov), not a row
-    val out = homeEntriesNoHero(rows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
+    val out = homeEntriesNoHero(rows, shownSpecials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
     val withChannels = if (myChannels) withMyChannels(out, rows) else out
-    return if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
+    val withRecap = if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
+    // Last, so no other insert (Continue at 0, My Channels at cw+1, the recap's "first ordinary row") counts it
+    return if (ribbon) listOf(JellytipHomeEntry.NightRibbon) + withRecap else withRecap
 }
+
+/** The specials without Tonight's pick (it is on the stage). Pure. */
+internal fun withoutStagePick(specials: List<JellytipSpecial>): List<JellytipSpecial> = specials.filterNot { it is JellytipSpecial.TonightsPick }
 
 /** The recap card sits after the leading block (Continue / Next Up and the IPTV rows that follow it) and the first ordinary row. */
 internal fun withRecapCard(
