@@ -6,7 +6,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +26,6 @@ import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheet
 import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel
 import com.github.damontecres.wholphin.jellytip.JellytipSheetRow
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleMenu
-import com.github.damontecres.wholphin.ui.FontAwesome
-import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.delete.jellytipDeleteLabel
 import com.github.damontecres.wholphin.jellytip.subtitles.JellytipSeasonSubtitles
 import com.github.damontecres.wholphin.preferences.PlayerBackend
@@ -487,39 +484,6 @@ private fun titleMenuItems(
         onClick?.let { titleMenuSheetRow(entry.id, label, inProgress, item.playbackPosition.inWholeMilliseconds, it) }
     }
 }
-
-/**
- * One line of the shared title menu as a dialog item, with the icon for its id (kept for any popup that still draws the
- * title menu; the library and IPTV menus now draw it in the CinemaSheet through [titleMenuSheetRow]).
- */
-internal fun titleMenuDialogItem(
-    id: String,
-    label: String,
-    favorite: Boolean,
-    watched: Boolean,
-    onClick: () -> Unit,
-): DialogItem =
-    when (id) {
-        JellytipTitleMenu.Id.PLAY, JellytipTitleMenu.Id.PLAY_OTHER -> DialogItem(label, Icons.Default.PlayArrow, dismissOnClick = true, onClick = onClick)
-        JellytipTitleMenu.Id.PLAY_FROM_START -> DialogItem(label, Icons.Default.Refresh, dismissOnClick = true, onClick = onClick)
-        JellytipTitleMenu.Id.DETAILS -> DialogItem(label, Icons.Default.ArrowForward, dismissOnClick = true, onClick = onClick)
-        JellytipTitleMenu.Id.MY_LIST ->
-            DialogItem(
-                headlineContent = { Text(label) },
-                leadingContent = {
-                    Text(
-                        text = stringResource(R.string.fa_heart),
-                        fontFamily = FontAwesome,
-                        color = if (favorite) Color.Red else Color.Unspecified,
-                    )
-                },
-                onClick = onClick,
-                dismissOnClick = true,
-            )
-        JellytipTitleMenu.Id.WATCHED -> DialogItem(label, if (watched) R.string.fa_eye else R.string.fa_eye_slash, dismissOnClick = true, onClick = onClick)
-        JellytipTitleMenu.Id.LIKE -> DialogItem(label, R.string.fa_heart, dismissOnClick = true, onClick = onClick)
-        else -> DialogItem(label, R.string.fa_eye_slash, dismissOnClick = true, onClick = onClick)
-    }
 
 private fun buildContextMenuItems(
     resources: Resources,
