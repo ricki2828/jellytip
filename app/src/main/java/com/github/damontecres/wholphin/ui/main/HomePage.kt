@@ -1306,7 +1306,7 @@ fun HomePageContent(
                             },
                             // OK on the trailer = sound for the muted hero trailer (as the hero's Trailer button); none found yet = dimmed
                             onTrailer =
-                                if (pickItem != null && JellytipTrailerControl.heroTrailerFor == pickItem.id) {
+                                if (pickItem != null && JellytipTrailerControl.stageHasTrailer(pickItem.id)) {
                                     { JellytipTrailerControl.heroTrailerOk(pickItem.id) }
                                 } else {
                                     null
