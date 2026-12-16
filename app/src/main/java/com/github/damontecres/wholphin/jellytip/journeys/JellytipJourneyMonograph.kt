@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -483,6 +485,7 @@ private fun TitleLine(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FrameBody(
     j: JvJourney,
@@ -510,7 +513,8 @@ private fun FrameBody(
 ) {
     val s = j.summary
     val down = Modifier.focusProperties { downTo()?.let { down = it } }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = 540.dp)) {
+    // The ⋯ actions get the frame's full width (up to six buttons with Reset order) and wrap rather than squeeze
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = if (menu) 760.dp else 540.dp)) {
         if (menu || sel == null) {
             // ⋯: the journey itself (premise, rating cap, whose it is) and what can be done with it
             Eyebrow(listOfNotNull(if (s.curated) "CURATED JOURNEY" else "JOURNEY", j.maxRating?.let { "UP TO $it" }).joinToString(" · "), Modifier.testTag("jv-eyebrow"))
@@ -538,7 +542,7 @@ private fun FrameBody(
             line?.let { Text(it, color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("jv-step-get")) }
         }
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.focusGroup().testTag("jv-path-buttons")) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusGroup().testTag("jv-path-buttons")) {
             if (menu || sel == null) {
                 var first = true
 

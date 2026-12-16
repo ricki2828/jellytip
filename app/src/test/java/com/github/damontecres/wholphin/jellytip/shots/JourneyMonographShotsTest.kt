@@ -370,6 +370,31 @@ class JourneyMonographShotsTest {
         assertEquals(1, count(hasText("Heat (1995)")))
     }
 
+    /** ⋯ with a saved order (Reset order shown) and an active journey: every action fully visible inside the frame (P2-5). */
+    @Test
+    fun menuWithASavedOrderShowsEveryButton() {
+        val keys = JourneyOrder.keys(road.steps)
+        val mine = listOf(keys[4], keys[0], keys[1], keys[2], keys[3], keys[6])
+        shot("tv2030-journey-menu", steps = {
+            compose.onNode(hasTestTag("jv-btn-more")).requestFocus()
+            advance(200)
+            press(Key.DirectionCenter)
+        }, measure = {
+            val frame = bounds(hasTestTag("jv-frame"))
+            for (tag in listOf("jv-btn-reorder", "jv-btn-reset", "jv-btn-remove", "jv-btn-drop", "jv-btn-close")) {
+                assertEquals(tag, 1, count(hasTestTag(tag)))
+                val b = bounds(hasTestTag(tag))
+                println("shot menu: $tag left=${b.left.value} right=${b.right.value} w=${(b.right - b.left).value}")
+                assertTrue("$tag squeezed (${(b.right - b.left).value} dp)", (b.right - b.left).value >= 64f)
+                assertTrue("$tag past the frame", b.right <= frame.right && b.bottom <= frame.bottom)
+                inSafe("menu", tag, hasTestTag(tag))
+            }
+            compose.onNode(hasTestTag("jv-btn-reorder")).assertIsFocused()
+        }) {
+            JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(road), order = mine), isAdmin = true, restoreKey = null, actions = noop, onRetry = {})
+        }
+    }
+
     @Test
     fun gettableDetailPanel() {
         val manhunter = JourneyOrder.keys(road.steps)[3]
