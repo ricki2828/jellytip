@@ -78,3 +78,50 @@ export function liveTabFor(route: string): LiveTabKey | null {
 export const liveTabHref = (k: LiveTabKey): string => `#/${k === "guide" ? "livetv" : k === "sport" ? "upcoming" : k}`;
 
 export const LIVE_TAB_LABEL: Record<LiveTabKey, string> = { guide: "Guide", channels: "My Channels", sport: "Sport", fantasy: "Fantasy", recordings: "Recordings" };
+
+// ---------- System 2030: 5-Room Spatial IA (Tonight · Watch · Live · Journeys · Ask) ----------
+
+export type RoomKey = "tonight" | "watch" | "live" | "journeys" | "ask";
+
+export type WatchTabKey = "movies" | "shows" | "collections" | "mylist";
+
+/** Routes that belong to the Watch room (Movies · Shows · Collections · My List). */
+export const WATCH_ROUTES: readonly string[] = ["movies", "shows", "moviesall", "showsall", "mylistmovies", "mylistshows", "collections", "collectionrow"];
+
+export function watchTabFor(route: string): WatchTabKey | null {
+  switch (route) {
+    case "movies":
+    case "moviesall":
+      return "movies";
+    case "shows":
+    case "showsall":
+      return "shows";
+    case "collections":
+    case "collectionrow":
+      return "collections";
+    case "mylistmovies":
+    case "mylistshows":
+      return "mylist";
+    default:
+      return null;
+  }
+}
+
+export const watchTabHref = (k: WatchTabKey): string => (k === "mylist" ? "#/movies/mylist" : `#/${k}`);
+
+export const WATCH_TAB_LABEL: Record<WatchTabKey, string> = {
+  movies: "Movies",
+  shows: "Shows",
+  collections: "Collections",
+  mylist: "My List",
+};
+
+/** Maps any route to its System 2030 primary room (null for detail/profile/admin screens). */
+export function roomFor(route: string): RoomKey | null {
+  if (route === "home" || route === "tonight") return "tonight";
+  if (WATCH_ROUTES.includes(route)) return "watch";
+  if (LIVE_ROUTES.includes(route)) return "live";
+  if (route === "journeys" || route === "journey") return "journeys";
+  if (route === "search") return "ask";
+  return null;
+}

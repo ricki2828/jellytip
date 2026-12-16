@@ -10,8 +10,9 @@ import { ReminderNudge } from "./components/Reminders";
 import { KickoffCard } from "./components/KickoffCard";
 import { Nav } from "./components/Nav";
 import { LiveTabs } from "./components/LiveTabs";
+import { WatchTabs } from "./components/WatchTabs";
 import { LiveHome } from "./components/LiveHome";
-import { LIVE_ROUTES } from "./lib/navModel";
+import { LIVE_ROUTES, WATCH_ROUTES } from "./lib/navModel";
 import { Login } from "./screens/Login";
 import { FantasyPage } from "./screens/FantasyPage";
 import { Home } from "./screens/Home";
@@ -106,6 +107,7 @@ export function App() {
     );
 
   const liveHub = route.name !== "live" && LIVE_ROUTES.includes(route.name);
+  const watchHub = WATCH_ROUTES.includes(route.name);
   return (
     <>
       <Nav current={route.name} />
@@ -118,6 +120,7 @@ export function App() {
       <main>
         {route.name === "live" && <LiveHome />}
         {liveHub && <LiveTabs current={route.name} />}
+        {watchHub && <WatchTabs current={route.name} />}
         {route.name === "fantasy" && <FantasyPage />}
         {route.name === "home" && <Home />}
         {route.name === "movies" && <Library key="movie" kind="movie" />}

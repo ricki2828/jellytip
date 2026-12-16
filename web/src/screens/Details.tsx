@@ -38,6 +38,7 @@ import { fileBadges, infoLine, TitleLogo } from "../components/TitleBlock";
 import { DetailsQuote, ReviewsRow } from "../components/Reviews";
 import { TasteButtons } from "../components/TasteButtons";
 import { RecommendButton } from "../components/RecommendSheet";
+import { CinemaSheet, CinemaSheetGroup } from "../components/CinemaSheet";
 import { HttpError, runtimeText } from "../api/jellyfin";
 import { detailBadges, hasVideoTech, techOf } from "../lib/techBadges";
 import { companionCall } from "../api/companionCall";
@@ -103,6 +104,7 @@ export function Details({ id }: { id: string }) {
   const [ext, setExt] = useState<Extras | null>(null);
   const [trailerId, setTrailerId] = useState<string | null>(null);
   const [showTrailer, setShowTrailer] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [seasonList, setSeasonList] = useState<Item[]>([]);
   const [season, setSeason] = useState<string | null>(null);
@@ -482,9 +484,9 @@ export function Details({ id }: { id: string }) {
           )}
           <HeroOverview text={item.Overview} open={overviewOpen} onToggle={() => setOverviewOpen((o) => !o)} />
           <ScoreLine extras={ext} />
-          <div className="buttons">
+          {/* System 2030 4-Control ActionCluster: Primary Play + My List + Trailer + More CinemaSheet */}
+          <div className="buttons action-cluster">
             {item.Type === "Series" ? (
-              // One button element while it waits and once it's ready, so focus taken while waiting stays on it
               (primary || !decided) && (
                 <button
                   className="btn primary"
@@ -494,63 +496,153 @@ export function Details({ id }: { id: string }) {
                   aria-busy={primary ? undefined : true}
                   onClick={() => primary && playSlot(primary.ep)}
                 >
+                  <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden><path d="M6.5 4.8v14.4L19 12Z" /></svg>
                   {primary ? `${primary.resume && primary.ep.inProgress ? "Resume" : "Play"} S${primary.ep.season} E${primary.ep.episode}` : "Play"}
                 </button>
               )
             ) : (
               <button className="btn primary" data-nav data-autofocus onClick={() => go(`/play/${item.Id}`)}>
+                <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden><path d="M6.5 4.8v14.4L19 12Z" /></svg>
                 {resumeTicks > 0 ? `Resume ${fmtClock(resumeTicks)}` : "Play"}
               </button>
             )}
-            {pairId && item.Type === "Movie" && (
-              <button className="btn" data-nav onClick={() => go(`/play/${item.Id}?then=${pairId}`)}>
-                ▶ Play both
-              </button>
-            )}
-            {item.Type !== "Series" && resumeTicks > 0 && (
-              <button className="btn" data-nav onClick={() => go(`/play/${item.Id}?start=0`)}>
-                From start
-              </button>
-            )}
+            <button
+              className={`btn icon-btn${ud?.IsFavorite ? " is-active" : ""}`}
+              data-nav
+              onClick={toggleFav}
+              aria-label={ud?.IsFavorite ? "In my list" : "Add to my list"}
+              title={ud?.IsFavorite ? "In my list" : "Add to my list"}
+            >
+              {ud?.IsFavorite ? (
+                <svg viewBox="0 0 24 24" aria-hidden><path d="M5 12.5 9.5 17 19 7.5" /></svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+              )}
+            </button>
             {trailerId && (
-              <button className="btn" data-nav onClick={() => setShowTrailer(true)}>
-                Trailer
+              <button className="btn icon-btn" data-nav onClick={() => setShowTrailer(true)} aria-label="Play trailer" title="Trailer">
+                <svg viewBox="0 0 24 24" aria-hidden>
+                  <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                  <path d="m10 9.5 5 2.5-5 2.5Z" fill="currentColor" stroke="none" />
+                </svg>
               </button>
             )}
-            {item.Type === "Episode" && (
-              <>
-                <button className="btn" data-nav disabled={!prev} onClick={() => prev && go(`/item/${prev.Id}`, true)}>
-                  ‹ Prev
-                </button>
-                <button className="btn" data-nav disabled={!next} onClick={() => next && go(`/item/${next.Id}`, true)}>
-                  Next ›
-                </button>
-                <button className="btn" data-nav onClick={() => go(item.SeasonId ? `/item/${item.SeriesId}?season=${item.SeasonId}` : `/item/${item.SeriesId}`)}>
-                  Series
-                </button>
-              </>
-            )}
-            <button className="btn" data-nav onClick={toggleWatched}>
-              {ud?.Played ? "Watched ✓" : "Mark watched"}
+            <button
+              className="btn icon-btn"
+              data-nav
+              aria-haspopup="dialog"
+              aria-expanded={actionsOpen}
+              onClick={() => setActionsOpen(true)}
+              aria-label="More actions"
+              title="More actions"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+                <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+                <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
+              </svg>
             </button>
-            <button className="btn" data-nav onClick={toggleFav}>
-              {ud?.IsFavorite ? "✓ In my list" : "+ My list"}
-            </button>
-            {item.Type !== "Series" && <DownloadButton item={item} onError={flash} />}
-            {canSubs && (item.Type === "Movie" || item.Type === "Episode") && (
-              <button className="btn" data-nav aria-haspopup="dialog" onClick={() => setFindSubs(true)}>
-                Find subtitles
-              </button>
-            )}
-            {getSession()?.isAdmin && ["Movie", "Series", "Season", "Episode"].includes(item.Type) && <button className="btn" data-nav onClick={() => go(`/manage?item=${item.Id}`)}>Manage</button>}
-            {item.Type !== "Episode" && <TasteButtons item={item} />}
-            <RecommendButton item={item} />
-            {["Movie", "Series", "Episode"].includes(item.Type) && (
-              <DeleteFromServer id={item.Id} afterDelete={item.Type === "Episode" ? () => go(`/item/${item.SeriesId}`, true) : undefined} />
-            )}
           </div>
           {phone && <DetailsQuote item={item} phone />}
       </DetailsHero>
+
+      <CinemaSheet
+        open={actionsOpen}
+        title={item.Name}
+        subtitle={infoLine(item)}
+        onClose={() => setActionsOpen(false)}
+      >
+        <CinemaSheetGroup label="Viewer Actions">
+          {pairId && item.Type === "Movie" && (
+            <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?then=${pairId}`); }}>
+              <span>Play double feature</span>
+              <span className="cs-hint">Back to back</span>
+            </button>
+          )}
+          {item.Type !== "Series" && resumeTicks > 0 && (
+            <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?start=0`); }}>
+              <span>Play from beginning</span>
+              <span className="cs-hint">0:00</span>
+            </button>
+          )}
+          <button className="cs-item" type="button" onClick={() => { void toggleWatched(); setActionsOpen(false); }}>
+            <span>{ud?.Played ? "Watched ✓" : "Mark as watched"}</span>
+            <span className="cs-hint">Progress</span>
+          </button>
+          {item.Type === "Episode" && (
+            <div className="cs-inline">
+              <button className="btn small" disabled={!prev} onClick={() => { setActionsOpen(false); if (prev) go(`/item/${prev.Id}`, true); }}>‹ Prev</button>
+              <button className="btn small" disabled={!next} onClick={() => { setActionsOpen(false); if (next) go(`/item/${next.Id}`, true); }}>Next ›</button>
+              <button className="btn small" onClick={() => { setActionsOpen(false); go(item.SeasonId ? `/item/${item.SeriesId}?season=${item.SeasonId}` : `/item/${item.SeriesId}`); }}>Series</button>
+            </div>
+          )}
+          <div className="cs-widget-row">
+            <RecommendButton item={item} />
+            {item.Type !== "Series" && <DownloadButton item={item} onError={flash} />}
+          </div>
+          {item.Type !== "Episode" && (
+            <div className="cs-widget-row">
+              <TasteButtons item={item} />
+            </div>
+          )}
+        </CinemaSheetGroup>
+
+        {(canSubs || canSeasons || getSession()?.isAdmin) && (
+          <CinemaSheetGroup label="Library Admin">
+            {canSubs && (item.Type === "Movie" || item.Type === "Episode") && (
+              <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); setFindSubs(true); }}>
+                <span>Find subtitles</span>
+                <span className="cs-hint">OpenSubtitles</span>
+              </button>
+            )}
+            {item.Type === "Series" && canSeasons && season && iptvOnlyNo == null && (
+              <button className="cs-item" type="button" disabled={subtitleActive} onClick={() => { setActionsOpen(false); void searchSeasonSubtitles([season]); }}>
+                <span>Search subtitles for this season</span>
+                <span className="cs-hint">Batch</span>
+              </button>
+            )}
+            {item.Type === "Series" && canSeasons && (
+              <button className="cs-item" type="button" disabled={subtitleActive} onClick={() => { setActionsOpen(false); void searchSeasonSubtitles(seasonList.map((s) => s.Id)); }}>
+                <span>Search subtitles for all seasons</span>
+                <span className="cs-hint">{seasonList.length} seasons</span>
+              </button>
+            )}
+            {getSession()?.isAdmin && ["Movie", "Series", "Season", "Episode"].includes(item.Type) && (
+              <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); go(`/manage?item=${item.Id}`); }}>
+                <span>Manage metadata</span>
+                <span className="cs-hint">Jellyfin</span>
+              </button>
+            )}
+            {item.Type === "Series" && season && iptvOnlyNo == null && (
+              <div className="cs-widget-row">
+                <DeleteFromServer
+                  id={season}
+                  className="cs-item danger"
+                  label="Delete this season from server"
+                  afterDelete={() => {
+                    setActionsOpen(false);
+                    const left = seasonList.filter((x) => x.Id !== season);
+                    setSeasonList(left);
+                    setSeason(left[0]?.Id ?? null);
+                  }}
+                />
+              </div>
+            )}
+            {["Movie", "Series", "Episode"].includes(item.Type) && (
+              <div className="cs-widget-row">
+                <DeleteFromServer
+                  id={item.Id}
+                  className="cs-item danger"
+                  afterDelete={() => {
+                    setActionsOpen(false);
+                    if (item.Type === "Episode") go(`/item/${item.SeriesId}`, true);
+                  }}
+                />
+              </div>
+            )}
+          </CinemaSheetGroup>
+        )}
+      </CinemaSheet>
 
       {findSubs && canSubs && (
         <SubtitleSearchDialog
@@ -587,20 +679,6 @@ export function Details({ id }: { id: string }) {
               }}
             >
               <SeasonDownloadButton episodes={eps ?? []} onError={flash} />
-              {canSeasons && season && iptvOnlyNo == null && <button className="chip" data-nav disabled={subtitleActive} onClick={() => void searchSeasonSubtitles([season])}>Search subtitles for this season</button>}
-              {canSeasons && <button className="chip" data-nav disabled={subtitleActive} onClick={() => void searchSeasonSubtitles(seasonList.map((s) => s.Id))}>Search subtitles for all seasons</button>}
-              {season && iptvOnlyNo == null && (
-                <DeleteFromServer
-                  id={season}
-                  className="chip danger"
-                  label="Delete this season from server"
-                  afterDelete={() => {
-                    const left = seasonList.filter((x) => x.Id !== season);
-                    setSeasonList(left);
-                    setSeason(left[0]?.Id ?? null);
-                  }}
-                />
-              )}
             </SeasonChips>
             {canSeasons && subtitleProgress && <p role="status" aria-live="polite" className="line dim">{resultText(subtitleProgress)}</p>}
             <EpisodeList phone={phone} entries={epEntries} />

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIVE_ROUTES, liveDefault, liveTabFor, liveTabHref, liveTabs, navActive } from "../src/lib/navModel.ts";
+import { LIVE_ROUTES, WATCH_ROUTES, liveDefault, liveTabFor, liveTabHref, liveTabs, navActive, roomFor, watchTabFor, watchTabHref } from "../src/lib/navModel.ts";
 
 const none = { liveTv: false, fantasyLinked: false, hasRecs: false, hasUpcoming: false };
 
@@ -45,4 +45,21 @@ test("every Live sub-route is a root (no Back arrow)", async () => {
   const roots = src.match(/const ROOTS = new Set\(\[([^\]]*)\]/)?.[1] ?? "";
   for (const r of LIVE_ROUTES) assert.ok(roots.includes(`"${r}"`), r);
   assert.equal(liveTabFor("games"), "sport");
+});
+
+test("System 2030 5-Room Spatial IA maps every route to its primary room and Watch sub-tab", () => {
+  assert.equal(roomFor("home"), "tonight");
+  assert.equal(roomFor("tonight"), "tonight");
+  for (const r of WATCH_ROUTES) {
+    assert.equal(roomFor(r), "watch", r);
+    assert.ok(watchTabFor(r), r);
+  }
+  assert.equal(roomFor("livetv"), "live");
+  assert.equal(roomFor("games"), "live");
+  assert.equal(roomFor("journeys"), "journeys");
+  assert.equal(roomFor("journey"), "journeys");
+  assert.equal(roomFor("search"), "ask");
+  assert.equal(roomFor("item"), null);
+  assert.equal(watchTabHref("collections"), "#/collections");
+  assert.equal(watchTabHref("mylist"), "#/movies/mylist");
 });
