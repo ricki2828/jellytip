@@ -2,14 +2,14 @@
 // Reports start / progress (10 s) / stop so resume works with the TV; text subtitles with a delay control; next episode.
 import { LoadError } from "../components/LoadError";
 import { describeError } from "../lib/loadError";
-import { Scrubber } from "../components/Scrubber";
+import { TimeBarClock, TimeBarScrubber } from "../components/TimeBar";
 import { getSeekMeta, trickplaySource, type SeekMeta } from "../api/seekMeta";
 import { stopPositionSec } from "../lib/retry";
 import { advanceSeek, commitDue, SETTLE_MS, type SeekRamp } from "../lib/seekRamp";
 import { chapterMarks, nextChapter, prevChapter } from "../lib/chapters";
 import { useLibrarySkips } from "../lib/useLibrarySkips";
 import { SkipPartButton } from "../components/SkipPartButton";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type Hls from "hls.js";
 import { splitNextFor } from "../api/playerNext";
 import { targetPath } from "../lib/iptvPlay";
@@ -102,8 +102,19 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const [plan, setPlan] = useState<PlayPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [paused, setPaused] = useState(true);
-  const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const durationRef = useRef(0);
+  durationRef.current = duration;
+  // Time-derived flags that rarely flip (crossing t=2s or final 40s); clock/scrubber/subtitles read timeupdate in their own leaf components
+  const [nearEnd, setNearEnd] = useState(false);
+  const [canReplay, setCanReplay] = useState(false);
+  const syncTimeFlags = useCallback((t: number, dur: number) => {
+    const rem = dur - t;
+    const near = rem > 0 && rem < NEXT_UP_SECONDS;
+    setNearEnd((prev) => (prev === near ? prev : near));
+    const ok = replayTarget(t, 0) != null;
+    setCanReplay((prev) => (prev === ok ? prev : ok));
+  }, []);
   const [buffering, setBuffering] = useState(true);
   const [controls, setControls] = useState(true);
   const [menu, setMenu] = useState(false);
@@ -324,6 +335,8 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     setNext(null);
     setNextTv(null);
     setWaitingNext(false);
+    setNearEnd(false);
+    setCanReplay(false);
     // Today's lookup (the next library episode) first; a split show then replaces it with the merged answer (lib/playerNext)
     const applyNext = (it: Item, all: Item[]) => {
       if (thenId) return;
@@ -796,7 +809,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menu, findSubs, controls, duration, exit, playNext, poke, marks.length, seekMeta]);
 
-  const shownCues = subIndex >= 0 ? activeCues(cues, time, delay) : [];
   const subs = (plan?.source.MediaStreams ?? []).filter((s) => s.Type === "Subtitle");
   const audios = (plan?.source.MediaStreams ?? []).filter((s) => s.Type === "Audio");
   /** A downloaded subtitle is now listed on the item: show it in the menu without renegotiating, and keep the active track selected. */
@@ -872,8 +884,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     v.currentTime = r.seekTo;
     setMenu(false);
   };
-  const remaining = duration - time;
-  cardLockRef.current = (!!next || !!nextTv) && ((remaining > 0 && remaining < NEXT_UP_SECONDS) || waitingNext);
+  cardLockRef.current = (!!next || !!nextTv) && (nearEnd || waitingNext);
   const title = item ? (item.Type === "Episode" ? `${item.SeriesName} · S${item.ParentIndexNumber} E${item.IndexNumber} · ${item.Name}` : item.Name) : "";
 
   return (
@@ -906,7 +917,10 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           }
         }}
         onWaiting={() => setBuffering(true)}
-        onSeeked={() => {
+        onSeeked={(e) => {
+          const t = e.currentTarget.currentTime;
+          lastSecRef.current = t;
+          syncTimeFlags(t, isFinite(e.currentTarget.duration) ? e.currentTarget.duration : durationRef.current);
           watch.seeked();
           seekTarget.current = null;
           if (startedRef.current) progress();
@@ -914,7 +928,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         onTimeUpdate={(e) => {
           const t = e.currentTarget.currentTime;
           lastSecRef.current = t;
-          setTime(t);
+          syncTimeFlags(t, isFinite(e.currentTarget.duration) ? e.currentTarget.duration : durationRef.current);
           watch.tick(t);
           const r = replayRef.current;
           if (r && replayDone(r, t)) {
@@ -922,7 +936,12 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
             setSubIndex(r.restore);
           }
         }}
-        onDurationChange={(e) => setDuration(isFinite(e.currentTarget.duration) ? e.currentTarget.duration : (item?.RunTimeTicks ?? 0) / TICKS_PER_SECOND)}
+        onDurationChange={(e) => {
+          const d = isFinite(e.currentTarget.duration) ? e.currentTarget.duration : (item?.RunTimeTicks ?? 0) / TICKS_PER_SECOND;
+          durationRef.current = d;
+          setDuration(d);
+          syncTimeFlags(lastSecRef.current ?? e.currentTarget.currentTime ?? 0, d);
+        }}
         onEnded={() => {
           watch.end(true);
           stop();
@@ -936,13 +955,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           if (!hlsRef.current && videoRef.current?.getAttribute("src")) fallbackRef.current();
         }}
       />
-      {shownCues.length > 0 && (
-        <div className="subs">
-          {shownCues.map((c, i) => (
-            <div key={i} dangerouslySetInnerHTML={{ __html: c.text.replace(/&/g, "&amp;").replace(/<(?!\/?i>)/g, "&lt;").replace(/\n/g, "<br>") }} />
-          ))}
-        </div>
-      )}
+      {subIndex >= 0 && cues.length > 0 && <SubtitleOverlay videoRef={videoRef} cues={cues} delay={delay} />}
       {buffering && !error && !needsTap && <div className="spinner" />}
       {pauseFlash && <div className="pause-flash" role="status" aria-label="Paused">Ⅱ</div>}
       {seekFlash && (
@@ -990,7 +1003,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         onPickSubtitle={(v) => { replayRef.current = null; const n = v == null ? -1 : Number(v); remember({ subtitle: n }); setSubIndex(n); }}
         prefs={subPrefs}
         onPrefs={setSubPrefs}
-        replay={textSubs.length ? { disabled: replayTarget(time, 0) == null, run: replayCaptions } : undefined}
+        replay={textSubs.length ? { disabled: !canReplay, run: replayCaptions } : undefined}
         barClassName="player-track-trigger"
         menuClassName="sub-menu"
         onActivity={poke}
@@ -1027,14 +1040,14 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       {skips.length > 0 && (
         <SkipPartButton segs={skips} videoRef={videoRef} duration={duration} hasNext={!!next || !!nextTv} onNext={playNext} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} blocked={menu || !!findSubs} />
       )}
-      {(next || nextTv) && ((remaining > 0 && remaining < NEXT_UP_SECONDS) || (waitingNext && !!nextTv)) && (
+      {(next || nextTv) && (nearEnd || (waitingNext && !!nextTv)) && (
         <button className="btn primary next-up" data-nav onClick={playNext}>
           {nextTv ? `Next episode · E${nextTv.episode} ${nextTv.name}` : next ? (thenId ? `Up next · ${next.Name}` : `Next episode · E${next.IndexNumber} ${next.Name}`) : null}
         </button>
       )}
 
       <div className="player-bottom" onClick={(e) => e.stopPropagation()}>
-        <Scrubber time={time} max={duration || 0} fmt={clock} onActivity={poke} thumbs={thumbs} chapters={marks} pending={pendingSeek} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} />
+        <TimeBarScrubber videoRef={videoRef} max={duration || 0} fmt={clock} onActivity={poke} thumbs={thumbs} chapters={marks} pending={pendingSeek} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} />
         <div className="player-row">
           <button className="btn ghost" data-nav onClick={togglePlay}>
             {paused ? "Play" : "Pause"}
@@ -1045,9 +1058,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           <button className="btn ghost" data-nav onClick={() => seekBy(30)}>
             +30s
           </button>
-          <span className="clock">
-            {clock(time)} / {clock(duration)}
-          </span>
+          <TimeBarClock videoRef={videoRef} fmt={clock} length={duration} seekable={true} growing={false} />
           <span className="spacer" />
           {subIndex >= 0 && (
             <span className="delay">
@@ -1082,6 +1093,35 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         </div>
       </div>
       <PlayerNote />
+    </div>
+  );
+}
+
+/** Subtitle overlay driven by the video element's own timeupdate/seeked events so ticks never re-render Player. */
+function SubtitleOverlay({ videoRef, cues, delay }: { videoRef: RefObject<HTMLVideoElement | null>; cues: Cue[]; delay: number }) {
+  const [shown, setShown] = useState<Cue[]>(() => activeCues(cues, videoRef.current?.currentTime ?? 0, delay));
+  useEffect(() => {
+    const update = () => {
+      const next = activeCues(cues, videoRef.current?.currentTime ?? 0, delay);
+      setShown((prev) => (prev.length === next.length && prev.every((c, i) => c === next[i]) ? prev : next));
+    };
+    update();
+    const v = videoRef.current;
+    if (!v) return;
+    v.addEventListener("timeupdate", update);
+    v.addEventListener("seeked", update);
+    return () => {
+      v.removeEventListener("timeupdate", update);
+      v.removeEventListener("seeked", update);
+    };
+  }, [videoRef, cues, delay]);
+
+  if (!shown.length) return null;
+  return (
+    <div className="subs">
+      {shown.map((c, i) => (
+        <div key={i} dangerouslySetInnerHTML={{ __html: c.text.replace(/&/g, "&amp;").replace(/<(?!\/?i>)/g, "&lt;").replace(/\n/g, "<br>") }} />
+      ))}
     </div>
   );
 }

@@ -115,7 +115,7 @@ function progressKey(t: PlayTarget): string | null {
   return null;
 }
 
-/** `?worker=1` (query or hash query): mpegts demux in a worker plus SourceBuffer cleanup. Default off until A/B'd on the TV. */
+/** `?worker=1` (query or hash query): mpegts demux in a worker. Default off until A/B'd on the TV. */
 const WORKER_FLAG = /[?&]worker=1(&|$)/.test(location.search + location.hash);
 
 /**
@@ -520,8 +520,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         }
         const p = mpegts.createPlayer(
           { type: "mpegts", isLive: a.kind === "live" || a.kind === "cu" || !!a.growing, url },
-          // Worker + buffer cleanup only behind ?worker=1 (default off); chase the live edge so a zap never drifts minutes behind
-          { enableWorker: WORKER_FLAG, ...(WORKER_FLAG ? { autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 30, autoCleanupMinBackwardDuration: 15 } : {}), lazyLoad: false, liveBufferLatencyChasing: false, ...(a.kind === "live" && SPEC[liveBufRef.current.profileRef.current].stashInitialSize ? { stashInitialSize: SPEC[liveBufRef.current.profileRef.current].stashInitialSize } : {}) },
+          // Always trim backward MSE SourceBuffer so multi-hour live streams don't leak memory; worker demux stays behind ?worker=1
+          { enableWorker: WORKER_FLAG, autoCleanupSourceBuffer: true, autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30, lazyLoad: false, liveBufferLatencyChasing: false, ...(a.kind === "live" && SPEC[liveBufRef.current.profileRef.current].stashInitialSize ? { stashInitialSize: SPEC[liveBufRef.current.profileRef.current].stashInitialSize } : {}) },
         );
         claimEngine(tsRef, destroyTs, p);
         p.on(mpegts.Events.LOADING_COMPLETE, () => (loadDone.current = true));
