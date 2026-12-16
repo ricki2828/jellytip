@@ -139,10 +139,11 @@ export async function fetchSubtitles(itemId: string, sourceId: string, index: nu
 }
 
 /** The original file, saved by the browser (Jellyfin sends Content-Disposition); null when this item can't be downloaded. */
+// ApiKey, not api_key: Jellyfin 12 answers 401 to api_key on this route (stream routes are anonymous, so it only looks fine there).
 export function browserDownloadUrl(item: { Id: string; Type: string; CanDownload?: boolean }): string | null {
   const s = getSession();
   if (!s || item.CanDownload === false || !["Movie", "Episode", "Video"].includes(item.Type)) return null;
-  return `${JF_BASE}/Items/${encodeURIComponent(item.Id)}/Download${qs({ api_key: s.token })}`;
+  return `${JF_BASE}/Items/${encodeURIComponent(item.Id)}/Download${qs({ ApiKey: s.token })}`;
 }
 
 export function trailerStreamUrl(trailerId: string): string {
