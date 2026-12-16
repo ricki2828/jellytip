@@ -513,7 +513,9 @@ class JourneysShotsTest {
         }, measure = {
             assertEquals(1, count(hasText("+ Get it")))
             assertEquals(1, count(hasText("+ Get")))
-            assertEquals(1, count(hasText("Not here yet: an admin can get it")))
+            // The admin's wording (what OK does), not the non-admin's "an admin can get it"
+            assertEquals(1, count(hasText("Not here yet. OK to get it.")))
+            assertEquals(0, count(hasText("Not here yet: an admin can get it")))
         }, content = pathPage(withStatus("active")))
     }
 

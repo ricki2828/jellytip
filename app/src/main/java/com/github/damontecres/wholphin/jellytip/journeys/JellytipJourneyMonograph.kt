@@ -97,6 +97,9 @@ internal object MonoTokens {
     val BUTTON_H = 40.dp
 }
 
+/** An admin on a gettable step that hasn't been asked for (the old path page's line). */
+internal const val GET_HINT = "Not here yet. OK to get it."
+
 /** What sits in the frame instead of the chosen step (Ricki: "click in for more detail"). */
 internal enum class JvPanel { NONE, STEP, MISSING }
 
@@ -527,7 +530,8 @@ private fun FrameBody(
             }
             val line =
                 when {
-                    JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET -> ask?.let { JourneysV1.askText(it) } ?: note ?: JourneysV1.missingReason(st)
+                    // An admin is told what OK does (the old page's wording); "an admin can get it" is the non-admin's line
+                    JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET -> ask?.let { JourneysV1.askText(it) } ?: note ?: GET_HINT
                     !st.source.playable -> JourneysV1.missingReason(st)
                     else -> note
                 }
@@ -599,7 +603,7 @@ private fun StepPanel(
             Text(it, color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
         val canGet = JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET
-        val status = if (canGet) ask?.let { JourneysV1.askText(it) } ?: "Not here yet. OK to get it." else JourneysV1.missingReason(st)
+        val status = if (canGet) ask?.let { JourneysV1.askText(it) } ?: GET_HINT else JourneysV1.missingReason(st)
         status?.let { Text(it, color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 2, modifier = Modifier.testTag("jv-panel-status")) }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
