@@ -65,6 +65,8 @@ sealed interface ContextMenu {
         val leadingRows: List<JellytipSheetRow> = emptyList(),
         /** Jellytip: page lines for the CinemaSheet, last in the viewer block. */
         val trailingRows: List<JellytipSheetRow> = emptyList(),
+        /** Jellytip: opened by a details page's ⋯: lines that repeat the hero (Play / Resume, My list) are left out. */
+        val fromHero: Boolean = false,
     ) : ContextMenu
 
     data class ForPerson(
@@ -429,12 +431,14 @@ private fun titleMenuItems(
             inMyList = favorite,
             watched = watched,
             showDetails = contextMenu.showGoTo && item.type != BaseItemKind.AUDIO,
+            // The hero has My list (and Play) of its own: the ⋯ sheet does not repeat them
+            showMyList = !contextMenu.fromHero,
             tasteAvailable = tasteOk,
             thumb = thumb,
             notInterested = off,
             other = JellytipTitleMenu.otherForLibraryTile(iptvCopies, failed),
         )
-    return JellytipTitleMenu.common(state).mapNotNull { entry ->
+    return JellytipTitleMenu.common(state).filterNot { contextMenu.fromHero && it.id == JellytipTitleMenu.Id.PLAY }.mapNotNull { entry ->
         val label = JellytipTitleMenu.localized(entry.label, resources)
         val onClick: (() -> Unit)? =
             when (entry.id) {

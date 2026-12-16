@@ -247,6 +247,7 @@ fun MovieDetails(
                     showContextMenu =
                         ContextMenu.ForBaseItem(
                             fromLongClick = false,
+                            fromHero = true,
                             item = movie,
                             chosenStreams = chosenStreams,
                             showGoTo = false,

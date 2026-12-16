@@ -159,6 +159,7 @@ fun EpisodeDetails(
                     showContextMenu =
                         ContextMenu.ForBaseItem(
                             fromLongClick = false,
+                            fromHero = true,
                             item = ep,
                             chosenStreams = state.chosenStreams,
                             showGoTo = false,

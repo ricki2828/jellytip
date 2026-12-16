@@ -9,6 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -27,6 +30,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -107,22 +111,29 @@ class Tv2030DetailsShotsTest {
         )
     }
 
-    /** The lines a library film's sheet has (as buildContextMenuItems makes them), in builder order. */
+    /**
+     * The lines a library film's ⋯ sheet has (as buildContextMenuItems makes them with fromHero = true: no Resume / My list,
+     * which the hero has), in builder order: a typical admin film (not started, taste service on, subtitles, can delete).
+     */
     private fun filmRows(): List<JellytipSheetRow> =
         listOf(
-            JellytipSheetRow(Id.PLAY, "Resume", hint = JellytipCinemaSheetModel.clock(42 * 60_000L)) {},
-            JellytipSheetRow(Id.PLAY_FROM_START, "Play from start", hint = JellytipCinemaSheetModel.clock(0L)) {},
             JellytipSheetRow(Id.WATCHED, "Mark as watched") {},
+            JellytipSheetRow(Id.LIKE, "I like this") {},
+            JellytipSheetRow(Id.NOT_FOR_ME, "Not for me") {},
             JellytipSheetRow(Id.NOT_INTERESTED, "Not interested (hide from rows)") {},
             JellytipSheetRow(Id.SUBTITLE_TRACK, "Choose Subtitles", hint = "12 tracks") {},
             JellytipSheetRow(Id.ADD_TO_PLAYLIST, "Add to playlist") {},
             JellytipSheetRow(Id.PLAY_WITH, "Play with") {},
             JellytipSheetRow(Id.PAGE, "Recommend to…") {},
-            JellytipSheetRow(Id.DELETE, "Delete", hint = JellytipCinemaSheetModel.fileSize(14_200_000_000L), destructive = true, dismissOnClick = false) {},
             JellytipSheetRow(Id.FIND_SUBTITLES, "Subtitles…") {},
             JellytipSheetRow(Id.CHANGE_STILL, "Change still") {},
             JellytipSheetRow(Id.MEDIA_INFO, "Media information") {},
+            JellytipSheetRow(Id.SEND_MEDIA_INFO, "Send media info log") {},
+            JellytipSheetRow(Id.DELETE, "Delete", hint = JellytipCinemaSheetModel.fileSize(14_200_000_000L), destructive = true, dismissOnClick = false) {},
         )
+
+    /** A non-admin with delete rights: the same film without the admin-only lines (Change still). */
+    private fun viewerRows(): List<JellytipSheetRow> = filmRows().filterNot { it.id == Id.CHANGE_STILL }
 
     @Test
     fun detailsActions() {
@@ -143,31 +154,51 @@ class Tv2030DetailsShotsTest {
     private fun sheetShot(
         name: String,
         admin: Boolean,
+        focusDelete: Boolean,
     ) {
         JellytipAdmin.set(admin)
+        assertEquals("$name: the fixture's admin flag", admin, JellytipAdmin.isAdmin)
+        val rows = if (admin) filmRows() else viewerRows()
         compose.setContent {
             Tv {
                 Page()
-                JellytipCinemaSheet(title = "Night Harbour (1981)", rows = filmRows(), onDismissRequest = {})
+                JellytipCinemaSheet(title = "Night Harbour (1981)", rows = rows, onDismissRequest = {})
             }
         }
         compose.waitForIdle()
         advance(700)
         val titles = listOf("VIEWER ACTIONS", "LIBRARY ADMIN")
-        val shown = titles.filter { compose.onAllNodes(androidx.compose.ui.test.hasText(it)).fetchSemanticsNodes().isNotEmpty() }
+        val shown = titles.filter { compose.onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() }
         println("shot $name: sections=$shown")
         assertEquals(if (admin) titles else listOf("VIEWER ACTIONS"), shown)
-        // No line is lost for a viewer: every row is drawn once
-        filmRows().forEach { r -> assertEquals("$name: '${r.label}'", 1, compose.onAllNodes(androidx.compose.ui.test.hasText(r.label)).fetchSemanticsNodes().size) }
+        // No line is lost: every row is drawn once
+        rows.forEach { r -> assertEquals("$name: '${r.label}'", 1, compose.onAllNodes(hasText(r.label)).fetchSemanticsNodes().size) }
+        // Density: both sections and the red Delete fit on one 540 dp screen without scrolling
+        val screen = compose.onAllNodes(hasTestTag("cinemasheet-body")).fetchSemanticsNodes().first().boundsInRoot
+        val delete = compose.onAllNodes(hasTestTag("cinemasheet-row-delete")).fetchSemanticsNodes().first().boundsInRoot
+        println("shot $name: delete row $delete, screen $screen")
+        assertTrue("$name: Delete is on screen without scrolling ($delete in $screen)", delete.bottom <= screen.bottom && delete.top >= screen.top)
+        if (focusDelete) {
+            compose.onNodeWithTag("cinemasheet-row-delete").requestFocus()
+            advance(400)
+            compose.onNodeWithTag("cinemasheet-row-delete").assertIsFocused()
+        }
         captureScreenRoboImage(out(name))
     }
 
     @Test
-    fun sheetAdmin() = sheetShot("tv2030-cinemasheet-admin", admin = true)
+    fun sheetAdmin() = sheetShot("tv2030-cinemasheet-admin", admin = true, focusDelete = false)
 
     @Test
-    fun sheetViewer() = sheetShot("tv2030-cinemasheet-viewer", admin = false)
+    fun sheetViewer() = sheetShot("tv2030-cinemasheet-viewer", admin = false, focusDelete = false)
+
+    @Test
+    fun sheetAdminDelete() = sheetShot("tv2030-cinemasheet-admin-delete", admin = true, focusDelete = true)
+
+    /** A non-admin who may delete (canDelete): Delete stays, red and last, in the one Viewer section. */
+    @Test
+    fun sheetViewerDelete() = sheetShot("tv2030-cinemasheet-viewer-delete", admin = false, focusDelete = true)
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String): Int =
-        onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().size
+        onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size
 }

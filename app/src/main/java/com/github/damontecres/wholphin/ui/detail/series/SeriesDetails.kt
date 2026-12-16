@@ -729,6 +729,7 @@ fun SeriesDetailsContent(
                             onShowContextMenu(
                                 ContextMenu.ForBaseItem(
                                     fromLongClick = false,
+                                    fromHero = true,
                                     item = series,
                                     chosenStreams = null,
                                     showGoTo = false,

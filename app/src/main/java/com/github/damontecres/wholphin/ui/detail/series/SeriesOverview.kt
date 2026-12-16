@@ -289,6 +289,7 @@ fun SeriesOverview(
                         showContextMenu =
                             ContextMenu.ForBaseItem(
                                 fromLongClick = false,
+                                fromHero = true,
                                 item = ep,
                                 chosenStreams = chosenStreams,
                                 showGoTo = false,

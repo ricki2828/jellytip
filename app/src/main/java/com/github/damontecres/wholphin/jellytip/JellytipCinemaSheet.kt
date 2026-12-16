@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +32,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -210,7 +215,7 @@ private object SheetTokens {
 /**
  * System 2030 Unified CinemaSheet (TV): a right-anchored obsidian panel (~32% of the width, rounded) over a dim scrim, with
  * the title and a close button, then "Viewer actions" and (admins) "Library admin". Each line is a label with a quiet hint
- * on the right; destructive lines are red. Focus starts on the first line; Up / Down move; Back closes (the page's ⋯ button
+ * on the right; destructive lines are red. Focus starts on the first line; Up / Down move and wrap at the ends; Back closes (the page's ⋯ button
  * takes focus back, see JellytipDetailsBlock).
  *
  * The page behind is dimmed by the scrim (no cross-window blur on TV).
@@ -258,7 +263,10 @@ internal fun JellytipCinemaSheetContent(
     }
     val sections = remember(rows, isAdmin) { JellytipCinemaSheetModel.sections(rows, isAdmin) }
     val first = remember { FocusRequester() }
-    val firstRow = sections.firstOrNull()?.rows?.firstOrNull()
+    val last = remember { FocusRequester() }
+    val ordered = sections.flatMap { it.rows }
+    val firstRow = ordered.firstOrNull()
+    val lastRow = ordered.lastOrNull()
     LaunchedEffect(Unit) {
         withFrameNanos { }
         first.tryRequestFocus()
@@ -280,11 +288,11 @@ internal fun JellytipCinemaSheetContent(
             }.testTag("cinemasheet-scrim"),
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier =
                 Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(16.dp)
+                    .padding(10.dp)
                     .fillMaxHeight()
                     .fillMaxWidth(0.32f)
                     .jellytipEnter(rise = 0.dp)
@@ -292,7 +300,7 @@ internal fun JellytipCinemaSheetContent(
                     .clip(panelShape)
                     .background(SheetTokens.Panel)
                     .border(1.dp, SheetTokens.BorderElevated, panelShape)
-                    .padding(horizontal = 20.dp, vertical = 20.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag("cinemasheet"),
         ) {
             // Header: title (+ quiet subtitle) and the close button, over a hairline
@@ -303,8 +311,8 @@ internal fun JellytipCinemaSheetContent(
                         color = SheetTokens.Ink,
                         fontFamily = JellytipFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 18.sp,
-                        maxLines = 2,
+                        fontSize = 15.sp,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     subtitle?.let {
@@ -315,11 +323,11 @@ internal fun JellytipCinemaSheetContent(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(SheetTokens.Hairline))
             Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).testTag("cinemasheet-body"),
             ) {
                 sections.forEach { section ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text(
                             text = section.title.uppercase(Locale.ROOT),
                             color = SheetTokens.Muted,
@@ -327,7 +335,7 @@ internal fun JellytipCinemaSheetContent(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 11.sp,
                             letterSpacing = 1.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                         section.rows.forEach { row ->
                             SheetRow(
@@ -340,12 +348,28 @@ internal fun JellytipCinemaSheetContent(
                                         row.onClick()
                                     }
                                 },
-                                modifier = if (row === firstRow) Modifier.focusRequester(first) else Modifier,
+                                modifier =
+                                    Modifier
+                                        .let { m -> if (row === firstRow) m.focusRequester(first) else m }
+                                        .let { m -> if (row === lastRow && lastRow !== firstRow) m.focusRequester(last) else m }
+                                        .onPreviewKeyEvent { e ->
+                                            // Wrap at the ends, as the old popup did: Up on the first line -> last, Down on the last -> first
+                                            if (e.type != KeyEventType.KeyDown || firstRow === lastRow) {
+                                                false
+                                            } else if (row === firstRow && e.key == Key.DirectionUp) {
+                                                last.tryRequestFocus()
+                                                true
+                                            } else if (row === lastRow && e.key == Key.DirectionDown) {
+                                                first.tryRequestFocus()
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        },
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
             }
         }
     }
@@ -357,7 +381,7 @@ private fun SheetRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
     val ink = if (row.destructive) SheetTokens.Danger else SheetTokens.Ink
     Surface(
         onClick = onClick,
@@ -380,16 +404,16 @@ private fun SheetRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
+                .heightIn(min = 32.dp)
                 .testTag("cinemasheet-row-${row.id}"),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Box(Modifier.weight(1f)) {
-                ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontFamily = JellytipFontFamily, fontSize = 15.sp, fontWeight = FontWeight.Medium)) {
+                ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontFamily = JellytipFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium)) {
                     val content = row.content
                     if (content != null) {
                         content()
@@ -422,8 +446,9 @@ private fun CloseButton(onClick: () -> Unit) {
             ClickableSurfaceDefaults.border(
                 border = Border(BorderStroke(1.dp, SheetTokens.Hairline), shape = CircleShape),
             ),
-        modifier = Modifier.size(34.dp).testTag("cinemasheet-close"),
+        // Not a D-pad stop: the lines wrap at the ends and Back closes the sheet (the ✕ is the visual cue)
+        modifier = Modifier.size(24.dp).focusProperties { canFocus = false }.testTag("cinemasheet-close"),
     ) {
-        Text("✕", fontSize = 14.sp, modifier = Modifier.align(Alignment.Center))
+        Text("✕", fontSize = 12.sp, modifier = Modifier.align(Alignment.Center))
     }
 }
