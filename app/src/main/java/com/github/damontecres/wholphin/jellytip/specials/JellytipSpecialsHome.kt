@@ -139,11 +139,15 @@ fun jellytipHomeEntries(
     return if (ribbon && stagePickId != null) listOf(JellytipHomeEntry.NightRibbon) + withRecap else withRecap
 }
 
-/** The specials without Tonight's pick (it is on the stage). Pure. */
+/**
+ * The specials without Tonight's pick: with a stage, the day's pick is on it, and any other Tonight's pick is a stale copy
+ * (yesterday's, from the answer Home holds back while today's rows wait) that must not come back as a row above the focused
+ * one. Pure. Without a stage the caller passes no id and every pick stays a row.
+ */
 internal fun withoutStagePick(
     specials: List<JellytipSpecial>,
     stagePickId: String,
-): List<JellytipSpecial> = specials.filterNot { it.id == stagePickId }
+): List<JellytipSpecial> = specials.filterNot { it.id == stagePickId || it is JellytipSpecial.TonightsPick }
 
 /** The recap card sits after the leading block (Continue / Next Up and the IPTV rows that follow it) and the first ordinary row. */
 internal fun withRecapCard(

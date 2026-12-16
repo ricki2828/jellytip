@@ -72,4 +72,21 @@ class LateStagePickTest {
         // Without the stage it would be a row on top, held back (the base behaviour for a late pick row)
         assertTrue(HomeRefreshPolicy.focusWouldMove(true, before.first(), before, keys(onlyPick, null)))
     }
+
+    @Test
+    fun staleCacheAfterRolloverTodaysPickAtOnce() {
+        // Yesterday's cached answer is on screen; today's arrives late with new rows that would move the focused row
+        val yItem = UUID(0, 9)
+        val yesterday =
+            JellytipSpecialsPage(
+                listOf(JellytipSpecial.TonightsPick("pick-y", 0, "Tonight's pick", yItem, "reason", "Tonight's pick", null)),
+                mapOf(yItem to BaseItem(BaseItemDto(id = yItem, type = BaseItemKind.MOVIE, name = "Yesterday"))),
+            )
+        val shownStage = jellytipStagePick(yesterday, yesterday)
+        val before = keys(yesterday, shownStage?.key)
+        val stage = jellytipStagePick(live, yesterday)
+        assertTrue("today's rows wait", HomeRefreshPolicy.focusWouldMove(true, before.first(), before, keys(live, stage?.key)))
+        assertEquals("today's pick is on the stage at once", "pick", stage?.key)
+        assertEquals("the focused row is still on top", 0, keys(yesterday, stage?.key).indexOf(before.first()))
+    }
 }

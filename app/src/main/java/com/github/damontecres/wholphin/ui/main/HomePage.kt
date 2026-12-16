@@ -542,8 +542,14 @@ fun HomePageContent(
     // No stage, no ribbon (the entries enforce it too); this keeps the ribbon's own deferral / reveal state in step
     val ribbonNow = stagePick != null && ribbonSlots.isNotEmpty()
     // A pick that arrives after first focus (cold launch at the day's rollover) is the case that broke once on the TV
-    LaunchedEffect(stagePickId) { JellytipTrace.layout("home stage pick=" + (stagePickId ?: "none") + " specials=" + (specials != null)) }
+    LaunchedEffect(stagePickId) {
+        JellytipTrace.layout(
+            "home stage pick=" + (stagePickId ?: "none") + " live=" + (liveSpecials?.specials?.size ?: -1) + " shown=" + (specials?.specials?.size ?: -1) +
+                " stageHome=" + stageHome,
+        )
+    }
     var ribbon by remember { mutableStateOf(ribbonNow) }
+    LaunchedEffect(ribbonNow, ribbon) { JellytipTrace.layout("home ribbon now=$ribbonNow shown=$ribbon slots=${ribbonSlots.size}") }
     // There when Home was first drawn (e.g. back from a page): no opening animation
     val ribbonAtStart = remember { ribbonNow }
     // Opened once this visit: scrolled away and back (the lazy item is rebuilt) it is simply there
@@ -574,6 +580,7 @@ fun HomePageContent(
     val headerItem = if (specialFocus?.showHeader == false) null else focusedItem
 
     val currentEntries by rememberUpdatedState(entries)
+    LaunchedEffect(entries) { JellytipTrace.layout("home entries " + entries.joinToString(",") { it.key }) }
     val currentFocusedEntry by rememberUpdatedState(focusedEntry)
     val focusedKey = entries.getOrNull(focusedEntry)?.key
     val currentFocusedKey by rememberUpdatedState(focusedKey)
@@ -683,7 +690,7 @@ fun HomePageContent(
             )
         val moves = com.github.damontecres.wholphin.jellytip.home.HomeRefreshPolicy.focusWouldMove(currentHasFocus, key, entries.map { it.key }, candidate.map { it.key })
         if (moves) {
-            JellytipTrace.layout("deferred late specials/rows: would move focused $key")
+            JellytipTrace.layout("deferred late specials/rows: would move focused $key (stage pick ${stagePickId ?: "none"} taken now)")
         } else {
             specials = liveSpecials
             serverRows = liveServerRows

@@ -30,8 +30,8 @@ class JellytipStageEntriesTest {
     fun stageTakesThePickOtherSpecialsStay() {
         assertEquals(listOf("row-0", "row-1", "special-top"), keys(jellytipHomeEntries(listOf(cw, films), listOf(pick, top10), leadingRows = 1, stagePickId = pick.id)))
         assertEquals(listOf(top10), withoutStagePick(listOf(pick, top10), pick.id))
-        // Another pick (no stage for it) keeps its row
-        assertEquals(listOf(pick, top10), withoutStagePick(listOf(pick, top10), "other"))
+        // With a stage, a stale pick (yesterday's, held-back copy) is not a row either
+        assertEquals(listOf(top10), withoutStagePick(listOf(pick, top10), "today"))
     }
 
     @Test
