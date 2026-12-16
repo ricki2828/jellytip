@@ -1,79 +1,55 @@
 package com.github.damontecres.wholphin.jellytip.journeys
 
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
-import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
+import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
-import com.github.damontecres.wholphin.jellytip.jellytipFocusRoom
 import com.github.damontecres.wholphin.jellytip.rememberIsJellytipAdmin
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.BaseItemKind
 import javax.inject.Inject
 
 /*
- * One journey, v1 ("See the path"): its title, premise, progress and Curated label, Play tonight / Start / Pause / Drop, and every
- * step as a card with ✓ / ● / ○; the focused step's "why" below. OK on a step plays it (a later one than tonight's counts as a skip
- * of tonight's), or for an admin "Get it" on the next missing one. Back from the player lands on the same step.
+ * One journey: the System 2030 "Journeys Monograph" (JellytipJourneyMonograph.kt). Play Step N plays the chosen tile (a later one
+ * than tonight's, in HIS order, counts as a skip of tonight's), Get it for an admin on a gettable step, Details opens the step's
+ * page, ⋯ holds Reorder / Reset order / Remove / Add back / Drop. His order is kept on this device, per person and journey.
+ * Back from the player or a details page lands on the same tile.
  */
 
 data class JvJourneyState(
@@ -82,29 +58,48 @@ data class JvJourneyState(
     val note: String? = null,
     /** "Get it" per step index (Ricki 23-Nov: any gettable step can be asked for, not only the next one). */
     val asks: Map<Int, JvAsk> = emptyMap(),
+    /** His order of the strip ([JourneyOrder] keys); null = the journey's own. */
+    val order: List<String>? = null,
 )
 
 @HiltViewModel
 class JellytipJourneyV1ViewModel
     @Inject
     constructor(
+        @param:ApplicationContext private val context: Context,
         private val service: JellytipJourneysV1Service,
         private val api: JellytipApi,
         private val navigationManager: NavigationManager,
+        private val serverRepository: ServerRepository,
     ) : ViewModel() {
         private val _state = MutableStateFlow(JvJourneyState())
         val state: StateFlow<JvJourneyState> = _state
         private var job: Job? = null
         private var id: String? = null
 
-        /** The step last focused (index): Back lands on it. */
-        var lastStep: Int? = null
+        /** The tile last focused ([JourneyOrder] key): Back lands on it. */
+        var lastKey: String? = null
+
+        private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+
+        /** Per person (the Jellyfin user id, stable across re-logins) and per journey. */
+        private fun orderKey(journeyId: String) = JourneyOrder.storeKey(serverRepository.currentUser?.id?.toString() ?: "none", journeyId)
+
+        private fun readOrder(journeyId: String): List<String>? = runCatching { JourneyOrder.decode(prefs.getString(orderKey(journeyId), null)) }.getOrNull()
+
+        /** Save his order of the strip (null = back to the journey's own order). */
+        fun saveOrder(keys: List<String>?) {
+            val jid = id ?: return
+            _state.update { it.copy(order = keys) }
+            prefs.edit().apply { if (keys.isNullOrEmpty()) remove(orderKey(jid)) else putString(orderKey(jid), JourneyOrder.encode(keys)) }.apply()
+            JellytipTrace.log("journeys", "order $jid ${if (keys == null) "reset" else "${keys.size} steps"}")
+        }
 
         fun load(id: String) {
             if (this.id != id) {
                 this.id = id
-                lastStep = null
-                _state.value = JvJourneyState()
+                lastKey = null
+                _state.value = JvJourneyState(order = readOrder(id))
             }
             if (job?.isActive == true) return
             job =
@@ -132,12 +127,24 @@ class JellytipJourneyV1ViewModel
             id?.let { load(it) }
         }
 
+        /** Play step [i] of [j] as the strip orders it ([JourneyOrder.asPlayed]): signals follow HIS order. */
         fun play(
             j: JvJourney,
             i: Int,
         ) {
-            lastStep = i
             jvPlay(viewModelScope, service, api, navigationManager, j, i)
+        }
+
+        /** A library / IPTV step's own page (library films open as films; an IPTV copy with a library twin opens the library page). */
+        fun details(st: JvStep) {
+            val dest =
+                when (st.source) {
+                    JvSource.LIBRARY -> JellytipTitleOpen.libraryUuid(st.itemId)?.let { Destination.MediaItem(it, BaseItemKind.MOVIE) }
+                    // The step's own title: a journey's IPTV object can be just {id, kind}
+                    JvSource.IPTV -> st.iptv?.let { JellytipTitleOpen.detailsFor(it.id, st.title, it.kind, it.libraryId, it.sources) }
+                    else -> null
+                } ?: return
+            navigationManager.navigateTo(dest, "journey step details ${id.orEmpty()} #${st.n}")
         }
 
         /** Get it for step [index] (null = the next missing one, as the header button). One ask per step at a time. */
@@ -185,6 +192,10 @@ class JellytipJourneyV1ViewModel
             }
         }
 
+        companion object {
+            const val PREFS = "jellytip_journeys"
+        }
+
         private fun setStatus(status: String) {
             _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(it.value.copy(summary = it.value.summary.copy(status = status)))) } ?: s }
         }
@@ -202,14 +213,22 @@ fun JellytipJourneyV1Page(
         onPauseOrDispose { viewModel.pause() }
     }
     val isAdmin by rememberIsJellytipAdmin()
+    val actions =
+        remember(viewModel) {
+            JvMonoActions(
+                play = viewModel::play,
+                get = { j, i -> viewModel.getIt(j, i) },
+                action = viewModel::action,
+                details = viewModel::details,
+                saveOrder = viewModel::saveOrder,
+                focused = { viewModel.lastKey = it },
+            )
+        }
     JourneyV1Content(
         state = state,
         isAdmin = isAdmin,
-        restoreStep = viewModel.lastStep,
-        onPlay = viewModel::play,
-        onGet = viewModel::getIt,
-        onAction = viewModel::action,
-        onFocusStep = { viewModel.lastStep = it },
+        restoreKey = viewModel.lastKey,
+        actions = actions,
         onRetry = viewModel::retry,
         modifier = modifier,
     )
@@ -219,24 +238,29 @@ fun JellytipJourneyV1Page(
 internal fun JourneyV1Content(
     state: JvJourneyState,
     isAdmin: Boolean,
-    restoreStep: Int?,
-    onPlay: (JvJourney, Int) -> Unit,
-    onGet: (JvJourney, Int?) -> Unit,
-    onAction: (JvJourney, String) -> Unit,
-    onFocusStep: (Int) -> Unit,
+    restoreKey: String?,
+    actions: JvMonoActions,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The shots: start with the drop confirm showing. */
+    /** The shots: start with the ⋯ drop confirm showing. */
     confirmingDrop: Boolean = false,
+    /** The shots: start with this tile held (move mode). */
+    movingAtStart: String? = null,
+    /** The shots: start with this step's in-page detail open. */
+    panelAtStart: String? = null,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier.fillMaxSize().background(JellytipPalette.Night).padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(JellytipPalette.Night)
+                .padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd, bottom = JellytipLayout.PageBottom),
     ) {
         when (val l = state.load) {
             null -> {
-                Text("Journey", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
-                com.github.damontecres.wholphin.jellytip.JellytipSkeleton(tileW = 120.dp, tileH = 180.dp, rows = 1, perRow = 5)
+                Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 17.sp)
+                com.github.damontecres.wholphin.jellytip.JellytipSkeleton(tileW = 124.dp, tileH = 110.dp, rows = 1, perRow = 6)
             }
 
             JvLoad.NotFound, JvLoad.NoRoute -> {
@@ -250,196 +274,19 @@ internal fun JourneyV1Content(
                 LaunchedEffect(Unit) { retry.tryRequestFocus() }
             }
 
-            is JvLoad.Ok -> JourneyV1Body(l.value, state.note, state.asks, isAdmin, restoreStep, onPlay, onGet, onAction, onFocusStep, confirmingDrop)
-        }
-    }
-}
-
-@Composable
-private fun JourneyV1Body(
-    j: JvJourney,
-    note: String?,
-    asks: Map<Int, JvAsk>,
-    isAdmin: Boolean,
-    restoreStep: Int?,
-    onPlay: (JvJourney, Int) -> Unit,
-    onGet: (JvJourney, Int?) -> Unit,
-    onAction: (JvJourney, String) -> Unit,
-    onFocusStep: (Int) -> Unit,
-    confirmingDropAtStart: Boolean = false,
-) {
-    val s = j.summary
-    val now = JourneysV1.nowIndex(j.steps)
-    val getAt = JourneysV1.getIndex(j.steps)
-    var focused by remember { mutableIntStateOf(restoreStep ?: now ?: 0) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(s.title, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (s.curated) CuratedPill()
-    }
-    // Once it's yours, say so (Ricki: after Start "not sure what happened")
-    JourneysV1.yourJourneyLine(s.title, s.status, now, j.steps.size)?.let {
-        Text(it, color = JvColors.Peach, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("jv-yours"))
-    }
-    Text(
-        listOfNotNull("${s.done} of ${j.steps.size} seen", s.playable.takeIf { it > 0 }?.let { "$it ready to play" }, j.maxRating?.let { "up to $it" }).joinToString(" · "),
-        color = JvColors.Dim,
-        fontFamily = JellytipFontFamily,
-        fontSize = 13.sp,
-    )
-    j.premise?.let { Text(it, color = JellytipPalette.Vanilla.copy(alpha = 0.88f), fontFamily = JellytipFontFamily, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 640.dp)) }
-    var confirmingDrop by remember(s.id) { mutableStateOf(confirmingDropAtStart) }
-    val playFocus = remember { FocusRequester() }
-    val confirmFocus = remember { FocusRequester() }
-    val dropFocus = remember { FocusRequester() }
-    var backToDrop by remember { mutableIntStateOf(0) }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.focusGroup().testTag("jv-path-buttons")) {
-        for (b in JourneysV1.pathButtons(s.status, now != null, confirmingDrop)) {
-            val label = JourneysV1.btnLabel(b, now?.let { j.steps[it].title })
-            val m =
-                when (b) {
-                    JvBtn.PLAY -> Modifier.focusRequester(playFocus).testTag("jv-btn-play")
-                    JvBtn.DROP_CANCEL -> Modifier.focusRequester(confirmFocus).testTag("jv-btn-keep")
-                    JvBtn.DROP -> Modifier.focusRequester(dropFocus).testTag("jv-btn-drop")
-                    else -> Modifier.testTag("jv-btn-${b.name.lowercase()}")
-                }
-            JvButton(label, m, primary = b == JvBtn.PLAY) {
-                when (b) {
-                    JvBtn.PLAY -> now?.let { onPlay(j, it) } // starts the journey too (jvPlay)
-                    JvBtn.REMOVE -> onAction(j, "pause")
-                    JvBtn.ADD_BACK -> onAction(j, "start")
-                    JvBtn.DROP -> confirmingDrop = true
-                    JvBtn.DROP_CONFIRM -> {
-                        confirmingDrop = false
-                        onAction(j, "drop")
-                    }
-                    JvBtn.DROP_CANCEL -> {
-                        confirmingDrop = false
-                        backToDrop++ // focus back on Drop, not on whatever now sits where Keep it was
-                    }
-                }
-            }
-        }
-        if (!confirmingDrop && isAdmin && getAt != null) JvButton("Get ${j.steps[getAt].title}") { onGet(j, getAt) }
-    }
-    if (backToDrop > 0) {
-        LaunchedEffect(backToDrop) {
-            withFrameNanos { }
-            dropFocus.tryRequestFocus()
-        }
-    }
-    if (confirmingDrop) {
-        Text("Drop this journey? It leaves your rows; you can still open it from here.", color = JvColors.Dim, fontFamily = JellytipFontFamily, fontSize = 13.sp)
-        // focus on the safe choice
-        LaunchedEffect(Unit) {
-            withFrameNanos { }
-            confirmFocus.tryRequestFocus()
-        }
-    }
-    note?.let { Text(it, color = JvColors.Dim, fontFamily = JellytipFontFamily, fontSize = 13.sp) }
-    val first = remember { FocusRequester() }
-    val rowState = rememberLazyListState(initialFirstVisibleItemIndex = ((restoreStep ?: now ?: 0) - 1).coerceAtLeast(0))
-    LazyRow(
-        state = rowState,
-        horizontalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap),
-        contentPadding = PaddingValues(start = JellytipLayout.FocusRoom, end = JellytipLayout.PageEnd, top = 6.dp, bottom = 6.dp),
-        modifier = Modifier.jellytipFocusRoom().focusGroup().focusRestorer(first).testTag("jv-steps"),
-    ) {
-        itemsIndexed(j.steps, key = { i, st -> "${st.n}:$i" }) { i, st ->
-            val target = restoreStep ?: now ?: 0
-            val dot = JourneysV1.dot(j.steps, i, now)
-            JvStepCard(
-                st,
-                dot,
-                label = if (JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET) JourneysV1.askLabel(asks[i]) else null,
-                modifier =
-                    Modifier
-                        .then(if (i == target) Modifier.focusRequester(first) else Modifier)
-                        .onFocusChanged { f ->
-                            if (f.isFocused) {
-                                focused = i
-                                onFocusStep(i)
-                            }
-                        },
-            ) {
-                when (JourneysV1.stepAction(st, isAdmin)) {
-                    JvStepAction.PLAY -> onPlay(j, i)
-                    JvStepAction.GET -> onGet(j, i) // any gettable step, not only the next one
-                    JvStepAction.NONE -> Unit // missing: the line under the steps says why
-                }
-            }
-        }
-    }
-    LaunchedEffect(j.summary.id) {
-        withFrameNanos { }
-        // Not started yet: Play (it starts the journey) is the first thing; otherwise the steps, as before
-        if (restoreStep == null && s.status == "none" && now != null && !confirmingDropAtStart) playFocus.tryRequestFocus() else first.tryRequestFocus()
-    }
-    // The focused step: its "why" and what OK does
-    j.steps.getOrNull(focused)?.let { st ->
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.widthIn(max = 700.dp).testTag("jv-step-why")) {
-            Text(st.title + (st.year?.let { " ($it)" } ?: "") + " · " + JourneysV1.meta(st), color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            st.why?.let { Text(it, color = JellytipPalette.Vanilla.copy(alpha = 0.85f), fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            val act = JourneysV1.stepAction(st, isAdmin)
-            val line =
-                when {
-                    act == JvStepAction.GET -> asks[focused]?.let { JourneysV1.askText(it) } ?: "Not here yet. OK to get it."
-                    act == JvStepAction.NONE -> JourneysV1.missingReason(st)
-                    else -> null
-                }
-            line?.let {
-                Text(it, color = if (act == JvStepAction.GET) JvColors.Peach else JvColors.Dim, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("jv-step-get"))
-            }
-        }
-    }
-}
-
-@Composable
-internal fun JvStepCard(
-    st: JvStep,
-    dot: JvDot,
-    modifier: Modifier = Modifier,
-    /** Overrides the small label (a gettable step for an admin: "Get it" / "Asking…" / "On its way" / "Blocked"). */
-    label: String? = null,
-    onClick: () -> Unit,
-) {
-    var failed by remember(st.poster) { mutableStateOf(false) }
-    val poster = st.poster ?: st.iptv?.poster
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        border = JellytipSurfaceFocus.border(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipSurfaceFocus.SCALE),
-        colors = ClickableSurfaceDefaults.colors(containerColor = JvColors.Card, focusedContainerColor = JvColors.Card, contentColor = JellytipPalette.Vanilla, focusedContentColor = JellytipPalette.Vanilla),
-        modifier = modifier.width(112.dp).height(168.dp),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            if (poster != null && !failed) {
-                AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
-            }
-            // Not playable yet: dimmed
-            if (dot == JvDot.GAP || dot == JvDot.SKIPPED) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f))))
-            Box(Modifier.align(Alignment.TopStart).padding(6.dp)) {
-                when (dot) {
-                    JvDot.DONE -> Text("✓", color = JellytipPalette.Vanilla, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Color.Black.copy(alpha = 0.6f), CircleShape).padding(horizontal = 6.dp))
-                    JvDot.NOW -> Box(Modifier.size(12.dp).background(JvColors.Peach, CircleShape))
-                    else -> Box(Modifier.size(12.dp).border(1.5.dp, JvColors.Dim, CircleShape))
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.align(Alignment.BottomStart).padding(7.dp)) {
-                Text(st.title, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = JellytipPalette.Vanilla)
-                Text(
-                    label ?: when (dot) {
-                        JvDot.GAP -> if (st.source == JvSource.GETTABLE) "Not here yet" else "Not available"
-                        JvDot.SKIPPED -> "Skipped"
-                        JvDot.NOW -> "Tonight"
-                        else -> st.year?.toString() ?: ""
-                    },
-                    fontFamily = JellytipFontFamily,
-                    fontSize = 12.sp,
-                    color = if (dot == JvDot.NOW || label != null) JvColors.Peach else JvColors.Dim,
+            is JvLoad.Ok ->
+                JourneyMonograph(
+                    j = l.value,
+                    order = state.order,
+                    note = state.note,
+                    asks = state.asks,
+                    isAdmin = isAdmin,
+                    restoreKey = restoreKey,
+                    actions = actions,
+                    confirmingDropAtStart = confirmingDrop,
+                    movingAtStart = movingAtStart,
+                    panelAtStart = panelAtStart,
                 )
-            }
         }
     }
 }

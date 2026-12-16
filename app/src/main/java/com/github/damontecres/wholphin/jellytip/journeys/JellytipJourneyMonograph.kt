@@ -275,6 +275,10 @@ internal fun JourneyMonograph(
                                     menu = false
                                     toMore++
                                 },
+                                onCloseMenu = {
+                                    menu = false
+                                    toMore++
+                                },
                                 onStatus = { b ->
                                     when (b) {
                                         JvBtn.REMOVE -> actions.action(j, "pause")
@@ -485,6 +489,7 @@ private fun FrameBody(
     onMore: () -> Unit,
     onReorder: () -> Unit,
     onReset: () -> Unit,
+    onCloseMenu: () -> Unit,
     onStatus: (JvBtn) -> Unit,
 ) {
     val s = j.summary
@@ -537,6 +542,7 @@ private fun FrameBody(
                         }
                     GhostButton(JourneysV1.btnLabel(b, null), m) { onStatus(b) }
                 }
+                if (menu && !confirming) GhostButton("Close", fm("jv-btn-close"), onCloseMenu)
                 if (!menu) RoundMore(Modifier.focusRequester(reqs.more).then(if (first) Modifier.focusRequester(reqs.first) else Modifier).then(down).testTag("jv-btn-more"), onMore)
             } else {
                 val st = sel.step
