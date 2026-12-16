@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import com.github.damontecres.wholphin.ui.components.asSheetRow
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleMenu
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
 import androidx.compose.runtime.collectAsState
@@ -11,7 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import com.github.damontecres.wholphin.R
-import com.github.damontecres.wholphin.jellytip.JellytipButton
+import com.github.damontecres.wholphin.jellytip.JellytipHeroActions
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBlockContent
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsStill
 import com.github.damontecres.wholphin.jellytip.details.IptvPlayTarget
@@ -582,8 +583,6 @@ fun JellytipIptvDetailsContent(
     val playWord = stringResource(R.string.play)
     val resumeWord = stringResource(R.string.resume)
     val restartWord = stringResource(R.string.restart)
-    val trailerWord = stringResource(R.string.jellytip_trailer)
-    val moreWord = stringResource(R.string.jellytip_more)
     val moreAvailable by com.github.damontecres.wholphin.jellytip.me.JellytipMe.available.collectAsState()
     // Recommend to a friend (shares the title id only, never opens a stream): the last button, after More
     val recommend =
@@ -596,41 +595,77 @@ fun JellytipIptvDetailsContent(
     recommend.Dialog()
     // Opened from a Home double feature: this film, then the other half (library or IPTV)
     val partner = remember(item?.id) { item?.takeIf { !it.isSeries }?.let { com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.partnerAfterIptv(it.id) } }
-    val buttons =
+    // System 2030 hero: Play + My list / Trailer / More, as every source. Restart and Play both are lines of the CinemaSheet.
+    val doublePlay: (() -> Unit)? =
+        if (item != null && partner != null) {
+            {
+                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then =
+                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.Then(
+                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf(item),
+                        partner,
+                    )
+                // The double bill names this copy: never auto-skip to another one here
+                playMovie(fromStart = true, manual = true)
+            }
+        } else {
+            null
+        }
+    val resumable = item?.takeIf { !it.isSeries }?.progress?.takeIf { it.resumable }
+    val pageSheetRows =
         buildList {
-            if (item != null && d != null) {
-                if (!item.isSeries) {
-                    val p = item.progress?.takeIf { it.resumable }
-                    add(JellytipButton(if (p != null) resumeWord else playWord, primary = true, onClick = { playMovie(fromStart = false) }))
-                    if (p != null) add(JellytipButton(restartWord, { playMovie(fromStart = true) }))
-                    if (partner != null) {
-                        add(
-                            JellytipButton("▶ Play both", {
-                                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then =
-                                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.Then(
-                                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf(item),
-                                        partner,
-                                    )
-                                // The double bill names this copy: never auto-skip to another one here
-                                playMovie(fromStart = true, manual = true)
-                            }),
-                        )
-                    }
-                } else if (resolved != null) {
+            if (item != null && d != null && !item.isSeries) {
+                if (resumable != null) {
                     add(
-                        JellytipButton(
-                            seriesPlayLabel(resolved.season, resolved.episode.episode, resolved.resumable, resumeWord, playWord),
-                            primary = true,
-                            onClick = { playEpisode(resolved.episode) },
+                        com.github.damontecres.wholphin.jellytip.JellytipSheetRow(
+                            id = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.Id.PLAY_FROM_START,
+                            label = restartWord,
+                            hint = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.clock(0L),
+                        ) { playMovie(fromStart = true) },
+                    )
+                }
+                doublePlay?.let { play ->
+                    add(
+                        com.github.damontecres.wholphin.jellytip.JellytipSheetRow(
+                            id = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.Id.PLAY_DOUBLE,
+                            label = "Play double feature",
+                            onClick = play,
                         ),
                     )
                 }
-                add(JellytipButton(myListLabel(IptvMyList.isOn(item)), { toggleMyList(item) }))
-                if (d.trailer != null) add(JellytipButton(trailerWord, playTrailer))
-                // (More holds the taste actions; without the companion's account service it would be an empty menu)
-                // (Recommend to… is a line of More here: the IPTV buttons row has no room for one more button)
-                if (moreAvailable || recommend.openPicker != null) add(JellytipButton(moreWord, { moreOpen = true }))
             }
+        }
+    val heroActions =
+        if (item != null && d != null) {
+            val playLabel: String?
+            val onPlay: (() -> Unit)?
+            if (!item.isSeries) {
+                playLabel = if (resumable != null) resumeWord else playWord
+                onPlay = { playMovie(fromStart = false) }
+            } else if (resolved != null) {
+                playLabel = seriesPlayLabel(resolved.season, resolved.episode.episode, resolved.resumable, resumeWord, playWord)
+                onPlay = { playEpisode(resolved.episode) }
+            } else {
+                playLabel = null
+                onPlay = null
+            }
+            JellytipHeroActions(
+                playLabel = playLabel,
+                onPlay = onPlay,
+                myListOn = IptvMyList.isOn(item),
+                onMyList = { toggleMyList(item) },
+                onTrailer = if (d.trailer != null) playTrailer else null,
+                // ⋯ only when the sheet has a line: taste / watched (the person's service), Recommend, Play from library, or the page's own
+                onMore =
+                    if (moreAvailable || recommend.openPicker != null || pageSheetRows.isNotEmpty() ||
+                        JellytipTitleOpen.libraryIdOf(item.libraryId, item.sources) != null
+                    ) {
+                        { moreOpen = true }
+                    } else {
+                        null
+                    },
+            )
+        } else {
+            JellytipHeroActions(playLabel = null, onPlay = null)
         }
     val sections =
         listOf(
@@ -705,7 +740,7 @@ fun JellytipIptvDetailsContent(
             hero = { slot ->
                 JellytipDetailsBlockContent(
                     hero = hero,
-                    buttons = buttons,
+                    actions = heroActions,
                     trailers = emptyList(),
                     onTrailer = {},
                     onOverview = { overviewOpen = true },
@@ -741,6 +776,7 @@ fun JellytipIptvDetailsContent(
                 withPlay = false,
                 onNavigate = onNavigate,
                 extra = listOfNotNull(recommend.menuItem),
+                leadingRows = pageSheetRows,
             )
         }
         if (trailerPlaying && trailerUrl != null) {
@@ -1056,6 +1092,8 @@ internal fun IptvTileMenu(
     onNavigate: ((Destination, String?) -> Unit)? = null,
     /** Extra lines at the end (the details page's "Recommend to…"). */
     extra: List<com.github.damontecres.wholphin.ui.components.DialogItem> = emptyList(),
+    /** Page lines first in the sheet (the details page's Play from start / Play double feature, which left the hero row). */
+    leadingRows: List<com.github.damontecres.wholphin.jellytip.JellytipSheetRow> = emptyList(),
 ) {
     val me = com.github.damontecres.wholphin.jellytip.me.JellytipMe
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1101,11 +1139,11 @@ internal fun IptvTileMenu(
             nav(Destination.JellytipIptvPlay(title = item.title, vodId = playCopy, resumeMs = if (playCopy == item.id) resume else 0L), "iptv tile menu Play")
         }
     }
-    val dialogItems =
+    val inProgress = item.progress?.resumable == true
+    val positionMs = item.progress?.takeIf { p -> p.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L
+    val sheetRows =
         buildList {
-            if (provider != null) {
-                add(com.github.damontecres.wholphin.ui.components.DialogItem(headlineContent = { Text("Provider: $provider") }, onClick = {}, enabled = false))
-            }
+            addAll(leadingRows)
             JellytipTitleMenu.forIptv(state).forEach { e ->
                 val action: (() -> Unit)? =
                     when (e.id) {
@@ -1169,10 +1207,17 @@ internal fun IptvTileMenu(
 
                         else -> null
                     }
-                if (action != null) add(com.github.damontecres.wholphin.ui.components.titleMenuDialogItem(e.id, JellytipTitleMenu.localized(e.label, ctx.resources), inList, played) { action() })
+                if (action != null) add(com.github.damontecres.wholphin.ui.components.titleMenuSheetRow(e.id, JellytipTitleMenu.localized(e.label, ctx.resources), inProgress, positionMs) { action() })
             }
-            addAll(extra)
+            addAll(extra.map { it.asSheetRow() })
         }
-    // The library context menu's dialog (same width, icons, focus and dismiss), with the 1 s guard after a long press
-    com.github.damontecres.wholphin.ui.components.DialogPopup(showDialog = true, title = item.title, dialogItems = dialogItems, onDismissRequest = onDismiss, dismissOnClick = false, waitToLoad = fromLongPress)
+    // The library menu's CinemaSheet (System 2030: same panel, lines and focus), with the 1 s guard after a long press;
+    // the provider (an information line before) is the sheet's subtitle
+    com.github.damontecres.wholphin.jellytip.JellytipCinemaSheet(
+        title = item.title,
+        rows = sheetRows,
+        onDismissRequest = onDismiss,
+        subtitle = provider?.let { "Provider: $it" },
+        waitToLoad = fromLongPress,
+    )
 }

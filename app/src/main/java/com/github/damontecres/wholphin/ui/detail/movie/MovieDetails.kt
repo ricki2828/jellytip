@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.ui.detail.movie
 
-import com.github.damontecres.wholphin.jellytip.details.myListLabel
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.input.key.Key
@@ -50,9 +49,11 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.data.model.Trailer
-import com.github.damontecres.wholphin.jellytip.JellytipButton
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBackground
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBlock
+import com.github.damontecres.wholphin.jellytip.JellytipHeroActions
+import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel
+import com.github.damontecres.wholphin.jellytip.JellytipSheetRow
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsPullQuote
 import com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsViewModel
@@ -195,6 +196,24 @@ fun MovieDetails(
                     movie.data.productionYear,
                 )
             recommend.Dialog()
+            // Opened from a Home double feature: "Play both" plays this film, then the other one (a line of the CinemaSheet)
+            val playBoth: (() -> Unit)? =
+                JellytipDoubleBill.partnerAfterLib(movie.id)?.let { next ->
+                    {
+                        when (next) {
+                            is JellytipDoubleBill.LibHalf ->
+                                viewModel.navigateTo(
+                                    Destination.Playback(movie.id, 0L, jellytipThenItemId = next.id.toString()),
+                                )
+
+                            is JellytipDoubleBill.IptvHalf -> {
+                                // The IPTV half can't join the player's queue: it starts when this film ends
+                                JellytipDoubleBill.then = JellytipDoubleBill.Then(JellytipDoubleBill.LibHalf(movie.id, movie.title ?: ""), next)
+                                viewModel.navigateTo(Destination.Playback(movie.id, 0L))
+                            }
+                        }
+                    }
+                }
             MovieDetailsContent(
                 preferences = preferences,
                 movie = movie,
@@ -219,24 +238,7 @@ fun MovieDetails(
                     )
                 },
                 doubleFeatureWith = JellytipDoubleBill.partnerTitle(movie.id),
-                // Opened from a Home double feature: "Play both" plays this film, then the other one
-                onPlayBoth =
-                    JellytipDoubleBill.partnerAfterLib(movie.id)?.let { next ->
-                        {
-                            when (next) {
-                                is JellytipDoubleBill.LibHalf ->
-                                    viewModel.navigateTo(
-                                        Destination.Playback(movie.id, 0L, jellytipThenItemId = next.id.toString()),
-                                    )
-
-                                is JellytipDoubleBill.IptvHalf -> {
-                                    // The IPTV half can't join the player's queue: it starts when this film ends
-                                    JellytipDoubleBill.then = JellytipDoubleBill.Then(JellytipDoubleBill.LibHalf(movie.id, movie.title ?: ""), next)
-                                    viewModel.navigateTo(Destination.Playback(movie.id, 0L))
-                                }
-                            }
-                        }
-                    },
+                onPlayBoth = playBoth,
                 overviewOnClick = {
                     overviewDialog =
                         ItemDetailsDialogInfo(movie)
@@ -254,6 +256,17 @@ fun MovieDetails(
                             canRemoveNextUp = false,
                             actions = contextActions,
                             trailingItems = listOfNotNull(recommend.menuItem),
+                            leadingRows =
+                                listOfNotNull(
+                                    playBoth?.let { play ->
+                                        JellytipSheetRow(
+                                            id = JellytipCinemaSheetModel.Id.PLAY_DOUBLE,
+                                            label = "Play double feature",
+                                            hint = JellytipDoubleBill.partnerTitle(movie.id),
+                                            onClick = play,
+                                        )
+                                    },
+                                ),
                         )
                 },
                 watchOnClick = {
@@ -430,45 +443,18 @@ fun MovieDetailsContent(
             JellytipDetailsBlock(
                 item = movie,
                 subtitle = doubleFeatureWith?.let { "Double feature with $it" },
-                buttons =
-                    buildList {
-                        add(
-                            JellytipButton(
-                                label =
-                                    stringResource(
-                                        if (resumePosition > Duration.ZERO) R.string.resume else R.string.play,
-                                    ),
-                                primary = true,
-                                onClick = {
-                                    position = HEADER_ROW
-                                    playOnClick.invoke(resumePosition)
-                                },
-                            ),
-                        )
-                        if (resumePosition > Duration.ZERO) {
-                            add(
-                                JellytipButton(stringResource(R.string.restart), {
-                                    position = HEADER_ROW
-                                    playOnClick.invoke(Duration.ZERO)
-                                }),
-                            )
-                        }
-                        if (onPlayBoth != null) {
-                            add(
-                                JellytipButton("▶ Play both", {
-                                    position = HEADER_ROW
-                                    onPlayBoth()
-                                }),
-                            )
-                        }
-                        add(
-                            JellytipButton(
-                                myListLabel(dto.userData?.isFavorite == true),
-                                favoriteOnClick,
-                            ),
-                        )
-                        add(JellytipButton(stringResource(R.string.jellytip_more), moreOnClick))
-                    },
+                actions =
+                    JellytipHeroActions(
+                        playLabel = stringResource(if (resumePosition > Duration.ZERO) R.string.resume else R.string.play),
+                        onPlay = {
+                            position = HEADER_ROW
+                            playOnClick.invoke(resumePosition)
+                        },
+                        myListOn = dto.userData?.isFavorite == true,
+                        onMyList = favoriteOnClick,
+                        // Restart, Play both and the rest live in the CinemaSheet (moreOnClick)
+                        onMore = moreOnClick,
+                    ),
                 trailers = state.trailers,
                 onTrailer = {
                     position = TRAILER_ROW

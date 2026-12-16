@@ -18,6 +18,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel
+import com.github.damontecres.wholphin.jellytip.JellytipSheetRow
 import com.github.damontecres.wholphin.jellytip.subtitles.JellytipSubtitlesDialog
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.RequestOrRestoreFocus
@@ -279,7 +281,11 @@ fun SeriesOverview(
                     }
                 },
                 moreOnClick = {
-                    episodeList?.getOrNull(position.episodeRowIndex)?.let { ep ->
+                    val idx = position.episodeRowIndex
+                    episodeList?.getOrNull(idx)?.let { ep ->
+                        // The hero's old "‹ Prev ep" / "Next ep ›" buttons: lines of the CinemaSheet (System 2030 hero = Play + 3 icons)
+                        val prevEp = episodeList?.getOrNull(idx - 1)
+                        val nextEp = episodeList?.getOrNull(idx + 1)
                         showContextMenu =
                             ContextMenu.ForBaseItem(
                                 fromLongClick = false,
@@ -291,6 +297,23 @@ fun SeriesOverview(
                                 canRemoveContinueWatching = false,
                                 canRemoveNextUp = false,
                                 actions = contextActions,
+                                leadingRows =
+                                    listOfNotNull(
+                                        prevEp?.let { p ->
+                                            JellytipSheetRow(
+                                                id = JellytipCinemaSheetModel.Id.PREV_EPISODE,
+                                                label = "Previous episode",
+                                                hint = p.data.indexNumber?.let { n -> "E$n" },
+                                            ) { viewModel.position.update { it.copy(episodeRowIndex = idx - 1) } }
+                                        },
+                                        nextEp?.let { n ->
+                                            JellytipSheetRow(
+                                                id = JellytipCinemaSheetModel.Id.NEXT_EPISODE,
+                                                label = "Next episode",
+                                                hint = n.data.indexNumber?.let { i -> "E$i" },
+                                            ) { viewModel.position.update { it.copy(episodeRowIndex = idx + 1) } }
+                                        },
+                                    ),
                             )
                     }
                 },

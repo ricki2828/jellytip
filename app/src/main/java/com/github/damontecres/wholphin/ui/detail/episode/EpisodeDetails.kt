@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.ui.detail.episode
 
-import com.github.damontecres.wholphin.jellytip.details.myListLabel
 import com.github.damontecres.wholphin.jellytip.RestoreFocusOnResume
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,9 +20,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ChosenStreams
 import com.github.damontecres.wholphin.data.model.BaseItem
-import com.github.damontecres.wholphin.jellytip.JellytipButton
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBackground
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBlock
+import com.github.damontecres.wholphin.jellytip.JellytipHeroActions
+import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel
+import com.github.damontecres.wholphin.jellytip.JellytipSheetRow
 import com.github.damontecres.wholphin.jellytip.subtitles.JellytipSubtitlesDialog
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.RequestOrRestoreFocus
@@ -166,6 +167,16 @@ fun EpisodeDetails(
                             canRemoveContinueWatching = false,
                             canRemoveNextUp = false,
                             actions = contextActions,
+                            // The hero's old "‹ Prev ep" / "Next ep ›" buttons: lines of the CinemaSheet (System 2030 hero = Play + 3 icons)
+                            leadingRows =
+                                listOfNotNull(
+                                    state.prevId?.let { id ->
+                                        JellytipSheetRow(JellytipCinemaSheetModel.Id.PREV_EPISODE, "Previous episode") { viewModel.goToEpisode(id) }
+                                    },
+                                    state.nextId?.let { id ->
+                                        JellytipSheetRow(JellytipCinemaSheetModel.Id.NEXT_EPISODE, "Next episode") { viewModel.goToEpisode(id) }
+                                    },
+                                ),
                         )
                 },
                 watchOnClick = {
@@ -287,36 +298,18 @@ fun EpisodeDetailsContent(
         JellytipDetailsBlock(
             item = ep,
             subtitle = ep.ui.episodeCornerText?.let { "$it \u00B7 ${ep.name ?: ""}" } ?: ep.name,
-            buttons =
-                buildList {
-                    if (prevId != null) add(JellytipButton("\u2039 Prev ep", { onGoToEpisode(prevId) }))
-                    add(
-                        JellytipButton(
-                            label = stringResource(if (resumePosition > Duration.ZERO) R.string.resume else R.string.play),
-                            primary = true,
-                            onClick = {
-                                position = HEADER_ROW
-                                playOnClick.invoke(resumePosition)
-                            },
-                        ),
-                    )
-                    if (resumePosition > Duration.ZERO) {
-                        add(
-                            JellytipButton(stringResource(R.string.restart), {
-                                position = HEADER_ROW
-                                playOnClick.invoke(Duration.ZERO)
-                            }),
-                        )
-                    }
-                    add(
-                        JellytipButton(
-                            myListLabel(dto.userData?.isFavorite == true),
-                            favoriteOnClick,
-                        ),
-                    )
-                    add(JellytipButton(stringResource(R.string.jellytip_more), moreOnClick))
-                    if (nextId != null) add(JellytipButton("Next ep \u203A", { onGoToEpisode(nextId) }))
-                },
+            actions =
+                JellytipHeroActions(
+                    playLabel = stringResource(if (resumePosition > Duration.ZERO) R.string.resume else R.string.play),
+                    onPlay = {
+                        position = HEADER_ROW
+                        playOnClick.invoke(resumePosition)
+                    },
+                    myListOn = dto.userData?.isFavorite == true,
+                    onMyList = favoriteOnClick,
+                    // Restart, Prev / Next episode and the rest live in the CinemaSheet (moreOnClick)
+                    onMore = moreOnClick,
+                ),
             trailers = emptyList(),
             onTrailer = {},
             onOverview = overviewOnClick,

@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.ui.detail.series
 
 import com.github.damontecres.wholphin.jellytip.details.seasonChipLabel
-import com.github.damontecres.wholphin.jellytip.details.myListLabel
 import androidx.compose.runtime.CompositionLocalProvider
 import com.github.damontecres.wholphin.jellytip.LocalJellytipRowFocused
 import androidx.compose.animation.AnimatedVisibility
@@ -51,9 +50,9 @@ import com.github.damontecres.wholphin.data.ChosenStreams
 import com.github.damontecres.wholphin.data.ExtrasItem
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.Person
-import com.github.damontecres.wholphin.jellytip.JellytipButton
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBackground
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBlock
+import com.github.damontecres.wholphin.jellytip.JellytipHeroActions
 import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTheme
 import com.github.damontecres.wholphin.jellytip.nav.JellytipBreadcrumb
 import com.github.damontecres.wholphin.jellytip.nav.JellytipCrumb
@@ -240,38 +239,15 @@ fun SeriesOverviewContent(
                     JellytipDetailsBlock(
                         item = focusedEpisode ?: series,
                         subtitle = episodeText,
-                        buttons =
-                            buildList {
-                                val episodeCount = (episodes as? EpisodeList.Success)?.episodes?.size ?: 0
-                                if (episodeCount > 1) {
-                                    add(
-                                        JellytipButton("\u2039 Prev ep", {
-                                            onFocusEpisode((position.episodeRowIndex - 1).coerceAtLeast(0))
-                                        }),
-                                    )
-                                }
-                                add(
-                                    JellytipButton(
-                                        stringResource(if (resume > Duration.ZERO) R.string.resume else R.string.play),
-                                        primary = true,
-                                        onClick = { playOnClick.invoke(resume) },
-                                    ),
-                                )
-                                add(
-                                    JellytipButton(
-                                        myListLabel(focusedEpisode?.data?.userData?.isFavorite == true),
-                                        favoriteOnClick,
-                                    ),
-                                )
-                                add(JellytipButton(stringResource(R.string.jellytip_more), moreOnClick))
-                                if (episodeCount > 1) {
-                                    add(
-                                        JellytipButton("Next ep \u203A", {
-                                            onFocusEpisode((position.episodeRowIndex + 1).coerceAtMost(episodeCount - 1))
-                                        }),
-                                    )
-                                }
-                            },
+                        actions =
+                            JellytipHeroActions(
+                                playLabel = stringResource(if (resume > Duration.ZERO) R.string.resume else R.string.play),
+                                onPlay = { playOnClick.invoke(resume) },
+                                myListOn = focusedEpisode?.data?.userData?.isFavorite == true,
+                                onMyList = favoriteOnClick,
+                                // Prev / Next episode and the rest live in the CinemaSheet (moreOnClick)
+                                onMore = moreOnClick,
+                            ),
                         trailers = emptyList(),
                         onTrailer = {},
                         onOverview = overviewOnClick,

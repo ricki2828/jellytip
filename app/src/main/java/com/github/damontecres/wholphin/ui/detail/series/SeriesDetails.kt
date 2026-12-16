@@ -27,7 +27,6 @@ import com.github.damontecres.wholphin.jellytip.details.seriesIsSplit
 import com.github.damontecres.wholphin.jellytip.details.splitSourceBadge
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSeasons
 import com.github.damontecres.wholphin.jellytip.iptv.IptvStreamFail
-import com.github.damontecres.wholphin.jellytip.details.myListLabel
 import com.github.damontecres.wholphin.jellytip.details.rememberJellytipDetailsScaffoldState
 import com.github.damontecres.wholphin.jellytip.details.seasonChipLabel
 import com.github.damontecres.wholphin.jellytip.details.seriesPlayLabel
@@ -100,9 +99,9 @@ import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.data.model.studioNames
-import com.github.damontecres.wholphin.jellytip.JellytipButton
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBackground
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsBlock
+import com.github.damontecres.wholphin.jellytip.JellytipHeroActions
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsPullQuote
 import com.github.damontecres.wholphin.jellytip.nav.JellytipBreadcrumb
 import com.github.damontecres.wholphin.jellytip.nav.JellytipCrumb
@@ -710,54 +709,47 @@ fun SeriesDetailsContent(
                 item = series,
                 statusLine = statusLine,
                 sourceBadge = splitSourceBadge(split),
-                buttons =
-                    buildList {
-                        add(
-                            JellytipButton(primaryLabel, primary = true, onClick = {
-                                position = 0
-                                // One resolved episode names the button and is what plays; no answer yet = the old next-up lookup
-                                val copy = iptv
-                                when {
-                                    playIptv != null && copy != null -> onPlayIptvEpisode(copy, playIptv)
-                                    playLib != null -> onPlayEpisode(playLib)
-                                    else -> playOnClick(false)
-                                }
-                            }),
-                        )
-                        add(
-                            JellytipButton(stringResource(R.string.shuffle), {
-                                position = 0
-                                playOnClick.invoke(true)
-                            }),
-                        )
-                        add(JellytipButton(myListLabel(favorite), favoriteOnClick))
-                        add(
-                            JellytipButton(stringResource(R.string.jellytip_more), {
-                                onShowContextMenu(
-                                    ContextMenu.ForBaseItem(
-                                        fromLongClick = false,
-                                        item = series,
-                                        chosenStreams = null,
-                                        showGoTo = false,
-                                        showStreamChoices = false,
-                                        canDelete = canDelete,
-                                        canRemoveContinueWatching = false,
-                                        canRemoveNextUp = false,
-                                        actions = actions,
-                                        // "Discover" (open in Seerr) lives here; the Discover row below keeps the name to itself
-                                        trailingItems =
-                                            (
-                                                if (discoverSeries != null) {
-                                                    listOf(DialogItem(discoverLabel, dismissOnClick = true) { onClickDiscoverSeries() })
-                                                } else {
-                                                    emptyList()
-                                                }
-                                            ) + listOfNotNull(recommend.menuItem),
-                                    ),
-                                )
-                            }),
-                        )
-                    },
+                actions =
+                    JellytipHeroActions(
+                        playLabel = primaryLabel,
+                        onPlay = {
+                            position = 0
+                            // One resolved episode names the button and is what plays; no answer yet = the old next-up lookup
+                            val copy = iptv
+                            when {
+                                playIptv != null && copy != null -> onPlayIptvEpisode(copy, playIptv)
+                                playLib != null -> onPlayEpisode(playLib)
+                                else -> playOnClick(false)
+                            }
+                        },
+                        myListOn = favorite,
+                        onMyList = favoriteOnClick,
+                        // Shuffle (and the rest) live in the CinemaSheet: the series menu has Shuffle for every series
+                        onMore = {
+                            onShowContextMenu(
+                                ContextMenu.ForBaseItem(
+                                    fromLongClick = false,
+                                    item = series,
+                                    chosenStreams = null,
+                                    showGoTo = false,
+                                    showStreamChoices = false,
+                                    canDelete = canDelete,
+                                    canRemoveContinueWatching = false,
+                                    canRemoveNextUp = false,
+                                    actions = actions,
+                                    // "Discover" (open in Seerr) lives here; the Discover row below keeps the name to itself
+                                    trailingItems =
+                                        (
+                                            if (discoverSeries != null) {
+                                                listOf(DialogItem(discoverLabel, dismissOnClick = true) { onClickDiscoverSeries() })
+                                            } else {
+                                                emptyList()
+                                            }
+                                        ) + listOfNotNull(recommend.menuItem),
+                                ),
+                            )
+                        },
+                    ),
                 trailers = trailers,
                 onTrailer = {
                     position = TRAILER_ROW
