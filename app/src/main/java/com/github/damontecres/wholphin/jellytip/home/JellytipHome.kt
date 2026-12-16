@@ -252,11 +252,16 @@ fun JellytipHomeHero(
     // The in-app screensaver covers Home: nothing plays behind it (and a playing trailer stops, see canKeep)
     val screensaverUp by viewModel.screensaverUp.collectAsState(false)
     val trailerWanted =
-        hasFocus && resumed && !screensaverUp && settings.trailerAutoplay && !JellytipTrailerControl.specialVideoFocused &&
+        hasFocus && resumed && !JellytipAmbient.covered && !screensaverUp && settings.trailerAutoplay && !JellytipTrailerControl.specialVideoFocused &&
             (!JellytipHeroCarousel.holdAutoplay || !reducedMotion)
     // Home hidden, focus off the page (drawer), a video special or the screensaver: the hero trailer stops, whatever else holds
     val canKeep = JellytipTrailerControl.heroMayPlay(hasFocus, resumed, JellytipTrailerControl.specialVideoFocused) && !screensaverUp
     LaunchedEffect(canKeep) { if (!canKeep) JellytipTrailerControl.stopIfOwner(null) }
+    // A muted (autoplay) hero trailer stops under a cover; one with sound (Trailer button, Sound) was asked for and stays
+    val covered = JellytipAmbient.covered
+    LaunchedEffect(covered) {
+        if (covered && JellytipTrailerControl.isHeroPlaying && !JellytipTrailerControl.sound) JellytipTrailerControl.stopIfOwner(null)
+    }
     LaunchedEffect(item?.id, trailerWanted, canKeep) {
         // This item's trailer with sound (Trailer button, Sound) outlives only the carousel's autoplay hold
         val mine = item != null && JellytipTrailerControl.isHeroPlaying && JellytipTrailerControl.itemId == item.id
@@ -320,7 +325,7 @@ fun JellytipHomeHero(
                     animationSpec = if (reducedMotion) snap<Float>() else tween<Float>(JellytipHomeTokens.HERO_CROSSFADE_MS),
                     modifier = Modifier.fillMaxSize(),
                     label = "jellytip-home-still",
-                ) { u -> if (u != null) HomeKenBurns(u, lastFocal, running = trailerUrl == null && resumed && !reducedMotion && JellytipHomeTokens.KEN_BURNS_ENABLED) }
+                ) { u -> if (u != null) HomeKenBurns(u, lastFocal, running = trailerUrl == null && JellytipAmbient.allowed(resumed, reducedMotion) && JellytipHomeTokens.KEN_BURNS_ENABLED) }
             }
 
             var usedPlayer by remember { mutableStateOf(false) }

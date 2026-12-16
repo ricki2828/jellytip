@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -403,6 +404,12 @@ fun NavDrawer(
     val density = LocalDensity.current
 
     val focusRequester = remember { FocusRequester() }
+    // Hero ambient motion pauses while the drawer is open over Home
+    val drawerOpenNow = drawerState.currentValue == DrawerValue.Open
+    DisposableEffect(drawerOpenNow) {
+        com.github.damontecres.wholphin.jellytip.home.JellytipAmbient.drawerOpen = drawerOpenNow
+        onDispose { com.github.damontecres.wholphin.jellytip.home.JellytipAmbient.drawerOpen = false }
+    }
 
     // If the user presses back while on the home page, open the nav drawer; Back with it open closes it again
     // (ModalNavigationDrawer, 25-Nov: it used to quit the app)
