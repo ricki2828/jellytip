@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Target
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipTonightTimelineRules.Slot
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipTonightTimelineRules.Timeline
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -119,5 +120,53 @@ class JellytipStageRulesTest {
         assertNull(JellytipStageRules.endsAt(now, null, nz))
         assertEquals("Resume", JellytipStageRules.playLabel(true, 1000))
         assertEquals("Watch", JellytipStageRules.playLabel(false, 0))
+    }
+
+    // ---- Carousel slides kept by the ribbon (owner 16-Dec) ----
+
+    private val kickoff = at("2026-12-02T20:15:00+13:00") / 1000
+    private val fx = JellytipStageRules.LiveGame("fx1", "Home", "Away", kickoffSec = kickoff, league = "NRL")
+    private val journey = JellytipStageRules.ActiveJourney("jv1", "The Road to Heat", "Thief", step = 3, total = 6)
+
+    @Test
+    fun carouselLiveGameFirstAndTheTimelinesCopyDropped() {
+        val out = JellytipStageRules.slots(Timeline(false, listOf(filmA, liveGame, filmB)), nz, now, listOf(fx))
+        assertEquals(listOf("m:fx1", "f:" + filmA.itemId, "f:" + filmB.itemId), out.map { it.key })
+        assertEquals(SlotKind.LIVE_NOW, out[0].kind)
+        assertEquals("Home v Away", out[0].title)
+        assertEquals("Kick-off 8:15 pm", out[0].time)
+        assertEquals("NRL", out[0].sub)
+        assertEquals(Target.Match("fx1"), out[0].target)
+    }
+
+    @Test
+    fun liveGamesWithoutATimeline() {
+        // Timeline 404 / kids / not loaded: the carousel's live game still has its place
+        val out = JellytipStageRules.slots(null, nz, now, listOf(fx))
+        assertEquals(listOf("m:fx1"), out.map { it.key })
+        assertEquals(emptyList<JellytipStageRules.Slot>(), JellytipStageRules.slots(null, nz, now))
+    }
+
+    @Test
+    fun sameGameNeedsBothTeamsAndAKickoffNearby() {
+        assertTrue(JellytipStageRules.sameGame(liveGame, fx))
+        assertTrue("short names count", JellytipStageRules.sameGame(Slot.Game("HOM v AWY", null, null, true), fx.copy(home = "Home Town", away = "Away Town", homeShort = "HOM", awayShort = "AWY")))
+        assertFalse("one team only", JellytipStageRules.sameGame(Slot.Game("Home v Other", null, null, true), fx))
+        assertFalse("part of a word is not the team", JellytipStageRules.sameGame(Slot.Game("Homers v Away", null, null, true), fx))
+        assertFalse("same teams, another day", JellytipStageRules.sameGame(liveGame.copy(startsAt = "2026-12-05T20:15:00+13:00"), fx))
+    }
+
+    @Test
+    fun journeyOnlyWhenASlotIsFreeAfterLiveAndFilms() {
+        val full = JellytipStageRules.slots(Timeline(false, listOf(filmA, filmB)), nz, now, listOf(fx), journey)
+        assertEquals(listOf("m:fx1", "f:" + filmA.itemId, "f:" + filmB.itemId), full.map { it.key })
+        val free = JellytipStageRules.slots(Timeline(false, listOf(filmA, laterGame)), nz, now, emptyList(), journey)
+        assertEquals("journey before games later tonight", listOf("f:" + filmA.itemId, "j:jv1", "g:Later v Game|2026-12-02T21:40:00+13:00"), free.map { it.key })
+        val j = free[1]
+        assertEquals("CONTINUE · THE ROAD TO HEAT", j.label)
+        assertEquals("Thief", j.title)
+        assertEquals("Step 3 of 6", j.sub)
+        assertEquals(Target.Journey("jv1"), j.target)
+        assertEquals(listOf("j:jv1"), JellytipStageRules.slots(null, nz, now, emptyList(), journey).map { it.key })
     }
 }

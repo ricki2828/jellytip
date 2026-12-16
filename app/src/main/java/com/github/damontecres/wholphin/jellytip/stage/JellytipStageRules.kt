@@ -97,7 +97,7 @@ object JellytipStageRules {
     // ---------------------------------------------------------------------------------------------------------------
     // Living Night Ribbon
 
-    enum class SlotKind { LIVE_NOW, LATER, FITS, ALTERNATE }
+    enum class SlotKind { LIVE_NOW, LATER, FITS, ALTERNATE, JOURNEY }
 
     sealed interface Target {
         /** A game: the Game Centre (as the other upcoming-sport entries); never a player. */
@@ -107,7 +107,100 @@ object JellytipStageRules {
         data class Film(
             val itemId: String,
         ) : Target
+
+        /** One of his live games from the hero carousel's data: the same OK as its old slide (Watch the best channel). */
+        data class Match(
+            val fid: String,
+        ) : Target
+
+        /** His active journey: the journey page. */
+        data class Journey(
+            val id: String,
+        ) : Target
     }
+
+    /** A live game the hero carousel had as a slide (his teams / followed leagues), as the ribbon needs it. */
+    data class LiveGame(
+        val fid: String,
+        val home: String,
+        val away: String,
+        val homeShort: String? = null,
+        val awayShort: String? = null,
+        /** Epoch seconds. */
+        val kickoffSec: Long,
+        val league: String? = null,
+    )
+
+    /** The active journey the hero carousel had as a slide (tonight's step). */
+    data class ActiveJourney(
+        val id: String,
+        val title: String,
+        val nowTitle: String,
+        /** 1-based step. */
+        val step: Int,
+        val total: Int,
+    )
+
+    const val CONTINUE = "CONTINUE"
+
+    /** Within this of the fixture's kick-off, a timeline game with both teams in its title is the same game. */
+    private const val SAME_GAME_S = 30 * 60L
+
+    private fun norm(s: String?): String = s.orEmpty().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    private fun named(
+        title: String,
+        name: String,
+        short: String?,
+    ): Boolean = listOfNotNull(norm(name), norm(short)).any { it.isNotEmpty() && " $it " in " $title " }
+
+    /**
+     * The timeline's game [g] is the carousel game [f]: the timeline sends no match id or channel, so both teams named in its
+     * title and (when it has a start) a kick-off within half an hour.
+     */
+    fun sameGame(
+        g: JellytipTonightTimelineRules.Slot.Game,
+        f: LiveGame,
+    ): Boolean {
+        val t = norm(g.title)
+        if (!named(t, f.home, f.homeShort) || !named(t, f.away, f.awayShort)) return false
+        val start = JellytipTonightTimelineRules.ms(g.startsAt) ?: return true
+        return kotlin.math.abs(start / 1000 - f.kickoffSec) <= SAME_GAME_S
+    }
+
+    private val clockFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+
+    private fun clockOf(
+        epochSec: Long,
+        zone: ZoneId,
+    ): String = clockFmt.format(Instant.ofEpochSecond(epochSec).atZone(zone)).lowercase(Locale.ENGLISH)
+
+    /** A carousel live game as a LIVE NOW slot: "Home v Away", "Kick-off 7:40 pm", the league. */
+    fun liveSlot(
+        f: LiveGame,
+        zone: ZoneId,
+    ): Slot =
+        Slot(
+            key = "m:" + f.fid,
+            kind = SlotKind.LIVE_NOW,
+            label = label(SlotKind.LIVE_NOW),
+            time = "Kick-off " + clockOf(f.kickoffSec, zone),
+            title = "${f.home} v ${f.away}",
+            sub = f.league?.takeIf { it.isNotBlank() },
+            target = Target.Match(f.fid),
+        )
+
+    /** The active journey as a slot: "CONTINUE · <JOURNEY>", tonight's film, "Step n of m". */
+    fun journeySlot(j: ActiveJourney): Slot =
+        Slot(
+            key = "j:" + j.id,
+            kind = SlotKind.JOURNEY,
+            label = CONTINUE + " · " + j.title.uppercase(Locale.ENGLISH),
+            time = null,
+            title = j.nowTitle,
+            sub = "Step ${j.step} of ${j.total.coerceAtLeast(j.step)}",
+            target = Target.Journey(j.id),
+        )
 
     data class Slot(
         /** Stable across refreshes (the timeline's chip key). */
@@ -130,6 +223,7 @@ object JellytipStageRules {
             SlotKind.LATER -> "LATER TONIGHT"
             SlotKind.FITS -> "UP NEXT · FITS BEDTIME"
             SlotKind.ALTERNATE -> "ALTERNATE"
+            SlotKind.JOURNEY -> CONTINUE
         }
 
     /** "8:15 – 10:05 pm" (one suffix when both share it), "8:15 pm – 12:10 am", or the start alone. */
@@ -159,11 +253,15 @@ object JellytipStageRules {
         t: JellytipTonightTimelineRules.Timeline?,
         zone: ZoneId,
         nowMs: Long,
+        liveGames: List<LiveGame> = emptyList(),
+        journey: ActiveJourney? = null,
     ): List<Slot> {
-        if (t == null || t.empty) return emptyList()
-        val live = JellytipTonightTimelineRules.live(t, nowMs)
-        val games = JellytipTonightTimelineRules.games(live)
-        val films = JellytipTonightTimelineRules.films(live)
+        val tl = t?.takeIf { !it.empty }
+        if (tl == null && liveGames.isEmpty() && journey == null) return emptyList()
+        val live = tl?.let { JellytipTonightTimelineRules.live(it, nowMs) }
+        // A timeline game that is one of the carousel's live games is drawn once (as the carousel's: it can play)
+        val games = live?.let { JellytipTonightTimelineRules.games(it) }.orEmpty().filter { g -> liveGames.none { sameGame(g, it) } }
+        val films = live?.let { JellytipTonightTimelineRules.films(it) }.orEmpty()
         fun game(g: JellytipTonightTimelineRules.Slot.Game): Slot {
             val on = started(g, nowMs)
             return Slot(
@@ -177,6 +275,8 @@ object JellytipStageRules {
             )
         }
         val out = mutableListOf<Slot>()
+        // Priority (owner 16-Dec): live games (the carousel's first), the timeline's films, the journey, games later tonight
+        liveGames.distinctBy { it.fid }.forEach { out += liveSlot(it, zone) }
         games.filter { started(it, nowMs) }.forEach { out += game(it) }
         films.forEachIndexed { i, f ->
             val kind = if (i == 0) SlotKind.FITS else SlotKind.ALTERNATE
@@ -191,6 +291,7 @@ object JellytipStageRules {
                     target = Target.Film(f.itemId),
                 )
         }
+        if (journey != null && out.size < MAX_SLOTS) out += journeySlot(journey)
         games.filter { !started(it, nowMs) }.forEach { out += game(it) }
         return out.take(MAX_SLOTS)
     }

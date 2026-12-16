@@ -477,8 +477,6 @@ fun HomePageContent(
     // System 2030 Tonight's Stage (Home only): Tonight's pick is drawn as the stage (hero text + actions), not as a row, and the
     // Living Night Ribbon is the first entry under it. Ribbon: adults only, one request per visit; late arrival deferred like the rows.
     val stageHome = specialsPage == "home" && heroComposable != null && LocalJellytipHome.current
-    val ribbonNow = stageHome && com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon()
-    var ribbon by remember { mutableStateOf(ribbonNow) }
     // Jellytip: his live games (starred teams / followed leagues only) lead the hero carousel (Ricki 22-Nov: a slide, not a takeover row)
     val liveHeroNow = if (specialsPage == "home") com.github.damontecres.wholphin.jellytip.iptv.rememberHomeLiveHero() else null
     // Blank-text-after-wake hunt (22-Nov): Home leaves a text measurement in the trace on every resume
@@ -515,6 +513,43 @@ fun HomePageContent(
     // System 2030 stage: today's Tonight's pick (library item loaded, or IPTV-only); null = no stage, the pick stays a row
     val stagePick = if (stageHome) remember(specials) { com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(specials) } else null
     val stagePickId = stagePick?.key
+    // With a stage the hero carousel is off; what it showed as slides goes into the ribbon (owner 16-Dec): his live games
+    // (LIVE NOW, OK = the slide's Watch) and the active journey ("CONTINUE · <journey>", only while a slot is free). The
+    // featured mix is dropped. Without a stage the carousel shows them, so the ribbon does not.
+    val homeVm = if (stageHome) androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel>() else null
+    val stageMatchActions = if (stagePick != null) com.github.damontecres.wholphin.jellytip.iptv.rememberHomeMatchActions() else null
+    val stageJourneys = if (stagePick != null) homeVm?.journeys else null
+    val stageJourney = stageJourneys?.let { com.github.damontecres.wholphin.jellytip.journeys.rememberJellytipJourneySlide(it) }
+    val ribbonLive =
+        remember(liveHeroNow, stagePick != null) {
+            if (stagePick == null) {
+                emptyList()
+            } else {
+                liveHeroNow.orEmpty().map {
+                    com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.LiveGame(it.fid, it.home, it.away, it.homeShort, it.awayShort, it.kickoff, it.league)
+                }
+            }
+        }
+    val ribbonJourney =
+        remember(stageJourney) {
+            stageJourney?.let {
+                com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.ActiveJourney(it.id, it.title, it.nowTitle.orEmpty(), (it.nowIndex ?: 0) + 1, it.total)
+            }
+        }
+    val ribbonSlots = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney) else emptyList()
+    val ribbonNow = ribbonSlots.isNotEmpty()
+    var ribbon by remember { mutableStateOf(ribbonNow) }
+    val openRibbonMatch: (String) -> Unit = { fid ->
+        val f = liveHeroNow?.firstOrNull { it.fid == fid }
+        // The old slide's OK: its first button (Watch on the best channel; More = Game Centre when no channel)
+        val act = if (f != null) stageMatchActions?.buttons(f, System.currentTimeMillis() / 1000)?.firstOrNull()?.second else null
+        if (act != null) {
+            JellytipTrace.focus("night ribbon match $fid")
+            act()
+        } else {
+            homeVm?.navigationManager?.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipUpcomingSport, "night ribbon match (gone)")
+        }
+    }
     val entries =
         remember(homeRows, specials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap, stagePickId, ribbon) {
             jellytipHomeEntries(homeRows, specials?.specials.orEmpty(), leadingRows, serverRows?.rows.orEmpty(), hiddenRows, liveSport, recordings, upcoming, reminders, iptvOnlyContinue, iptvOnlyNext, myChannels, recap = recap, stagePickId = stagePickId, ribbon = ribbon)
@@ -668,7 +703,6 @@ fun HomePageContent(
     }
     // The stage shows on the top entry (the ribbon / first row) and its own actions, and while Home waits to put focus back on it
     val stageActive = stagePick != null && (focusedEntry <= 0 || heroButtonsFocused || (stageFocusSaved && !hasFocus))
-    val homeVm = if (stageHome) androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel>() else null
     // Local My list state for the stage's + button (the pick's item comes from the day's specials answer, which is not refreshed)
     var stageMyList by remember(stagePick?.key) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(ribbonNow, heroButtonsFocused, focusedKey) {
@@ -691,7 +725,7 @@ fun HomePageContent(
     }
     // Jellytip hero carousel (Ricki 22-Nov): on the top row / the hero buttons the hero rotates through his live games and
     // a featured mix; Left on the first button / Right on the last steps. Lower rows: the hero follows the focused tile.
-    // With a stage the carousel is off (one slide: the pick); its live-game / journey / mix slides return when there is no pick
+    // With a stage the carousel is off: its live games and journey are ribbon slots (see ribbonSlots), the mix is dropped
     val carouselOn = specialsPage == "home" && heroComposable != null && LocalJellytipHome.current && stagePick == null
     val heroMix = if (carouselOn) com.github.damontecres.wholphin.jellytip.home.rememberJellytipHeroMix(homeRows, specials, serverRows) else emptyList()
     // Journeys v1: the active journey is one slide (after the live game, before the mix)
@@ -1383,6 +1417,8 @@ fun HomePageContent(
                             val id = entry.key
                             CompositionLocalProvider(LocalBringIntoViewSpec provides defaultBringIntoViewSpec) {
                                 com.github.damontecres.wholphin.jellytip.stage.JellytipNightRibbon(
+                                    slots = ribbonSlots,
+                                    onOpenMatch = openRibbonMatch,
                                     onFocus = {
                                         specialFocus = JellytipSpecialFocus(id, null, false)
                                         savedSpecialId = id

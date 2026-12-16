@@ -137,12 +137,17 @@ fun rememberJellytipStageModel(pick: JellytipStagePick): StageModel {
 // Living Night Ribbon: data hook + Home wrapper
 
 /**
- * Home: whether the ribbon has something to show. Adults only (an unknown rule asks nothing and shows nothing). One request
- * per return to Home and none while the last answer is under 10 minutes old; ONE timer sleeps until the next slot ends or a
- * game starts (no polling). 404 / failure / empty = false (no ribbon, no gap). Ported from the reviewed Tonight row hook.
+ * Home: the ribbon's slots (empty = no ribbon, no gap). The timeline part is adults only (an unknown rule asks nothing and
+ * shows nothing): one request per return to Home and none while the last answer is under 10 minutes old; ONE timer sleeps
+ * until the next slot ends or a game starts (no polling); 404 / failure / empty = no timeline slots. Ported from the
+ * reviewed Tonight row hook. [liveGames] / [journey] are what the hero carousel showed as slides (owner 16-Dec: the stage
+ * keeps them): they fill the ribbon even when the timeline has nothing, as the carousel did for everyone.
  */
 @Composable
-fun rememberHomeNightRibbon(): Boolean {
+fun rememberHomeNightRibbon(
+    liveGames: List<JellytipStageRules.LiveGame> = emptyList(),
+    journey: JellytipStageRules.ActiveJourney? = null,
+): List<JellytipStageRules.Slot> {
     val svc = JellytipTonightTimelineService.shared
     val rules by JellytipKids.rulesFlow.collectAsState()
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
@@ -168,7 +173,9 @@ fun rememberHomeNightRibbon(): Boolean {
         delay(wait)
         svc?.touch()
     }
-    return JellytipTonightTimelineRules.visible(adult, t, tick) && JellytipStageRules.slots(t, ZoneId.systemDefault(), tick).isNotEmpty()
+    val zone = remember { ZoneId.systemDefault() }
+    val timeline = t?.takeIf { JellytipTonightTimelineRules.visible(adult, it, tick) }
+    return remember(timeline, tick, liveGames, journey) { JellytipStageRules.slots(timeline, zone, tick, liveGames, journey) }
 }
 
 @HiltViewModel
@@ -190,6 +197,13 @@ class JellytipNightRibbonViewModel
                     JellytipTrailerControl.stop()
                     navigationManager.navigateToChecked(Destination.MediaItem(itemId = id, type = BaseItemKind.MOVIE), "night ribbon film")
                 }
+                // The active journey: its page (as the old slide's "See the path")
+                is JellytipStageRules.Target.Journey -> {
+                    JellytipTrailerControl.stop()
+                    navigationManager.navigateToChecked(Destination.JellytipJourney(target.id, v1 = true), "night ribbon journey")
+                }
+                // A carousel live game plays through Home's match actions (JellytipNightRibbon's onOpenMatch), not here
+                is JellytipStageRules.Target.Match -> Unit
             }
         }
     }
@@ -200,18 +214,16 @@ class JellytipNightRibbonViewModel
  */
 @Composable
 fun JellytipNightRibbon(
+    /** From [rememberHomeNightRibbon] (Home holds it: it also decides whether the entry exists). */
+    slots: List<JellytipStageRules.Slot>,
     onFocus: () -> Unit,
+    /** OK on a carousel live game: the old slide's OK (Watch on the best channel, else Game Centre). */
+    onOpenMatch: (String) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: JellytipNightRibbonViewModel = hiltViewModel(),
 ) {
-    val svc = JellytipTonightTimelineService.shared
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
-    val heldFlow = remember(svc) { svc?.row ?: MutableStateFlow<JellytipTonightTimelineService.Held?>(null) }
-    val tickFlow = remember(svc) { svc?.tick ?: MutableStateFlow(0L) }
-    val held by heldFlow.collectAsState()
-    val tick by tickFlow.collectAsState()
-    val zone = remember { ZoneId.systemDefault() }
-    val cand = remember(held, user, tick) { JellytipStageRules.slots(held?.takeIf { it.user == user }?.timeline, zone, tick) }
+    val cand = slots
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     var focusedKey by remember { mutableStateOf<String?>(null) }
     var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -242,7 +254,10 @@ fun JellytipNightRibbon(
             lastKey = key
             onFocus()
         },
-        onOpen = { slot -> viewModel.open(slot.target) },
+        onOpen = { slot ->
+            val target = slot.target
+            if (target is JellytipStageRules.Target.Match) onOpenMatch(target.fid) else viewModel.open(target)
+        },
         modifier = modifier,
         onBlurSlot = { key -> if (focusedKey == key) focusedKey = null },
         requesters = requesters,
