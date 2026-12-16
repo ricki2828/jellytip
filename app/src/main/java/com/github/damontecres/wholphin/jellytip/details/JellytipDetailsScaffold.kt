@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import com.github.damontecres.wholphin.jellytip.BoxScopeDownHint
 import com.github.damontecres.wholphin.jellytip.HoldOpeningFocus
+import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.RestoreFocusOnResume
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 
@@ -47,6 +48,9 @@ object JellytipDetailsRestore {
 
 private const val OPEN_AT_WAIT_MS = 2500L
 private const val OPEN_AT_STEP_MS = 50L
+
+/** How long an open-at landing (a page opened at its episode row) waits for the section to take focus: episodes load late. */
+private const val OPEN_AT_LAND_WAIT_MS = 6000L
 
 /**
  * One lower block of a details page (a row, or a custom block). It is composed only after Down from the hero buttons,
@@ -164,6 +168,8 @@ fun JellytipDetailsScaffold(
         }
     }
     var pageHasFocus by remember { mutableStateOf(false) }
+    // The key of the section holding focus now (null = none): how a landing checks focus really arrived
+    var focusedSection by remember { mutableStateOf<String?>(null) }
     // Back to a page left from a lower section: wait (up to OPEN_AT_WAIT_MS) for that section to exist, then open and focus
     // it; if it never comes back (the list changed) or the person already moved on, stay on the hero (Play)
     LaunchedEffect(restoreAt) {
@@ -198,43 +204,63 @@ fun JellytipDetailsScaffold(
             restoring = false
             var focused = false
             var abandoned = false
+            val t0 = System.currentTimeMillis()
             if (first != null) {
                 // The opened section's content may arrive late (episodes still loading): its focus target does not exist
-                // yet, so ask again every few frames until focus lands, for up to OPEN_AT_WAIT_MS
+                // yet, so ask again every few frames until focus is really in that section (checked, not assumed:
+                // tryRequestFocus is true even when the request is refused), for up to OPEN_AT_LAND_WAIT_MS. A key press
+                // meanwhile means the person is steering: stop.
                 val target = requesters.getOrPut(first.key) { FocusRequester() }
+                val base = if (wasRestoring) restoreBase[0] else keyTouches[0]
                 var waited = 0L
-                while (!focused && waited <= OPEN_AT_WAIT_MS) {
-                    if (wasRestoring && keyTouches[0] != restoreBase[0]) {
+                while (!focused && waited <= OPEN_AT_LAND_WAIT_MS) {
+                    if (keyTouches[0] != base) {
                         abandoned = true
                         break
                     }
                     target.tryRequestFocus()
                     withFrameNanos { }
                     withFrameNanos { }
-                    focused = pageHasFocus && !state.topFocused
+                    focused = focusedSection == first.key
                     if (!focused) {
                         delay(OPEN_AT_STEP_MS)
                         waited += OPEN_AT_STEP_MS
                     }
                 }
-            }
-            // A restore never falls on some other section: it goes back to the hero below
-            if (!focused && !wasRestoring && !abandoned) {
+                JellytipTrace.focus(
+                    "details: open at ${first.key} " +
+                        when {
+                            focused -> "landed"
+                            abandoned -> "abandoned (key pressed)"
+                            else -> "failed (section never took focus); hero"
+                        } + " after ${System.currentTimeMillis() - t0} ms",
+                )
+            } else {
+                // Down from the hero: the first present section that really takes focus
                 for (s in present) {
-                    if (s === first) continue
-                    if (requesters.getOrPut(s.key) { FocusRequester() }.tryRequestFocus()) {
+                    requesters.getOrPut(s.key) { FocusRequester() }.tryRequestFocus()
+                    withFrameNanos { }
+                    if (focusedSection == s.key) {
                         focused = true
                         break
                     }
                 }
             }
-            // The person moved on while the restore waited: if they are on the hero, the sections must not stay open under it
+            // The person moved on while the landing waited: if they are on the hero, the sections must not stay open under it
             if (abandoned && state.topFocused) state.sectionsActive = false
-            // Nothing took focus: fall back to the hero so Down is not swallowed forever
+            // Nothing took focus: back to the hero, and make sure Play really holds it (a stray focus may sit on the rail or
+            // on the hidden synopsis line); else Down is swallowed forever and the first key lands somewhere unseen
             if (!focused && !abandoned) {
                 state.sectionsActive = false
                 listState.scrollToItem(0)
-                heroFocus.tryRequestFocus()
+                var tries = 0
+                while (!state.buttonRowFocused && tries < 20) {
+                    heroFocus.tryRequestFocus()
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    tries++
+                }
+                if (!state.buttonRowFocused) JellytipTrace.focus("details: hero did not take focus after a failed section landing")
             }
             openingAt = false
         }
@@ -294,7 +320,16 @@ fun JellytipDetailsScaffold(
                     if (section.present) {
                         item(key = section.key) {
                             // Observes only (no focus target of its own): remembers the section the person is in
-                            Box(Modifier.onFocusChanged { if (it.hasFocus) lastSection.value = section.key }) {
+                            Box(
+                                Modifier.onFocusChanged {
+                                    if (it.hasFocus) {
+                                        lastSection.value = section.key
+                                        focusedSection = section.key
+                                    } else if (focusedSection == section.key) {
+                                        focusedSection = null
+                                    }
+                                },
+                            ) {
                                 section.content(requesters.getOrPut(section.key) { FocusRequester() })
                             }
                         }

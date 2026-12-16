@@ -795,7 +795,10 @@ fun SeriesDetailsContent(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .ifElse(!tilesReady, Modifier.focusRequester(focus))
+                                // While the tiles load the section (its chips) takes a Down from the hero. Not while the page is
+                                // landing on its episode tile (opened at an episode): a chip taking that landing ended it there,
+                                // and the tile that arrived later never got focus (TV, 16-Dec). The landing waits for the tile.
+                                .ifElse(!tilesReady && !landOnTile, Modifier.focusRequester(focus))
                                 .onFocusChanged { if (it.hasFocus) episodesHadFocus = true },
                     ) {
                         ItemRowTitle("Episodes")

@@ -754,6 +754,24 @@ class DetailsShotsTest {
         compose.onRoot().captureRoboImage(out(name))
     }
 
+    /**
+     * TV 16-Dec (2): opened at an episode while its episodes were still loading, the page ended its landing on the season chip
+     * (or on nothing) and the episode tile that arrived later never took focus. The landing must wait for the tile.
+     */
+    @Test
+    fun seriesOpenAtEpisodeLateTiles() {
+        val name = "details-series-open-at-late-tiles"
+        val list = episodeList(name, episodes()) ?: error("$name: no episode list")
+        val episodes = androidx.compose.runtime.mutableStateOf<EpisodeList>(EpisodeList.Loading)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Tv { Frame { SeriesPage(episodes.value, initialEpisodeIndex = 3, consumeReturnToEpisodes = { true }) } } }
+        advance(1500)
+        episodes.value = list
+        advance(1500)
+        compose.onNodeWithTag("jellytip-episode-tile-4").assertIsFocused()
+        compose.onRoot().captureRoboImage(out(name))
+    }
+
     // ---- split series: library seasons 1-2 + IPTV-only season 3, and IPTV E4 interleaved into library season 1 ----
 
     /** Season 1 without E4: the IPTV copy supplies it. */
