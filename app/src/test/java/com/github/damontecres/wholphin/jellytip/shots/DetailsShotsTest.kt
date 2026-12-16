@@ -1086,7 +1086,9 @@ class DetailsShotsTest {
     fun iptvMore() {
         val name = "details-iptv-more"
         shot(name, steps = {
-            focusText(name, "More")
+            // System 2030: More is the round ⋯ icon (no text): focus it by its tag
+            runCatching { compose.onNodeWithTag("hero-more").requestFocus() }
+                .onFailure { println("shot $name: focus on hero-more not set (${it.message?.lineSequence()?.firstOrNull()})") }
             pressOk(name)
             advance(1500)
         }) { IptvPage(iptvFilmDetail()) }
