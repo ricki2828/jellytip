@@ -884,12 +884,6 @@ fun HomePageContent(
     // follows the button last used and is only for coming Back to the stage
     val stagePlayRequester = remember { FocusRequester() }
     // Back from the hero buttons returns to the tile focus came from (the row's focusRestorer remembers it), not the nav rail
-    // Hero ambient motion runs only while the hero's own row holds focus (same rule as the hero buttons' fade)
-    val heroInView = heroButtonsFocused || focusedEntry <= topEntry || stageActive
-    DisposableEffect(heroInView) {
-        com.github.damontecres.wholphin.jellytip.home.JellytipAmbient.heroVisible = heroInView
-        onDispose { com.github.damontecres.wholphin.jellytip.home.JellytipAmbient.heroVisible = true }
-    }
     DisposableEffect(heroButtonsFocused) {
         JellytipTrailerControl.heroButtonsFocused = heroButtonsFocused
         onDispose { JellytipTrailerControl.heroButtonsFocused = false }
