@@ -137,6 +137,11 @@ class JourneyOrderTest {
         assertEquals("On its way", JourneyOrder.getMarkLabel(true, JvAsk(JvAskState.QUEUED)))
         assertEquals("To get", JourneyOrder.getMarkLabel(false, null))
         assertEquals("To get", JourneyOrder.getMarkLabel(false, JvAsk(JvAskState.QUEUED)))
+        // The Get button: a "+" only while asking would do something new
+        assertEquals("+ Get it", JourneyOrder.getPillLabel(null))
+        assertEquals("Blocked", JourneyOrder.getPillLabel(JvAsk(JvAskState.BLOCKED, "Not enough free disk space")))
+        assertEquals("On its way", JourneyOrder.getPillLabel(JvAsk(JvAskState.QUEUED)))
+        assertEquals("Try again", JourneyOrder.getPillLabel(JvAsk(JvAskState.ERROR)))
     }
 
     @Test

@@ -497,9 +497,9 @@ class JourneysShotsTest {
             compose.onNode(hasTestTag("jv-tile-3")).requestFocus()
             advance(400)
         }, measure = {
-            // One status on the tile, the frame's Get pill says it too
-            assertEquals(1, count(hasText("Blocked")))
-            assertEquals(1, count(hasText("+ Blocked")))
+            // One status on the tile, and the frame's Get button shows the ask's state (no "+" on a blocked ask)
+            assertEquals(2, count(hasText("Blocked")))
+            assertEquals(0, count(hasText("+ Blocked")))
             assertEquals(1, count(hasText("Not enough free disk space (30 GB floor)")))
             inSafe("jv-11-get-any-blocked", "get line", hasTestTag("jv-step-get"))
         }, content = pathPage(withStatus("active"), asks = mapOf(3 to JvAsk(JvAskState.BLOCKED, "Not enough free disk space (30 GB floor)"))))

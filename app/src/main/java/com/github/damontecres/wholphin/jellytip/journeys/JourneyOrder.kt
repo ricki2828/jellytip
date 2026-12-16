@@ -115,6 +115,9 @@ object JourneyOrder {
         ask: JvAsk?,
     ): String = if (!isAdmin) "To get" else ask?.let { JourneysV1.askLabel(it) } ?: "+ Get"
 
+    /** The admin's Get button: "+ Get it" before asking, then the ask's own state ("Asking…", "On its way", "Blocked", "Try again"), no "+". */
+    fun getPillLabel(ask: JvAsk?): String = ask?.let { JourneysV1.askLabel(it) } ?: "+ Get it"
+
     /** "03": a chapter number. */
     fun two(n: Int) = n.toString().padStart(2, '0')
 

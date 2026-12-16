@@ -576,7 +576,7 @@ private fun FrameBody(
                     JvStepAction.PLAY ->
                         PlayPill("Play Step ${pos + 1}", Modifier.focusRequester(reqs.first).focusRequester(reqs.play).then(down).testTag("jv-btn-play"), onPlay)
                     JvStepAction.GET ->
-                        PlayPill("+ " + JourneysV1.askLabel(ask), Modifier.focusRequester(reqs.first).then(down).testTag("jv-btn-get"), onGet, icon = false)
+                        PlayPill(JourneyOrder.getPillLabel(ask), Modifier.focusRequester(reqs.first).then(down).testTag("jv-btn-get"), onGet, icon = false)
                     JvStepAction.NONE -> Unit
                 }
                 GhostButton("Details", (if (act == JvStepAction.NONE) Modifier.focusRequester(reqs.first) else Modifier).then(down).testTag("jv-btn-details"), onDetails)
@@ -614,7 +614,7 @@ private fun StepPanel(
         status?.let { Text(it, color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 2, modifier = Modifier.testTag("jv-panel-status")) }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (canGet) PlayPill("+ " + JourneysV1.askLabel(ask), Modifier.focusRequester(first).testTag("jv-panel-get"), { actions.get(j, e.orig) }, icon = false)
+            if (canGet) PlayPill(JourneyOrder.getPillLabel(ask), Modifier.focusRequester(first).testTag("jv-panel-get"), { actions.get(j, e.orig) }, icon = false)
             GhostButton("Back to the journey", (if (canGet) Modifier else Modifier.focusRequester(first)).testTag("jv-panel-close")) {
                 actions.focused(e.key)
                 onClose() // same as Back
