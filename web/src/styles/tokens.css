@@ -1,0 +1,143 @@
+/* ==========================================================================
+   Jellytip System 2030 — Canonical Design Tokens (Web & Phone Capacitor)
+   Mirrors JellytipTheme2030.kt 1-to-1 for Android TV Compose parity.
+   Legacy aliases (--night, --tile, --vanilla, --dim, --faint, --jelly, --warm,
+   --pad) map directly to System 2030 tokens so every existing screen inherits
+   the unified obsidian system without regressions.
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* --- Obsidian Canvas & Elevation --- */
+  --bg-void: #08080a;
+  --surface-1: #111114;
+  --surface-2: #18181d;
+  --surface-3: #222229;
+  --surface-glass: rgba(18, 18, 22, 0.78);
+  --surface-glass-strong: rgba(22, 22, 28, 0.9);
+  --scrim-backdrop: rgba(8, 8, 10, 0.72);
+
+  /* --- Ink --- */
+  --ink-primary: #f2f0ec;
+  --ink-secondary: rgba(242, 240, 236, 0.64);
+  --ink-muted: rgba(242, 240, 236, 0.38);
+  --ink-on-focus: #08080a;
+
+  /* --- Borders & Specular Catch --- */
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-elevated: rgba(255, 255, 255, 0.14);
+  --border-focus-rim: rgba(242, 240, 236, 0.92);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+
+  /* --- Accents (Strict Discipline: 1 Brand + 1 Personal/Broadcast Gold) --- */
+  --accent-jelly: #e2264d;
+  --accent-jelly-soft: rgba(226, 38, 77, 0.16);
+  --accent-gold: #e8b838;
+  --accent-gold-soft: rgba(232, 184, 56, 0.15);
+  --accent-positive: #4ade80;
+  --accent-warning: #f59e0b;
+  --accent-danger: #ef4444;
+
+  /* --- Interactive & Optical Focus --- */
+  --focus-fill: #f2f0ec;
+  --focus-ink: #08080a;
+  --control-rest: rgba(255, 255, 255, 0.07);
+  --control-hover: rgba(255, 255, 255, 0.13);
+  --sibling-dim: 0.68;
+
+  /* --- Broadcast Atmospheric Blend --- */
+  --broadcast-wash-alpha: 0.15;
+  --broadcast-clock: #e8b838;
+  --broadcast-home-fallback: #2a2e38;
+  --broadcast-away-fallback: #1b1e26;
+
+  /* --- Typography --- */
+  --font-cinema: "Instrument Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-broadcast: "Barlow Condensed", "Instrument Sans", sans-serif;
+  --text-hero: clamp(2.15rem, 4vw, 3.6rem);
+  --text-page: 1.75rem;
+  --text-section: 1.125rem;
+  --text-card: 0.9375rem;
+  --text-body: 0.9375rem;
+  --text-meta: 0.8125rem;
+  --text-eyebrow: 0.6875rem;
+
+  /* --- Shape (4 Radii + Pill) --- */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --r-pill: 999px;
+
+  /* --- Layout & Spacing --- */
+  --gutter: clamp(24px, 4vw, 64px);
+  --nav-h: 68px;
+  --tabbar-h: 62px;
+  --row-gap: 36px;
+  --card-gap: 16px;
+  --tile-w: 272px;
+  --poster-w: 158px;
+
+  /* --- Named Z-Index Layers --- */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-nav: 20;
+  --z-drawer: 30;
+  --z-sheet: 40;
+  --z-toast: 50;
+  --z-player-osd: 60;
+
+  /* --- Motion --- */
+  --ease-cinema: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-snappy: cubic-bezier(0.2, 0, 0, 1);
+  --dur-micro: 120ms;
+  --dur-focus: 220ms;
+  --dur-sheet: 340ms;
+  --dur-crossfade: 480ms;
+
+  /* --- Shadows --- */
+  --shadow-tile-focus: 0 20px 44px -12px rgba(0, 0, 0, 0.78), 0 0 0 1.5px var(--border-focus-rim);
+  --shadow-sheet: 0 28px 72px rgba(0, 0, 0, 0.74), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  /* --- Backwards-Compatible Legacy Aliases --- */
+  --night: var(--bg-void);
+  --tile: var(--surface-1);
+  --vanilla: var(--ink-primary);
+  --dim: var(--ink-secondary);
+  --faint: var(--ink-muted);
+  --jelly: var(--accent-jelly);
+  --warm: var(--accent-gold);
+  --pad: var(--gutter);
+  --card-w: var(--tile-w);
+  --text: 14px;
+}
+
+@media (max-width: 767px) {
+  :root {
+    --gutter: 18px;
+    --row-gap: 26px;
+    --card-gap: 12px;
+    --tile-w: 216px;
+    --poster-w: 120px;
+    --text-hero: 1.9rem;
+    --text-page: 1.45rem;
+    --text-section: 1.05rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 0ms;
+    --dur-focus: 0ms;
+    --dur-sheet: 0ms;
+    --dur-crossfade: 0ms;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --surface-glass: #141418;
+    --surface-glass-strong: #18181d;
+  }
+}

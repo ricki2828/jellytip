@@ -673,6 +673,7 @@ export function Home() {
       {/* His live game is one slide of the hero (Ricki 22-Nov), not a takeover */}
       <HomeHero focused={focused} focusedIptv={focusedIptv} slides={slides} engaged={engaged} journey={journey} />
       <div className="rows" ref={rowsEl} onFocusCapture={settle} onBlurCapture={rowBlur}>
+        <TonightTimeline variant="ribbon" />
         {/* Continue watching, then My Channels (Ricki 23-Nov; first when there is no Continue row), then reminders, recordings,
             live sport and upcoming: order in lib/channelsRow.homeLeadRows */}
         {homeLeadRows(!!entries && entries.length > 0).map((k) => {
@@ -724,7 +725,6 @@ export function Home() {
               Edit Home
             </button>
           )}
-          <TonightTimeline />
         </div>
       </div>
       {editing && rows && (

@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { go, isRootRoute, systemBack } from "../lib/router";
-import { afterStartup } from "../lib/startup";
-import { hubNow, loadHub, onHubChange } from "../api/collections";
 import { useInbox } from "../api/inboxStore";
 import { unreadCount } from "../lib/inbox";
 import { useRecUnread } from "../api/recommend";
-import { navActive } from "../lib/navModel";
+import { navActive, roomFor, type RoomKey } from "../lib/navModel";
 import { parseHash } from "../lib/routeParse";
 import { AvatarMenu } from "./AvatarMenu";
 import { useLiveFlags } from "./navFlags";
@@ -16,7 +14,7 @@ export function Logo({ large = false }: { large?: boolean }) {
     <span className={large ? "logo large" : "logo"}>
       <svg viewBox="0 0 100 170" aria-hidden>
         <path fill="#D9A86C" d="M43,119 A7,7 0 0 1 57,119 V159 A7,7 0 0 1 43,159 Z" />
-        <path fill="#F7E8C4" d="M48,18 H52 A30,30 0 0 1 82,48 V92 A30,30 0 0 1 52,122 H48 A30,30 0 0 1 18,92 V48 A30,30 0 0 1 48,18 Z" />
+        <path fill="#F2F0EC" d="M48,18 H52 A30,30 0 0 1 82,48 V92 A30,30 0 0 1 52,122 H48 A30,30 0 0 1 18,92 V48 A30,30 0 0 1 48,18 Z" />
         <path fill="#5B3421" d="M18,70 V48 A32,32 0 0 1 82,48 V70 Q74,78 66,70 Q58,62 50,70 Q42,78 34,70 Q26,62 18,70 Z" />
         <path fill="#E2264D" d="M27,36 A23,23 0 0 1 73,36 Q67,42 61,36 Q56,31 50,36 Q44,42 39,36 Q33,31 27,36 Z" />
         <path fill="#5B3421" d="M44,84 L62,96 L44,108 Z" />
@@ -28,24 +26,18 @@ export function Logo({ large = false }: { large?: boolean }) {
   );
 }
 
-const ICONS: Record<string, React.ReactNode> = {
-  home: <path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" />,
-  movies: (
+const ICONS: Record<RoomKey, React.ReactNode> = {
+  tonight: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+  watch: (
     <>
-      <rect x="3.5" y="5" width="17" height="14" rx="2" />
-      <path d="M3.5 9.5h17M8 5v4.5M16 5v4.5" />
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <path d="M8 5v14M16 5v14" />
     </>
   ),
-  shows: (
+  live: (
     <>
-      <rect x="3" y="6" width="18" height="12.5" rx="2" />
-      <path d="M9 21h6M9 2.5l3 3.5 3-3.5" />
-    </>
-  ),
-  search: (
-    <>
-      <circle cx="10.5" cy="10.5" r="6" />
-      <path d="m15 15 5.5 5.5" />
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+      <path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9" />
     </>
   ),
   journeys: (
@@ -55,26 +47,22 @@ const ICONS: Record<string, React.ReactNode> = {
       <path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8" />
     </>
   ),
-  live: (
+  ask: (
     <>
-      <circle cx="12" cy="12" r="2" fill="currentColor" />
-      <path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2" />
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m16 16 4.5 4.5" />
     </>
   ),
 };
 
-/** The five fixed phone tabs (Journeys is the sixth, see JOURNEYS), and the first four desktop links (Collections joins them when the hub exists). */
-const TABS: [string, string][] = [
-  ["home", "Home"],
-  ["movies", "Movies"],
-  ["shows", "Shows"],
-  ["live", "Live"],
-  ["search", "Search"],
+/** System 2030 5-Room Spatial IA: Tonight · Watch · Live · Journeys · Ask. */
+const ROOMS: { key: RoomKey; href: string; label: string }[] = [
+  { key: "tonight", href: "home", label: "Tonight" },
+  { key: "watch", href: "movies", label: "Watch" },
+  { key: "live", href: "live", label: "Live" },
+  { key: "journeys", href: "journeys", label: "Journeys" },
+  { key: "ask", href: "search", label: "Ask" },
 ];
-
-/** Journeys: after Collections in the desktop links (TV order), always there (every profile, as on the TV); on the phone it is
- *  the sixth tab, between Live and Search (Collections is not a phone tab). */
-const JOURNEYS: [string, string] = ["journeys", "Journeys"];
 
 const BELL = (
   <svg viewBox="0 0 24 24" aria-hidden>
@@ -86,56 +74,50 @@ const BELL = (
 export function Nav({ current }: { current: string }) {
   const { hasRecs, ready } = useLiveFlags();
   const active = navActive(current);
+  const activeRoom = roomFor(current);
   const dot = hasRecs && ready > 0;
-  // Inbox: looks once at app start (at most every 15 min) and shows the unread count
   const unreadN = unreadCount(useInbox({ soon: true, refresh: true })) + useRecUnread();
-  // Collections: the last link of the left group, once the server has a hub (a 404 keeps it hidden)
-  const [, hubTick] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    void afterStartup().then(() => {
-      if (alive) void loadHub();
-    });
-    const off = onHubChange(() => hubTick((n) => n + 1));
-    return () => {
-      alive = false;
-      off();
-    };
-  }, []);
-  const hasHub = (hubNow()?.length ?? 0) > 0;
-  // Home Movies: one entry per home-videos library, right after Live (TV order); nothing when the person has none
   const homeMovies = useHomeMovieEntries();
-  const left = TABS.filter(([k]) => k !== "search");
-  const liveAt = left.findIndex(([k]) => k === "live");
-  const links: [string, string][] = [...left.slice(0, liveAt + 1), ...homeMovies.map((e): [string, string] => [`homevideos/${e.id}`, e.label]), ...left.slice(liveAt + 1), ...(hasHub ? ([["collections", "Collections"]] as [string, string][]) : []), JOURNEYS];
+
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 40);
+    const on = () => setScrolled(window.scrollY > 32);
     on();
     window.addEventListener("scroll", on, { passive: true });
     return () => window.removeEventListener("scroll", on);
   }, []);
-  const root = isRootRoute(current);
-  // Home Movies: the link of the library that is open (not every library's); on the phone, where the entry is in the avatar menu, the avatar lights up
-  const openLib = active === "homevideos" ? parseHash(location.hash).params.lib : null;
-  const isActiveLink = (k: string) => (k.startsWith("homevideos/") ? openLib === k.slice("homevideos/".length) : active === k);
-  const [phone, setPhone] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(max-width: 760px)").matches);
+
+  // Global Cmd+K / Ctrl+K opens Ask
   useEffect(() => {
-    const m = matchMedia("(max-width: 760px)");
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        go("/search");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const root = isRootRoute(current);
+  const openLib = active === "homevideos" ? parseHash(location.hash).params.lib : null;
+  const [phone, setPhone] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(max-width: 767px)").matches);
+  useEffect(() => {
+    const m = matchMedia("(max-width: 767px)");
     const on = () => setPhone(m.matches);
     m.addEventListener("change", on);
     return () => m.removeEventListener("change", on);
   }, []);
-  // Tapping the current room again must not push a duplicate history entry: scroll to top instead
-  const again = (k: string) => (e: React.MouseEvent) => {
-    if (current === k) {
+
+  const again = (targetRoute: string, roomKey?: RoomKey) => (e: React.MouseEvent) => {
+    if (current === targetRoute || (roomKey && activeRoom === roomKey && current === targetRoute)) {
       e.preventDefault();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
+
   return (
     <nav className={`nav${scrolled ? " solid" : ""}${root ? "" : " has-back"}`}>
-      {/* Every non-root screen: same Back as Android's (sheet / sound first, then the previous screen, else Home) */}
       {!root && (
         <button className="nav-back" onClick={systemBack} aria-label="Back" title="Back">
           <svg viewBox="0 0 24 24" aria-hidden>
@@ -143,21 +125,37 @@ export function Nav({ current }: { current: string }) {
           </svg>
         </button>
       )}
-      <button className="nav-logo" onClick={() => go("/home")} tabIndex={-1} aria-label="Home">
+      <button className="nav-logo" onClick={() => go("/home")} tabIndex={-1} aria-label="Tonight">
         <Logo />
       </button>
       <div className="nav-links">
-        {links.map(([k, label]) => (
-          <a key={k} href={`#/${k}`} aria-label={k === "live" && dot ? `Live, ${ready} recordings ready` : undefined} data-nav onClick={again(k)} className={isActiveLink(k) ? "active" : ""} aria-current={isActiveLink(k) ? "page" : undefined}>
-            {label}
-            {k === "live" && dot && <span className="nav-dot" aria-hidden />}
+        {ROOMS.map((r) => (
+          <a
+            key={r.key}
+            href={`#/${r.href}`}
+            aria-label={r.key === "live" && dot ? `Live, ${ready} recordings ready` : undefined}
+            data-nav
+            onClick={again(r.href, r.key)}
+            className={activeRoom === r.key ? "active" : ""}
+            aria-current={activeRoom === r.key ? "page" : undefined}
+          >
+            {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
+            {r.label}
           </a>
         ))}
+        {homeMovies.map((e) => {
+          const k = `homevideos/${e.id}`;
+          return (
+            <a key={k} href={`#/${k}`} data-nav onClick={again(k)} className={openLib === e.id ? "active" : ""} aria-current={openLib === e.id ? "page" : undefined}>
+              {e.label}
+            </a>
+          );
+        })}
       </div>
       <div className="nav-user">
-        <a href="#/search" className={`nav-icon nav-search${active === "search" ? " active" : ""}`} aria-label="Search" title="Search" data-nav>
+        <a href="#/search" className={`nav-icon nav-search${active === "search" ? " active" : ""}`} aria-label="Ask Jellytip (Cmd+K)" title="Ask (⌘K)" data-nav>
           <svg viewBox="0 0 24 24" aria-hidden>
-            {ICONS.search}
+            {ICONS.ask}
           </svg>
         </a>
         <a href="#/inbox" className={`nav-icon nav-inbox${active === "inbox" ? " active" : ""}`} aria-label={unreadN > 0 ? `Inbox, ${unreadN} unread` : "Inbox"} title="Inbox" data-nav>
@@ -166,15 +164,23 @@ export function Nav({ current }: { current: string }) {
         </a>
         <AvatarMenu active={active === "you" || (active === "homevideos" && phone)} />
       </div>
-      {/* Phone: six fixed tabs as a bottom bar (shown by the phone media query only) */}
+      {/* Phone: clean 5-Room bottom bar */}
       <div className="tabbar" role="tablist">
-        {[...TABS.filter(([k]) => k !== "search"), JOURNEYS, ...TABS.filter(([k]) => k === "search")].map(([k, label]) => (
-          <a key={k} href={`#/${k}`} role="tab" aria-label={k === "live" && dot ? `Live, ${ready} recordings ready` : undefined} onClick={again(k)} aria-selected={active === k} className={active === k ? "active" : ""}>
+        {ROOMS.map((r) => (
+          <a
+            key={r.key}
+            href={`#/${r.href}`}
+            role="tab"
+            aria-label={r.key === "live" && dot ? `Live, ${ready} recordings ready` : undefined}
+            onClick={again(r.href, r.key)}
+            aria-selected={activeRoom === r.key}
+            className={activeRoom === r.key ? "active" : ""}
+          >
             <svg viewBox="0 0 24 24" aria-hidden>
-              {ICONS[k]}
+              {ICONS[r.key]}
             </svg>
-            <span>{label}</span>
-            {k === "live" && dot && <span className="nav-dot" aria-hidden />}
+            <span>{r.label}</span>
+            {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
           </a>
         ))}
       </div>
