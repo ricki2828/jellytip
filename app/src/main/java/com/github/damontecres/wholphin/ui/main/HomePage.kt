@@ -717,10 +717,6 @@ fun HomePageContent(
         // Focus on the stage's actions: the ribbon goes in (or out) below them, nothing under focus moves
         if (heroButtonsFocused) {
             ribbon = ribbonNow
-            // In above the old first row: keep it on screen (and composed, so Down from the actions reaches it)
-            if (ribbonNow) {
-                listState.revealInsertedTop()
-            }
             return@LaunchedEffect
         }
         // Otherwise a late (or vanishing) ribbon that would move the focused row waits until focus is somewhere it doesn't
@@ -733,6 +729,18 @@ fun HomePageContent(
         } else {
             ribbon = ribbonNow
         }
+    }
+    // Whenever the ribbon goes in (actions focused, drawer open, before first focus...) while the list is at its top: the keyed
+    // list keeps its anchor on the old first row, so show the ribbon (else it sits above the viewport and Down skips it).
+    // Index 1 at offset 0 = the anchor has already moved past the new entry 0.
+    val ribbonWas = remember { booleanArrayOf(ribbon) }
+    LaunchedEffect(ribbon) {
+        val was = ribbonWas[0]
+        ribbonWas[0] = ribbon
+        if (was || !ribbon) return@LaunchedEffect
+        val i = listState.firstVisibleItemIndex
+        val atTop = i == 0 || (i == 1 && listState.firstVisibleItemScrollOffset == 0)
+        if (atTop) listState.revealInsertedTop()
     }
     // Jellytip hero carousel (Ricki 22-Nov): on the top row / the hero buttons the hero rotates through his live games and
     // a featured mix; Left on the first button / Right on the last steps. Lower rows: the hero follows the focused tile.
