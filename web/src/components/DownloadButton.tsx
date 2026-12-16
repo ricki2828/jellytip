@@ -1,6 +1,8 @@
-// Download controls on the details page (phone app only). One item, or every episode of a season.
+// Download controls on the details page. Phone app: offline copies (one item, or a whole season).
+// Browser: a plain link that saves the original file to the computer (one item at a time).
 import { useEffect, useState } from "react";
 import type { Item } from "../api/jellyfin";
+import { browserDownloadUrl } from "../api/playback";
 import { downloadsAvailable, getDownload, isActive, listDownloads, startDownload, subscribe, type DownloadRecord } from "../lib/downloads";
 import { go } from "../lib/router";
 
@@ -20,7 +22,15 @@ export function DownloadButton({ item, onError }: { item: Item; onError: (msg: s
     load();
     return subscribe(load);
   }, [item.Id]);
-  if (!downloadsAvailable || rec === undefined) return null;
+  if (!downloadsAvailable) {
+    const url = browserDownloadUrl(item);
+    return url ? (
+      <a className="btn" data-nav href={url} download>
+        ↓ Download
+      </a>
+    ) : null;
+  }
+  if (rec === undefined) return null;
   if (rec && rec.state === "done")
     return (
       <button className="btn" data-nav onClick={() => go("/downloads")}>

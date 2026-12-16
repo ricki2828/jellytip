@@ -86,6 +86,8 @@ export interface Item {
   SeasonId?: string;
   SeasonName?: string;
   ParentId?: string;
+  /** False when the user's Jellyfin policy forbids downloading (sent on single-item fetches). */
+  CanDownload?: boolean;
   IndexNumber?: number;
   ParentIndexNumber?: number;
   ProductionYear?: number;

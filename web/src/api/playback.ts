@@ -138,6 +138,13 @@ export async function fetchSubtitles(itemId: string, sourceId: string, index: nu
   return res.text();
 }
 
+/** The original file, saved by the browser (Jellyfin sends Content-Disposition); null when this item can't be downloaded. */
+export function browserDownloadUrl(item: { Id: string; Type: string; CanDownload?: boolean }): string | null {
+  const s = getSession();
+  if (!s || item.CanDownload === false || !["Movie", "Episode", "Video"].includes(item.Type)) return null;
+  return `${JF_BASE}/Items/${encodeURIComponent(item.Id)}/Download${qs({ api_key: s.token })}`;
+}
+
 export function trailerStreamUrl(trailerId: string): string {
   return `${JF_BASE}/Videos/${trailerId}/stream${qs({ Static: true, api_key: getSession()!.token })}`;
 }
