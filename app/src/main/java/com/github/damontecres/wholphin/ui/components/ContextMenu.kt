@@ -2,11 +2,9 @@ package com.github.damontecres.wholphin.ui.components
 
 import android.content.res.Resources
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
@@ -25,7 +23,9 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.ItemPlayback
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
-import com.github.damontecres.wholphin.jellytip.JellytipDialog
+import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheet
+import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel
+import com.github.damontecres.wholphin.jellytip.JellytipSheetRow
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleMenu
 import com.github.damontecres.wholphin.ui.FontAwesome
 import androidx.tv.material3.Text
@@ -61,6 +61,10 @@ sealed interface ContextMenu {
         val leadingItems: List<DialogItem> = emptyList(),
         /** Jellytip: page-specific entries drawn after the standard ones (the series page's "Discover"). */
         val trailingItems: List<DialogItem> = emptyList(),
+        /** Jellytip: page lines for the CinemaSheet, first in the viewer block (Prev / Next episode, Play double feature). */
+        val leadingRows: List<JellytipSheetRow> = emptyList(),
+        /** Jellytip: page lines for the CinemaSheet, last in the viewer block. */
+        val trailingRows: List<JellytipSheetRow> = emptyList(),
     ) : ContextMenu
 
     data class ForPerson(
@@ -213,7 +217,7 @@ fun ContextMenu(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showPlayWithDialog by remember { mutableStateOf(false) }
 
-    val dialogItems =
+    val sheetRows =
         remember(resources, item, chosenStreams) {
             buildContextMenuItems(
                 resources = resources,
@@ -282,12 +286,12 @@ fun ContextMenu(
                 onClickPlayWith = { showPlayWithDialog = true },
             )
         }
-    JellytipDialog(
-        showDialog = true,
+    // System 2030: the unified CinemaSheet (right-side panel, Viewer actions / Library admin) replaces the old popup;
+    // the follow-up pickers below open over it, as they did over the popup
+    JellytipCinemaSheet(
         title = item.title ?: "",
-        dialogItems = dialogItems,
+        rows = sheetRows,
         onDismissRequest = onDismissRequest,
-        dismissOnClick = false,
         waitToLoad = contextMenu.fromLongClick,
     )
     if (chooseVersion != null) {
@@ -342,9 +346,54 @@ fun ContextMenu(
     }
 }
 
+/** A page's own menu line (Details, Discover, Recommend to…) as a CinemaSheet line: its headline is drawn as the label. */
+fun DialogItem.asSheetRow(): JellytipSheetRow =
+    JellytipSheetRow(
+        id = JellytipCinemaSheetModel.Id.PAGE,
+        label = "",
+        enabled = enabled,
+        dismissOnClick = dismissOnClick,
+        content = headlineContent,
+        onClick = onClick,
+    )
+
+/** Title-menu ids map 1:1 onto CinemaSheet ids (same strings). */
+private fun sheetIdOf(titleMenuId: String): String =
+    when (titleMenuId) {
+        JellytipTitleMenu.Id.PLAY -> JellytipCinemaSheetModel.Id.PLAY
+        JellytipTitleMenu.Id.PLAY_FROM_START -> JellytipCinemaSheetModel.Id.PLAY_FROM_START
+        JellytipTitleMenu.Id.DETAILS -> JellytipCinemaSheetModel.Id.DETAILS
+        JellytipTitleMenu.Id.MY_LIST -> JellytipCinemaSheetModel.Id.MY_LIST
+        JellytipTitleMenu.Id.WATCHED -> JellytipCinemaSheetModel.Id.WATCHED
+        JellytipTitleMenu.Id.LIKE -> JellytipCinemaSheetModel.Id.LIKE
+        JellytipTitleMenu.Id.NOT_FOR_ME -> JellytipCinemaSheetModel.Id.NOT_FOR_ME
+        JellytipTitleMenu.Id.NOT_INTERESTED -> JellytipCinemaSheetModel.Id.NOT_INTERESTED
+        JellytipTitleMenu.Id.PLAY_OTHER -> JellytipCinemaSheetModel.Id.PLAY_OTHER
+        else -> titleMenuId
+    }
+
+/**
+ * One line of the shared title menu as a CinemaSheet line: the library menu and the IPTV tile / details menu both build
+ * their common block through this, so the two read the same. [positionMs] is where Resume picks up (its hint).
+ */
+internal fun titleMenuSheetRow(
+    id: String,
+    label: String,
+    inProgress: Boolean,
+    positionMs: Long,
+    onClick: () -> Unit,
+): JellytipSheetRow =
+    JellytipSheetRow(
+        id = sheetIdOf(id),
+        label = label,
+        hint = JellytipCinemaSheetModel.titleMenuHint(sheetIdOf(id), inProgress, positionMs),
+        dismissOnClick = true,
+        onClick = onClick,
+    )
+
 /**
  * Jellytip: the common block of the title menu (Play / Resume, Play from start, Details, My list, watched, taste, Play from
- * the other source) as dialog items, from the pure [JellytipTitleMenu] model. The library-only extras follow in the caller.
+ * the other source) as sheet lines, from the pure [JellytipTitleMenu] model. The library-only extras follow in the caller.
  */
 private fun titleMenuItems(
     contextMenu: ContextMenu.ForBaseItem,
@@ -353,7 +402,7 @@ private fun titleMenuItems(
     favorite: Boolean,
     actions: ContextMenuActions,
     resources: Resources,
-): List<DialogItem> {
+): List<JellytipSheetRow> {
     val me = com.github.damontecres.wholphin.jellytip.me.JellytipMe
     val tasteOk = me.available.value && item.type in setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.EPISODE)
     val thumb = if (tasteOk) me.thumbOf(item.id) else 0
@@ -372,10 +421,11 @@ private fun titleMenuItems(
             .failedLately(com.github.damontecres.wholphin.jellytip.iptv.IptvStreamFail.failOf(id, null), now)
     }
     val bestIptv = JellytipTitleMenu.bestIptv(iptvCopies, failed)
+    val inProgress = item.playbackPosition > Duration.ZERO
     val state =
         JellytipTitleMenu.State(
             canPlay = item.type in supportedPlayableTypes,
-            inProgress = item.playbackPosition > Duration.ZERO,
+            inProgress = inProgress,
             inMyList = favorite,
             watched = watched,
             showDetails = contextMenu.showGoTo && item.type != BaseItemKind.AUDIO,
@@ -430,13 +480,13 @@ private fun titleMenuItems(
 
                 else -> null
             }
-        onClick?.let { titleMenuDialogItem(entry.id, label, favorite, watched, it) }
+        onClick?.let { titleMenuSheetRow(entry.id, label, inProgress, item.playbackPosition.inWholeMilliseconds, it) }
     }
 }
 
 /**
- * One line of the shared title menu as a dialog item, with the icon for its id: the library menu and the IPTV tile menu
- * both draw their common block through this, so the two look the same.
+ * One line of the shared title menu as a dialog item, with the icon for its id (kept for any popup that still draws the
+ * title menu; the library and IPTV menus now draw it in the CinemaSheet through [titleMenuSheetRow]).
  */
 internal fun titleMenuDialogItem(
     id: String,
@@ -483,18 +533,16 @@ private fun buildContextMenuItems(
     onClearChosenStreams: () -> Unit,
     onClickDelete: () -> Unit,
     onClickPlayWith: () -> Unit,
-): List<DialogItem> =
+): List<JellytipSheetRow> =
     buildList {
-        addAll(contextMenu.leadingItems)
+        val id = JellytipCinemaSheetModel.Id
+        addAll(contextMenu.leadingRows)
+        addAll(contextMenu.leadingItems.map { it.asSheetRow() })
         // Jellytip: the block every title's hold-OK menu shares (library and IPTV tiles), built by JellytipTitleMenu
         addAll(titleMenuItems(contextMenu, item, watched, favorite, actions, resources))
         if (item.type in supportedShufflableTypes) {
             add(
-                DialogItem(
-                    resources.getString(R.string.shuffle),
-                    R.string.fa_shuffle,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.SHUFFLE, resources.getString(R.string.shuffle)) {
                     actions.navigateTo(
                         Destination.PlaybackList(
                             itemId = item.id,
@@ -514,12 +562,10 @@ private fun buildContextMenuItems(
                     val subtitleCount = streams.count { it.type == MediaStreamType.SUBTITLE }
                     if (audioCount > 1) {
                         add(
-                            DialogItem(
-                                resources.getString(
-                                    R.string.choose_stream,
-                                    resources.getString(R.string.audio),
-                                ),
-                                R.string.fa_volume_low,
+                            JellytipSheetRow(
+                                id = id.AUDIO,
+                                label = resources.getString(R.string.choose_stream, resources.getString(R.string.audio)),
+                                hint = JellytipCinemaSheetModel.count(audioCount, "track", "tracks"),
                                 dismissOnClick = false,
                             ) {
                                 onChooseTracks.invoke(MediaStreamType.AUDIO)
@@ -528,12 +574,10 @@ private fun buildContextMenuItems(
                     }
                     if (subtitleCount > 0) {
                         add(
-                            DialogItem(
-                                resources.getString(
-                                    R.string.choose_stream,
-                                    resources.getString(R.string.subtitles),
-                                ),
-                                R.string.fa_closed_captioning,
+                            JellytipSheetRow(
+                                id = id.SUBTITLE_TRACK,
+                                label = resources.getString(R.string.choose_stream, resources.getString(R.string.subtitles)),
+                                hint = JellytipCinemaSheetModel.count(subtitleCount, "track", "tracks"),
                                 dismissOnClick = false,
                             ) {
                                 onChooseTracks.invoke(MediaStreamType.SUBTITLE)
@@ -543,12 +587,10 @@ private fun buildContextMenuItems(
                 }
                 if (sources.size > 1) {
                     add(
-                        DialogItem(
-                            resources.getString(
-                                R.string.choose_stream,
-                                resources.getString(R.string.version),
-                            ),
-                            R.string.fa_file_video,
+                        JellytipSheetRow(
+                            id = id.VERSION,
+                            label = resources.getString(R.string.choose_stream, resources.getString(R.string.version)),
+                            hint = JellytipCinemaSheetModel.count(sources.size, "version", "versions", min = 2),
                             dismissOnClick = false,
                         ) {
                             onChooseVersion.invoke()
@@ -559,119 +601,40 @@ private fun buildContextMenuItems(
         }
         if (item.type == BaseItemKind.MUSIC_ALBUM || item.type == BaseItemKind.AUDIO) {
             add(
-                DialogItem(
-                    resources.getString(R.string.add_to_queue),
-                    Icons.Default.Add,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.ADD_TO_QUEUE, resources.getString(R.string.add_to_queue)) {
                     actions.onClickAddToQueue(item)
                 },
             )
         }
         if (contextMenu.showRemoveFromPlaylist) {
             add(
-                DialogItem(
-                    text = R.string.remove_from_playlist,
-                    iconStringRes = R.string.fa_circle_xmark,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.REMOVE_FROM_PLAYLIST, resources.getString(R.string.remove_from_playlist)) {
                     actions.onRemoveFromPlaylist.invoke(contextMenu.index, item.id)
                 },
             )
         }
         add(
-            DialogItem(
-                text = R.string.add_to_playlist,
-                iconStringRes = R.string.fa_list_ul,
-                dismissOnClick = true,
-            ) {
+            JellytipSheetRow(id.ADD_TO_PLAYLIST, resources.getString(R.string.add_to_playlist)) {
                 actions.onClickAddPlaylist.invoke(item.id)
             },
         )
-        actions.onShowSubtitles
-            ?.takeIf { !contextMenu.fromLongClick && (item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.EPISODE) }
-            ?.let { showSubtitles ->
-                add(
-                    DialogItem(
-                        resources.getString(R.string.jellytip_subtitles_menu),
-                        Icons.Default.Info,
-                        dismissOnClick = true,
-                    ) {
-                        showSubtitles.invoke(item)
-                    },
-                )
-            }
-        JellytipSeasonSubtitles.shared
-            ?.takeIf { JellytipAdmin.isAdmin && (item.type == BaseItemKind.EPISODE || item.type == BaseItemKind.SEASON || item.type == BaseItemKind.SERIES) }
-            ?.let { seasonSubtitles ->
-                add(
-                    DialogItem(
-                        resources.getString(
-                            when (item.type) {
-                                BaseItemKind.EPISODE -> R.string.jellytip_subtitles_whole_season
-                                BaseItemKind.SERIES -> R.string.jellytip_subtitles_all_seasons
-                                else -> R.string.jellytip_subtitles_this_season
-                            },
-                        ),
-                        Icons.Default.Info,
-                        dismissOnClick = true,
-                    ) {
-                        seasonSubtitles.start(item)
-                    },
-                )
-            }
-        actions.onChangeStill?.takeIf { !contextMenu.fromLongClick && JellytipAdmin.isAdmin }?.let { changeStill ->
-            add(
-                DialogItem(
-                    resources.getString(R.string.jellytip_change_still),
-                    Icons.Default.Refresh,
-                    dismissOnClick = true,
-                ) {
-                    changeStill.invoke(item)
-                },
-            )
-        }
-        if (contextMenu.canDelete) {
-            add(
-                DialogItem(
-                    resources.getString(R.string.delete),
-                    Icons.Default.Delete,
-                    iconColor = Color.Red.copy(alpha = .8f),
-                    dismissOnClick = false,
-                ) {
-                    onClickDelete.invoke()
-                },
-            )
-        }
         if (contextMenu.canRemoveContinueWatching && !watched && item.playbackPosition > Duration.ZERO) {
             add(
-                DialogItem(
-                    text = R.string.remove_continue_watching,
-                    iconStringRes = R.string.fa_eye,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.REMOVE_CONTINUE_WATCHING, resources.getString(R.string.remove_continue_watching)) {
                     actions.onClickWatch.invoke(item.id, false)
                 },
             )
         }
         if (contextMenu.canRemoveNextUp && item.type == BaseItemKind.EPISODE && item.data.seriesId != null) {
             add(
-                DialogItem(
-                    text = R.string.remove_next_up,
-                    iconStringRes = R.string.fa_tag,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.REMOVE_NEXT_UP, resources.getString(R.string.remove_next_up)) {
                     actions.onClickRemoveFromNextUp.invoke(item)
                 },
             )
         }
         item.data.albumId?.let { albumId ->
             add(
-                DialogItem(
-                    resources.getString(R.string.go_to_album),
-                    R.string.fa_compact_disc,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.GO_TO_ALBUM, resources.getString(R.string.go_to_album), hint = item.data.album) {
                     actions.navigateTo(
                         Destination.MediaItem(
                             albumId,
@@ -682,30 +645,24 @@ private fun buildContextMenuItems(
                 },
             )
         }
-        item.data.artistItems?.firstOrNull()?.id?.let { artistId ->
-            add(
-                DialogItem(
-                    resources.getString(R.string.go_to_artist),
-                    R.string.fa_user,
-                    dismissOnClick = true,
-                ) {
-                    actions.navigateTo(
-                        Destination.MediaItem(
-                            artistId,
-                            BaseItemKind.MUSIC_ARTIST,
-                            null,
-                        ),
-                    )
-                },
-            )
+        item.data.artistItems?.firstOrNull()?.let { artist ->
+            artist.id?.let { artistId ->
+                add(
+                    JellytipSheetRow(id.GO_TO_ARTIST, resources.getString(R.string.go_to_artist), hint = artist.name) {
+                        actions.navigateTo(
+                            Destination.MediaItem(
+                                artistId,
+                                BaseItemKind.MUSIC_ARTIST,
+                                null,
+                            ),
+                        )
+                    },
+                )
+            }
         }
         seriesId?.let {
             add(
-                DialogItem(
-                    resources.getString(R.string.go_to_series),
-                    Icons.AutoMirrored.Filled.ArrowForward,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.GO_TO_SERIES, resources.getString(R.string.go_to_series), hint = item.data.seriesName) {
                     actions.navigateTo(
                         Destination.MediaItem(
                             seriesId,
@@ -716,50 +673,87 @@ private fun buildContextMenuItems(
                 },
             )
         }
-        if (item.data.mediaSources?.isNotEmpty() == true) {
-            add(
-                DialogItem(
-                    resources.getString(R.string.media_information),
-                    Icons.Default.Info,
-                    dismissOnClick = true,
-                ) {
-                    onShowOverview.invoke()
-                },
-            )
-        }
         if (contextMenu.showStreamChoices && canClearChosenStreams) {
             add(
-                DialogItem(
-                    resources.getString(R.string.clear_track_choices),
-                    Icons.Default.Delete,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.CLEAR_TRACKS, resources.getString(R.string.clear_track_choices)) {
                     onClearChosenStreams()
                 },
             )
         }
         if (item.type in supportedPlayableTypes) {
             add(
-                DialogItem(
-                    resources.getString(R.string.play_with),
-                    Icons.Default.PlayArrow,
-                    dismissOnClick = false,
-                    onClick = onClickPlayWith,
-                ),
+                JellytipSheetRow(id.PLAY_WITH, resources.getString(R.string.play_with), dismissOnClick = false, onClick = onClickPlayWith),
+            )
+        }
+        // Page lines that close the viewer block (Discover, Recommend to…)
+        addAll(contextMenu.trailingItems.map { it.asSheetRow() })
+        addAll(contextMenu.trailingRows)
+
+        // ---- Library admin (an admin sees these under their own heading; see JellytipCinemaSheetModel.sections) ----
+        actions.onShowSubtitles
+            ?.takeIf { !contextMenu.fromLongClick && (item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.EPISODE) }
+            ?.let { showSubtitles ->
+                add(
+                    JellytipSheetRow(id.FIND_SUBTITLES, resources.getString(R.string.jellytip_subtitles_menu)) {
+                        showSubtitles.invoke(item)
+                    },
+                )
+            }
+        JellytipSeasonSubtitles.shared
+            ?.takeIf { JellytipAdmin.isAdmin && (item.type == BaseItemKind.EPISODE || item.type == BaseItemKind.SEASON || item.type == BaseItemKind.SERIES) }
+            ?.let { seasonSubtitles ->
+                add(
+                    JellytipSheetRow(
+                        id.SEASON_SUBTITLES,
+                        resources.getString(
+                            when (item.type) {
+                                BaseItemKind.EPISODE -> R.string.jellytip_subtitles_whole_season
+                                BaseItemKind.SERIES -> R.string.jellytip_subtitles_all_seasons
+                                else -> R.string.jellytip_subtitles_this_season
+                            },
+                        ),
+                    ) {
+                        seasonSubtitles.start(item)
+                    },
+                )
+            }
+        actions.onChangeStill?.takeIf { !contextMenu.fromLongClick && JellytipAdmin.isAdmin }?.let { changeStill ->
+            add(
+                JellytipSheetRow(id.CHANGE_STILL, resources.getString(R.string.jellytip_change_still)) {
+                    changeStill.invoke(item)
+                },
             )
         }
         if (item.data.mediaSources?.isNotEmpty() == true) {
             add(
-                DialogItem(
-                    text = R.string.send_media_info_log_to_server,
-                    iconStringRes = R.string.fa_file_video,
-                    dismissOnClick = true,
-                ) {
+                JellytipSheetRow(id.MEDIA_INFO, resources.getString(R.string.media_information)) {
+                    onShowOverview.invoke()
+                },
+            )
+            add(
+                JellytipSheetRow(id.SEND_MEDIA_INFO, resources.getString(R.string.send_media_info_log_to_server)) {
                     actions.onSendMediaInfo.invoke(item.id)
                 },
             )
         }
-        addAll(contextMenu.trailingItems)
+        if (contextMenu.canDelete) {
+            add(
+                JellytipSheetRow(
+                    id = id.DELETE,
+                    label = resources.getString(R.string.delete),
+                    hint =
+                        JellytipCinemaSheetModel.fileSize(
+                            item.data.mediaSources
+                                ?.firstOrNull()
+                                ?.size,
+                        ),
+                    destructive = true,
+                    dismissOnClick = false,
+                ) {
+                    onClickDelete.invoke()
+                },
+            )
+        }
     }
 
 private fun buildPlayWith(
