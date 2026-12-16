@@ -273,6 +273,8 @@ internal fun JellytipStageActions(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
     firstRequester: FocusRequester? = null,
+    /** Always on Play (first focus, Up from below); [firstRequester] follows [lastButton] for Back. */
+    playRequester: FocusRequester? = null,
     focusable: Boolean = true,
     /** The button focus last sat on ([STAGE_PLAY] / [STAGE_MYLIST] / [STAGE_TRAILER] / [STAGE_MORE]): [firstRequester] is on it. */
     lastButton: String = STAGE_PLAY,
@@ -310,6 +312,7 @@ internal fun JellytipStageActions(
             glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(StageTokens.WarmIvory.copy(alpha = 0.45f), 12.dp)),
             modifier =
                 canFocus
+                    .let { m -> if (playRequester != null) m.focusRequester(playRequester) else m }
                     .stageButton(STAGE_PLAY)
                     .height(StageTokens.ROUND)
                     .testTag("stage-play"),

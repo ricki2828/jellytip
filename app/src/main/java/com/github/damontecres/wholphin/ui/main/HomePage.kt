@@ -871,6 +871,9 @@ fun HomePageContent(
     }
 
     val heroButtonsRequester = remember { FocusRequester() }
+    // The stage's Play, always: first focus, the intro and Up from the ribbon / first row land here; heroButtonsRequester
+    // follows the button last used and is only for coming Back to the stage
+    val stagePlayRequester = remember { FocusRequester() }
     // Back from the hero buttons returns to the tile focus came from (the row's focusRestorer remembers it), not the nav rail
     DisposableEffect(heroButtonsFocused) {
         JellytipTrailerControl.heroButtonsFocused = heroButtonsFocused
@@ -904,7 +907,8 @@ fun HomePageContent(
             // System 2030 stage: first focus on Home is Play; back on Home after leaving from the stage's actions, focus them again
             if (!firstFocused && currentStagePick != null && (currentStageFocusSaved || (savedSpecialId == null && currentPosition.row < 0))) {
                 withFrameNanos { }
-                if (heroButtonsRequester.tryRequestFocus("home-stage")) {
+                val stageTarget = if (currentStageFocusSaved) heroButtonsRequester else stagePlayRequester
+                if (stageTarget.tryRequestFocus("home-stage")) {
                     withFrameNanos { }
                     if (currentHasFocus) firstFocused = true
                 }
@@ -991,7 +995,7 @@ fun HomePageContent(
             if (row != null) {
                 JellytipSession.introFocusPending = false
                 // With a stage, Home starts on its Play button
-                if (currentStagePick == null || !heroButtonsRequester.tryRequestFocus("intro-stage")) rowFocusRequesters.getOrNull(row)?.tryRequestFocus()
+                if (currentStagePick == null || !stagePlayRequester.tryRequestFocus("intro-stage")) rowFocusRequesters.getOrNull(row)?.tryRequestFocus()
             }
         }
     }
@@ -1302,6 +1306,7 @@ fun HomePageContent(
                                 homeVm?.navigationManager?.navigateTo(Destination.JellytipTonight, "stage more picks")
                             },
                             firstRequester = heroButtonsRequester,
+                            playRequester = stagePlayRequester,
                             focusable = heroButtonsFocused || focusedEntry <= 0 || stageActive,
                             lastButton = stageButton,
                             onButtonFocused = { stageButton = it },
@@ -1377,7 +1382,7 @@ fun HomePageContent(
                                 // focus groups would otherwise decide by geometry
                                 heroButtonsShown && currentFocusedEntry <= 0 &&
                                     event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp &&
-                                    heroButtonsRequester.tryRequestFocus()
+                                    (stagePlayRequester.tryRequestFocus() || heroButtonsRequester.tryRequestFocus())
                             }.focusRequester(anyRowFocus)
                             .focusRestorer(),
                 ) {
