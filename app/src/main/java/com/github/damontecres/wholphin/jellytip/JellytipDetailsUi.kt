@@ -383,7 +383,7 @@ fun JellytipScoreRow(
     }
 }
 
-internal val WARM = Color(0xFFFFB74D)
+internal val WARM = Color(0xFFE8B838)
 
 @Composable
 internal fun JellytipChip(

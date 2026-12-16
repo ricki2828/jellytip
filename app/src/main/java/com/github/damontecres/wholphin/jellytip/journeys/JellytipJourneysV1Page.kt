@@ -85,10 +85,10 @@ import javax.inject.Inject
  */
 
 internal object JvColors {
-    val Peach = Color(0xFFF3B37C)
-    val Dim = JellytipPalette.Vanilla.copy(alpha = 0.62f)
+    val Peach = Color(0xFFE8B838)
+    val Dim = JellytipPalette.Vanilla.copy(alpha = 0.64f)
     val Faint = JellytipPalette.Vanilla.copy(alpha = 0.38f)
-    val Card = Color(0xFF1C2130)
+    val Card = Color(0xFF111114)
 }
 
 data class JvPageState(

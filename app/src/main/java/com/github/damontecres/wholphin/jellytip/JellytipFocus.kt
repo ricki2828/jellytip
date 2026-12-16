@@ -11,10 +11,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.CardDefaults
@@ -22,16 +22,16 @@ import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 
 /**
- * One focus language for every Jellytip card: 1.08x scale, 3 dp off-white border, soft white glow,
- * and siblings in the same row dimmed to 70% so the focused card reads from across the room.
+ * System 2030 Optical Focus for every Jellytip card: 1.045x scale, crisp 1.5 dp Warm Ivory rim,
+ * subtle obsidian depth (no thick white glow), and GPU-composited sibling dimming to 68%.
  */
 object JellytipFocus {
-    val Cream = Color(0xFFF2F2F0)
-    const val SCALE = 1.08f
-    const val DIM_ALPHA = 0.7f
+    val Cream = Color(0xFFF2F0EC)
+    const val SCALE = 1.045f
+    const val DIM_ALPHA = 0.68f
 
-    /** Wide cards zoom less: 1.08x on a 188 dp 16:9 tile grows ~7.5 dp per side into the 10 dp gap (30-Oct: crowding). */
-    const val WIDE_SCALE = 1.04f
+    /** Wide cards share the unified 1.045x optical lift so tiles never crowd their gap. */
+    const val WIDE_SCALE = 1.045f
     val WIDE_CARD_WIDTH = 150.dp
 
     @Composable
@@ -42,21 +42,21 @@ object JellytipFocus {
 
     @Composable
     fun border(shape: Shape = MaterialTheme.shapes.medium) =
-        CardDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Cream), shape = shape))
+        CardDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, Cream.copy(alpha = 0.92f)), shape = shape))
 
     @Composable
-    fun glow() = CardDefaults.glow(focusedGlow = Glow(Color.White.copy(alpha = 0.45f), 12.dp))
+    fun glow() = CardDefaults.glow(focusedGlow = Glow(Color.Black.copy(alpha = 0.55f), 14.dp))
 }
 
 /** True while focus is inside the enclosing card row (provided by [Modifier.trackRowFocus] users). */
 val LocalJellytipRowFocused = compositionLocalOf { false }
 
-/** Dims a card to 70% when its row has focus but the card itself does not. */
+/** Dims a card to 68% when its row has focus but the card itself does not — deferred to graphicsLayer (zero 60fps recomposition). */
 @Composable
 fun Modifier.jellytipSiblingDim(focused: Boolean): Modifier {
     val rowFocused = LocalJellytipRowFocused.current
-    val a by animateFloatAsState(if (rowFocused && !focused) JellytipFocus.DIM_ALPHA else 1f, tween(150), label = "jellytip-dim")
-    return alpha(a)
+    val a = animateFloatAsState(if (rowFocused && !focused) JellytipFocus.DIM_ALPHA else 1f, tween(160), label = "jellytip-dim")
+    return graphicsLayer { alpha = a.value }
 }
 
 /** Wraps a row: [content] receives a modifier that tracks row focus, and its cards see [LocalJellytipRowFocused]. */

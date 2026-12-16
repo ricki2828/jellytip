@@ -73,34 +73,34 @@ val Barlow =
     )
 
 object Broadcast {
-    val Base = Color(0xFF0D1015)
-    val Gold = Color(0xFFFFC72C)
-    val Secondary = Color(0xFFA9B0BC)
-    val Body = Color(0xFFC9CED6)
-    val Text = Color(0xFFF5F6F8)
-    val Line = Color(0xFF232833)
-    val Chip = Color(0xFF1A1F28)
-    val Sub = Color(0xFF151A22)
+    val Base = Color(0xFF08080A)
+    val Gold = Color(0xFFE8B838)
+    val Secondary = Color(0xFFAAA6A0)
+    val Body = Color(0xFFD2CFCB)
+    val Text = Color(0xFFF2F0EC)
+    val Line = Color(0x14FFFFFF)
+    val Chip = Color(0xFF18181D)
+    val Sub = Color(0xFF111114)
 
     /** Body text sits on near-black cards within the wash (3 m legibility). */
-    val Card = Color(0xD90D1015)
-    val Win = Color(0xFF22C55E)
+    val Card = Color(0xDB08080A)
+    val Win = Color(0xFF4ADE80)
     val Loss = Color(0xFF3A414D)
-    val Ink = Color(0xFF111111)
-    val Live = Color(0xFFFF3B3B)
+    val Ink = Color(0xFF08080A)
+    val Live = Color(0xFFE2264D)
 }
 
 /**
- * The match's colours. [known] = the server sent team colours (else everything stays neutral #0D1015, no wash). The
- * wash is a static brush (drawn once); text on it takes black or white by contrast with the blended colour.
+ * The match's colours. [known] = the server sent team colours (else everything stays obsidian #08080A, no wash).
+ * Atmospheric Blend: 15% team chromatic wash into obsidian for cinema-to-sport continuity.
  */
 data class MatchPalette(
     val home: Color,
     val away: Color,
     val known: Boolean,
 ) {
-    val homeWash: Color = if (known) lerp(Broadcast.Base, home, 0.22f) else Broadcast.Base
-    val awayWash: Color = if (known) lerp(Broadcast.Base, away, 0.22f) else Broadcast.Base
+    val homeWash: Color = if (known) lerp(Broadcast.Base, home, 0.15f) else Broadcast.Base
+    val awayWash: Color = if (known) lerp(Broadcast.Base, away, 0.15f) else Broadcast.Base
     val wash: Brush = Brush.horizontalGradient(0f to homeWash, 0.42f to homeWash, 0.58f to awayWash, 1f to awayWash)
     val onHome: Color = contrastOn(home)
     val onAway: Color = contrastOn(away)

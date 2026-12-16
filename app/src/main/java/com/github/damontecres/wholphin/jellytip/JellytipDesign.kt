@@ -54,16 +54,16 @@ import kotlinx.coroutines.delay
  * respected (~/ai/plans/design-refs).
  */
 object JellytipSurfaceFocus {
-    /** The one pastel: focused buttons, chips and rows fill with it (no more pure-white fills). */
-    val Pastel = Color(0xFFF4DCD0)
+    /** System 2030 Warm Ivory: single unified focus fill across Home, Details, Journeys, Search, and Sheets. */
+    val Pastel = Color(0xFFF2F0EC)
 
-    /** Text on the pastel. */
-    val Ink = Color(0xFF141414)
+    /** Text on Warm Ivory focus fill. */
+    val Ink = Color(0xFF08080A)
 
-    /** Resting fill for a button / chip / row on the dark canvas. */
-    val Rest = Color.White.copy(alpha = 0.08f)
+    /** Resting fill for a button / chip / row on the obsidian canvas. */
+    val Rest = Color.White.copy(alpha = 0.07f)
 
-    const val SCALE = 1.04f
+    const val SCALE = 1.03f
 
     /** Rows and wide surfaces barely grow (a full-width row would collide with its neighbours). */
     const val ROW_SCALE = 1.01f
@@ -81,9 +81,9 @@ object JellytipSurfaceFocus {
         pressedContentColor = Ink,
     )
 
-    /** Cream ring on focus (2 dp; the cards use 3 dp). */
+    /** Warm Ivory hairline rim on focus (1.5 dp). */
     @Composable
-    fun border(shape: Shape) = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, JellytipFocus.Cream), shape = shape))
+    fun border(shape: Shape) = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(1.5.dp, JellytipFocus.Cream.copy(alpha = 0.92f)), shape = shape))
 
     @Composable
     fun scale(row: Boolean = false) = ClickableSurfaceDefaults.scale(focusedScale = if (row) ROW_SCALE else SCALE)
@@ -209,9 +209,9 @@ fun JellytipDialog(
         MaterialTheme(
             colorScheme =
                 MaterialTheme.colorScheme.copy(
-                    surface = Color(0xFF151515),
+                    surface = Color(0xFF141418),
                     onSurface = JellytipPalette.Vanilla,
-                    onSurfaceVariant = JellytipPalette.Vanilla.copy(alpha = 0.7f),
+                    onSurfaceVariant = JellytipPalette.Vanilla.copy(alpha = 0.64f),
                     inverseSurface = JellytipSurfaceFocus.Pastel,
                     inverseOnSurface = JellytipSurfaceFocus.Ink,
                     border = JellytipFocus.Cream,
@@ -238,12 +238,12 @@ fun JellytipDialog(
                         }
                         .width(480.dp)
                         .jellytipEnter(rise = 8.dp) // the whole sheet (and its shadow) rises in
-                        .shadow(12.dp, RoundedCornerShape(16.dp))
+                        .shadow(16.dp, RoundedCornerShape(20.dp))
                         .graphicsLayer {
                             clip = true
-                            shape = RoundedCornerShape(16.dp)
-                        }.drawBehind { drawRect(Color(0xFF151515)) }
-                        .padding(PaddingValues(horizontal = 20.dp, vertical = 18.dp)),
+                            shape = RoundedCornerShape(20.dp)
+                        }.drawBehind { drawRect(Color(0xFF141418)) }
+                        .padding(PaddingValues(horizontal = 22.dp, vertical = 20.dp)),
             )
         }
     }

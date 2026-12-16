@@ -91,11 +91,11 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 import kotlin.math.abs
 
-/** Palette from design/splash.html */
+/** System 2030 Obsidian Editorial palette (mirrors web/src/styles/tokens.css). */
 object JellytipPalette {
-    val Night = Color(0xFF0A0A0A)
+    val Night = Color(0xFF08080A)
     val Jelly = Color(0xFFE2264D)
-    val Vanilla = Color(0xFFF2F2F0)
+    val Vanilla = Color(0xFFF2F0EC)
 }
 
 /** True inside the Jellytip home page; other screens that reuse the shared row/card code stay stock. */

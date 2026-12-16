@@ -19,8 +19,8 @@ class JellytipSizes(
 
     fun px(physicalPx: Int): Dp = px(physicalPx.toFloat())
 
-    /** Physical px at 1080p as sp (the system font scale is still honoured). */
-    fun sp(physicalPx: Float): TextUnit = (physicalPx / (density * fontScale)).sp
+    /** Physical px at 1080p as sp (system fontScale is properly honoured by Compose's .sp). */
+    fun sp(physicalPx: Float): TextUnit = (physicalPx / density).sp
 
     fun sp(physicalPx: Int): TextUnit = sp(physicalPx.toFloat())
 }

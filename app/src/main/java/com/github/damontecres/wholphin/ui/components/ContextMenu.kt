@@ -25,6 +25,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.ItemPlayback
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
+import com.github.damontecres.wholphin.jellytip.JellytipDialog
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleMenu
 import com.github.damontecres.wholphin.ui.FontAwesome
 import androidx.tv.material3.Text
@@ -281,7 +282,7 @@ fun ContextMenu(
                 onClickPlayWith = { showPlayWithDialog = true },
             )
         }
-    DialogPopup(
+    JellytipDialog(
         showDialog = true,
         title = item.title ?: "",
         dialogItems = dialogItems,

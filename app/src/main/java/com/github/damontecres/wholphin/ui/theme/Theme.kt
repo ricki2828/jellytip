@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.ui.theme.colors.BlueThemeColors
 import com.github.damontecres.wholphin.ui.theme.colors.BoldBlueThemeColors
 import com.github.damontecres.wholphin.ui.theme.colors.BrownThemeColors
 import com.github.damontecres.wholphin.ui.theme.colors.GreenThemeColors
+import com.github.damontecres.wholphin.ui.theme.colors.Jellytip2030ThemeColors
 import com.github.damontecres.wholphin.ui.theme.colors.OledThemeColors
 import com.github.damontecres.wholphin.ui.theme.colors.OrangeThemeColors
 import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
@@ -19,15 +20,15 @@ val LocalTheme =
 
 fun getThemeColors(appThemeColors: AppThemeColors): ThemeColors =
     when (appThemeColors) {
-        AppThemeColors.PURPLE -> PurpleThemeColors
+        AppThemeColors.PURPLE -> Jellytip2030ThemeColors
         AppThemeColors.BLUE -> BlueThemeColors
         AppThemeColors.GREEN -> GreenThemeColors
         AppThemeColors.ORANGE -> OrangeThemeColors
-        AppThemeColors.OLED_BLACK -> OledThemeColors
+        AppThemeColors.OLED_BLACK -> Jellytip2030ThemeColors
         AppThemeColors.BOLD_BLUE -> BoldBlueThemeColors
         AppThemeColors.RED -> RedThemeColors
         AppThemeColors.BROWN -> BrownThemeColors
-        AppThemeColors.UNRECOGNIZED -> PurpleThemeColors
+        AppThemeColors.UNRECOGNIZED -> Jellytip2030ThemeColors
     }
 
 @Composable

@@ -32,12 +32,16 @@ import kotlin.math.sin
 internal const val LB_MARK_ID = "lb"
 private const val H = 0.8f // em: common height of every mark
 
-private val IMDB = Color(0xFFF5C518)
-private val RT_RED = Color(0xFFFA320A)
-private val RT_GREEN = Color(0xFF0AC855)
-private val RT_STEM = Color(0xFF00912D)
-private val POPCORN = Color(0xFFFFE08A)
-private val TRAKT = Color(0xFFED1C24)
+// System 2030 Monochrome silver/ivory marks — film stills carry the color; only personal ★ ratings use gold.
+private val MONO_FILL = Color(0xC2F2F0EC) // 76% warm ivory
+private val MONO_SOFT = Color(0x8AF2F0EC) // 54% warm ivory
+private val MONO_INK = Color(0xFF08080A)
+private val IMDB = MONO_FILL
+private val RT_RED = MONO_FILL
+private val RT_GREEN = MONO_SOFT
+private val RT_STEM = MONO_SOFT
+private val POPCORN = MONO_SOFT
+private val TRAKT = MONO_FILL
 
 internal fun mcId(score: Int) = "mc_${score.coerceIn(0, 100)}"
 
@@ -122,17 +126,13 @@ private fun DrawScope.trakt() {
 private fun DrawScope.letterboxd() {
     val d = size.height
     val r = d / 2f
-    listOf(Color(0xFFFF8000), Color(0xFF00E054), Color(0xFF40BCF4)).forEachIndexed { i, c ->
-        drawCircle(c, radius = r * 0.88f, center = Offset(r + i * d * 0.56f, r))
+    listOf(0.55f, 0.78f, 0.96f).forEachIndexed { i, alpha ->
+        drawCircle(Color(0xFFF2F0EC).copy(alpha = alpha), radius = r * 0.88f, center = Offset(r + i * d * 0.56f, r))
     }
 }
 
 private fun metacriticColor(score: Int) =
-    when {
-        score >= 61 -> Color(0xFF66CC33)
-        score >= 40 -> Color(0xFFFFCC33)
-        else -> Color(0xFFFF0000)
-    }
+    if (score >= 61) MONO_FILL else MONO_SOFT
 
 @Composable
 private fun MetacriticBox(
