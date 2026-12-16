@@ -313,16 +313,18 @@ internal fun JellytipStageActions(
                 modifier = canFocus.testTag("stage-mylist"),
             )
         }
-        // Trailer: a film-strip glyph, never a second play triangle next to Play
-        RoundButton(
-            icon = null,
-            text = stringResource(R.string.fa_film),
-            fontAwesome = true,
-            contentDescription = "Trailer",
-            onClick = { onTrailer?.invoke() },
-            enabled = onTrailer != null,
-            modifier = canFocus.testTag("stage-trailer"),
-        )
+        // Trailer: a film-strip glyph, never a second play triangle next to Play. No trailer = no button (a disabled TV
+        // Surface can still take D-pad focus, so it is left out rather than dimmed)
+        if (onTrailer != null) {
+            RoundButton(
+                icon = null,
+                text = stringResource(R.string.fa_film),
+                fontAwesome = true,
+                contentDescription = "Trailer",
+                onClick = onTrailer,
+                modifier = canFocus.testTag("stage-trailer"),
+            )
+        }
         RoundButton(
             icon = null,
             text = "⋯",
