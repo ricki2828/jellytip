@@ -11,10 +11,26 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
+import com.github.damontecres.wholphin.ui.FontAwesome
+import com.github.damontecres.wholphin.ui.tryRequestFocus
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,8 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Surface
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -58,11 +75,22 @@ import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PersonKind
 
-/** One small text button in the details button row. */
-data class JellytipButton(
-    val label: String,
-    val onClick: () -> Unit,
-    val primary: Boolean = false,
+/**
+ * The details hero's actions (System 2030: Play + three round icons), the same model on every source. Everything else a
+ * page offers lives in its CinemaSheet (opened by [onMore]).
+ *
+ * @param playLabel "Play" / "Resume" / "Resume S2 E4" as the page words it; [onPlay] null = no Play (nothing to play yet)
+ * @param myListOn null = no My list button; true draws ✓, false +
+ * @param onTrailer the page's own trailer action (IPTV); null = the library [Trailer] list decides
+ * @param onMore opens the page's CinemaSheet; null = no ⋯ button
+ */
+data class JellytipHeroActions(
+    val playLabel: String?,
+    val onPlay: (() -> Unit)?,
+    val myListOn: Boolean? = null,
+    val onMyList: () -> Unit = {},
+    val onTrailer: (() -> Unit)? = null,
+    val onMore: (() -> Unit)? = null,
 )
 
 /**
@@ -70,13 +98,13 @@ data class JellytipButton(
  * audience) through [JellytipDetailsSource], maps everything to a [JellytipDetailsHero] and draws it with
  * [JellytipDetailsBlockContent].
  *
- * @param buttonRowModifier applied to the buttons row (focus requester, focus tracking); focus group is added here
+ * @param buttonRowModifier applied to the hero action row (focus requester, focus tracking); focus group is added here
  * @param onOverview opens the full synopsis; the synopsis line is focusable (one press up from the buttons)
  */
 @Composable
 fun JellytipDetailsBlock(
     item: BaseItem,
-    buttons: List<JellytipButton>,
+    actions: JellytipHeroActions,
     trailers: List<Trailer>,
     onTrailer: (Trailer) -> Unit,
     onOverview: () -> Unit,
@@ -127,7 +155,7 @@ fun JellytipDetailsBlock(
         )
     JellytipDetailsBlockContent(
         hero = hero,
-        buttons = buttons,
+        actions = actions,
         trailers = trailers,
         onTrailer = onTrailer,
         onOverview = onOverview,
@@ -142,13 +170,13 @@ fun JellytipDetailsBlock(
 /**
  * The details text block drawn from a source-neutral [JellytipDetailsHero] only (no view model, no BaseItem): studio
  * logo (or typeset title), subtitle, status line, a quiet info line with file-detail badges, a dim director/country
- * line, a one-line synopsis, a quiet scores line and small text buttons. Sizes come from [JellytipHomeTokens] so home
+ * line, a one-line synopsis, a quiet scores line and the System 2030 action row (Play + My list / Trailer / More icons). Sizes come from [JellytipHomeTokens] so home
  * and details stay consistent.
  */
 @Composable
 fun JellytipDetailsBlockContent(
     hero: JellytipDetailsHero,
-    buttons: List<JellytipButton>,
+    actions: JellytipHeroActions,
     trailers: List<Trailer>,
     onTrailer: (Trailer) -> Unit,
     onOverview: () -> Unit,
@@ -274,7 +302,7 @@ fun JellytipDetailsBlockContent(
                     )
                 }
 
-                ButtonsRow(buttons, trailers, onTrailer, buttonRowModifier, sizes)
+                HeroActionRow(actions, trailers, onTrailer, buttonRowModifier)
             }
             below()
         }
@@ -344,91 +372,207 @@ private fun Badge(
     }
 }
 
+/**
+ * The System 2030 hero action row: the primary Play pill, then round icon buttons for My list (+ / ✓), Trailer (only when
+ * one exists) and More (⋯, which opens the CinemaSheet). The same on every details page whatever the source.
+ *
+ * D-pad: first focus is Play (else the first button); Left / Right along the buttons; after the CinemaSheet closes (Back)
+ * focus returns to ⋯.
+ */
 @Composable
-private fun ButtonsRow(
-    buttons: List<JellytipButton>,
+private fun HeroActionRow(
+    actions: JellytipHeroActions,
     trailers: List<Trailer>,
     onTrailer: (Trailer) -> Unit,
     rowModifier: Modifier,
-    sizes: JellytipSizes,
 ) {
-    val first = remember { FocusRequester() }
-    val firstIndex = remember(buttons) { buttons.indexOfFirst { it.primary }.coerceAtLeast(0) }
-    // Trailer plays directly: the local one if there is one, else the first remote one. No chooser.
+    // Trailer plays directly: the page's own trailer action, else the local one, else the first remote one. No chooser.
     val trailer = remember(trailers) { trailers.filterIsInstance<LocalTrailer>().firstOrNull() ?: trailers.firstOrNull() }
+    val trailerAction: (() -> Unit)? = actions.onTrailer ?: trailer?.let { t -> { onTrailer(t) } }
+    val playReq = remember { FocusRequester() }
+    val myListReq = remember { FocusRequester() }
+    val trailerReq = remember { FocusRequester() }
+    val moreReq = remember { FocusRequester() }
+    val shown =
+        listOfNotNull(
+            HERO_PLAY.takeIf { actions.onPlay != null },
+            HERO_MYLIST.takeIf { actions.myListOn != null },
+            HERO_TRAILER.takeIf { trailerAction != null },
+            HERO_MORE.takeIf { actions.onMore != null },
+        )
+    var last by remember { mutableStateOf(HERO_PLAY) }
+    val fallback =
+        when (last.takeIf { it in shown } ?: shown.firstOrNull()) {
+            HERO_MYLIST -> myListReq
+            HERO_TRAILER -> trailerReq
+            HERO_MORE -> moreReq
+            else -> playReq
+        }
+    // ⋯ opened the CinemaSheet (its own window): when this window has focus again (Back / a line picked), focus goes back to ⋯
+    var moreOpened by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) {
+        if (windowFocused && moreOpened) {
+            moreOpened = false
+            withFrameNanos { }
+            moreReq.tryRequestFocus()
+        }
+    }
+    fun Modifier.heroButton(id: String): Modifier =
+        onFocusChanged {
+            if (it.hasFocus) {
+                last = id
+                if (id != HERO_MORE) moreOpened = false
+            }
+        }
     Row(
-        horizontalArrangement = Arrangement.spacedBy(sizes.px(16f)),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             rowModifier
                 .focusGroup()
-                .focusRestorer(first)
-                .padding(top = sizes.px(6f)),
+                .focusRestorer(fallback)
+                .padding(top = 6.dp)
+                .testTag("hero-actions"),
     ) {
-        buttons.forEachIndexed { index, b ->
-            // Trailer sits before the last button (More)
-            if (index == buttons.lastIndex && trailer != null) {
-                TextButton(
-                    button =
-                        JellytipButton(
-                            stringResource(R.string.jellytip_trailer),
-                            onClick = { onTrailer(trailer) },
-                        ),
-                    sizes = sizes,
-                )
-            }
-            TextButton(
-                button = b,
-                sizes = sizes,
-                modifier = if (index == firstIndex) Modifier.focusRequester(first) else Modifier,
+        val onPlay = actions.onPlay
+        if (onPlay != null) {
+            PlayPill(
+                label = actions.playLabel ?: stringResource(R.string.play),
+                onClick = onPlay,
+                modifier = Modifier.focusRequester(playReq).heroButton(HERO_PLAY).testTag("hero-play"),
+            )
+        }
+        val myListOn = actions.myListOn
+        if (myListOn != null) {
+            RoundActionButton(
+                icon = if (myListOn) Icons.Filled.Check else Icons.Filled.Add,
+                text = null,
+                contentDescription = if (myListOn) "Remove from My list" else "Add to My list",
+                onClick = actions.onMyList,
+                modifier = Modifier.focusRequester(myListReq).heroButton(HERO_MYLIST).testTag("hero-mylist"),
+            )
+        }
+        // A film-strip glyph, never a second play triangle next to Play. No trailer = no button.
+        if (trailerAction != null) {
+            RoundActionButton(
+                icon = null,
+                text = stringResource(R.string.fa_film),
+                fontAwesome = true,
+                contentDescription = stringResource(R.string.jellytip_trailer),
+                onClick = trailerAction,
+                modifier = Modifier.focusRequester(trailerReq).heroButton(HERO_TRAILER).testTag("hero-trailer"),
+            )
+        }
+        val onMore = actions.onMore
+        if (onMore != null) {
+            RoundActionButton(
+                icon = null,
+                text = "⋯",
+                contentDescription = stringResource(R.string.jellytip_more),
+                onClick = {
+                    moreOpened = true
+                    onMore()
+                },
+                modifier = Modifier.focusRequester(moreReq).heroButton(HERO_MORE).testTag("hero-more"),
             )
         }
     }
 }
 
+private const val HERO_PLAY = "play"
+private const val HERO_MYLIST = "mylist"
+private const val HERO_TRAILER = "trailer"
+private const val HERO_MORE = "more"
+
+/** The 2030 hero tokens (as the Home stage's, ui/theme/colors/Jellytip2030ThemeColors.kt and the web tokens.css). */
+private object HeroTokens {
+    val Void = Color(0xFF08080A)
+    val Ivory = Color(0xFFF2F0EC)
+    /** The focused Play pill: a warmer ivory than the text, so focus reads at a glance. */
+    val WarmIvory = Color(0xFFF7EAD2)
+    val PillRest = Color(0x29F2F0EC)
+    val Hairline = Color(0x24FFFFFF)
+    val ROUND = 40.dp
+}
+
+/** The primary Play pill: glass + ivory text at rest, warm-ivory fill and a lift when focused. */
 @Composable
-private fun TextButton(
-    button: JellytipButton,
-    sizes: JellytipSizes,
+private fun PlayPill(
+    label: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cream = Color(0xFFF2F2F0)
-    val ink = Color(0xFF0A0A0A)
-    Button(
-        onClick = button.onClick,
-        modifier = modifier,
-        shape = ButtonDefaults.shape(RoundedCornerShape(sizes.px(4f))),
-        scale = ButtonDefaults.scale(focusedScale = JellytipFocus.SCALE),
-        border =
-            ButtonDefaults.border(
-                focusedBorder = Border(BorderStroke(3.dp, cream), shape = RoundedCornerShape(sizes.px(4f))),
-            ),
-        glow = ButtonDefaults.glow(focusedGlow = Glow(Color.White.copy(alpha = 0.45f), 12.dp)),
-        contentPadding = PaddingValues(horizontal = sizes.px(22f), vertical = sizes.px(8f)),
+    val pill = RoundedCornerShape(8.dp)
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(pill),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
         colors =
-            if (button.primary) {
-                ButtonDefaults.colors(
-                    containerColor = Color.White.copy(alpha = 0.22f),
-                    contentColor = Color.White,
-                    focusedContainerColor = cream,
-                    focusedContentColor = ink,
-                )
-            } else {
-                ButtonDefaults.colors(
-                    containerColor = Color.Transparent,
-                    contentColor = cream.copy(alpha = 0.85f),
-                    focusedContainerColor = cream,
-                    focusedContentColor = ink,
-                )
-            },
+            ClickableSurfaceDefaults.colors(
+                containerColor = HeroTokens.PillRest,
+                contentColor = HeroTokens.Ivory,
+                focusedContainerColor = HeroTokens.WarmIvory,
+                focusedContentColor = HeroTokens.Void,
+            ),
+        border =
+            ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, HeroTokens.Hairline), shape = pill),
+                focusedBorder = Border(BorderStroke(2.dp, HeroTokens.Ivory), inset = (-3).dp, shape = pill),
+            ),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(HeroTokens.WarmIvory.copy(alpha = 0.45f), 12.dp)),
+        modifier = modifier.height(HeroTokens.ROUND),
     ) {
-        Text(
-            text = button.label,
-            fontFamily = JellytipFontFamily,
-            fontSize = sizes.sp(com.github.damontecres.wholphin.jellytip.JellytipLayout.MIN_TEXT_PX),
-            fontWeight = if (button.primary) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
+        ) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(label, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun RoundActionButton(
+    icon: ImageVector?,
+    text: String?,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** [text] is a Font Awesome glyph. */
+    fontAwesome: Boolean = false,
+) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor = Color.Black.copy(alpha = 0.35f),
+                contentColor = HeroTokens.Ivory,
+                focusedContainerColor = JellytipSurfaceFocus.Pastel,
+                focusedContentColor = JellytipSurfaceFocus.Ink,
+            ),
+        border =
+            ClickableSurfaceDefaults.border(
+                border = Border(BorderStroke(1.dp, HeroTokens.Hairline), shape = CircleShape),
+                focusedBorder = Border(BorderStroke(2.dp, HeroTokens.Ivory), inset = (-3).dp, shape = CircleShape),
+            ),
+        modifier = modifier.size(HeroTokens.ROUND).semantics { this.contentDescription = contentDescription },
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.align(Alignment.Center).size(20.dp))
+        } else if (text != null) {
+            Text(
+                text,
+                fontFamily = if (fontAwesome) FontAwesome else JellytipFontFamily,
+                fontWeight = if (fontAwesome) null else FontWeight.SemiBold,
+                fontSize = if (fontAwesome) 17.sp else 18.sp,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
     }
 }
 
