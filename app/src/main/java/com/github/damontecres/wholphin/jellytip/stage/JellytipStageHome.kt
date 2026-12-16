@@ -158,6 +158,9 @@ fun rememberHomeNightRibbon(
         onPauseOrDispose { }
     }
     LaunchedEffect(user, adult, resumes) {
+        // resumes == 0 is the first composition: the resume effect bumps it straight after, which would cancel this run and
+        // start a second request; the visit waits for that first resume instead (one request on a cold Home)
+        if (resumes == 0) return@LaunchedEffect
         if (svc != null && adult && user.isNotEmpty()) {
             svc.touch()
             svc.visit()
