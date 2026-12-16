@@ -233,7 +233,7 @@ internal fun JourneyMonograph(
     }
 
     Column(Modifier.fillMaxSize()) {
-        MonoHeader(j)
+        MonoHeader(j, parts.strip)
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val gap = 10.dp
@@ -414,7 +414,10 @@ internal class MonoReqs(
 )
 
 @Composable
-private fun MonoHeader(j: JvJourney) {
+private fun MonoHeader(
+    j: JvJourney,
+    strip: List<JvEntry>,
+) {
     val s = j.summary
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().testTag("jv-header")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
@@ -434,7 +437,7 @@ private fun MonoHeader(j: JvJourney) {
             Text("In your journeys", color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-yours"))
             Text("·", color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp)
         }
-        Text(JourneyOrder.counts(s), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-counts"))
+        Text(JourneyOrder.counts(strip), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-counts"))
     }
 }
 

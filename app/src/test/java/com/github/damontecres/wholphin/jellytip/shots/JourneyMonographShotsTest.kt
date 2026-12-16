@@ -224,7 +224,7 @@ class JourneyMonographShotsTest {
             assertEquals(1, count(hasText("Thief (1981)")))
             assertEquals(1, count(hasText("Play Step 3")))
             assertEquals(1, count(hasText("Journeys · The road to Heat")))
-            assertEquals(1, count(hasText("2 of 8 watched · 5 ready to play")))
+            assertEquals(1, count(hasText("2 of 6 watched · 3 ready to play")))
             assertEquals(1, count(hasTestTag("jv-mark-tonight")))
             assertEquals(2, count(hasTestTag("jv-mark-seen")))
             assertEquals(1, count(hasTestTag("jv-mark-get")))

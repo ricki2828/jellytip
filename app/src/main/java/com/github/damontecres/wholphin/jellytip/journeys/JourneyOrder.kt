@@ -126,8 +126,15 @@ object JourneyOrder {
                 else -> ""
             }
 
-    /** "2 of 6 watched · 5 ready to play" (server counts; the ready part only when there is something). */
-    fun counts(s: JvSummary): String = listOfNotNull("${s.done} of ${s.total} watched", s.playable.takeIf { it > 0 }?.let { "$it ready to play" }).joinToString(" · ")
+    /**
+     * "2 of 6 watched · 3 ready to play", counted on the strip, so it agrees with "CHAPTER 03 OF 06": watched = seen tiles, ready =
+     * unseen tiles that play now (library / IPTV). The ready part only when there is something.
+     */
+    fun counts(strip: List<JvEntry>): String {
+        val seen = strip.count { it.step.seen }
+        val ready = strip.count { !it.step.seen && it.step.source.playable }
+        return listOfNotNull("$seen of ${strip.size} watched", ready.takeIf { it > 0 }?.let { "$it ready to play" }).joinToString(" · ")
+    }
 
     /** "1981 · 2h 02m" under a tile (either part may be missing). */
     fun tileMeta(st: JvStep): String =

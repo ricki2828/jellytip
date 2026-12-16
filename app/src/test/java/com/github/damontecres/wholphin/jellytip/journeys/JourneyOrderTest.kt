@@ -165,9 +165,21 @@ class JourneyOrderTest {
         assertEquals("CHAPTER 04 OF 06", JourneyOrder.eyebrow(3, 6, 2, false))
         assertEquals("1981 · 2h 02m", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = 122)))
         assertEquals("1981", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = null)))
-        val s = JvSummary("x", "list", "X", false, "active", 2, 6, 5, null, null, 2, "Thief", null)
-        assertEquals("2 of 6 watched · 5 ready to play", JourneyOrder.counts(s))
-        assertEquals("0 of 6 watched", JourneyOrder.counts(s.copy(done = 0, playable = 0)))
+        val strip =
+            JourneyOrder.partition(
+                listOf(
+                    mk("Seen", JvSource.LIBRARY, 1, seen = true),
+                    mk("Seen too", JvSource.IPTV, 2, seen = true),
+                    mk("Thief", JvSource.LIBRARY, 3),
+                    mk("Get", JvSource.GETTABLE, 4),
+                    mk("Heat", JvSource.IPTV, 5),
+                    mk("Gone", JvSource.MISSING, 6),
+                ),
+                null,
+            ).strip
+        // Counted on the strip (5 tiles, the missing one isn't), so the header agrees with "CHAPTER n OF 05"
+        assertEquals("2 of 5 watched · 2 ready to play", JourneyOrder.counts(strip))
+        assertEquals("0 of 1 watched", JourneyOrder.counts(JourneyOrder.partition(listOf(mk("Get", JvSource.GETTABLE, 4)), null).strip))
     }
 
     @Test
