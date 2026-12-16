@@ -408,6 +408,22 @@ class JourneyMonographShotsTest {
         }) { Page(isAdmin = false) }
     }
 
+    /** Drop confirm showing, focus down on the strip: Up lands on "Keep it", not on "Yes, drop it". */
+    @Test
+    fun upFromTheStripDuringDropConfirmIsTheSafeChoice() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(road)), isAdmin = true, restoreKey = null, actions = noop, onRetry = {}, confirmingDrop = true) }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-btn-keep")).assertIsFocused()
+        compose.onNode(hasTestTag("jv-tile-2")).requestFocus()
+        advance(300)
+        press(Key.DirectionUp)
+        compose.onNode(hasTestTag("jv-btn-keep")).assertIsFocused()
+        assertEquals(1, count(hasText("Yes, drop it")))
+    }
+
     @Test
     fun gettableDetailPanel() {
         val manhunter = JourneyOrder.keys(road.steps)[3]

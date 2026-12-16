@@ -333,7 +333,8 @@ internal fun JourneyMonograph(
                         req = ::req,
                         attached = attached,
                         missingReq = missingReq,
-                        upTo = firstAction,
+                        // Up during the drop confirm lands on the safe choice (Keep it), never on "Yes, drop it"
+                        upTo = if (confirming) keepReq else firstAction,
                         onFocus = { e ->
                             if (moving == null) {
                                 selectedKey = e.key
