@@ -582,7 +582,6 @@ fun JellytipIptvDetailsContent(
         }
     val playWord = stringResource(R.string.play)
     val resumeWord = stringResource(R.string.resume)
-    val moreAvailable by com.github.damontecres.wholphin.jellytip.me.JellytipMe.available.collectAsState()
     // Recommend to a friend (shares the title id only, never opens a stream): the last button, after More
     val recommend =
         com.github.damontecres.wholphin.jellytip.recommend.rememberJellytipRecommend(
@@ -655,15 +654,8 @@ fun JellytipIptvDetailsContent(
                 myListOn = IptvMyList.isOn(item),
                 onMyList = { toggleMyList(item) },
                 onTrailer = if (d.trailer != null) playTrailer else null,
-                // ⋯ only when the sheet has a line: taste / watched (the person's service), Recommend, Play from library, or the page's own
-                onMore =
-                    if (moreAvailable || recommend.openPicker != null || pageSheetRows.isNotEmpty() ||
-                        JellytipTitleOpen.libraryIdOf(item.libraryId, item.sources) != null
-                    ) {
-                        { moreOpen = true }
-                    } else {
-                        null
-                    },
+                // ⋯ always shows (Ricki, 16-Dec): an empty sheet carries one "nothing more" line (IptvTileMenu)
+                onMore = { moreOpen = true },
             )
         } else {
             JellytipHeroActions(playLabel = null, onPlay = null)
@@ -788,6 +780,9 @@ fun JellytipIptvDetailsContent(
         }
     }
 }
+
+/** The More sheet's only line when it has nothing else to offer (OK closes it). */
+internal const val IPTV_SHEET_EMPTY = "Nothing more for this title yet"
 
 /** Key of the series' Episodes section. */
 private const val EPISODES_SECTION = "episodes"
@@ -1211,6 +1206,16 @@ internal fun IptvTileMenu(
                 if (action != null) add(com.github.damontecres.wholphin.ui.components.titleMenuSheetRow(e.id, JellytipTitleMenu.localized(e.label, ctx.resources), inProgress, positionMs) { action() })
             }
             addAll(extra.map { it.asSheetRow() })
+            // ⋯ always shows on the details page: with no line to offer (taste service down, no library copy) the sheet
+            // still has one focusable line, which closes it
+            if (isEmpty()) {
+                add(
+                    com.github.damontecres.wholphin.jellytip.JellytipSheetRow(
+                        id = com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel.Id.PAGE,
+                        label = IPTV_SHEET_EMPTY,
+                    ) {},
+                )
+            }
         }
     // The library menu's CinemaSheet (System 2030: same panel, lines and focus), with the 1 s guard after a long press;
     // the provider (an information line before) is the sheet's subtitle

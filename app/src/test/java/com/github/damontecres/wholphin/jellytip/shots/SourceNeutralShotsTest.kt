@@ -67,6 +67,7 @@ import com.github.damontecres.wholphin.jellytip.home.LocalJellytipHome
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.jellytipRowOptions
 import com.github.damontecres.wholphin.jellytip.iptv.IPTV_CORNER_MARK_TAG
+import com.github.damontecres.wholphin.jellytip.iptv.IPTV_SHEET_EMPTY
 import com.github.damontecres.wholphin.jellytip.iptv.IptvProgress
 import com.github.damontecres.wholphin.jellytip.iptv.IptvResume
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSource
@@ -1212,7 +1213,12 @@ class SourceNeutralShotsTest {
      * Runs [block] with the person's taste service switched on (its flag is private; a shot has no server): both menus then
      * show Mark as watched and the three taste lines, as they do for a signed-in person.
      */
-    private fun <T> tasteOn(block: () -> T): T {
+    private fun <T> tasteOn(block: () -> T): T = tasteAvailable(true, block)
+
+    private fun <T> tasteAvailable(
+        on: Boolean,
+        block: () -> T,
+    ): T {
         val me = com.github.damontecres.wholphin.jellytip.me.JellytipMe
         @Suppress("UNCHECKED_CAST")
         val flow =
@@ -1221,7 +1227,7 @@ class SourceNeutralShotsTest {
                 .apply { isAccessible = true }
                 .get(me) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
         val before = flow.value
-        flow.value = true
+        flow.value = on
         try {
             return block()
         } finally {
@@ -1307,6 +1313,22 @@ class SourceNeutralShotsTest {
         tasteOn {
             menuShot("srcneutral-menu-iptv-2src", "Hold OK on an IPTV film tile that is also in the library (Heat, 40%, in My list)", "Details", commonBlock("Play from library"), listOf("Open", "Play from IPTV")) {
                 IptvTileMenu(item = vodHeat().copy(libraryId = uuid("movie:Heat").toString()), onDismiss = {}, onOpen = {})
+            }
+        }
+
+    @Test
+    fun menuIptvDetailsEmpty() =
+        // ⋯ always shows on the IPTV details page (Ricki, 16-Dec): with the taste service down and no library copy the sheet
+        // has nothing to offer, so it shows one focusable "nothing more" line instead of an empty, focusless panel
+        tasteAvailable(false) {
+            menuShot(
+                "srcneutral-menu-iptv-details-empty",
+                "OK on ⋯ of an IPTV details page, taste service down, no library copy",
+                IPTV_SHEET_EMPTY,
+                listOf(IPTV_SHEET_EMPTY),
+                listOf("Add to My list", "Play from library", "Mark as watched"),
+            ) {
+                IptvTileMenu(item = vodHeat().copy(progress = null), onDismiss = {}, withMyList = false, fromLongPress = false, withPlay = false)
             }
         }
 }
