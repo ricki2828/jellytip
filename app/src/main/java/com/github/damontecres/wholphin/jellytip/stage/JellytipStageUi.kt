@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +59,8 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
+import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 
 /** System 2030 stage tokens (values from ui/theme/colors/Jellytip2030ThemeColors.kt and the web tokens.css). */
@@ -308,9 +313,11 @@ internal fun JellytipStageActions(
                 modifier = canFocus.testTag("stage-mylist"),
             )
         }
+        // Trailer: a film-strip glyph, never a second play triangle next to Play
         RoundButton(
-            icon = Icons.Filled.PlayArrow,
-            text = null,
+            icon = null,
+            text = stringResource(R.string.fa_film),
+            fontAwesome = true,
             contentDescription = "Trailer",
             onClick = { onTrailer?.invoke() },
             enabled = onTrailer != null,
@@ -334,6 +341,8 @@ private fun RoundButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** [text] is a Font Awesome glyph. */
+    fontAwesome: Boolean = false,
 ) {
     Surface(
         onClick = onClick,
@@ -359,7 +368,11 @@ private fun RoundButton(
         if (icon != null) {
             Icon(icon, contentDescription = contentDescription, modifier = Modifier.align(Alignment.Center).size(20.dp))
         } else if (text != null) {
-            Text(text, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
+            if (fontAwesome) {
+                Text(text, fontFamily = FontAwesome, fontSize = 17.sp, modifier = Modifier.align(Alignment.Center).semantics { this.contentDescription = contentDescription })
+            } else {
+                Text(text, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
+            }
         }
     }
 }
