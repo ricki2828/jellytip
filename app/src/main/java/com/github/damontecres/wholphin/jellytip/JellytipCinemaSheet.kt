@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -413,7 +414,9 @@ private fun SheetRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
-            Box(Modifier.weight(1f)) {
+            // The label is measured first and keeps its full width; the hint takes what is left and ellipsizes (a long hint,
+            // e.g. a series name, once squeezed "Go to series" down to "...")
+            Box {
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontFamily = JellytipFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium)) {
                     val content = row.content
                     if (content != null) {
@@ -424,7 +427,16 @@ private fun SheetRow(
                 }
             }
             row.hint?.let {
-                Text(it, color = SheetTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1)
+                Text(
+                    it,
+                    color = SheetTokens.Muted,
+                    fontFamily = JellytipFontFamily,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
