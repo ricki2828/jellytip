@@ -334,7 +334,8 @@ class JourneysShotsTest {
         val seen = mutableListOf<String>()
         comeBack("d:1223", seen)
         compose.onAllNodes(card("The Coens")).onFirst().assertIsFocused()
-        compose.onNode(hasTestTag("jv-play")).assertIsNotFocused()
+        // The row was scrolled in, so the hero (and Play) may be gone from the tree: nothing focused there is all that counts
+        assertEquals("Play still focused", 0, count(hasTestTag("jv-play") and isFocused()))
         assertEquals("d:1223", seen.last())
     }
 
