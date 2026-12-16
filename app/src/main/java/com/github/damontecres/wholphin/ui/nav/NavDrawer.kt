@@ -943,8 +943,8 @@ private const val JELLYTIP_RAIL_ICON_PX = 28
 private val ROOM_INDENT = 14.dp
 
 /**
- * System 2030 room (Watch / Live): one primary entry named after the room that opens its first page, then (drawer open only)
- * every page of the room indented under it. Indexes are the drawer's own, so selection and clicks are unchanged. The
+ * System 2030 room (Watch / Live): one primary entry named after the room that opens its first page, then (drawer open, and
+ * only for the room holding the current page) every page of the room indented under it. Indexes are the drawer's own, so selection and clicks are unchanged. The
  * selected-item focus requester sits on the primary while the drawer is closed (the pages are not drawn then) and on the
  * selected page once it is open. Nothing is drawn for an empty room.
  */
@@ -975,7 +975,9 @@ internal fun LazyListScope.roomItems(
             )
         }
     }
-    if (isOpen) {
+    // Only the room holding the current page lists its pages: with every room expanded the open drawer ran past one
+    // screen and Journeys / Ask fell below the fold. Another room's pages are one step away (open the room, then pick).
+    if (isOpen && lit) {
         items(room, key = { "room-$label-" + it.index }) { (index, page) ->
             val interactionSource = remember { MutableInteractionSource() }
             with(scope) {

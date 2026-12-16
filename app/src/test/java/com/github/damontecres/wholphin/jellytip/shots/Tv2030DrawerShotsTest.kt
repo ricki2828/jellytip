@@ -32,7 +32,9 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.DrawerValue
@@ -56,6 +58,7 @@ import com.github.damontecres.wholphin.ui.spacedByWithFooter
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -136,7 +139,7 @@ class Tv2030DrawerShotsTest {
                     contentPadding = PaddingValues(0.dp),
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedByWithFooter(4.dp),
-                    modifier = Modifier.fillMaxHeight(),
+                    modifier = Modifier.fillMaxHeight().testTag("rail"),
                 ) {
                     item { IconNavItem(text = JellytipRooms.TONIGHT, icon = Icons.Default.Home, selected = selectedIndex == -1, drawerOpen = isOpen, onClick = {}) }
                     roomItems(drawerScope, rooms.watch, JellytipRooms.WATCH, selectedIndex, false, isOpen, selectedRequester) { _, _ -> }
@@ -184,12 +187,21 @@ class Tv2030DrawerShotsTest {
         }
         advance(1500)
         if (open) {
+            // All five rooms on the first screen (no scrolling): the lit room's pages must not push Journeys / Ask below the fold
             for (room in listOf("Tonight", "Watch", "Live", "Journeys", "Ask")) {
                 assertTrue("$name: room $room", compose.onAllNodes(hasText(room), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             }
-            assertTrue("$name: Settings still reachable", compose.onAllNodes(hasTestTag("settings"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            // Only the lit room (Live) lists its pages: Game Centre shows, Watch's Collections does not
+            assertTrue("$name: Live pages", compose.onAllNodes(hasText("Game Centre"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            assertEquals("$name: Watch pages collapsed", 0, compose.onAllNodes(hasText("Collections"), useUnmergedTree = true).fetchSemanticsNodes().size)
         }
         compose.onRoot().captureRoboImage(out(name))
+        if (open) {
+            // Settings stays reachable (scrolled into view: the list may run past one screen)
+            compose.onNodeWithTag("rail").performScrollToNode(hasTestTag("settings"))
+            advance(500)
+            assertTrue("$name: Settings reachable", compose.onAllNodes(hasTestTag("settings"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        }
     }
 
     /** Game Centre (index 4) selected: the Live room is lit, its page highlighted under it. */
