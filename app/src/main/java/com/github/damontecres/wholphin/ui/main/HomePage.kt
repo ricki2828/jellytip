@@ -542,6 +542,8 @@ fun HomePageContent(
     var ribbon by remember { mutableStateOf(ribbonNow) }
     // There when Home was first drawn (e.g. back from a page): no opening animation
     val ribbonAtStart = remember { ribbonNow }
+    // Opened once this visit: scrolled away and back (the lazy item is rebuilt) it is simply there
+    var ribbonOpened by remember { mutableStateOf(false) }
     val openRibbonMatch: (String) -> Unit = { fid ->
         val f = liveHeroNow?.firstOrNull { it.fid == fid }
         // The old slide's OK: its first button (Watch on the best channel; More = Game Centre when no channel)
@@ -1446,7 +1448,8 @@ fun HomePageContent(
                                 com.github.damontecres.wholphin.jellytip.stage.JellytipNightRibbon(
                                     slots = ribbonSlots,
                                     onOpenMatch = openRibbonMatch,
-                                    animateIn = !ribbonAtStart,
+                                    animateIn = !ribbonAtStart && !ribbonOpened,
+                                    onOpened = { ribbonOpened = true },
                                     onFocus = {
                                         specialFocus = JellytipSpecialFocus(id, null, false)
                                         savedSpecialId = id

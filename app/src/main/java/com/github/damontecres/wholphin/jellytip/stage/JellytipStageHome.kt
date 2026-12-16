@@ -238,8 +238,10 @@ fun JellytipNightRibbon(
     /** OK on a carousel live game: the old slide's OK (Watch on the best channel, else Game Centre). */
     onOpenMatch: (String) -> Unit,
     modifier: Modifier = Modifier,
-    /** It arrived after Home was drawn: grow open instead of appearing at full height. */
+    /** It arrived after Home was drawn and has not opened yet this visit: grow open instead of appearing at full height. */
     animateIn: Boolean = false,
+    /** The opening is over (Home keeps it: this item is disposed when scrolled away, and must not open again on return). */
+    onOpened: () -> Unit = {},
     viewModel: JellytipNightRibbonViewModel = hiltViewModel(),
 ) {
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
@@ -268,6 +270,9 @@ fun JellytipNightRibbon(
     }
     // Arriving late it grows open (rows below slide down) instead of jumping in at full height
     val appear = remember { MutableTransitionState(!animateIn).apply { targetState = true } }
+    LaunchedEffect(appear.isIdle, appear.currentState) {
+        if (appear.isIdle && appear.currentState) onOpened()
+    }
     AnimatedVisibility(visibleState = appear, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn()) {
         JellytipNightRibbonView(
             slots = shown,
