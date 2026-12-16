@@ -71,6 +71,16 @@ fun jellytipStagePick(page: JellytipSpecialsPage?): JellytipStagePick? {
     return null
 }
 
+/**
+ * The stage reads the newest specials answer ([live]), not the copy Home holds back ([shown]) while a late row would move
+ * the focused one: the stage is not a row, so a pick arriving after first focus (slow network, cold launch) shows at once
+ * on the top row, with its Play one Up away.
+ */
+fun jellytipStagePick(
+    live: JellytipSpecialsPage?,
+    shown: JellytipSpecialsPage?,
+): JellytipStagePick? = jellytipStagePick(live ?: shown)
+
 private const val QUOTE_MAX_CHARS = 120
 private const val EXTRAS_SETTLE_MS = 300L
 

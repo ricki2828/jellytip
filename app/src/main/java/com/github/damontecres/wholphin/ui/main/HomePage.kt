@@ -512,7 +512,8 @@ fun HomePageContent(
     // Specials whose requester is attached now (a saved special can be scrolled out of the lazy list)
     val composedSpecials = remember { HashMap<String, Int>() }
     // System 2030 stage: today's Tonight's pick (library item loaded, or IPTV-only); null = no stage, the pick stays a row
-    val stagePick = if (stageHome) remember(specials) { com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(specials) } else null
+    // From the newest answer: a late pick must not wait behind the row deferral (it moves no row, it is the header)
+    val stagePick = if (stageHome) remember(liveSpecials, specials) { com.github.damontecres.wholphin.jellytip.stage.jellytipStagePick(liveSpecials, specials) } else null
     val stagePickId = stagePick?.key
     // With a stage the hero carousel is off; what it showed as slides goes into the ribbon (owner 16-Dec): his live games
     // (LIVE NOW, OK = the slide's Watch) and the active journey ("CONTINUE · <journey>", only while a slot is free). The
