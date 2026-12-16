@@ -125,7 +125,7 @@ fun jellytipHomeEntries(
     recap: Boolean = false,
     /** The special Home's stage draws (System 2030): that one pick is not also a row. Null = no stage, every pick stays a row. */
     stagePickId: String? = null,
-    /** Put the Living Night Ribbon first (see [JellytipHomeEntry.NightRibbon]). */
+    /** Put the Living Night Ribbon first (see [JellytipHomeEntry.NightRibbon]); only with a stage ([stagePickId] set). */
     ribbon: Boolean = false,
 ): List<JellytipHomeEntry> {
     val shownSpecials = if (stagePickId != null) withoutStagePick(specials, stagePickId) else specials
@@ -134,7 +134,9 @@ fun jellytipHomeEntries(
     val withChannels = if (myChannels) withMyChannels(out, rows) else out
     val withRecap = if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
     // Last, so no other insert (Continue at 0, My Channels at cw+1, the recap's "first ordinary row") counts it
-    return if (ribbon) listOf(JellytipHomeEntry.NightRibbon) + withRecap else withRecap
+    // The ribbon belongs to the stage: never without one. Alone at entry 0 it pushed the first row to entry 1, which hid the
+    // hero buttons, made Up from the row dead and faded the ribbon away (cold launch where the timeline beat the specials)
+    return if (ribbon && stagePickId != null) listOf(JellytipHomeEntry.NightRibbon) + withRecap else withRecap
 }
 
 /** The specials without Tonight's pick (it is on the stage). Pure. */

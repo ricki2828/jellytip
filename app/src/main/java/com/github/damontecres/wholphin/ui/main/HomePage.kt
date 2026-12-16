@@ -538,7 +538,10 @@ fun HomePageContent(
             }
         }
     val ribbonSlots: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot> = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney) else emptyList()
-    val ribbonNow = ribbonSlots.isNotEmpty()
+    // No stage, no ribbon (the entries enforce it too); this keeps the ribbon's own deferral / reveal state in step
+    val ribbonNow = stagePick != null && ribbonSlots.isNotEmpty()
+    // A pick that arrives after first focus (cold launch at the day's rollover) is the case that broke once on the TV
+    LaunchedEffect(stagePickId) { JellytipTrace.layout("home stage pick=" + (stagePickId ?: "none") + " specials=" + (specials != null)) }
     var ribbon by remember { mutableStateOf(ribbonNow) }
     // There when Home was first drawn (e.g. back from a page): no opening animation
     val ribbonAtStart = remember { ribbonNow }

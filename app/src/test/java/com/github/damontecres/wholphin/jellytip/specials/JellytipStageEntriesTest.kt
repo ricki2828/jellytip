@@ -51,6 +51,13 @@ class JellytipStageEntriesTest {
     }
 
     @Test
+    fun noStageNoRibbon() {
+        // Timeline answered before the specials (no stage yet): the first row stays entry 0, so Up reaches the hero buttons
+        assertEquals(listOf("row-0", "row-1"), keys(jellytipHomeEntries(listOf(cw, films), emptyList(), leadingRows = 1, stagePickId = null, ribbon = true)))
+        assertEquals("night-ribbon", jellytipHomeEntries(listOf(cw, films), listOf(pick), leadingRows = 1, stagePickId = pick.id, ribbon = true).first().key)
+    }
+
+    @Test
     fun noRibbonNoEntry() {
         assertEquals(listOf("row-0", "row-1"), keys(jellytipHomeEntries(listOf(cw, films), emptyList(), leadingRows = 1, ribbon = false)))
     }
