@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.jellytip.stage
 
 import com.github.damontecres.wholphin.jellytip.JellytipLetterboxd
 import com.github.damontecres.wholphin.jellytip.JellytipScore
+import com.github.damontecres.wholphin.jellytip.iptv.FxItem
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.SlotKind
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Target
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipTonightTimelineRules.Slot
@@ -41,7 +42,7 @@ class JellytipStageRulesTest {
         assertEquals(listOf("LIVE NOW", "UP NEXT · FITS BEDTIME", "ALTERNATE"), out.map { it.label })
         assertEquals("8:15 – 10:05 pm", out[0].time)
         assertNull("a started game has no kick-off sub line", out[0].sub)
-        assertEquals(Target.Game, out[0].target)
+        assertEquals(Target.Game(liveGame.title, liveGame.startsAt), out[0].target)
         assertEquals("Film A (1981)", out[1].title)
         assertEquals("until 11:58 pm", out[1].time)
         assertEquals("2h 02m", out[1].sub)
@@ -186,5 +187,75 @@ class JellytipStageRulesTest {
         assertEquals(Target.Journey("jv1"), j.target)
         assertEquals(listOf("j:jv1"), JellytipStageRules.slots(null, nz, now, emptyList(), journey).map { it.key })
         assertEquals("blank film title: no slot", emptyList<String>(), JellytipStageRules.slots(null, nz, now, emptyList(), journey.copy(nowTitle = " ")).map { it.key })
+    }
+
+    private fun fxItem(
+        fid: String,
+        home: String,
+        away: String,
+        kickoffSec: Long = kickoff,
+        status: String = "in",
+        homeShort: String? = null,
+        awayShort: String? = null,
+    ) = FxItem(
+        fid = fid,
+        league = "NRL",
+        leagueKey = "nrl",
+        sport = "rugby",
+        home = home,
+        away = away,
+        homeId = null,
+        awayId = null,
+        homeShort = homeShort,
+        awayShort = awayShort,
+        homeLogo = null,
+        awayLogo = null,
+        kickoff = kickoffSec,
+        status = status,
+        stage = null,
+        score = null,
+        significance = 0.0,
+        rank = null,
+        favourite = false,
+        autoRecord = false,
+        channels = emptyList(),
+        best = null,
+        reminderId = null,
+        recordingId = null,
+        matchId = null,
+    )
+
+    @Test
+    fun matchFixtureByTitleAndTeamNames() {
+        val startsAtMs = at("2026-12-02T20:15:00+13:00")
+        val f = fxItem("fx1", "Penrith Panthers", "New Zealand Warriors", kickoffSec = kickoff)
+        assertEquals(f, JellytipStageRules.matchFixture("Penrith Panthers v New Zealand Warriors", startsAtMs, listOf(f)))
+        assertEquals(
+            "case-insensitive team names in title",
+            f,
+            JellytipStageRules.matchFixture("NRL: new zealand warriors vs penrith panthers", startsAtMs, listOf(f)),
+        )
+        assertEquals(
+            "nickname match",
+            f,
+            JellytipStageRules.matchFixture("Panthers v Warriors", startsAtMs, listOf(f)),
+        )
+    }
+
+    @Test
+    fun matchFixtureReturnsNullOnNoMatchOrFarKickoff() {
+        val startsAtMs = at("2026-12-02T20:15:00+13:00")
+        val other = fxItem("fx1", "Storm", "Titans", kickoffSec = kickoff)
+        val tooFar = fxItem("fx2", "Home", "Away", kickoffSec = kickoff + 4 * 3600L)
+        assertNull(JellytipStageRules.matchFixture("Home v Away", startsAtMs, listOf(other, tooFar)))
+        assertNull(JellytipStageRules.matchFixture(" ", startsAtMs, listOf(other)))
+    }
+
+    @Test
+    fun matchFixturePicksCloserKickoff() {
+        val startsAtMs = at("2026-12-02T20:15:00+13:00")
+        val farther = fxItem("fxFar", "Home", "Away", kickoffSec = kickoff + 2 * 3600L)
+        val closer = fxItem("fxNear", "Home", "Away", kickoffSec = kickoff + 15 * 60L)
+        assertEquals(closer, JellytipStageRules.matchFixture("Home v Away", startsAtMs, listOf(farther, closer)))
     }
 }

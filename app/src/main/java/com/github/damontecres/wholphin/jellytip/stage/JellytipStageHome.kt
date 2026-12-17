@@ -25,6 +25,12 @@ import com.github.damontecres.wholphin.jellytip.JellytipQuote
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvPlayback
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvService
+import com.github.damontecres.wholphin.jellytip.iptv.SportEventRules
+import com.github.damontecres.wholphin.jellytip.iptv.SportFixtures
+import com.github.damontecres.wholphin.jellytip.iptv.launchFixture
+import com.github.damontecres.wholphin.jellytip.iptv.nowSec
 import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.jellytip.kids.KidsRules
 import com.github.damontecres.wholphin.jellytip.specials.JellytipSpecial
@@ -241,18 +247,40 @@ object NightRibbonLiveMemory {
             .orEmpty()
 }
 
+private const val GAME_SOON_MS = 5 * 60_000L
+private const val FIXTURE_CACHE_MS = 10 * 60_000L
+
 @HiltViewModel
 class JellytipNightRibbonViewModel
     @Inject
     constructor(
         val navigationManager: NavigationManager,
+        val service: JellytipIptvService,
+        val playback: JellytipIptvPlayback,
     ) : ViewModel() {
         fun open(target: JellytipStageRules.Target) {
             when (target) {
-                // A game: the Game Centre, the page the other upcoming-sport entries open. Never a player.
-                JellytipStageRules.Target.Game -> {
-                    JellytipTrailerControl.stop()
-                    navigationManager.navigateToChecked(Destination.JellytipUpcomingSport, "night ribbon game")
+                // A game: play live when started (or within 5 min) and a cached fixture has a channel; else Game Centre
+                is JellytipStageRules.Target.Game -> {
+                    val nowMs = System.currentTimeMillis()
+                    val startsAtMs = JellytipTonightTimelineRules.ms(target.startsAt)
+                    val startedOrSoon = startsAtMs == null || startsAtMs <= nowMs + GAME_SOON_MS
+                    val fixture =
+                        if (startedOrSoon) {
+                            val fixtures = service.cachedFixtures(maxAgeMs = FIXTURE_CACHE_MS)?.items.orEmpty()
+                            JellytipStageRules
+                                .matchFixture(target.title, startsAtMs, fixtures)
+                                ?.takeIf { startsAtMs != null || it.status == "in" || it.kickoff * 1000L <= nowMs + GAME_SOON_MS }
+                        } else {
+                            null
+                        }
+                    val ch = fixture?.let { SportFixtures.pickChannel(it, nowSec()).channel }
+                    if (fixture != null && ch != null) {
+                        launchFixture(playback, navigationManager, fixture, ch, false, "night ribbon game", surface = SportEventRules.HOME_HERO)
+                    } else {
+                        JellytipTrailerControl.stop()
+                        navigationManager.navigateToChecked(Destination.JellytipUpcomingSport, "night ribbon game")
+                    }
                 }
                 // A film: its details page (navigate only; nothing plays)
                 is JellytipStageRules.Target.Film -> {

@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.jellytip.stage
 
 import com.github.damontecres.wholphin.jellytip.JellytipLetterboxd
 import com.github.damontecres.wholphin.jellytip.JellytipScore
+import com.github.damontecres.wholphin.jellytip.iptv.FxItem
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipTonightTimelineRules
 import java.time.Instant
 import java.time.ZoneId
@@ -100,8 +101,11 @@ object JellytipStageRules {
     enum class SlotKind { LIVE_NOW, LATER, FITS, ALTERNATE, JOURNEY }
 
     sealed interface Target {
-        /** A game: the Game Centre (as the other upcoming-sport entries); never a player. */
-        data object Game : Target
+        /** A timeline game: plays live when a matching fixture has a channel, else opens Game Centre. */
+        data class Game(
+            val title: String,
+            val startsAt: String?,
+        ) : Target
 
         /** A film: its details page. */
         data class Film(
@@ -183,6 +187,58 @@ object JellytipStageRules {
         if (!teams) return false
         val start = JellytipTonightTimelineRules.ms(g.startsAt) ?: return true
         return kotlin.math.abs(start / 1000 - f.kickoffSec) <= SAME_GAME_S
+    }
+
+    /** Within this of the timeline game's start, a cached fixture counts as the same game. */
+    private const val MATCH_KICKOFF_MS = 3 * 60 * 60_000L
+
+    private fun teamsMatch(
+        title: String,
+        normTitle: String,
+        f: FxItem,
+    ): Boolean {
+        val h = norm(f.home)
+        val a = norm(f.away)
+        if (h.isEmpty() || a.isEmpty()) return false
+        val padded = " $normTitle "
+        if (" $h " in padded && " $a " in padded) return true
+        val parts = title.split(SIDES)
+        if (parts.size == 2) {
+            val p0 = norm(parts[0])
+            val p1 = norm(parts[1])
+            return (isTeam(p0, f.home, f.homeShort) && isTeam(p1, f.away, f.awayShort)) ||
+                (isTeam(p0, f.away, f.awayShort) && isTeam(p1, f.home, f.homeShort))
+        }
+        fun inTitle(
+            name: String,
+            short: String?,
+        ) = listOf(norm(name), norm(short)).any { it.isNotEmpty() && " $it " in padded }
+        return inTitle(f.home, f.homeShort) && inTitle(f.away, f.awayShort)
+    }
+
+    /**
+     * Find the cached fixture matching a timeline game slot ([title], optional [startsAtMs]): normalized fixture title equal
+     * to the slot title, or both teams in the title (case-insensitive), with kickoff within 3 h of [startsAtMs] when known.
+     * When multiple fixtures match, picks the one whose kickoff is closest to [startsAtMs].
+     */
+    fun matchFixture(
+        title: String,
+        startsAtMs: Long?,
+        fixtures: List<FxItem>,
+    ): FxItem? {
+        val want = norm(title)
+        if (want.isEmpty()) return null
+        val matches =
+            fixtures.filter { f ->
+                val textOk = norm(f.title) == want || teamsMatch(title, want, f)
+                if (!textOk) return@filter false
+                startsAtMs == null || kotlin.math.abs(f.kickoff * 1000L - startsAtMs) <= MATCH_KICKOFF_MS
+            }
+        return if (startsAtMs != null) {
+            matches.minByOrNull { kotlin.math.abs(it.kickoff * 1000L - startsAtMs) }
+        } else {
+            matches.firstOrNull { it.status == "in" } ?: matches.firstOrNull()
+        }
     }
 
     private val clockFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
@@ -297,7 +353,7 @@ object JellytipStageRules {
                 time = range(g.startsAt, g.endsAtApprox, zone),
                 title = g.title,
                 sub = g.timeNote?.takeIf { !on },
-                target = Target.Game,
+                target = Target.Game(g.title, g.startsAt),
             )
         }
         val out = mutableListOf<Slot>()
