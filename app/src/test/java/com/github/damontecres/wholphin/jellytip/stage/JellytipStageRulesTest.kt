@@ -254,7 +254,7 @@ class JellytipStageRulesTest {
     @Test
     fun matchFixturePicksCloserKickoff() {
         val startsAtMs = at("2026-12-02T20:15:00+13:00")
-        val farther = fxItem("fxFar", "Home", "Away", kickoffSec = kickoff + 2 * 3600L)
+        val farther = fxItem("fxFar", "Home", "Away", kickoffSec = kickoff + 45 * 60L)
         val closer = fxItem("fxNear", "Home", "Away", kickoffSec = kickoff + 15 * 60L)
         assertEquals(closer, JellytipStageRules.matchFixture("Home v Away", startsAtMs, listOf(farther, closer)))
     }
