@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.jellytip
 import com.github.damontecres.wholphin.jellytip.delete.JellytipDeleteInfo
 import com.github.damontecres.wholphin.jellytip.delete.JellytipDeleteResult
 import androidx.datastore.core.DataStore
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.update
@@ -63,8 +64,13 @@ data class JellytipExtras(
     val scores: List<JellytipScore> = emptyList(),
     val letterboxd: JellytipLetterboxd? = null,
     val stills: List<JellytipStill> = emptyList(),
+    /** Set client-side on read: the signed-in Jellyfin user is Ricki, so his own Letterboxd chip may say "You". */
+    val viewerIsOwner: Boolean = false,
 ) {
     companion object {
+        /** Jellyfin account name of the Letterboxd owner. */
+        const val OWNER_USER = "ricki28"
+
         fun parse(json: String): JellytipExtras {
             val root = JSONObject(json)
             val scores =
@@ -126,6 +132,7 @@ class JellytipApi
         @param:StandardOkHttpClient private val baseClient: OkHttpClient,
         private val preferences: DataStore<AppPreferences>,
         private val api: ApiClient,
+        private val serverRepository: ServerRepository,
     ) {
         private data class Entry(
             val value: JellytipExtras?,
@@ -147,6 +154,11 @@ class JellytipApi
          * Fetch extras for the item, cached in memory. Returns null if unconfigured, unreachable or slow.
          */
         suspend fun getExtras(item: BaseItem): JellytipExtras? {
+            val owner = serverRepository.currentUser?.name.equals(JellytipExtras.OWNER_USER, ignoreCase = true)
+            return fetchExtras(item)?.copy(viewerIsOwner = owner)
+        }
+
+        private suspend fun fetchExtras(item: BaseItem): JellytipExtras? {
             val type =
                 when (item.type) {
                     BaseItemKind.MOVIE -> "movie"
