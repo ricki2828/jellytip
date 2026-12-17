@@ -437,7 +437,7 @@ fun JellytipScoreRow(
     }
     val e = extras ?: return
     val chips = e.scores.mapNotNull { scoreChip(it) }
-    val mine = e.letterboxd?.let { myChip(it) }
+    val mine = e.letterboxd?.let { myChip(it, owner = e.viewerIsOwner) }
     if (chips.isEmpty() && mine == null) return
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -502,13 +502,14 @@ internal fun scoreChip(score: JellytipScore): AnnotatedString? {
     }
 }
 
-/** Ricki's own Letterboxd rating, e.g. "[LB] You \u26054\u00BD/5", plus liked heart and last watched date. */
+/** Ricki's own Letterboxd rating, e.g. "[LB] Ricki \u26054\u00BD/5", plus liked heart and last watched date. */
 internal fun myChip(
     lb: JellytipLetterboxd,
     withDate: Boolean = true,
+    owner: Boolean = false,
 ): AnnotatedString? {
     val parts = mutableListOf<String>()
-    lb.myRating?.let { parts += "You \u2605${starText(it)}/5" }
+    lb.myRating?.let { parts += "${if (owner) "You" else "Ricki"} \u2605${starText(it)}/5" }
     if (lb.liked) parts += "\u2665"
     if (withDate) {
         lb.watchedDates.lastOrNull()?.let { raw ->
@@ -538,10 +539,10 @@ private fun starText(rating: Double): String {
     }
 }
 
-/** Quiet one-line scores, "IMDb 8.1 · RT 95% · [LB] 3.9/5 · [LB] You ★4½/5", with Ricki's own rating in the warm accent. */
+/** Quiet one-line scores, "IMDb 8.1 · RT 95% · [LB] 3.9/5 · [LB] Ricki ★4½/5", with Ricki's own rating in the warm accent. */
 internal fun scoreLine(extras: JellytipExtras?): AnnotatedString? {
     val scores = extras?.scores.orEmpty().mapNotNull { scoreChip(it) }.take(4)
-    val mine = extras?.letterboxd?.let { myChip(it, withDate = false) }
+    val mine = extras?.letterboxd?.let { myChip(it, withDate = false, owner = extras.viewerIsOwner) }
     if (scores.isEmpty() && mine == null) return null
     return buildAnnotatedString {
         scores.forEachIndexed { i, c ->
