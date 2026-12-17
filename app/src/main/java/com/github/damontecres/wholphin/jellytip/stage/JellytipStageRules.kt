@@ -22,6 +22,8 @@ object JellytipStageRules {
     data class Score(
         val mark: String,
         val value: String,
+        /** Id of the vector source mark (JellytipSourceMarks) drawn in place of [mark]; null = the text label. */
+        val markId: String? = null,
     )
 
     /** "TONIGHT'S PICK" (the special's own kicker when it has one). */
@@ -39,12 +41,12 @@ object JellytipStageRules {
                 val v = s.value
                 if (v.isNaN()) return@mapNotNull null
                 when (s.source) {
-                    "imdb" -> Score("IMDB", num(v))
-                    "rt_critic" -> Score("RT", "${num(v)}%")
-                    "rt_audience" -> Score("AUD", "${num(v)}%")
-                    "metacritic" -> Score("MC", v.coerceIn(0.0, 100.0).let { Math.round(it).toString() })
-                    "letterboxd" -> Score("LB", String.format(Locale.ROOT, "%.1f", s.max?.takeIf { it > 0 }?.let { v / it * 5.0 } ?: v))
-                    "trakt" -> Score("TRK", "${num(v)}%")
+                    "imdb" -> Score("IMDB", num(v), "imdb")
+                    "rt_critic" -> Score("RT", "${num(v)}%", if (v >= 60) "rt_fresh" else "rt_rotten")
+                    "rt_audience" -> Score("AUD", "${num(v)}%", if (v >= 60) "aud_up" else "aud_tip")
+                    "metacritic" -> Score("MC", v.coerceIn(0.0, 100.0).let { Math.round(it).toString() }, com.github.damontecres.wholphin.jellytip.mcId(Math.round(v.coerceIn(0.0, 100.0)).toInt()))
+                    "letterboxd" -> Score("LB", String.format(Locale.ROOT, "%.1f", s.max?.takeIf { it > 0 }?.let { v / it * 5.0 } ?: v), com.github.damontecres.wholphin.jellytip.LB_MARK_ID)
+                    "trakt" -> Score("TRK", "${num(v)}%", "trakt")
                     else -> s.label.takeIf { it.isNotBlank() }?.let { Score(it.uppercase(Locale.ENGLISH), num(v)) }
                 }
             }.distinctBy { it.mark }
