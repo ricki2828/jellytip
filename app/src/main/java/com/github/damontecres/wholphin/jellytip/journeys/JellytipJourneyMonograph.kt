@@ -93,7 +93,7 @@ internal object MonoTokens {
 
     /** The frame's own aspect (2.39:1); on a 16:9 screen the height cap can make it a little wider. */
     const val ASPECT = 2.39f
-    val STRIP_H = 126.dp
+    val STRIP_H = 142.dp
     val TILE_W = 110.dp
     val THUMB_H = 60.dp
     val BUTTON_H = 40.dp
@@ -829,7 +829,8 @@ private fun StripTile(
                 MarkChip(mark, askLabel, Modifier.align(Alignment.BottomEnd).padding(5.dp))
             }
             Spacer(Modifier.height(6.dp))
-            Text(st.title, color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // two lines always reserved, so year and runtime line up across the strip
+            Text(st.title, color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(JourneyOrder.tileMeta(st), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 11.sp, maxLines = 1)
         }
     }

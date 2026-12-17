@@ -254,6 +254,16 @@ class JourneyMonographShotsTest {
     }
 
     @Test
+    fun longTileTitlesTakeTwoLines() {
+        val long = listOf("The Philadelphia Story", "This Is Spinal Tap", "Harold and Maude")
+        val j = road.copy(steps = road.steps.mapIndexed { i, s -> s.copy(title = long[i % long.size]) })
+        shot("tv2030-journey-long-titles", measure = {
+            inSafe("long titles", "strip", hasTestTag("jv-steps"))
+            inSafe("long titles", "Play", hasTestTag("jv-btn-play"))
+        }) { Page(j = j) }
+    }
+
+    @Test
     fun headerCountsKeepClearOfTheClock() {
         shot("tv2030-journey-header-long", measure = {
             assertEquals(1, count(hasText("41 of 100 watched", substring = true)))
