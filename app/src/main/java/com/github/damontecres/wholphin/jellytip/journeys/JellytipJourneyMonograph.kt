@@ -783,6 +783,8 @@ private fun StripTile(
 ) {
     val st = e.step
     var focused by remember { mutableStateOf(false) }
+    // Seen / skipped: only the picture dims (the words and the mark stay readable), full again under focus
+    val artAlpha = if (mark == JvMark.SEEN) 0.45f else if (mark == JvMark.SKIPPED) 0.6f else 1f
     val shape = RoundedCornerShape(10.dp)
     val still = st.backdrop ?: st.iptv?.backdrop ?: st.poster ?: st.iptv?.poster
     Surface(
@@ -805,15 +807,13 @@ private fun StripTile(
         modifier =
             modifier
                 .onFocusChanged { focused = it.isFocused }
-                .width(MonoTokens.TILE_W)
-                // Seen: dimmed, full again under focus (graphicsLayer: no recomposition while scrubbing)
-                .graphicsLayer { alpha = if (!focused && mark == JvMark.SEEN) 0.5f else if (!focused && mark == JvMark.SKIPPED) 0.62f else 1f },
+                .width(MonoTokens.TILE_W),
     ) {
         Column(Modifier.padding(6.dp)) {
             Box(Modifier.fillMaxWidth().height(MonoTokens.THUMB_H).background(MonoTokens.Thumb, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp))) {
                 if (still != null) {
                     var failed by remember(still) { mutableStateOf(false) }
-                    if (!failed) AsyncImage(model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
+                    if (!failed) AsyncImage(model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (focused) 1f else artAlpha })
                 }
                 Text(
                     JourneyOrder.two(number),
@@ -830,7 +830,7 @@ private fun StripTile(
             }
             Spacer(Modifier.height(6.dp))
             // two lines always reserved, so year and runtime line up across the strip
-            Text(st.title, color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(st.title, color = if (artAlpha < 1f && !focused) MonoTokens.InkSecondary else MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(JourneyOrder.tileMeta(st), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 11.sp, maxLines = 1)
         }
     }
@@ -847,7 +847,7 @@ private fun MarkChip(
         JvMark.TONIGHT ->
             Text("TONIGHT", color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.sp, letterSpacing = 0.8.sp, modifier = modifier.background(MonoTokens.Jelly, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-tonight"))
         JvMark.SEEN ->
-            Text("✓", color = MonoTokens.Void, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = modifier.size(18.dp).background(MonoTokens.Ivory.copy(alpha = 0.9f), CircleShape).padding(top = 1.dp).testTag("jv-mark-seen"), textAlign = TextAlign.Center)
+            Text("✓", color = MonoTokens.Void, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = modifier.size(18.dp).background(MonoTokens.Ivory, CircleShape).padding(top = 1.dp).testTag("jv-mark-seen"), textAlign = TextAlign.Center)
         JvMark.SKIPPED ->
             Text("Skipped", color = MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 10.sp, maxLines = 1, modifier = modifier.background(MonoTokens.Void.copy(alpha = 0.72f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp).testTag("jv-mark-skipped"))
         JvMark.GET ->
