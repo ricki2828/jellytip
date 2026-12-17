@@ -4,9 +4,17 @@ import android.content.Context
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -55,12 +63,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.FontAwesome
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -85,6 +95,7 @@ import com.github.damontecres.wholphin.jellytip.specials.SpecialTokens
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.components.SearchEditTextBox
 import com.github.damontecres.wholphin.ui.components.VoiceInputManager
+import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.tryRequestFocus
@@ -102,6 +113,7 @@ import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.jellyfin.sdk.model.serializer.toUUID
 import timber.log.Timber
+import java.util.UUID
 import javax.inject.Inject
 
 /*
@@ -152,8 +164,16 @@ class JellytipAskChatViewModel
             }
         private val _ui = MutableStateFlow(AskChatUi(notice = !AskChat.noticeSeen(noticeStore)))
         val ui: StateFlow<AskChatUi> = _ui
-        private val sender = ChatSender(ChatPost { path, body, timeoutMs -> jellytipApi.postJson(path, body, timeoutMs) })
+        private val sender =
+            ChatSender(
+                poster = ChatPost { path, body, timeoutMs -> jellytipApi.postJson(path, body, timeoutMs) },
+                getter = ChatGet { path, timeoutMs -> jellytipApi.userCall(path, timeoutMs = timeoutMs) },
+            )
         private var fetchJob: Job? = null
+        private var pollJob: Job? = null
+        @Volatile
+        private var gridFocused: Boolean = false
+        private var activeUserId: UUID? = serverRepository.currentUser?.id
         /**
          * One box (FindFlow): the search page takes a final voice result while the chat is empty, so the words go through /v1/find
          * first. True = taken (the text is cleared here); false or null = a chat turn as before.
@@ -181,10 +201,24 @@ class JellytipAskChatViewModel
         }
 
         /** One box: true once the chat has a turn or one is in flight (a submit is then a follow-up, not a new question). */
-        fun hasTurns(): Boolean = _ui.value.chat.turns.isNotEmpty() || _ui.value.chat.pending != null
+        fun hasTurns(): Boolean = _ui.value.chat.turns.isNotEmpty() || _ui.value.chat.pending != null || _ui.value.chat.refining != null
+
+        fun setGridFocused(focused: Boolean) {
+            gridFocused = focused
+        }
 
         init {
             viewModelScope.launch { chatVoice.ui.collect { v -> _ui.update { it.copy(voice = v) } } }
+            // Binding §8.3: user switch cancels any active Phase-2 poll and resets state so another user's picks never appear
+            viewModelScope.launch {
+                serverRepository.current.collect { cur ->
+                    val uid = cur?.user?.id
+                    if (uid != activeUserId) {
+                        activeUserId = uid
+                        startOver()
+                    }
+                }
+            }
         }
 
         fun setText(v: String) {
@@ -205,10 +239,11 @@ class JellytipAskChatViewModel
             chatVoice.tapOnce(_ui.value.text)
         }
 
-        /** Start over: drop everything (also what is in flight); no server call. Works while a turn is pending. */
+        /** Start over: drop everything (also what is in flight / polling); no server call. Works while a turn is pending or refining. */
         fun startOver() {
             JellytipTrace.log("askchat", "start over")
             chatVoice.cancel()
+            pollJob?.cancel()
             sender.cancelAll()
             fetchJob?.cancel()
             lastOpened = null
@@ -217,7 +252,9 @@ class JellytipAskChatViewModel
 
         fun submit(v: String) {
             JellytipTrace.log("askchat", "submit '${v.trim()}'")
-            val r = AskChat.submitText(_ui.value.chat, v) ?: return // empty, or a turn is already pending
+            val r = AskChat.submitText(_ui.value.chat, v) ?: return // empty, or a blocking POST is already pending
+            pollJob?.cancel()
+            sender.cancelPoll()
             _ui.update { it.copy(text = "", chat = r.state) }
             send(r.body)
         }
@@ -225,12 +262,16 @@ class JellytipAskChatViewModel
         fun tap(op: ChatOp) {
             JellytipTrace.log("askchat", "tap $op")
             val r = AskChat.tapChip(_ui.value.chat, op) ?: return
+            pollJob?.cancel()
+            sender.cancelPoll()
             _ui.update { it.copy(chat = r.state) }
             send(r.body)
         }
 
         fun retry() {
             val r = AskChat.retry(_ui.value.chat) ?: return
+            pollJob?.cancel()
+            sender.cancelPoll()
             _ui.update { it.copy(chat = r.state) }
             send(r.body)
         }
@@ -243,19 +284,31 @@ class JellytipAskChatViewModel
         }
 
         private fun send(body: ChatBody) {
+            val user = serverRepository.currentUser?.id
             viewModelScope.launch {
                 when (val out = sender.send(body)) {
                     Sent.Aborted -> {}
 
                     is Sent.Ok -> {
+                        if (serverRepository.currentUser?.id != user) return@launch
                         if (_ui.value.chat.pending == null || out.resp.rev != _ui.value.chat.rev) return@launch // started over meanwhile
                         // the IPTV copies of the library titles shown: the library hold-OK menu offers "Play from IPTV" for them
                         out.resp.cards.filterIsInstance<ChatTitle.Library>().forEach { c -> JellytipTitleSources.put(c.id, c.sources) }
-                        _ui.update { it.copy(chat = AskChat.applyResponse(it.chat, out.resp), fetched = null) }
-                        fetchFor(_ui.value.chat)
+                        _ui.update {
+                            it.copy(
+                                chat = AskChat.applyResponse(it.chat, out.resp, gridFocused = gridFocused, nowMs = System.currentTimeMillis()),
+                            )
+                        }
+                        val nextChat = _ui.value.chat
+                        fetchFor(nextChat)
+                        val ref = nextChat.refining
+                        if (ref != null) {
+                            startPoll(ref.rev, ref.token, ref.refineAfterMs.toLong(), user)
+                        }
                     }
 
                     is Sent.Error -> {
+                        if (serverRepository.currentUser?.id != user) return@launch
                         val e = AskChat.applyError(_ui.value.chat, body.rev, out.status)
                         _ui.update { it.copy(chat = e.state) }
                         e.resend?.let { send(it) } // 400 / 413: once more with the oldest turns trimmed
@@ -264,7 +317,53 @@ class JellytipAskChatViewModel
             }
         }
 
-        /** The library titles of the cards, fetched from Jellyfin by id; TV cards need nothing. An id the fetch drops is a gap. */
+        private fun startPoll(
+            rev: Int,
+            token: String,
+            initialDelayMs: Long,
+            user: UUID?,
+        ) {
+            pollJob?.cancel()
+            pollJob =
+                viewModelScope.launch {
+                    val outcome =
+                        sender.poll(
+                            rev = rev,
+                            token = token,
+                            initialDelayMs = initialDelayMs,
+                            onSlow = {
+                                if (serverRepository.currentUser?.id == user) {
+                                    _ui.update { it.copy(chat = AskChat.markRefineSlow(it.chat, rev)) }
+                                }
+                            },
+                        )
+                    if (serverRepository.currentUser?.id != user) return@launch
+                    when (outcome) {
+                        PollResult.Cancelled -> {}
+
+                        PollResult.Degraded -> {
+                            // Binding §8.3: poll failures / 404 poll_expired / slow cap keep Phase-1 cards and set slow status (never applyError)
+                            _ui.update { it.copy(chat = AskChat.finishRefineSlow(it.chat, rev)) }
+                        }
+
+                        is PollResult.Final -> {
+                            outcome.resp.cards.filterIsInstance<ChatTitle.Library>().forEach { c -> JellytipTitleSources.put(c.id, c.sources) }
+                            // Binding §8.2: NEVER null `fetched` on Phase-2 apply so Phase-1 cards stay visible until new IDs load
+                            _ui.update {
+                                it.copy(
+                                    chat = AskChat.applyResponse(it.chat, outcome.resp, gridFocused = gridFocused, nowMs = System.currentTimeMillis()),
+                                )
+                            }
+                            fetchFor(_ui.value.chat)
+                        }
+                    }
+                }
+        }
+
+        /**
+         * Library titles of the cards, fetched incrementally from Jellyfin (spec-1b §4.2 & §8.2):
+         * already-loaded Phase-1 items stay in place while only missing library IDs are fetched, preventing a Phase-2 skeleton flash.
+         */
         private fun fetchFor(chat: ChatState) {
             fetchJob?.cancel()
             val ids = AskChat.libraryIds(chat.cards)
@@ -273,25 +372,43 @@ class JellytipAskChatViewModel
                 _ui.update { it.copy(fetched = Fetched("", emptyList(), emptyList())) }
                 return
             }
+            val existing = _ui.value.fetched
+            val haveById = existing?.items?.associateBy { AskChat.normId(it.id.toString()) }.orEmpty()
+            val missingIds = ids.filter { AskChat.normId(it) !in haveById }
+            if (missingIds.isEmpty()) {
+                val kept = ids.mapNotNull { haveById[AskChat.normId(it)] }
+                _ui.update {
+                    if (AskChat.libraryIds(it.chat.cards).joinToString(",") == key) {
+                        it.copy(fetched = Fetched(key, kept, existing?.people.orEmpty()))
+                    } else {
+                        it
+                    }
+                }
+                return
+            }
             val user = serverRepository.currentUser?.id
             fetchJob =
                 viewModelScope.launch {
-                    val uuids = ids.mapNotNull { runCatching { it.toUUID() }.getOrNull() }
-                    val items =
+                    val uuids = missingIds.mapNotNull { runCatching { it.toUUID() }.getOrNull() }
+                    val newItems =
                         try {
-                            api.itemsApi
-                                .getItems(
-                                    GetItemsRequest(
-                                        userId = user,
-                                        ids = uuids,
-                                        fields = listOf(ItemFields.GENRES, ItemFields.PRIMARY_IMAGE_ASPECT_RATIO),
-                                        enableUserData = true,
-                                        limit = uuids.size,
-                                    ),
-                                ).content.items
-                                // Jellytip Home Movies: never a home video / photo / folder among the picks
-                                .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.askChatKeeps(it.type) }
-                                .map { BaseItem(it, false) }
+                            if (uuids.isEmpty()) {
+                                emptyList()
+                            } else {
+                                api.itemsApi
+                                    .getItems(
+                                        GetItemsRequest(
+                                            userId = user,
+                                            ids = uuids,
+                                            fields = listOf(ItemFields.GENRES, ItemFields.PRIMARY_IMAGE_ASPECT_RATIO),
+                                            enableUserData = true,
+                                            limit = uuids.size,
+                                        ),
+                                    ).content.items
+                                    // Jellytip Home Movies: never a home video / photo / folder among the picks
+                                    .filter { com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies.askChatKeeps(it.type) }
+                                    .map { BaseItem(it, false) }
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -300,6 +417,8 @@ class JellytipAskChatViewModel
                         }
                     // A different person signed in while this was out: never show them another's picks
                     if (serverRepository.currentUser?.id != user) return@launch
+                    val mergedById = haveById + newItems.associateBy { AskChat.normId(it.id.toString()) }
+                    val items = ids.mapNotNull { mergedById[AskChat.normId(it)] }
                     _ui.update { if (AskChat.libraryIds(it.chat.cards).joinToString(",") == key) it.copy(fetched = Fetched(key, items, emptyList())) else it }
                     if (items.size < 2) return@launch
                     val people =
@@ -339,6 +458,14 @@ class JellytipAskChatViewModel
             navigationManager.navigateTo(JellytipTitleOpen.detailsFor(card.toVodItem()), "chat TV pick OK")
         }
 
+        /** Phase 1b (spec-1b §4.3): Discover card OK opens Destination.JellytipDiscover, never one-tap requests. */
+        fun openDiscover(card: ChatTitle.Discover) {
+            onPicked?.invoke()
+            lastOpened = AskChat.cardKey(card)
+            JellytipTrailerControl.stop()
+            navigationManager.navigateTo(Destination.JellytipDiscover(card.toDiscoverTitle()), "chat discover pick OK")
+        }
+
         /** Chat is switched off on the server (404): tell the person and go back to where they came from. */
         fun chatOff() {
             viewModelScope.launch { showToast(context, "Chat isn't available right now") }
@@ -346,6 +473,7 @@ class JellytipAskChatViewModel
         }
 
         override fun onCleared() {
+            pollJob?.cancel()
             chatVoice.cancel()
             sender.cancelAll()
         }
@@ -361,6 +489,8 @@ class ChatEmbed(
     val off: () -> Unit,
     /** A typed submit: true = the one box took it (an empty chat: the words go through /v1/find first). */
     val firstTurn: ((String) -> Boolean)? = null,
+    /** Switch back to plain search (shown beside Retry on Unreachable, spec-1b §4.2). */
+    val justSearch: (() -> Unit)? = null,
 )
 
 /** What the page calls (the view model's methods; no-ops in the screenshot harness). */
@@ -379,6 +509,9 @@ internal class AskChatActions(
     val micDown: () -> Unit = {},
     val micUp: () -> Unit = {},
     val micTap: () -> Unit = {},
+    val openDiscover: (ChatTitle.Discover) -> Unit = {},
+    val justSearch: (() -> Unit)? = null,
+    val onGridFocusChanged: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -461,6 +594,9 @@ fun JellytipAskChatPage(
                     micDown = { if (viewModel.chatVoice.hasPermission) viewModel.micDown() else micPermission.launch(Manifest.permission.RECORD_AUDIO) },
                     micUp = viewModel::micUp,
                     micTap = { if (viewModel.chatVoice.hasPermission) viewModel.micTap() else micPermission.launch(Manifest.permission.RECORD_AUDIO) },
+                    openDiscover = viewModel::openDiscover,
+                    justSearch = embedded?.justSearch,
+                    onGridFocusChanged = viewModel::setGridFocused,
                 )
             }
         AskChatContent(ui = ui, actions = actions, modifier = modifier)
@@ -493,20 +629,33 @@ internal fun AskChatContent(
     val menu = rememberJellytipLibraryMenu()
     val boxFocus = remember { FocusRequester() }
     val restore = remember { FocusRequester() }
+    val safetyRestore = remember { FocusRequester() }
     var typing by remember { mutableStateOf(false) }
     var micFocused by remember { mutableStateOf(false) }
+    var gridFocused by remember { mutableStateOf(false) }
+    var focusedCardKey by remember { mutableStateOf<String?>(null) }
+    var focusedPlaced by remember { mutableStateOf<AskChat.Placed<BaseItem>?>(null) }
+    var prevCards by remember { mutableStateOf(chat.cards) }
+    var safetyTargetKey by remember { mutableStateOf<String?>(null) }
+    var wasInGrid by remember { mutableStateOf(false) }
+    val gridAlpha = remember { Animatable(1f) }
     val gridState = rememberLazyGridState()
     val turnsScroll = rememberScrollState()
     val libKey = AskChat.libraryIds(chat.cards).joinToString(",")
     val ready = ui.fetched?.key == libKey
     val fetched = ui.fetched
-    val shown = remember(ready, fetched, chat.cards) { if (ready && fetched != null) AskChat.alignCards(chat.cards, fetched.items) { it.id.toString() }.distinctBy { AskChat.cardKey(it.card) } else emptyList() }
+    // Phase 1b (§8.2): always align against whatever library items are already fetched so Phase-1 cards never vanish while Phase-2 IDs load
+    val shown =
+        remember(fetched, chat.cards) {
+            AskChat.alignCards(chat.cards, fetched?.items.orEmpty()) { it.id.toString() }.distinctBy { AskChat.cardKey(it.card) }
+        }
     val chips = AskChat.displayChips(chat)
+    val status = AskChat.statusLine(chat)
     val refine =
         remember(ready, pending, fetched, chat.chips) {
             if (ready && !pending && fetched != null && fetched.items.isNotEmpty()) AskChat.refineChat(fetched.items, fetched.people, chat.chips) { it.data.askItem() } else emptyList()
         }
-    val fresh = chat.turns.isEmpty() && !pending && chat.chips.isEmpty() && chat.error == null
+    val fresh = chat.turns.isEmpty() && !pending && chat.refining == null && chat.chips.isEmpty() && chat.cards.isEmpty() && chat.error == null
 
     // First composition (also on Back from a title's page): the title that was opened, else the input. Page-level, never inside a lazy item.
     LaunchedEffect(Unit) {
@@ -519,9 +668,43 @@ internal fun AskChatContent(
         }
         boxFocus.tryRequestFocus()
     }
-    // While a turn is pending every control is disabled: focus parks on the input so it can't fall to the drawer
+    // While a blocking POST is pending every control is disabled: focus parks on the input so it can't fall to the drawer
     LaunchedEffect(pending) {
         if (pending) boxFocus.tryRequestFocus()
+    }
+    // Phase 2 focus & crossfade handling (spec-1b §4.2 & §8.1):
+    // - If focused card was removed for safety, move focus to its nearest surviving neighbour (or box if empty).
+    // - If focus is NOT in the grid and Phase 2 replaced cards, apply a 150 ms crossfade without destroying grid state.
+    LaunchedEffect(chat.cards, chat.subRev, shown) {
+        val fk = focusedCardKey
+        val removedFocused = (gridFocused || wasInGrid) && fk != null && prevCards.any { AskChat.cardKey(it) == fk } && shown.none { AskChat.cardKey(it.card) == fk }
+        if (removedFocused) {
+            val fallback = AskChat.focusFallbackKey(prevCards, chat.cards, fk)
+            if (fallback != null) {
+                val targetIdx = shown.indexOfFirst { AskChat.cardKey(it.card) == fallback }
+                if (targetIdx >= 0) {
+                    safetyTargetKey = fallback
+                    focusedCardKey = fallback
+                    focusedPlaced = shown[targetIdx]
+                    gridState.scrollToItem(targetIdx)
+                    withFrameNanos { }
+                    safetyRestore.tryRequestFocus()
+                }
+            } else {
+                safetyTargetKey = null
+                focusedCardKey = null
+                focusedPlaced = null
+                wasInGrid = false
+                boxFocus.tryRequestFocus()
+            }
+        } else if (fk != null) {
+            focusedPlaced = shown.firstOrNull { AskChat.cardKey(it.card) == fk }
+        }
+        if (!gridFocused && !wasInGrid && prevCards.isNotEmpty() && chat.cards != prevCards && chat.subRev == 1) {
+            gridAlpha.snapTo(0.35f)
+            gridAlpha.animateTo(1f, tween(durationMillis = 150))
+        }
+        prevCards = chat.cards
     }
     LaunchedEffect(chat.turns.size, pending) {
         withFrameNanos { } // let the new line be measured, then scroll to the NEW bottom
@@ -654,25 +837,49 @@ internal fun AskChatContent(
 
         // ---- the reading and the results ----
         if (!fresh) Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap)) {
-            if (chips.isNotEmpty()) {
-                // the chips wrap onto further lines inside the pane (a one-line LazyRow ran past the right edge and hid the later chips)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(JellytipLayout.FocusRoom).focusGroup().focusRestorer(),
-                ) {
-                    chips.distinctBy { it.chip.id }.forEach { s ->
-                        key(s.chip.id) {
-                            val c = s.chip
-                            if (s.provisional || !c.removable) {
-                                // the local reading while pending: dimmed, not focusable ("reading…")
-                                AskChipButton(c.label, on = true, modifier = Modifier.alpha(0.55f).focusProperties { canFocus = false }) {}
-                            } else {
-                                AskChipButton(
-                                    "${c.label}${if (c.applied == false) " (not applied)" else ""}  \u2715",
-                                    on = c.applied != false,
-                                    modifier = Modifier.testTag("chat-chip:${c.id}").chatDisabled(pending),
-                                ) { actions.tap(ChatOp.Remove(c.id)) }
+            // Fixed-height status line (24.dp + 2.dp bar; spec-1b §4.2 & design-review G1): always reserved so nothing reflows
+            Column(Modifier.fillMaxWidth().testTag("chat-status-box")) {
+                Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
+                    if (status.text.isNotEmpty()) {
+                        Text(
+                            status.text,
+                            color = JellytipPalette.Vanilla.copy(alpha = 0.85f),
+                            fontFamily = JellytipFontFamily,
+                            fontSize = JellytipLayout.Body,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("chat-status-line"),
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp)) {
+                    if (status.showBar) {
+                        RefiningBar(Modifier.fillMaxSize().testTag("chat-status-bar"))
+                    }
+                }
+            }
+            // Reserved-height chip row (min 40.dp; spec-1b §4.2 & G2): stays focusable during Phase-2 refining
+            Box(Modifier.fillMaxWidth().heightIn(min = 40.dp), contentAlignment = Alignment.CenterStart) {
+                if (chips.isNotEmpty()) {
+                    // the chips wrap onto further lines inside the pane (a one-line LazyRow ran past the right edge and hid the later chips)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(JellytipLayout.FocusRoom).focusGroup().focusRestorer(),
+                    ) {
+                        chips.distinctBy { it.chip.id }.forEach { s ->
+                            key(s.chip.id) {
+                                val c = s.chip
+                                if (s.provisional || !c.removable) {
+                                    // the local reading while blocking POST is pending: dimmed, not focusable ("reading…")
+                                    AskChipButton(c.label, on = true, modifier = Modifier.alpha(0.55f).focusProperties { canFocus = false }) {}
+                                } else {
+                                    AskChipButton(
+                                        "${c.label}${if (c.applied == false) " (not applied)" else ""}  \u2715",
+                                        on = c.applied != false,
+                                        modifier = Modifier.testTag("chat-chip:${c.id}").chatDisabled(pending),
+                                    ) { actions.tap(ChatOp.Remove(c.id)) }
+                                }
                             }
                         }
                     }
@@ -682,6 +889,9 @@ internal fun AskChatContent(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Couldn't reach chat.", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body)
                     AskButton("Retry", primary = false, modifier = Modifier.chatDisabled(pending)) { actions.retry() }
+                    if (actions.justSearch != null) {
+                        AskButton("Just search", primary = false, modifier = Modifier.testTag("chat-just-search").chatDisabled(pending)) { actions.justSearch.invoke() }
+                    }
                 }
             }
             if (chat.error == ChatError.TooLong) Text(CHAT_TOO_LONG_TEXT, color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body)
@@ -698,7 +908,8 @@ internal fun AskChatContent(
                     Text("$hint${if (chat.matched > 0) " · ${chat.matched} fit" else ""}", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.MinText)
                 }
             }
-            if (pending || (libKey.isNotEmpty() && !ready)) {
+            // Binding §8.2: never show a Phase-2 skeleton when Phase-1 cards are already visible
+            if (pending || (shown.isEmpty() && libKey.isNotEmpty() && !ready)) {
                 JellytipSkeleton(tileW = SpecialTokens.POSTER_W, tileH = SpecialTokens.POSTER_H, rows = 2, perRow = 4, title = false, modifier = Modifier.padding(JellytipLayout.FocusRoom))
             } else if (shown.isNotEmpty()) {
                 LazyVerticalGrid(
@@ -707,17 +918,56 @@ internal fun AskChatContent(
                     verticalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap),
                     contentPadding = PaddingValues(JellytipLayout.FocusRoom),
                     state = gridState,
-                    modifier = Modifier.fillMaxWidth().weight(1f).focusGroup().focusRestorer(),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .alpha(gridAlpha.value)
+                            .testTag("chat-grid")
+                            .onFocusChanged { f ->
+                                val has = f.hasFocus
+                                if (gridFocused != has) {
+                                    gridFocused = has
+                                    actions.onGridFocusChanged(has)
+                                }
+                                if (has) {
+                                    wasInGrid = true
+                                } else {
+                                    // If focus left because the focused card was removed by Phase-2 safety, keep
+                                    // focusedCardKey/wasInGrid until LaunchedEffect moves focus to its neighbour.
+                                    val fk = focusedCardKey
+                                    val stillPresent = fk != null && chat.cards.any { AskChat.cardKey(it) == fk }
+                                    if (stillPresent || fk == null) {
+                                        wasInGrid = false
+                                        focusedCardKey = null
+                                        focusedPlaced = null
+                                    }
+                                }
+                            }.focusGroup()
+                            .focusRestorer(),
                 ) {
                     items(shown.size, key = { AskChat.cardKey(shown[it].card) }) { i ->
                         val p = shown[i]
                         val k = AskChat.cardKey(p.card)
+                        val needsRestore = actions.lastOpened().let { l -> l != null && (l == k || l == AskChat.normId(k)) }
+                        val needsSafety = safetyTargetKey == k
                         ChatCard(
                             placed = p,
                             onOpenLibrary = actions.openLibrary,
                             onOpenTv = actions.openTv,
+                            onOpenDiscover = actions.openDiscover,
                             onLongClickLibrary = { menu.open(it) },
-                            modifier = Modifier.testTag("chat-card").then(if (actions.lastOpened().let { l -> l != null && (l == k || l == AskChat.normId(k)) }) Modifier.focusRequester(restore) else Modifier),
+                            onFocused = { pl ->
+                                focusedCardKey = AskChat.cardKey(pl.card)
+                                focusedPlaced = pl
+                                if (safetyTargetKey == focusedCardKey) safetyTargetKey = null
+                            },
+                            modifier =
+                                Modifier
+                                    .testTag("chat-card")
+                                    .semantics { stateDescription = "card:$k" }
+                                    .then(if (needsRestore) Modifier.focusRequester(restore) else Modifier)
+                                    .then(if (needsSafety) Modifier.focusRequester(safetyRestore) else Modifier),
                         )
                     }
                 }
@@ -735,6 +985,34 @@ internal fun AskChatContent(
                         items(refine, key = { it.id }) { c ->
                             AskChipButton("+ ${c.label}", on = false, modifier = Modifier.chatDisabled(pending)) { actions.tap(ChatOp.Add(c.data)) }
                         }
+                    }
+                }
+            }
+            // Fixed 56.dp focused-card detail strip (spec-1b §4.3): provenance ("Chat pick" / list title) + metadata
+            Box(
+                modifier = Modifier.fillMaxWidth().height(56.dp).testTag("chat-detail-strip"),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val fp = focusedPlaced
+                if (fp != null) {
+                    val detail =
+                        AskChat.detailStripText(
+                            card = fp.card,
+                            chips = chat.chips,
+                            itemTitle = fp.item?.title,
+                            itemYear = fp.item?.data?.productionYear,
+                            itemGenres = fp.item?.data?.genres.orEmpty(),
+                        )
+                    if (detail.isNotEmpty()) {
+                        Text(
+                            detail,
+                            color = JellytipPalette.Vanilla.copy(alpha = 0.9f),
+                            fontFamily = JellytipFontFamily,
+                            fontSize = JellytipLayout.Body,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("chat-detail-text"),
+                        )
                     }
                 }
             }
@@ -801,5 +1079,20 @@ private fun ChatMicButton(
         Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
             Text(stringResource(R.string.fa_microphone), fontFamily = FontAwesome, fontSize = 14.sp)
         }
+    }
+}
+
+/** Slim 2 dp indeterminate refinement bar under the fixed-height status line (spec-1b §4.2, lightweight on 2 GB Chromecast). */
+@Composable
+private fun RefiningBar(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "askchat-refine-bar")
+    val fraction by transition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(animation = tween(durationMillis = 1_100, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+        label = "askchat-refine-frac",
+    )
+    Box(modifier.background(JellytipPalette.Vanilla.copy(alpha = 0.14f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(JellytipPalette.Jelly))
     }
 }

@@ -1,17 +1,47 @@
 package com.github.damontecres.wholphin.jellytip.askchat
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipLayout
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
+import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodTile
+import com.github.damontecres.wholphin.jellytip.jellytipTileBorder
+import com.github.damontecres.wholphin.jellytip.jellytipTileScale
 import com.github.damontecres.wholphin.jellytip.specials.PosterCard
 import com.github.damontecres.wholphin.jellytip.specials.SpecialTokens
+import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 
 /**
- * THE one call site for a chat result tile (t5m's source-neutral tile will replace both branches with one tile that takes an item plus
- * onClick / onLongClick). 100 x 150 posters, the tiles' own focus treatment; no badges, source labels, "IPTV" text or dots of our own
- * (decided: the source is not shown on tiles). A library title is a PosterCard, a TV title an IptvVodTile in poster form.
+ * THE one call site for a chat result tile (100 x 150 poster).
+ * Phase 1b (spec-1b.md §4.3): renders Library, IPTV, and admin-only Discover cards (OK -> Destination.JellytipDiscover,
+ * never one-tap request) with at most ONE badge slot (priority: Get it / Requested > language > IPTV > 4K).
  */
 @Composable
 internal fun ChatCard(
@@ -20,19 +50,119 @@ internal fun ChatCard(
     onOpenTv: (ChatTitle.Iptv) -> Unit,
     onLongClickLibrary: (BaseItem) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDiscover: (ChatTitle.Discover) -> Unit = {},
+    onFocused: (AskChat.Placed<BaseItem>) -> Unit = {},
 ) {
     val item = placed.item
     val card = placed.card
-    if (item != null) {
-        PosterCard(item, onClick = { onOpenLibrary(item) }, onLongClick = { onLongClickLibrary(item) }, modifier = modifier)
-    } else if (card is ChatTitle.Iptv) {
-        IptvVodTile(
-            item = card.toVodItem(),
-            width = SpecialTokens.POSTER_W,
-            height = SpecialTokens.POSTER_H,
-            poster = true,
-            onClick = { onOpenTv(card) },
-            modifier = modifier,
+    val tech = if (item != null) JellytipTech.of(item.id) else emptySet()
+    val badge = AskChat.cardBadge(card, tech)
+    val tileMod = modifier.onFocusChanged { if (it.isFocused) onFocused(placed) }
+    Box(Modifier.size(SpecialTokens.POSTER_W, SpecialTokens.POSTER_H)) {
+        when {
+            item != null ->
+                PosterCard(
+                    item,
+                    onClick = { onOpenLibrary(item) },
+                    onLongClick = { onLongClickLibrary(item) },
+                    modifier = tileMod,
+                )
+
+            card is ChatTitle.Iptv ->
+                IptvVodTile(
+                    item = card.toVodItem(),
+                    width = SpecialTokens.POSTER_W,
+                    height = SpecialTokens.POSTER_H,
+                    poster = true,
+                    onClick = { onOpenTv(card) },
+                    modifier = tileMod,
+                )
+
+            card is ChatTitle.Discover ->
+                DiscoverPosterTile(
+                    card = card,
+                    onClick = { onOpenDiscover(card) },
+                    modifier = tileMod,
+                )
+        }
+        if (badge != null) {
+            ChatBadgePill(
+                badge = badge,
+                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscoverPosterTile(
+    card: ChatTitle.Discover,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(6.dp)
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF141414), focusedContainerColor = Color(0xFF141414)),
+        border = jellytipTileBorder(shape),
+        scale = jellytipTileScale(SpecialTokens.POSTER_W),
+        modifier = modifier.size(SpecialTokens.POSTER_W, SpecialTokens.POSTER_H),
+    ) {
+        var failed by remember(card.posterUrl) { mutableStateOf(false) }
+        if (card.posterUrl != null && !failed) {
+            AsyncImage(
+                model = card.posterUrl,
+                contentDescription = card.title,
+                contentScale = ContentScale.Crop,
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    card.title,
+                    color = JellytipPalette.Vanilla,
+                    fontFamily = JellytipFontFamily,
+                    fontSize = JellytipLayout.MinText,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Single-slot badge pill rendered at top-right of a ChatCard (10-ft legible, >= JellytipLayout.MinText). */
+@Composable
+internal fun ChatBadgePill(
+    badge: ChatCardBadge,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(4.dp)
+    val isGetIt = badge.kind == ChatBadgeKind.REQUEST && badge.text == "Get it"
+    val bg = if (isGetIt) JellytipPalette.Jelly else Color(0xE0101014)
+    val borderMod =
+        if (isGetIt) {
+            Modifier
+        } else {
+            Modifier.border(BorderStroke(1.dp, JellytipPalette.Vanilla.copy(alpha = 0.65f)), shape)
+        }
+    Box(
+        modifier =
+            modifier
+                .testTag("chat-badge")
+                .background(bg, shape)
+                .then(borderMod)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = badge.text,
+            color = if (isGetIt) Color.White else JellytipPalette.Vanilla,
+            fontFamily = JellytipFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = JellytipLayout.MinText,
+            maxLines = 1,
         )
     }
 }
