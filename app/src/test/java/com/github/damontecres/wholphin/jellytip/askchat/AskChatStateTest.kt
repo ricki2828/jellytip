@@ -637,7 +637,7 @@ class AskChatStateTest {
         assertEquals(4, s2.cards.size)
         assertEquals(1, s2.turns.size)
         assertEquals(r2.reply, s2.turns.last().reply)
-        assertTrue(AskChat.statusLine(s2).text.startsWith("Refined by Chat:"))
+        assertEquals("Refined by Chat", AskChat.statusLine(s2).text)
         // Duplicate final for same rev/subRev is ignored
         assertSame(s2, AskChat.applyResponse(s2, r2))
     }
@@ -674,15 +674,18 @@ class AskChatStateTest {
         val s1 = AskChat.applyResponse(send(ChatState(), "2026 oscar contenders").state, p1, nowMs = 100L)
 
         // Focused in grid: Phase-1 cards stay in exact order, unseen Phase-2 cards appended at tail
-        // Status line recomputes counts from shown cards (6 library picks), NEVER echoing disagreeing "4 Chat picks" (B5)
+        // Left turn reply recomputes counts from shown cards (6 library picks), NEVER echoing disagreeing "4 Chat picks" (B5);
+        // right status line shows "Refined by Chat · +2 added" without repeating counts.
         val sFocused = AskChat.applyResponse(s1, p2, gridFocused = true, nowMs = 800L)
         assertEquals(listOf("a", "b", "c", "d", "e", "f"), keys(sFocused.cards))
         assertEquals(2, sFocused.appendedCount)
         assertTrue(sFocused.appendOnlyCommit)
         assertEquals(ReplyCounts(library = 6, iptv = 0, discover = 0), sFocused.replyCounts)
-        val stFocused = AskChat.statusLine(sFocused).text
-        assertEquals("Refined by Chat: 6 picks · 6 in library · +2 added", stFocused)
-        assertFalse("append-only status must not echo disagreeing server count", stFocused.contains("4 Chat picks"))
+        assertEquals("6 picks · 6 in library", sFocused.reply)
+        assertEquals("6 picks · 6 in library", sFocused.turns.last().reply)
+        assertEquals("Refined by Chat · +2 added", AskChat.statusLine(sFocused).text)
+        assertFalse("append-only reply must not echo disagreeing server count", sFocused.reply.contains("4 Chat picks"))
+        assertFalse("append-only status must not echo disagreeing server count", AskChat.statusLine(sFocused).text.contains("4 Chat picks"))
 
         // Append-only with 0 newly appended cards (Phase 2 is a subset of Phase 1): still recomputes from shown 4 cards
         val p2Subset = resp(rev = 1, reply = "2 Chat picks · 2 in library", mode = "llm", cards = listOf(lib("a"), lib("c"))).copy(phase = "final", subRev = 1)
@@ -690,8 +693,10 @@ class AskChatStateTest {
         assertEquals(listOf("a", "b", "c", "d"), keys(sSubset.cards))
         assertEquals(0, sSubset.appendedCount)
         assertTrue(sSubset.appendOnlyCommit)
-        assertEquals("Refined by Chat: 4 picks · 4 in library", AskChat.statusLine(sSubset).text)
-        assertFalse(AskChat.statusLine(sSubset).text.contains("2 Chat picks"))
+        assertEquals("4 picks · 4 in library", sSubset.reply)
+        assertEquals("4 picks · 4 in library", sSubset.turns.last().reply)
+        assertEquals("Refined by Chat", AskChat.statusLine(sSubset).text)
+        assertFalse(sSubset.reply.contains("2 Chat picks"))
 
         // Real server fixture (7 Phase-1 cards + 2 appended Discover = 9 on screen): counts must sum to 9, not server's 4
         val realP1 = AskChat.parseResponse(captured1b.getJSONObject("askchat_phase1_preliminary").toString())!!
@@ -702,18 +707,20 @@ class AskChatStateTest {
         assertEquals(2, realS2.appendedCount)
         assertTrue(realS2.appendOnlyCommit)
         assertEquals(ReplyCounts(library = 4, iptv = 3, discover = 2), realS2.replyCounts)
-        assertEquals(
-            "Refined by Chat: 9 picks · 4 in library · 3 on IPTV · 2 to request · +2 added",
-            AskChat.statusLine(realS2).text,
-        )
+        assertEquals("9 picks · 4 in library · 3 on IPTV · 2 to request", realS2.reply)
+        assertEquals("9 picks · 4 in library · 3 on IPTV · 2 to request", realS2.turns.last().reply)
+        assertEquals("Refined by Chat · +2 added", AskChat.statusLine(realS2).text)
+        assertFalse(realS2.reply.contains("4 Chat picks"))
         assertFalse(AskChat.statusLine(realS2).text.contains("4 Chat picks"))
 
-        // Not focused in grid: Phase 2 replaces wholesale and shows server reply verbatim
+        // Not focused in grid: Phase 2 replaces wholesale; server reply stays on the left and right status just says "Refined by Chat"
         val sUnfocused = AskChat.applyResponse(s1, p2, gridFocused = false, nowMs = 800L)
         assertEquals(listOf("e", "c", "f", "a"), keys(sUnfocused.cards))
         assertEquals(0, sUnfocused.appendedCount)
         assertFalse(sUnfocused.appendOnlyCommit)
-        assertEquals("Refined by Chat: 4 Chat picks", AskChat.statusLine(sUnfocused).text)
+        assertEquals("4 Chat picks", sUnfocused.reply)
+        assertEquals("4 Chat picks", sUnfocused.turns.last().reply)
+        assertEquals("Refined by Chat", AskChat.statusLine(sUnfocused).text)
     }
 
     @Test
@@ -894,7 +901,7 @@ class AskChatStateTest {
         assertNull(s.refining)
         assertEquals(1, s.subRev)
         assertFalse(s.refinedByChat)
-        assertFalse(AskChat.statusLine(s).text.startsWith("Refined by Chat:"))
+        assertFalse(AskChat.statusLine(s).text.startsWith("Refined by Chat"))
         assertEquals(24, s.cards.size)
     }
 }

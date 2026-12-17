@@ -31,14 +31,19 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTileBadges
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodTile
 import com.github.damontecres.wholphin.jellytip.jellytipTileBorder
 import com.github.damontecres.wholphin.jellytip.jellytipTileScale
+import com.github.damontecres.wholphin.jellytip.specials.Caption
 import com.github.damontecres.wholphin.jellytip.specials.PosterCard
+import com.github.damontecres.wholphin.jellytip.specials.SpecialCard
 import com.github.damontecres.wholphin.jellytip.specials.SpecialTokens
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
+import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ImageType
 
 /**
  * THE one call site for a chat result tile (100 x 150 poster).
@@ -68,12 +73,22 @@ internal fun ChatCard(
     Box(Modifier.size(SpecialTokens.POSTER_W, SpecialTokens.POSTER_H)) {
         when {
             item != null ->
-                PosterCard(
-                    item,
-                    onClick = { onOpenLibrary(item) },
-                    onLongClick = { onLongClickLibrary(item) },
-                    modifier = tileMod,
-                )
+                if (hasPrimaryPoster(item)) {
+                    PosterCard(
+                        item,
+                        onClick = { onOpenLibrary(item) },
+                        onLongClick = { onLongClickLibrary(item) },
+                        modifier = tileMod,
+                    )
+                } else {
+                    LibraryPlaceholderTile(
+                        item = item,
+                        fallbackTitle = (card as? ChatTitle.Library)?.title,
+                        onClick = { onOpenLibrary(item) },
+                        onLongClick = { onLongClickLibrary(item) },
+                        modifier = tileMod,
+                    )
+                }
 
             card is ChatTitle.Iptv ->
                 IptvVodTile(
@@ -108,6 +123,37 @@ internal fun ChatCard(
                 )
             }
         }
+    }
+}
+
+/** True only when [item] carries a Primary poster tag; avoids requesting a 404 image when artwork is absent. */
+internal fun hasPrimaryPoster(item: BaseItem): Boolean {
+    val d = item.data
+    if (!d.imageTags?.get(ImageType.PRIMARY).isNullOrBlank()) return true
+    val isChild = item.type == BaseItemKind.SEASON || item.type == BaseItemKind.EPISODE
+    return isChild && !d.seriesPrimaryImageTag.isNullOrBlank()
+}
+
+/** Library poster fallback when no Primary artwork exists: matches the IPTV/Discover title placeholder treatment. */
+@Composable
+private fun LibraryPlaceholderTile(
+    item: BaseItem,
+    fallbackTitle: String?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val title = item.title?.takeIf { it.isNotBlank() } ?: fallbackTitle.orEmpty()
+    SpecialCard(SpecialTokens.POSTER_W, SpecialTokens.POSTER_H, onClick, onLongClick, modifier) {
+        Caption(title, alpha = 0.9f, maxLines = 4, modifier = Modifier.align(Alignment.Center).padding(8.dp))
+        val userData = item.data.userData
+        JellytipTileBadges(
+            played = userData?.played == true,
+            favorite = item.favorite,
+            playPercent = userData?.playedPercentage ?: 0.0,
+            cornerText = null,
+            titled = true,
+        )
     }
 }
 

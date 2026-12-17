@@ -61,7 +61,6 @@ import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.operations.ImageApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.serializer.toUUID
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -156,7 +155,6 @@ class AskChatPhaseShotTest {
                         officialRating = c.certification,
                         genres = listOf("Drama"),
                         runTimeTicks = (c.runtime ?: 120) * 600_000_000L,
-                        imageTags = mapOf(ImageType.PRIMARY to "poster"),
                     ),
                 )
             }
@@ -169,6 +167,7 @@ class AskChatPhaseShotTest {
         name: String,
         ui: AskChatUi,
         expectStatus: String,
+        after: () -> Unit = {},
     ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -185,6 +184,7 @@ class AskChatPhaseShotTest {
         }
         advance(600)
         assertTrue("$name: expected status containing '$expectStatus'", compose.onAllNodes(hasText(expectStatus, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        after()
         compose.onRoot().captureRoboImage(out(name))
     }
 
@@ -209,7 +209,24 @@ class AskChatPhaseShotTest {
         val r2 = AskChat.parseResponse(captured.getJSONObject("askchat_poll_final").toString())!!
         val s1 = AskChat.applyResponse(AskChat.submitText(ChatState(), "2026 oscar contenders")!!.state, r1, nowMs = 0L)
         val s2 = AskChat.applyResponse(s1, r2, gridFocused = false, nowMs = 1_000L)
-        shotState("askchat-1b-state3-refined", uiOf(s2), "Refined by Chat:")
+        shotState("askchat-1b-state3-refined", uiOf(s2), "Refined by Chat") {
+            assertEquals(
+                "reply counts must appear once (on the left only)",
+                1,
+                compose.onAllNodes(hasText("4 Chat picks · 1 in library · 1 on IPTV · 2 to request"), useUnmergedTree = true).fetchSemanticsNodes().size,
+            )
+            assertEquals(
+                "right header must just say 'Refined by Chat'",
+                1,
+                compose.onAllNodes(hasTestTag("chat-status-line") and hasText("Refined by Chat"), useUnmergedTree = true).fetchSemanticsNodes().size,
+            )
+            for (title in listOf("Anora", "Hamnet", "Marty Supreme", "Bugonia")) {
+                assertTrue(
+                    "card without artwork must display title '$title'",
+                    compose.onAllNodes(hasText(title), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
+                )
+            }
+        }
     }
 
     @Test
@@ -275,8 +292,9 @@ class AskChatPhaseShotTest {
 
         val focusedKeys = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(ChatCardKeyProperty) }
         assertTrue("focused cardKey $focusedKey must stay focused, got $focusedKeys", focusedKey in focusedKeys)
-        assertTrue("status line must show recomputed 9 picks count", compose.onAllNodes(hasText("9 picks", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-        assertEquals("status line must not echo disagreeing server count", 0, compose.onAllNodes(hasText("4 Chat picks", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals("recomputed 9 picks reply must appear once on the left", 1, compose.onAllNodes(hasText("9 picks", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals("must not echo disagreeing server count", 0, compose.onAllNodes(hasText("4 Chat picks", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals("right header must show Refined by Chat · +2 added", 1, compose.onAllNodes(hasTestTag("chat-status-line") and hasText("Refined by Chat · +2 added"), useUnmergedTree = true).fetchSemanticsNodes().size)
 
         // LazyVerticalGrid in 960x540 viewport fits 4 columns x 2 visible rows (~244 dp height), composing 8 of 9 cards at scroll 0:
         // index 7 (first appended Discover card) is already composed in row 1; index 8 (9th card) composes when scrolled into view.
@@ -285,12 +303,14 @@ class AskChatPhaseShotTest {
         assertEquals("first appended Discover card must be composed in row 1", 1, compose.onAllNodes(firstAppendedMatcher, useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onRoot().captureRoboImage(out("askchat-1b-append-only-focused"))
 
-        // Scroll grid to the tail and verify the 9th card (second appended Discover card) renders
+        // Scroll grid to the tail so appended cards are on screen, verify the 9th card renders, and record the scrolled PNG
         val lastAppendedKey = AskChat.cardKey(s2.cards.last())
         val lastAppendedMatcher = SemanticsMatcher("card:$lastAppendedKey") { it.config.getOrNull(ChatCardKeyProperty) == lastAppendedKey }
         compose.onNode(hasTestTag("chat-grid")).performScrollToIndex(s2.cards.lastIndex)
         advance(300)
         assertEquals("last appended Discover card must render when scrolled into view", 1, compose.onAllNodes(lastAppendedMatcher, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue("appended card title 'Bugonia' must be displayed", compose.onAllNodes(hasText("Bugonia"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        compose.onRoot().captureRoboImage(out("askchat-1b-append-only"))
     }
 
     @Test

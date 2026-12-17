@@ -505,12 +505,6 @@ object AskChat {
         }
         val ref = s.refining ?: return s
         if (ref.rev != s.rev || r.phase != "final" || r.subRev <= s.subRev) return s
-        val turns =
-            if (s.turns.isNotEmpty()) {
-                s.turns.dropLast(1) + s.turns.last().copy(reply = r.reply)
-            } else {
-                s.turns
-            }
         val have = r.chips.map { it.id }.toSet()
         val removed = s.removed.filter { it !in have }
         val safetyNarrowed = isSafetyNarrowing(s.chips, r.chips, r.notes)
@@ -537,6 +531,13 @@ object AskChat {
                 s.cards.isNotEmpty() &&
                 !safetyNarrowed &&
                 finalCards.map { cardKey(it) }.toSet() != r.cards.map { cardKey(it) }.toSet()
+        val effectiveReply = if (appendOnlyDisagrees) formatAppendOnlyReply(finalCards) else r.reply
+        val turns =
+            if (s.turns.isNotEmpty()) {
+                s.turns.dropLast(1) + s.turns.last().copy(reply = effectiveReply)
+            } else {
+                s.turns
+            }
         val effectiveCounts =
             if (appendOnlyDisagrees) {
                 ReplyCounts(
@@ -554,7 +555,7 @@ object AskChat {
             removed = removed,
             rev = s.rev,
             pending = null,
-            reply = r.reply,
+            reply = effectiveReply,
             cards = finalCards,
             notes = r.notes,
             mode = r.mode,
@@ -565,7 +566,7 @@ object AskChat {
             failed = null,
             refining = null,
             subRev = r.subRev,
-            refinedByChat = r.mode == "llm" || r.reply != s.reply || finalCards != s.cards,
+            refinedByChat = r.mode == "llm" || effectiveReply != s.reply || finalCards != s.cards,
             refineSlow = false,
             appendedCount = appended,
             appendOnlyCommit = appendOnlyDisagrees,
@@ -615,10 +616,10 @@ object AskChat {
                 }
 
             s.refinedByChat && (s.appendOnlyCommit || s.reply.isNotBlank()) ->
-                if (s.appendOnlyCommit) {
-                    ChatStatusLine(ChatStatusKind.REFINED, formatAppendOnlyStatus(s.cards, s.appendedCount), showBar = false)
+                if (s.appendOnlyCommit && s.appendedCount > 0) {
+                    ChatStatusLine(ChatStatusKind.REFINED, "Refined by Chat · +${s.appendedCount} added", showBar = false)
                 } else {
-                    ChatStatusLine(ChatStatusKind.REFINED, "Refined by Chat: ${s.reply}", showBar = false)
+                    ChatStatusLine(ChatStatusKind.REFINED, "Refined by Chat", showBar = false)
                 }
 
             s.turns.isNotEmpty() || s.cards.isNotEmpty() -> {
@@ -635,11 +636,8 @@ object AskChat {
             else -> ChatStatusLine(ChatStatusKind.NONE, "", showBar = false)
         }
 
-    /** Recompute counts strictly from the cards on screen after an append-only Phase-2 commit (B5). */
-    private fun formatAppendOnlyStatus(
-        cards: List<ChatTitle>,
-        appendedCount: Int,
-    ): String {
+    /** Recompute reply counts strictly from the cards on screen after an append-only Phase-2 commit (B5). */
+    private fun formatAppendOnlyReply(cards: List<ChatTitle>): String {
         val total = cards.size
         val lib = cards.count { it is ChatTitle.Library }
         val iptv = cards.count { it is ChatTitle.Iptv }
@@ -650,9 +648,8 @@ object AskChat {
                 if (lib > 0) "$lib in library" else null,
                 if (iptv > 0) "$iptv on IPTV" else null,
                 if (disc > 0) "$disc to request" else null,
-                if (appendedCount > 0) "+$appendedCount added" else null,
             )
-        return "Refined by Chat: ${parts.joinToString(" · ")}"
+        return parts.joinToString(" · ")
     }
 
     /**
