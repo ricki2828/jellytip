@@ -740,5 +740,223 @@
   "askchat_poll_expired_404": {
     "error": "not found",
     "code": "poll_expired"
+  },
+  "search_discover_requested_admin": {
+    "q": "Marty Supreme",
+    "parsed": {
+      "text": "marty supreme",
+      "filters": {
+        "decade": null,
+        "year": null,
+        "country": null,
+        "language": null,
+        "genre": null,
+        "runtimeMax": null,
+        "runtimeMin": null,
+        "unwatched": null,
+        "tech": null,
+        "kind": null,
+        "season": null,
+        "episode": null,
+        "mood": null,
+        "person": null
+      }
+    },
+    "groups": [
+      {
+        "type": "discover",
+        "items": [
+          {
+            "tmdbId": 991003,
+            "mediaType": "movie",
+            "title": "Marty Supreme",
+            "year": 2025,
+            "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+            "requested": {
+              "state": "requested"
+            }
+          },
+          {
+            "tmdbId": 991004,
+            "mediaType": "movie",
+            "title": "Marty Supreme Behind the Scenes",
+            "year": 2025,
+            "posterUrl": "https://image.tmdb.org/t/p/w342/msdoc.jpg",
+            "requested": {
+              "state": "downloading",
+              "progress": 64
+            }
+          }
+        ]
+      }
+    ],
+    "top": {
+      "kind": "film",
+      "source": "discover",
+      "tmdbId": 991003,
+      "title": "Marty Supreme",
+      "year": 2025,
+      "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+      "requested": {
+        "state": "requested"
+      },
+      "score": 1.093
+    },
+    "results": [
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991003,
+        "title": "Marty Supreme",
+        "year": 2025,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+        "requested": {
+          "state": "requested"
+        },
+        "score": 1.093
+      },
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991004,
+        "title": "Marty Supreme Behind the Scenes",
+        "year": 2025,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/msdoc.jpg",
+        "requested": {
+          "state": "downloading",
+          "progress": 64
+        },
+        "score": 0.929
+      }
+    ],
+    "nonEnFallback": false,
+    "nearMiss": [],
+    "techs": {},
+    "logoStyles": {},
+    "untitled": [],
+    "pending": [],
+    "ms": 0.8
+  },
+  "search_mixed_discover_top_admin": {
+    "q": "Marty Supreme",
+    "parsed": {
+      "text": "marty supreme",
+      "filters": {
+        "decade": null,
+        "year": null,
+        "country": null,
+        "language": null,
+        "genre": null,
+        "runtimeMax": null,
+        "runtimeMin": null,
+        "unwatched": null,
+        "tech": null,
+        "kind": null,
+        "season": null,
+        "episode": null,
+        "mood": null,
+        "person": null
+      }
+    },
+    "groups": [
+      {
+        "type": "films",
+        "total": 1,
+        "items": [
+          {
+            "id": "00000000000000000000000000000009",
+            "name": "The Supreme Marty Chronicles",
+            "year": 1998,
+            "kind": "Movie",
+            "match": "title",
+            "score": 0.88
+          }
+        ]
+      },
+      {
+        "type": "discover",
+        "items": [
+          {
+            "tmdbId": 991003,
+            "mediaType": "movie",
+            "title": "Marty Supreme",
+            "year": 2025,
+            "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+            "requested": {
+              "state": "requested"
+            }
+          },
+          {
+            "tmdbId": 991004,
+            "mediaType": "movie",
+            "title": "Marty Supreme Behind the Scenes",
+            "year": 2025,
+            "posterUrl": "https://image.tmdb.org/t/p/w342/msdoc.jpg",
+            "requested": {
+              "state": "downloading",
+              "progress": 64
+            }
+          }
+        ]
+      }
+    ],
+    "top": {
+      "kind": "film",
+      "source": "discover",
+      "tmdbId": 991003,
+      "title": "Marty Supreme",
+      "year": 2025,
+      "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+      "requested": {
+        "state": "requested"
+      },
+      "score": 1.093
+    },
+    "results": [
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991003,
+        "title": "Marty Supreme",
+        "year": 2025,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+        "requested": {
+          "state": "requested"
+        },
+        "score": 1.093
+      },
+      {
+        "kind": "film",
+        "source": "library",
+        "id": "00000000000000000000000000000009",
+        "title": "The Supreme Marty Chronicles",
+        "year": 1998,
+        "tmdbId": 15919,
+        "rating": 6.1,
+        "match": "title",
+        "played": false,
+        "score": 1.006
+      },
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991004,
+        "title": "Marty Supreme Behind the Scenes",
+        "year": 2025,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/msdoc.jpg",
+        "requested": {
+          "state": "downloading",
+          "progress": 64
+        },
+        "score": 0.929
+      }
+    ],
+    "nonEnFallback": false,
+    "nearMiss": [],
+    "techs": {},
+    "logoStyles": {},
+    "untitled": [],
+    "pending": [],
+    "ms": 20.5
   }
 }

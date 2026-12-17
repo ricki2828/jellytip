@@ -312,6 +312,30 @@ class AskChatTransportTest {
         }
 
     @Test
+    fun pollWrongRevOnPendingOrFinalDegrades() =
+        runTest {
+            val pendingRev1 = captured1b.getJSONObject("askchat_poll_pending").toString()
+            var pendingCalls = 0
+            val sPending =
+                ChatSender(
+                    poster = answering(200, respWithRev(2)),
+                    getter = ChatGet { _, _ -> pendingCalls++; 200 to pendingRev1 },
+                    clockMs = { currentTime },
+                )
+            assertEquals(PollResult.Degraded, sPending.poll(rev = 2, token = "0123456789abcdef"))
+            assertEquals(1, pendingCalls)
+
+            val finalRev1 = captured1b.getJSONObject("askchat_poll_final").toString()
+            val sFinal =
+                ChatSender(
+                    poster = answering(200, respWithRev(2)),
+                    getter = ChatGet { _, _ -> 200 to finalRev1 },
+                    clockMs = { currentTime },
+                )
+            assertEquals(PollResult.Degraded, sFinal.poll(rev = 2, token = "0123456789abcdef"))
+        }
+
+    @Test
     fun everyTransportOutcomeLeavesPendingNullThroughTheScreensLoop() =
         runTest {
             val base = AskChat.applyResponse(AskChat.submitText(ChatState(), "first")!!.state, AskChat.parseResponse(respWithRev(1))!!)

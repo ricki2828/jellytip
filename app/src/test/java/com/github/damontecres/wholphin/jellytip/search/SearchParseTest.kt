@@ -79,6 +79,7 @@ class SearchParseTest {
         assertFalse(a.nonEnFallback)
         assertEquals(1, a.results?.size)
         assertEquals("discover", a.results!!.single().source)
+        assertNull("discover-only answer must never expose a discover top hit", a.top)
         assertTrue(SearchRules.isRecoveryAnswer(a))
 
         val rec = SearchRules.recoveryItems(a, "Marty Supreme")
@@ -178,5 +179,74 @@ class SearchParseTest {
         assertEquals("requested", (rec[3] as SearchRecoveryItem.GetIt).requested)
         assertTrue(rec[4] is SearchRecoveryItem.Clear)
         assertEquals("Requested", SearchRules.resultBadge(disc))
+    }
+
+    @Test
+    fun parsesDiscoverRequestedObjectFromRealServerResponse() {
+        val raw = captured.getJSONObject("search_discover_requested_admin").toString()
+        val a = SearchParse.answer(raw)
+        assertNull("discover-only answer must drop discover top hit", a.top)
+        assertEquals(2, a.results?.size)
+        val reqItem = a.results!![0]
+        val dlItem = a.results!![1]
+        assertEquals("requested", reqItem.requested)
+        assertEquals("Requested", SearchRules.resultBadge(reqItem))
+        assertEquals("downloading", dlItem.requested)
+        assertEquals("Downloading", SearchRules.resultBadge(dlItem))
+
+        val rec = SearchRules.recoveryItems(a, "Marty Supreme")
+        val getIts = rec.filterIsInstance<SearchRecoveryItem.GetIt>()
+        assertEquals(2, getIts.size)
+        assertEquals("requested", getIts[0].requested)
+        assertEquals("downloading", getIts[1].requested)
+
+        // Groups-only fallback also preserves requested object state
+        val groupsOnlyJson = JSONObject(raw).apply { remove("results"); remove("top") }.toString()
+        val groupsOnly = SearchParse.answer(groupsOnlyJson)
+        val groupGetIts = SearchRules.recoveryItems(groupsOnly, "Marty Supreme").filterIsInstance<SearchRecoveryItem.GetIt>()
+        assertEquals(listOf("requested", "downloading"), groupGetIts.map { it.requested })
+
+        // in_library object, null, and legacy string fallback all parse cleanly
+        val inLib = SearchParse.result(JSONObject("""{"kind":"film","source":"discover","tmdbId":1,"title":"A","requested":{"state":"in_library"}}"""))!!
+        assertEquals("in_library", inLib.requested)
+        assertEquals("In library", SearchRules.resultBadge(inLib))
+        val unreq = SearchParse.result(JSONObject("""{"kind":"film","source":"discover","tmdbId":2,"title":"B","requested":null}"""))!!
+        assertNull(unreq.requested)
+        assertEquals("Get it", SearchRules.resultBadge(unreq))
+        val strFallback = SearchParse.result(JSONObject("""{"kind":"film","source":"discover","tmdbId":3,"title":"C","requested":"requested"}"""))!!
+        assertEquals("requested", strFallback.requested)
+        assertEquals("Requested", SearchRules.resultBadge(strFallback))
+    }
+
+    @Test
+    fun topHitNeverSelectsDiscoverPromotesFirstNonDiscoverResult() {
+        val raw = captured.getJSONObject("search_mixed_discover_top_admin").toString()
+        // Confirm server payload actually put discover in `top`
+        assertEquals("discover", JSONObject(raw).getJSONObject("top").getString("source"))
+
+        val a = SearchParse.answer(raw)
+        assertFalse(SearchRules.isRecoveryAnswer(a))
+        assertNotNull(a.top)
+        assertEquals("library", a.top!!.source)
+        assertEquals("The Supreme Marty Chronicles", a.top!!.title)
+        // Discover items remain available in the discover group below library results
+        val discGroup = a.rankedGroups.first { it.type == "discover" }
+        assertEquals(2, discGroup.discover.size)
+        assertEquals(991003, discGroup.discover[0].tmdbId)
+    }
+
+    @Test
+    fun emptyAnswerWithPendingDoesNotFlashRecoveryRow() {
+        val pendingEmpty =
+            SearchAnswer(
+                q = "obscure",
+                text = "obscure",
+                chips = emptyList(),
+                groups = emptyList(),
+                pending = listOf("iptv"),
+                results = emptyList(),
+            )
+        assertFalse(SearchRules.isRecoveryAnswer(pendingEmpty))
+        assertTrue(SearchRules.isRecoveryAnswer(pendingEmpty.copy(pending = emptyList())))
     }
 }

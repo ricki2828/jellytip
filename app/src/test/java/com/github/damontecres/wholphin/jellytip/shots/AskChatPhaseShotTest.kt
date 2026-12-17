@@ -21,7 +21,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -30,6 +29,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -45,6 +45,7 @@ import com.github.damontecres.wholphin.jellytip.askchat.AskChat
 import com.github.damontecres.wholphin.jellytip.askchat.AskChatActions
 import com.github.damontecres.wholphin.jellytip.askchat.AskChatContent
 import com.github.damontecres.wholphin.jellytip.askchat.AskChatUi
+import com.github.damontecres.wholphin.jellytip.askchat.ChatCardKeyProperty
 import com.github.damontecres.wholphin.jellytip.askchat.ChatResponse
 import com.github.damontecres.wholphin.jellytip.askchat.ChatState
 import com.github.damontecres.wholphin.jellytip.askchat.ChatTitle
@@ -258,7 +259,7 @@ class AskChatPhaseShotTest {
         }
         advance(600)
         // Focus card index 3
-        val targetMatcher = SemanticsMatcher("card:$focusedKey") { it.config.getOrNull(SemanticsProperties.StateDescription) == "card:$focusedKey" }
+        val targetMatcher = SemanticsMatcher("card:$focusedKey") { it.config.getOrNull(ChatCardKeyProperty) == focusedKey }
         compose.onNode(targetMatcher, useUnmergedTree = true).requestFocus()
         advance(300)
         assertTrue("grid must be focused", gridFocusedFlag)
@@ -266,14 +267,30 @@ class AskChatPhaseShotTest {
         // Inject reordered Phase 2 while focused -> append-only preserves focused key & appends Discover cards
         val s2 = AskChat.applyResponse(s1, r2, gridFocused = gridFocusedFlag, nowMs = 1_500L)
         assertEquals(focusedKey, AskChat.cardKey(s2.cards[3]))
-        assertTrue(s2.appendedCount > 0)
+        assertEquals(s1.cards.size + s2.appendedCount, s2.cards.size)
+        assertTrue(s2.appendedCount == 2)
+        assertTrue(s2.appendOnlyCommit)
         compose.runOnIdle { setUi(uiOf(s2)) }
         advance(400)
 
-        val focusedDesc = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
-        assertTrue("focused cardKey $focusedKey must stay focused, got $focusedDesc", "card:$focusedKey" in focusedDesc)
-        assertTrue(compose.onAllNodes(hasTestTag("chat-card"), useUnmergedTree = true).fetchSemanticsNodes().size >= s1.cards.size + s2.appendedCount)
+        val focusedKeys = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(ChatCardKeyProperty) }
+        assertTrue("focused cardKey $focusedKey must stay focused, got $focusedKeys", focusedKey in focusedKeys)
+        assertTrue("status line must show recomputed 9 picks count", compose.onAllNodes(hasText("9 picks", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        assertEquals("status line must not echo disagreeing server count", 0, compose.onAllNodes(hasText("4 Chat picks", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        // LazyVerticalGrid in 960x540 viewport fits 4 columns x 2 visible rows (~244 dp height), composing 8 of 9 cards at scroll 0:
+        // index 7 (first appended Discover card) is already composed in row 1; index 8 (9th card) composes when scrolled into view.
+        val firstAppendedKey = AskChat.cardKey(s2.cards[7])
+        val firstAppendedMatcher = SemanticsMatcher("card:$firstAppendedKey") { it.config.getOrNull(ChatCardKeyProperty) == firstAppendedKey }
+        assertEquals("first appended Discover card must be composed in row 1", 1, compose.onAllNodes(firstAppendedMatcher, useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onRoot().captureRoboImage(out("askchat-1b-append-only-focused"))
+
+        // Scroll grid to the tail and verify the 9th card (second appended Discover card) renders
+        val lastAppendedKey = AskChat.cardKey(s2.cards.last())
+        val lastAppendedMatcher = SemanticsMatcher("card:$lastAppendedKey") { it.config.getOrNull(ChatCardKeyProperty) == lastAppendedKey }
+        compose.onNode(hasTestTag("chat-grid")).performScrollToIndex(s2.cards.lastIndex)
+        advance(300)
+        assertEquals("last appended Discover card must render when scrolled into view", 1, compose.onAllNodes(lastAppendedMatcher, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -326,7 +343,7 @@ class AskChatPhaseShotTest {
             }
         }
         advance(600)
-        val adultMatcher = SemanticsMatcher("card:$adultKey") { it.config.getOrNull(SemanticsProperties.StateDescription) == "card:$adultKey" }
+        val adultMatcher = SemanticsMatcher("card:$adultKey") { it.config.getOrNull(ChatCardKeyProperty) == adultKey }
         compose.onNode(adultMatcher, useUnmergedTree = true).requestFocus()
         advance(300)
         assertTrue(gridFocusedFlag)
@@ -339,7 +356,7 @@ class AskChatPhaseShotTest {
         advance(300)
 
         assertEquals(0, compose.onAllNodes(adultMatcher, useUnmergedTree = true).fetchSemanticsNodes().size)
-        val focusedDesc = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
-        assertTrue("focus must move to surviving neighbour $neighbourKey, got $focusedDesc", "card:$neighbourKey" in focusedDesc)
+        val focusedKeys = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(ChatCardKeyProperty) }
+        assertTrue("focus must move to surviving neighbour $neighbourKey, got $focusedKeys", neighbourKey in focusedKeys)
     }
 }

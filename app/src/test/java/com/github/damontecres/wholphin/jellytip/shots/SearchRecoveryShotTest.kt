@@ -12,17 +12,19 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -30,7 +32,9 @@ import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.search.RecoveryRow
+import com.github.damontecres.wholphin.jellytip.search.SearchAnswer
 import com.github.damontecres.wholphin.jellytip.search.SearchHeaderRow
+import com.github.damontecres.wholphin.jellytip.search.SearchNearMiss
 import com.github.damontecres.wholphin.jellytip.search.SearchParse
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.json.JSONObject
@@ -94,13 +98,26 @@ class SearchRecoveryShotTest {
         compose.waitForIdle()
     }
 
+    private fun pressKey(key: Key) {
+        compose.onRoot().performKeyInput {
+            keyDown(key)
+            keyUp(key)
+        }
+        advance(300)
+    }
+
+    private fun focusedTags(): List<String> =
+        compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+
+    private val anyRecoveryCard =
+        SemanticsMatcher("recovery-card") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("recovery:") == true }
+
     private fun renderRecovery(
-        name: String,
+        name: String?,
         query: String,
-        fixtureKey: String,
+        answer: SearchAnswer,
         asserts: () -> Unit,
     ) {
-        val answer = SearchParse.answer(captured.getJSONObject(fixtureKey).toString())
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Tv {
@@ -134,11 +151,22 @@ class SearchRecoveryShotTest {
             }
         }
         advance(600)
-        compose.onAllNodes(hasTestTag("recovery-card")).onFirst().requestFocus()
-        advance(300)
+        // Enter RecoveryRow via real D-pad Down from the Chat chip (right of the 480 dp search box)
+        compose.onNode(hasTestTag("search-chat")).requestFocus()
+        advance(200)
+        pressKey(Key.DirectionDown)
         asserts()
-        compose.onRoot().captureRoboImage(out(name))
+        if (name != null) {
+            compose.onRoot().captureRoboImage(out(name))
+        }
     }
+
+    private fun renderRecovery(
+        name: String,
+        query: String,
+        fixtureKey: String,
+        asserts: () -> Unit,
+    ) = renderRecovery(name, query, SearchParse.answer(captured.getJSONObject(fixtureKey).toString()), asserts)
 
     @Test
     fun screenCFunnyGamesDeBadgeAndNoSubtitleClaims() {
@@ -146,8 +174,8 @@ class SearchRecoveryShotTest {
             assertTrue(compose.onAllNodes(hasText("DE"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             assertTrue(compose.onAllNodes(hasText("German original", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             assertEquals(0, compose.onAllNodes(hasText("subtitle", substring = true, ignoreCase = true), useUnmergedTree = true).fetchSemanticsNodes().size)
-            val focusedKeys = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
-            assertTrue("first focus must be non-EN IPTV, got $focusedKeys", focusedKeys.any { it.startsWith("recovery:iptv:") })
+            val focusedKeys = focusedTags()
+            assertTrue("D-pad Down from Chat chip must land on non-EN IPTV, got $focusedKeys", focusedKeys.any { it.startsWith("recovery:iptv:") })
             assertFalse("first focus must never be Get it", focusedKeys.any { it.startsWith("recovery:getit:") })
         }
     }
@@ -155,19 +183,60 @@ class SearchRecoveryShotTest {
     @Test
     fun discoverOnlyFirstFocusIsNeverGetIt() {
         renderRecovery("search-1b-recovery-discover-only", "Marty Supreme", "search_discover_only_admin") {
-            val focusedKeys = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
-            assertTrue("first focus must be Ask Chat, got $focusedKeys", "recovery:ask" in focusedKeys)
+            val focusedKeys = focusedTags()
+            assertTrue("D-pad Down from Chat chip must land on Ask Chat, got $focusedKeys", "recovery:ask" in focusedKeys)
             assertFalse("first focus must never be Get it", focusedKeys.any { it.startsWith("recovery:getit:") })
+        }
+    }
+
+    @Test
+    fun dpadDownFromChatChipAndSearchInputNeverLandsOnGetIt() {
+        // Admin answer with nearMiss + discover: AskChat (250 dp), NearMiss (230 dp), then Get it (250 dp) —
+        // Get it sits geometrically under the Chat chip, so only enforced entry focus keeps D-pad Down off Get it.
+        val base = SearchParse.answer(captured.getJSONObject("search_discover_only_admin").toString())
+        val withNearMiss = base.copy(nearMiss = listOf(SearchNearMiss(title = "Marty", year = 1955, kind = "film")))
+        renderRecovery(null, "Marty Supreme", withNearMiss) {
+            val fromChat = focusedTags()
+            assertTrue("D-pad Down from Chat chip must land on Ask Chat, got $fromChat", "recovery:ask" in fromChat)
+            assertFalse("D-pad Down from Chat chip must never land on Get it, got $fromChat", fromChat.any { it.startsWith("recovery:getit:") })
+
+            // Now focus search-input and enter RecoveryRow by D-pad Down
+            compose.onNode(hasTestTag("search-input")).requestFocus()
+            advance(200)
+            pressKey(Key.DirectionDown)
+            val fromInput = focusedTags()
+            assertTrue("D-pad Down from search-input must land on Ask Chat, got $fromInput", "recovery:ask" in fromInput)
+            assertFalse("D-pad Down from search-input must never land on Get it, got $fromInput", fromInput.any { it.startsWith("recovery:getit:") })
+
+            // Navigating Right inside RecoveryRow still reaches NearMiss and Get it normally
+            pressKey(Key.DirectionRight)
+            val onNear = focusedTags()
+            assertTrue("Right from Ask Chat should reach NearMiss, got $onNear", onNear.any { it.startsWith("recovery:near:") })
+            pressKey(Key.DirectionRight)
+            val onGetIt = focusedTags()
+            assertTrue("Right from NearMiss should reach Get it, got $onGetIt", onGetIt.any { it.startsWith("recovery:getit:") })
+        }
+    }
+
+    @Test
+    fun discoverRequestedObjectShowsRequestedNotGetIt() {
+        renderRecovery(null, "Marty Supreme", SearchParse.answer(captured.getJSONObject("search_discover_requested_admin").toString())) {
+            val focusedKeys = focusedTags()
+            assertTrue("D-pad Down from Chat chip must land on Ask Chat, got $focusedKeys", "recovery:ask" in focusedKeys)
+            assertTrue(compose.onAllNodes(hasText("Requested"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            assertTrue(compose.onAllNodes(hasText("Already requested"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            assertTrue(compose.onAllNodes(hasText("Downloading"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            assertEquals("requested titles must never show Get it", 0, compose.onAllNodes(hasText("Get it"), useUnmergedTree = true).fetchSemanticsNodes().size)
         }
     }
 
     @Test
     fun xyzzyZeroResultsHasFocusableAskChatAndClearExit() {
         renderRecovery("search-1b-recovery-xyzzy", "xyzzy nonexistent movie 1999", "search_xyzzy") {
-            assertEquals(2, compose.onAllNodes(hasTestTag("recovery-card")).fetchSemanticsNodes().size)
+            assertEquals(2, compose.onAllNodes(anyRecoveryCard).fetchSemanticsNodes().size)
             assertTrue(compose.onAllNodes(hasText("Clear"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
-            val focusedKeys = compose.onAllNodes(isFocused()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
-            assertTrue("first focus must be Ask Chat, got $focusedKeys", "recovery:ask" in focusedKeys)
+            val focusedKeys = focusedTags()
+            assertTrue("D-pad Down from Chat chip must land on Ask Chat, got $focusedKeys", "recovery:ask" in focusedKeys)
         }
     }
 }

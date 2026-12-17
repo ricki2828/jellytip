@@ -674,16 +674,46 @@ class AskChatStateTest {
         val s1 = AskChat.applyResponse(send(ChatState(), "2026 oscar contenders").state, p1, nowMs = 100L)
 
         // Focused in grid: Phase-1 cards stay in exact order, unseen Phase-2 cards appended at tail
+        // Status line recomputes counts from shown cards (6 library picks), NEVER echoing disagreeing "4 Chat picks" (B5)
         val sFocused = AskChat.applyResponse(s1, p2, gridFocused = true, nowMs = 800L)
         assertEquals(listOf("a", "b", "c", "d", "e", "f"), keys(sFocused.cards))
         assertEquals(2, sFocused.appendedCount)
-        assertTrue(AskChat.statusLine(sFocused).text.contains("+2 more from Chat"))
+        assertTrue(sFocused.appendOnlyCommit)
+        assertEquals(ReplyCounts(library = 6, iptv = 0, discover = 0), sFocused.replyCounts)
+        val stFocused = AskChat.statusLine(sFocused).text
+        assertEquals("Refined by Chat: 6 picks · 6 in library · +2 added", stFocused)
+        assertFalse("append-only status must not echo disagreeing server count", stFocused.contains("4 Chat picks"))
 
-        // Not focused in grid: Phase 2 replaces wholesale
+        // Append-only with 0 newly appended cards (Phase 2 is a subset of Phase 1): still recomputes from shown 4 cards
+        val p2Subset = resp(rev = 1, reply = "2 Chat picks · 2 in library", mode = "llm", cards = listOf(lib("a"), lib("c"))).copy(phase = "final", subRev = 1)
+        val sSubset = AskChat.applyResponse(s1, p2Subset, gridFocused = true, nowMs = 800L)
+        assertEquals(listOf("a", "b", "c", "d"), keys(sSubset.cards))
+        assertEquals(0, sSubset.appendedCount)
+        assertTrue(sSubset.appendOnlyCommit)
+        assertEquals("Refined by Chat: 4 picks · 4 in library", AskChat.statusLine(sSubset).text)
+        assertFalse(AskChat.statusLine(sSubset).text.contains("2 Chat picks"))
+
+        // Real server fixture (7 Phase-1 cards + 2 appended Discover = 9 on screen): counts must sum to 9, not server's 4
+        val realP1 = AskChat.parseResponse(captured1b.getJSONObject("askchat_phase1_preliminary").toString())!!
+        val realP2 = AskChat.parseResponse(captured1b.getJSONObject("askchat_poll_final").toString())!!
+        val realS1 = AskChat.applyResponse(send(ChatState(), "2026 oscar contenders").state, realP1, nowMs = 0L)
+        val realS2 = AskChat.applyResponse(realS1, realP2, gridFocused = true, nowMs = 1_500L)
+        assertEquals(9, realS2.cards.size)
+        assertEquals(2, realS2.appendedCount)
+        assertTrue(realS2.appendOnlyCommit)
+        assertEquals(ReplyCounts(library = 4, iptv = 3, discover = 2), realS2.replyCounts)
+        assertEquals(
+            "Refined by Chat: 9 picks · 4 in library · 3 on IPTV · 2 to request · +2 added",
+            AskChat.statusLine(realS2).text,
+        )
+        assertFalse(AskChat.statusLine(realS2).text.contains("4 Chat picks"))
+
+        // Not focused in grid: Phase 2 replaces wholesale and shows server reply verbatim
         val sUnfocused = AskChat.applyResponse(s1, p2, gridFocused = false, nowMs = 800L)
         assertEquals(listOf("e", "c", "f", "a"), keys(sUnfocused.cards))
         assertEquals(0, sUnfocused.appendedCount)
-        assertFalse(AskChat.statusLine(sUnfocused).text.contains("more from Chat"))
+        assertFalse(sUnfocused.appendOnlyCommit)
+        assertEquals("Refined by Chat: 4 Chat picks", AskChat.statusLine(sUnfocused).text)
     }
 
     @Test
@@ -700,10 +730,14 @@ class AskChatStateTest {
         assertFalse("adult2" in keys(s2.cards))
         assertFalse("adult3" in keys(s2.cards))
 
-        // Focus fallback moves from removed adult2 -> right surviving neighbour safe4 (or safe1 when at end)
-        assertEquals("safe4", AskChat.focusFallbackKey(s1.cards, s2.cards, "adult2"))
+        // Focus fallback picks the nearest surviving neighbour (right then left at each distance):
+        // adult2 (idx 1): distance 1 -> right is adult3 (removed), left is safe1 (survives) -> safe1
+        // adult3 (idx 2): distance 1 -> right is safe4 (survives) -> safe4
+        assertEquals("safe1", AskChat.focusFallbackKey(s1.cards, s2.cards, "adult2"))
         assertEquals("safe4", AskChat.focusFallbackKey(s1.cards, s2.cards, "adult3"))
         assertEquals("safe1", AskChat.focusFallbackKey(s1.cards, s2.cards, "safe1"))
+        // Removing the last card exercises the left-neighbour branch with no right neighbour at all
+        assertEquals("safe1", AskChat.focusFallbackKey(listOf(lib("safe1"), lib("adult2")), listOf(lib("safe1")), "adult2"))
         assertNull(AskChat.focusFallbackKey(s1.cards, emptyList(), "adult2"))
 
         // noscary chip also counts as safety narrowing
@@ -711,6 +745,31 @@ class AskChatStateTest {
         val p2NoScary = resp(rev = 1, reply = "nothing scary", mode = "llm", chips = listOf(comedy, noscary), cards = listOf(lib("safe1"))).copy(phase = "final", subRev = 1)
         val s3 = AskChat.applyResponse(s1, p2NoScary, gridFocused = true, nowMs = 900L)
         assertEquals(listOf("safe1"), keys(s3.cards))
+
+        // notGenre chip (even non-Horror) counts as safety narrowing
+        val notDrama = chip(ChipData.NotGenre(listOf("Drama")))
+        val p2NotGenre = resp(rev = 1, reply = "no Drama", mode = "llm", chips = listOf(comedy, notDrama), cards = listOf(lib("safe1"))).copy(phase = "final", subRev = 1)
+        assertEquals(listOf("safe1"), keys(AskChat.applyResponse(s1, p2NotGenre, gridFocused = true, nowMs = 900L).cards))
+
+        // Safety notes (policy_check_failed / kids_blocks_genre) narrow even without a new safety chip
+        val p2PolicyNote =
+            resp(
+                rev = 1, reply = "Filtered", mode = "llm", chips = listOf(comedy),
+                cards = listOf(lib("safe1")), notes = listOf(ChatNote("Restricted", "policy_check_failed")),
+            ).copy(phase = "final", subRev = 1)
+        assertEquals(listOf("safe1"), keys(AskChat.applyResponse(s1, p2PolicyNote, gridFocused = true, nowMs = 900L).cards))
+        val p2KidsNote =
+            resp(
+                rev = 1, reply = "Filtered", mode = "llm", chips = listOf(comedy),
+                cards = listOf(lib("safe1")), notes = listOf(ChatNote("Blocked", "kids_blocks_genre")),
+            ).copy(phase = "final", subRev = 1)
+        assertEquals(listOf("safe1"), keys(AskChat.applyResponse(s1, p2KidsNote, gridFocused = true, nowMs = 900L).cards))
+
+        // An unapplied safety chip (applied == false) does NOT trigger safety narrowing (stays append-only)
+        val unappliedKids = kids.copy(applied = false)
+        val p2Unapplied = resp(rev = 1, reply = "Kids not applied", mode = "llm", chips = listOf(comedy, unappliedKids), cards = listOf(lib("safe1"))).copy(phase = "final", subRev = 1)
+        assertFalse(AskChat.isSafetyNarrowing(s1.chips, p2Unapplied.chips, p2Unapplied.notes))
+        assertEquals(listOf("safe1", "adult2", "adult3", "safe4"), keys(AskChat.applyResponse(s1, p2Unapplied, gridFocused = true, nowMs = 900L).cards))
     }
 
     @Test
@@ -793,6 +852,12 @@ class AskChatStateTest {
         assertEquals(listOf("a"), keys(sDone.cards))
         assertEquals("Chat is slow. These matches are from search.", AskChat.statusLine(sDone).text)
 
+        // Slow degrade with 0 Phase-1 cards (suppress_cards) must NOT claim "These matches are from search."
+        val p1Empty = resp(rev = 1, reply = "Looking", cards = emptyList()).copy(phase = "preliminary", subRev = 0, refineToken = "0123456789abcdef")
+        val sEmptySlow = AskChat.finishRefineSlow(AskChat.applyResponse(send(ChatState(), "mood").state, p1Empty, nowMs = 0L), 1)
+        assertEquals(ChatStatusKind.SLOW, AskChat.statusLine(sEmptySlow).kind)
+        assertFalse(AskChat.statusLine(sEmptySlow).text.contains("These matches are from search"))
+
         // State 1 plain search matches (non-LLM direct final)
         val plain = AskChat.applyResponse(send(ChatState(), "comedies").state, resp(rev = 1, mode = "fallback", reply = "Comedy", cards = listOf(lib("b"))))
         assertEquals(ChatStatusKind.MATCHES, AskChat.statusLine(plain).kind)
@@ -824,9 +889,12 @@ class AskChatStateTest {
         assertEquals(1, r.subRev)
         assertNull(r.refineToken)
         assertNull(r.replyCounts)
+        assertFalse(r.hasPhases)
         val s = AskChat.applyResponse(send(ChatState(), "kids").state, r)
         assertNull(s.refining)
         assertEquals(1, s.subRev)
+        assertFalse(s.refinedByChat)
+        assertFalse(AskChat.statusLine(s).text.startsWith("Refined by Chat:"))
         assertEquals(24, s.cards.size)
     }
 }
