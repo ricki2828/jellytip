@@ -189,8 +189,8 @@ object JellytipStageRules {
         return kotlin.math.abs(start / 1000 - f.kickoffSec) <= SAME_GAME_S
     }
 
-    /** Within this of the timeline game's start, a cached fixture counts as the same game. */
-    private const val MATCH_KICKOFF_MS = 3 * 60 * 60_000L
+    /** Within this (1 h) of the timeline game's start, a cached fixture counts as the same game. */
+    private const val MATCH_KICKOFF_MS = 60 * 60_000L
 
     private fun teamsMatch(
         title: String,
@@ -240,6 +240,13 @@ object JellytipStageRules {
             matches.firstOrNull { it.status == "in" } ?: matches.firstOrNull()
         }
     }
+
+    /** A matched fixture may be launched: not finished, and live or kicking off within [soonMs] of [nowMs]. */
+    fun playableNow(
+        f: FxItem,
+        nowMs: Long,
+        soonMs: Long,
+    ): Boolean = f.status != "post" && (f.status == "in" || f.kickoff * 1000L <= nowMs + soonMs)
 
     private val clockFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 

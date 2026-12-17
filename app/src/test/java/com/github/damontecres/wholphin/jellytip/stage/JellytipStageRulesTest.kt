@@ -258,4 +258,14 @@ class JellytipStageRulesTest {
         val closer = fxItem("fxNear", "Home", "Away", kickoffSec = kickoff + 15 * 60L)
         assertEquals(closer, JellytipStageRules.matchFixture("Home v Away", startsAtMs, listOf(farther, closer)))
     }
+
+    @Test
+    fun playableNowRefusesFinishedAndFarFutureGames() {
+        val now = kickoff * 1000L
+        val soon = 5 * 60_000L
+        assertEquals(true, JellytipStageRules.playableNow(fxItem("a", "H", "A", status = "in"), now, soon))
+        assertEquals(false, JellytipStageRules.playableNow(fxItem("b", "H", "A", status = "post"), now, soon))
+        assertEquals(false, JellytipStageRules.playableNow(fxItem("c", "H", "A", kickoffSec = kickoff + 2 * 3600L, status = "pre"), now, soon))
+        assertEquals(true, JellytipStageRules.playableNow(fxItem("d", "H", "A", kickoffSec = kickoff + 120L, status = "pre"), now, soon))
+    }
 }

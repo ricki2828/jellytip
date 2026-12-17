@@ -270,7 +270,7 @@ class JellytipNightRibbonViewModel
                             val fixtures = service.cachedFixtures(maxAgeMs = FIXTURE_CACHE_MS)?.items.orEmpty()
                             JellytipStageRules
                                 .matchFixture(target.title, startsAtMs, fixtures)
-                                ?.takeIf { startsAtMs != null || it.status == "in" || it.kickoff * 1000L <= nowMs + GAME_SOON_MS }
+                                ?.takeIf { JellytipStageRules.playableNow(it, nowMs, GAME_SOON_MS) }
                         } else {
                             null
                         }
