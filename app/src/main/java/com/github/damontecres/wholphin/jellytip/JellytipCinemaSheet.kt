@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.Key
@@ -210,7 +211,9 @@ private object SheetTokens {
     val InkSecondary = Color(0xA3F2F0EC)
     val Muted = Color(0x8CF2F0EC)
     val Danger = Color(0xFFF87171)
-    val RowFocus = Color(0x1FFFFFFF)
+    /** Red and quiet text on the Warm Ivory focus fill (the dark-page red is unreadable on it). */
+    val DangerOnFocus = Color(0xFFB91C1C)
+    val HintOnFocus = JellytipSurfaceFocus.Ink.copy(alpha = 0.64f)
 }
 
 /**
@@ -385,6 +388,8 @@ private fun SheetRow(
 ) {
     val shape = RoundedCornerShape(10.dp)
     val ink = if (row.destructive) SheetTokens.Danger else SheetTokens.Ink
+    val focusedInk = if (row.destructive) SheetTokens.DangerOnFocus else JellytipSurfaceFocus.Ink
+    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
         enabled = row.enabled,
@@ -394,17 +399,15 @@ private fun SheetRow(
             ClickableSurfaceDefaults.colors(
                 containerColor = Color.Transparent,
                 contentColor = ink,
-                focusedContainerColor = SheetTokens.RowFocus,
-                focusedContentColor = ink,
+                focusedContainerColor = JellytipSurfaceFocus.Pastel,
+                focusedContentColor = focusedInk,
                 disabledContainerColor = Color.Transparent,
                 disabledContentColor = SheetTokens.InkSecondary,
             ),
-        border =
-            ClickableSurfaceDefaults.border(
-                focusedBorder = Border(BorderStroke(1.5.dp, JellytipFocus.Cream.copy(alpha = 0.92f)), shape = shape),
-            ),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
         modifier =
             modifier
+                .onFocusChanged { focused = it.isFocused }
                 .fillMaxWidth()
                 .heightIn(min = 32.dp)
                 .testTag("cinemasheet-row-${row.id}"),
@@ -429,7 +432,7 @@ private fun SheetRow(
             row.hint?.let {
                 Text(
                     it,
-                    color = SheetTokens.Muted,
+                    color = if (focused) SheetTokens.HintOnFocus else SheetTokens.Muted,
                     fontFamily = JellytipFontFamily,
                     fontSize = 12.sp,
                     maxLines = 1,
