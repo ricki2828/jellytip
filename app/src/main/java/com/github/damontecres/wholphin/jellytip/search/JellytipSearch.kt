@@ -2,10 +2,13 @@ package com.github.damontecres.wholphin.jellytip.search
 
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.cards.JellytipSourceMerge
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
 import com.github.damontecres.wholphin.jellytip.discover.DiscoverTitle
 import com.github.damontecres.wholphin.jellytip.iptv.IptvChannel
 import com.github.damontecres.wholphin.jellytip.iptv.IptvOnNow
 import com.github.damontecres.wholphin.jellytip.iptv.IptvParse
+import com.github.damontecres.wholphin.jellytip.iptv.IptvSource
+import com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse
 import com.github.damontecres.wholphin.jellytip.iptv.MatchParse
 import org.jellyfin.sdk.model.serializer.toUUID
 import org.json.JSONArray
@@ -70,7 +73,19 @@ data class SearchIptv(
     /** The library item this IPTV title is also in (`libraryId`); null = none or unknown. */
     val libraryId: String? = null,
     /** Every place the title can be played from (`sources`); empty = unknown. */
-    val sources: List<com.github.damontecres.wholphin.jellytip.iptv.IptvSource> = emptyList(),
+    val sources: List<IptvSource> = emptyList(),
+    /** Phase 1b: ISO 639-1 lowercase language code (e.g. "de") for verified non-English fallback items; null otherwise. */
+    val lang: String? = null,
+    /** Phase 1b: true when [lang] matches TMDB original_language (optional alongside [lang]). */
+    val originalLang: Boolean? = null,
+)
+
+/** Phase 1b submit-only trigram near-miss suggestion (`nearMiss[]`, max 2 when `results` is empty). */
+data class SearchNearMiss(
+    val title: String,
+    val year: Int? = null,
+    /** "film" | "series" */
+    val kind: String = "film",
 )
 
 /**
@@ -112,7 +127,13 @@ data class SearchResult(
     /** An IPTV result that is also in the library (`libraryId`, a Jellyfin id). */
     val libraryId: String? = null,
     /** `sources` (library first, then IPTV copies); empty = the server sent none. */
-    val sources: List<com.github.damontecres.wholphin.jellytip.iptv.IptvSource> = emptyList(),
+    val sources: List<IptvSource> = emptyList(),
+    /** Phase 1b: ISO 639-1 lowercase language code on verified non-English IPTV fallback items; null otherwise. */
+    val lang: String? = null,
+    /** Phase 1b: optional flag when [lang] matches TMDB original_language. */
+    val originalLang: Boolean? = null,
+    /** Phase 1b: request status on Discover items ("requested" | "downloading" | "in_library" | null). */
+    val requested: String? = null,
 ) {
     val isTitle get() = kind == "film" || kind == "series"
 
@@ -149,6 +170,10 @@ data class SearchAnswer(
     /** A pure sport / league / team query with live results: "Live & upcoming" goes first. */
     val liveFirst: Boolean = false,
     val channels: List<SearchChannel> = emptyList(),
+    /** Phase 1b: true iff IPTV items came from verified non-English fallback (false when omitted by older servers). */
+    val nonEnFallback: Boolean = false,
+    /** Phase 1b: up to 2 trigram near-miss suggestions on submit when `results` is empty (empty when omitted). */
+    val nearMiss: List<SearchNearMiss> = emptyList(),
 ) {
     val isEmpty
         get() =
@@ -213,6 +238,8 @@ fun SearchResult.toIptv() =
         audio = audio,
         libraryId = libraryId,
         sources = sources,
+        lang = lang,
+        originalLang = originalLang,
     )
 
 /** A channel whose name matched (`channels`, plan jellytip-search-10x "E"): OK tunes it. */
@@ -315,12 +342,18 @@ object SearchParse {
                             iptv =
                                 items.mapNotNull {
                                     SearchIptv(
-                                        it.str("iptvId") ?: it.str("id") ?: return@mapNotNull null,
-                                        it.str("name") ?: it.str("title").orEmpty(),
-                                        it.optInt("year", 0).takeIf { y -> y > 0 },
-                                        it.str("kind") ?: "movie",
-                                        strings(it.optJSONArray("tech")),
-                                        it.str("poster") ?: it.str("posterUrl"),
+                                        id = it.str("iptvId") ?: it.str("id") ?: return@mapNotNull null,
+                                        name = it.str("name") ?: it.str("title").orEmpty(),
+                                        year = it.optInt("year", 0).takeIf { y -> y > 0 },
+                                        kind = it.str("kind") ?: "movie",
+                                        tech = strings(it.optJSONArray("tech")),
+                                        poster = it.str("poster") ?: it.str("posterUrl"),
+                                        backdrop = it.str("backdrop"),
+                                        quality = strings(it.optJSONArray("quality")),
+                                        tmdbId = it.optInt("tmdbId", 0).takeIf { n -> n > 0 },
+                                        rating = if (it.isNull("rating")) null else it.optDouble("rating").takeIf { d -> !d.isNaN() && d > 0 },
+                                        lang = it.str("lang"),
+                                        originalLang = it.opt("originalLang") as? Boolean,
                                     )
                                 },
                         )
@@ -366,6 +399,16 @@ object SearchParse {
                     parsed?.optJSONObject("filters")?.let { it.str("sport") != null || it.str("league") != null } == true
                 },
             channels = channels(groupItems(root, "channels") ?: root.optJSONArray("channels"), resolve),
+            nonEnFallback = root.optBoolean("nonEnFallback", false),
+            nearMiss =
+                root.objects("nearMiss").mapNotNull { m ->
+                    val title = m.str("title") ?: return@mapNotNull null
+                    SearchNearMiss(
+                        title = title,
+                        year = m.optInt("year", 0).takeIf { y -> y > 0 },
+                        kind = m.str("kind") ?: "film",
+                    )
+                }.take(2),
         )
     }
 
@@ -465,7 +508,10 @@ object SearchParse {
                 total = o.optInt("total", 0),
                 hubId = o.str("hubId"),
                 libraryId = o.str("libraryId"),
-                sources = com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse.sources(o.optJSONArray("sources")),
+                sources = IptvVodParse.sources(o.optJSONArray("sources")),
+                lang = o.str("lang"),
+                originalLang = o.opt("originalLang") as? Boolean,
+                requested = o.str("requested"),
             )
         // An entry the client can't open is dropped
         val openable =
@@ -486,8 +532,190 @@ object SearchParse {
     }
 }
 
+/**
+ * One focusable card in the zero-result / fallback [RecoveryRow] (spec-1b §3.2 & §4.3).
+ * Strict order: NonEnIptv -> AskChat -> NearMiss -> GetIt -> Clear (first focus NEVER lands on GetIt).
+ */
+sealed interface SearchRecoveryItem {
+    val key: String
+
+    data class NonEnIptv(
+        val result: SearchResult,
+    ) : SearchRecoveryItem {
+        override val key: String get() = "recovery:iptv:${result.iptvId ?: result.title}"
+    }
+
+    data class AskChat(
+        val query: String,
+    ) : SearchRecoveryItem {
+        override val key: String get() = "recovery:ask"
+    }
+
+    data class NearMiss(
+        val item: SearchNearMiss,
+    ) : SearchRecoveryItem {
+        override val key: String get() = "recovery:near:${item.kind}:${item.title}:${item.year ?: 0}"
+    }
+
+    data class GetIt(
+        val title: DiscoverTitle,
+        val requested: String? = null,
+    ) : SearchRecoveryItem {
+        override val key: String get() = "recovery:getit:${title.key}"
+    }
+
+    data object Clear : SearchRecoveryItem {
+        override val key: String get() = "recovery:clear"
+    }
+}
+
 /** Removing a chip: drop the words that produced it from the query (pure; unit tested). */
 object SearchRules {
+    /** Build the `/v1/search` relative path; sets `submit=1` ONLY on submit fallback (never while typing). */
+    fun searchPath(
+        q: String,
+        limit: Int,
+        types: String? = null,
+        submit: Boolean = false,
+    ): String =
+        "v1/search?q=${URLEncoder.encode(q, "UTF-8")}&limit=$limit" +
+            (types?.let { "&types=$it" } ?: "") +
+            (if (submit) "&submit=1" else "")
+
+    /** Human-readable English display name for an ISO 639-1 code ("de" -> "German"). */
+    fun languageName(code: String): String {
+        val c = code.trim().lowercase(Locale.ROOT)
+        return if (c.length == 2) Locale(c).getDisplayLanguage(Locale.ENGLISH).ifBlank { c.uppercase(Locale.ROOT) } else c.uppercase(Locale.ROOT)
+    }
+
+    /** Subtitle for a verified non-English IPTV fallback card: never claims English subtitles. */
+    fun nonEnIptvSubtitle(r: SearchResult): String {
+        val langName = r.lang?.trim()?.takeIf { it.isNotEmpty() }?.let { languageName(it) }
+        return when {
+            langName != null && r.originalLang == true -> "On IPTV · $langName original"
+            langName != null -> "On IPTV · $langName"
+            else -> "On IPTV"
+        }
+    }
+
+    /**
+     * Single badge slot priority for search cards (spec-1b §4.3): Get it / Requested > language (DE) > IPTV > 4K.
+     * Always returns at most ONE badge.
+     */
+    fun resultBadge(
+        r: SearchResult,
+        tech: Set<String> = emptySet(),
+    ): String? =
+        when (r.source) {
+            "discover" ->
+                when (r.requested) {
+                    "requested" -> "Requested"
+                    "downloading" -> "Downloading"
+                    "in_library" -> "In library"
+                    else -> "Get it"
+                }
+
+            "iptv" -> r.lang?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT) ?: "IPTV"
+
+            "library" -> {
+                val is4k =
+                    JellytipTech.UHD in tech ||
+                        tech.any { it.equals("4k", ignoreCase = true) || it.equals("uhd", ignoreCase = true) || it.equals("2160p", ignoreCase = true) }
+                if (is4k) "4K" else null
+            }
+
+            else -> null
+        }
+
+    /**
+     * True when the search answer has no normal library / English IPTV / live hits and should render the focusable
+     * [RecoveryRow] (empty, non-English IPTV fallback only, or discover-only so first focus never lands on Get it).
+     */
+    fun isRecoveryAnswer(a: SearchAnswer): Boolean {
+        if (a.isEmpty) return true
+        if (a.live.isNotEmpty() || a.channels.isNotEmpty()) return false
+        val r = a.results
+        if (r != null) {
+            if (a.nonEnFallback && r.none { it.source == "library" }) return true
+            return r.all { it.source == "discover" }
+        }
+        val nonEmpty = a.groups.filter { it.ids.isNotEmpty() || it.people.isNotEmpty() || it.collections.isNotEmpty() || it.iptv.isNotEmpty() || it.discover.isNotEmpty() || it.lists.isNotEmpty() }
+        if (a.nonEnFallback && nonEmpty.none { it.type in setOf("films", "shows", "people", "collections", "lists") }) return true
+        return nonEmpty.isNotEmpty() && nonEmpty.all { it.type == "discover" }
+    }
+
+    /**
+     * Focusable recovery items in strict spec-1b §4.3 order:
+     * non-EN IPTV -> Ask Chat -> nearMiss -> Get it -> Clear.
+     * First item is ALWAYS NonEnIptv or AskChat, NEVER GetIt.
+     */
+    fun recoveryItems(
+        a: SearchAnswer,
+        query: String,
+    ): List<SearchRecoveryItem> {
+        val q = query.trim().ifBlank { a.q }
+        val nonEnIptv: List<SearchResult> =
+            if (a.results != null) {
+                a.results.filter { it.source == "iptv" && !it.lang.isNullOrBlank() }
+            } else {
+                a.groups
+                    .filter { it.type == "iptv" }
+                    .flatMap { it.iptv }
+                    .filter { !it.lang.isNullOrBlank() }
+                    .map { i ->
+                        SearchResult(
+                            kind = if (i.kind == "series") "series" else "film",
+                            source = "iptv",
+                            title = i.name,
+                            year = i.year,
+                            tmdbId = i.tmdbId,
+                            rating = i.rating,
+                            iptvId = i.id,
+                            poster = i.poster,
+                            backdrop = i.backdrop,
+                            quality = i.quality,
+                            tech = i.tech,
+                            audio = i.audio,
+                            libraryId = i.libraryId,
+                            sources = i.sources,
+                            lang = i.lang,
+                            originalLang = i.originalLang,
+                        )
+                    }
+            }
+        val discoverItems: List<SearchRecoveryItem.GetIt> =
+            if (a.results != null) {
+                a.results
+                    .filter { it.source == "discover" && (it.tmdbId ?: 0) > 0 }
+                    .map { r ->
+                        SearchRecoveryItem.GetIt(
+                            title =
+                                DiscoverTitle(
+                                    tmdbId = r.tmdbId!!,
+                                    mediaType = if (r.kind == "series") "tv" else "movie",
+                                    title = r.title,
+                                    year = r.year,
+                                    rating = r.rating,
+                                    posterUrl = r.posterUrl,
+                                ),
+                            requested = r.requested,
+                        )
+                    }
+            } else {
+                a.groups
+                    .filter { it.type == "discover" }
+                    .flatMap { it.discover }
+                    .map { SearchRecoveryItem.GetIt(title = it, requested = null) }
+            }
+        return buildList {
+            nonEnIptv.forEach { add(SearchRecoveryItem.NonEnIptv(it)) }
+            add(SearchRecoveryItem.AskChat(q))
+            a.nearMiss.forEach { add(SearchRecoveryItem.NearMiss(it)) }
+            discoverItems.forEach { add(it) }
+            add(SearchRecoveryItem.Clear)
+        }
+    }
+
     /**
      * Display order (Ricki 30-Oct: "iptv content should be in search below standard stuff"): library groups in the
      * server's order, then "On your IPTV", then "Not in the library". Stable, so server order holds within a band.
@@ -617,12 +845,13 @@ class JellytipSearchService
             return runCatching { SearchParse.suggest(res.second) }.getOrNull()
         }
 
-        /** Null = failed; marks [available] false on 404. */
+        /** Null = failed; marks [available] false on 404. [submit]=true ONLY on submit fallback (never while typing). */
         suspend fun search(
             q: String,
             types: String? = null,
+            submit: Boolean = false,
         ): SearchAnswer? {
-            val path = "v1/search?q=${enc(q)}&limit=$LIMIT" + (types?.let { "&types=$it" } ?: "")
+            val path = SearchRules.searchPath(q, LIMIT, types, submit)
             val (code, body) = api.userCall(path, timeoutMs = 8_000) ?: return null
             if (code == 404) {
                 available = false

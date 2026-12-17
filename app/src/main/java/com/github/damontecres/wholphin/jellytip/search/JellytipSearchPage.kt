@@ -1,15 +1,19 @@
 package com.github.damontecres.wholphin.jellytip.search
 
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +44,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,8 +58,15 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.github.damontecres.wholphin.jellytip.JellytipLayout
+import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
+import com.github.damontecres.wholphin.jellytip.discover.DiscoverTitle
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.jellytipTileBorder
+import com.github.damontecres.wholphin.jellytip.jellytipTileGlow
+import com.github.damontecres.wholphin.jellytip.jellytipTileScale
 import com.github.damontecres.wholphin.jellytip.rows.JellytipServerRow
 import com.github.damontecres.wholphin.jellytip.rows.JellytipServerRowView
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -74,6 +87,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
+import java.util.Locale
 import javax.inject.Inject
 
 data class JellytipSearchState(
@@ -112,6 +126,7 @@ class JellytipSearchViewModel
         fun setQuery(
             q: String,
             immediate: Boolean = false,
+            submit: Boolean = false,
         ) {
             _state.update { it.copy(query = q) }
             job?.cancel()
@@ -119,63 +134,94 @@ class JellytipSearchViewModel
                 _state.update { it.copy(answer = null, searching = false, failed = false) }
                 return
             }
+            val qTrim = q.trim()
             job =
                 viewModelScope.launch {
                     if (!immediate) delay(DEBOUNCE_MS)
                     _state.update { it.copy(searching = true) }
-                    val a = service.search(q.trim())
+                    val a = service.search(qTrim, submit = submit)
                     // A newer query took over while this one was out: drop the stale answer
-                    if (_state.value.query.trim() != q.trim()) return@launch
+                    if (_state.value.query.trim() != qTrim) return@launch
                     if (service.available == false) {
                         _state.update { it.copy(available = false) }
                         return@launch
                     }
                     _state.update { it.copy(answer = a ?: it.answer, searching = false, failed = a == null) }
-                    JellytipTrace.log("search", "q='${q.trim()}' groups=${a?.groups?.map { "${it.type}:${it.total}" }} pending=${a?.pending}")
-                    // Discover (admins), live while the caller's index builds, or IPTV copies being verified come a moment later:
-                    // ask again for those. IPTV (search-api: 6/7 titles at +1 s, 7/7 at +2 s): at ~1 s, then once more at ~2.5 s
-                    // if still pending. The verified IPTV titles are appended (keys stable: focus stays where it is).
-                    var pending = a?.pending.orEmpty()
-                    var waited = 0L
-                    var tries = 0
-                    while (a != null && pending.isNotEmpty() && tries < 2) {
-                        val iptvAgain = "iptv" in pending
-                        if (tries == 1 && !iptvAgain) break
-                        val wait = if (iptvAgain) (if (tries == 0) PENDING_IPTV_MS else PENDING_IPTV_LAST_MS - waited) else PENDING_MS
-                        delay(wait)
-                        waited += wait
-                        tries++
-                        val types = (pending + if ("live" in pending) listOf("channels") else emptyList()).distinct()
-                        val more = service.search(q.trim(), types = types.joinToString(",")) ?: return@launch
-                        if (_state.value.query.trim() != q.trim()) return@launch
-                        _state.update { st ->
-                            val cur = st.answer ?: return@update st
-                            if (cur.q != a.q) return@update st
-                            // The IPTV group is replaced by the verified one; other groups only fill in what was missing
-                            val known = cur.groups.map { it.type }.filter { !(iptvAgain && it == "iptv") }.toSet()
-                            val mergedResults =
-                                if (iptvAgain && cur.results != null && more.results != null) {
-                                    val have = cur.results.map { it.key }.toSet()
-                                    cur.results + more.results.filter { it.source == "iptv" && it.key !in have }
-                                } else {
-                                    cur.results
-                                }
-                            st.copy(
-                                answer =
-                                    cur.copy(
-                                        groups = cur.groups.filter { it.type in known } + more.groups.filter { it.type !in known },
-                                        results = mergedResults,
-                                        pending = emptyList(),
-                                        live = cur.live.ifEmpty { more.live },
-                                        channels = cur.channels.ifEmpty { more.channels },
-                                        liveFirst = cur.liveFirst || more.liveFirst,
-                                    ),
-                            )
-                        }
-                        JellytipTrace.log("search", "pending re-ask ${types.joinToString(",")} #$tries -> pending=${more.pending}")
-                        pending = more.pending.filter { it == "iptv" }
+                    JellytipTrace.log("search", "q='$qTrim' submit=$submit groups=${a?.groups?.map { "${it.type}:${it.total}" }} pending=${a?.pending}")
+                    if (a != null && a.pending.isNotEmpty()) {
+                        runPendingFollowup(qTrim, a, submit = submit)
                     }
                 }
+        }
+
+        /** Apply the `submit=1` search answer embedded inside `/v1/find` (carries nonEnFallback / nearMiss / submit discover). */
+        private fun applySubmitAnswer(
+            q: String,
+            a: SearchAnswer,
+        ) {
+            val qTrim = q.trim()
+            val curQ = _state.value.query.trim()
+            if (curQ.isNotEmpty() && !curQ.equals(qTrim, ignoreCase = true)) return
+            job?.cancel()
+            _state.update { it.copy(query = if (it.query.isBlank()) qTrim else it.query, answer = a, searching = false, failed = false) }
+            if (a.pending.isNotEmpty()) {
+                job = viewModelScope.launch { runPendingFollowup(qTrim, a, submit = true) }
+            }
+        }
+
+        private suspend fun runPendingFollowup(
+            qTrim: String,
+            a: SearchAnswer,
+            submit: Boolean,
+        ) {
+            // Discover (admins), live while the caller's index builds, or IPTV copies being verified come a moment later:
+            // ask again for those. IPTV (search-api: 6/7 titles at +1 s, 7/7 at +2 s): at ~1 s, then once more at ~2.5 s
+            // if still pending. The verified IPTV titles are appended (keys stable: focus stays where it is).
+            var pending = a.pending
+            var waited = 0L
+            var tries = 0
+            while (pending.isNotEmpty() && tries < 2) {
+                val iptvAgain = "iptv" in pending
+                if (tries == 1 && !iptvAgain) break
+                val wait = if (iptvAgain) (if (tries == 0) PENDING_IPTV_MS else PENDING_IPTV_LAST_MS - waited) else PENDING_MS
+                delay(wait)
+                waited += wait
+                tries++
+                val types = (pending + if ("live" in pending) listOf("channels") else emptyList()).distinct()
+                val more = service.search(qTrim, types = types.joinToString(","), submit = submit) ?: return
+                if (_state.value.query.trim() != qTrim) return
+                _state.update { st ->
+                    val cur = st.answer ?: return@update st
+                    if (cur.q != a.q) return@update st
+                    // The IPTV group is replaced by the verified one; other groups only fill in what was missing
+                    val known = cur.groups.map { it.type }.filter { !(iptvAgain && it == "iptv") }.toSet()
+                    val mergedResults =
+                        if (iptvAgain && cur.results != null && more.results != null) {
+                            val have = cur.results.map { it.key }.toSet()
+                            cur.results + more.results.filter { it.source == "iptv" && it.key !in have }
+                        } else if ("discover" in pending && cur.results != null && more.results != null) {
+                            val have = cur.results.map { it.key }.toSet()
+                            cur.results + more.results.filter { it.source == "discover" && it.key !in have }
+                        } else {
+                            cur.results
+                        }
+                    st.copy(
+                        answer =
+                            cur.copy(
+                                groups = cur.groups.filter { it.type in known } + more.groups.filter { it.type !in known },
+                                results = mergedResults,
+                                pending = emptyList(),
+                                live = cur.live.ifEmpty { more.live },
+                                channels = cur.channels.ifEmpty { more.channels },
+                                liveFirst = cur.liveFirst || more.liveFirst,
+                                nonEnFallback = cur.nonEnFallback || more.nonEnFallback,
+                                nearMiss = if (mergedResults.isNullOrEmpty()) more.nearMiss.ifEmpty { cur.nearMiss } else emptyList(),
+                            ),
+                    )
+                }
+                JellytipTrace.log("search", "pending re-ask ${types.joinToString(",")} #$tries -> pending=${more.pending}")
+                pending = more.pending.filter { it == "iptv" }
+            }
         }
 
         fun removeChip(chip: SearchChip) {
@@ -248,13 +294,6 @@ class JellytipSearchViewModel
             setQuery("")
         }
 
-        /** BOTH: focus reached the chat chip, the chat turn goes now. */
-        fun chatFocused(chat: ChatBridge) {
-            val (s, e) = FindFlow.chatFocused(_find.value)
-            _find.value = s
-            applyFind(e, chat)
-        }
-
         /** Hold Search: the chat view with its mic (the words go through find when they land, see JellytipAskChatViewModel.voiceRoute). */
         fun enterChatForVoice(chat: ChatBridge) {
             val (s, e) = FindFlow.holdToTalk(_find.value)
@@ -291,27 +330,21 @@ class JellytipSearchViewModel
             e.feedback?.let { service.findFeedback(it.first, it.second) }
             if (e.resetChat) chat.reset()
             e.chat?.let { chat.send(it) }
-            e.search?.let { if (_state.value.query.trim() != it || _state.value.answer == null) setQuery(it, immediate = true) }
-            e.chatAfterMs?.let { wait ->
-                chat.warm() // BOTH: the chat may be needed in a moment
-                val seq = _find.value.seq
-                viewModelScope.launch {
-                    delay(wait)
-                    val (s3, e3) = FindFlow.bothTimer(_find.value, seq)
-                    _find.value = s3
-                    applyFind(e3, chat)
-                }
-            }
+            // Submit fallback (/v1/find 404/failed or "Just search"): pass submit=1 (never on typing)
+            e.search?.let { setQuery(it, immediate = true, submit = true) }
             val q = e.find ?: return
             val seq = _find.value.seq
-            // The results for these words: usually already there (or on their way) from typing or the voice result; else the normal
-            // search path (it handles the late IPTV). Same words = never a second search.
-            if (_state.value.query.trim() != q || _state.value.failed) setQuery(q, immediate = true)
+            // Preview results if not already loaded for these words (typing path, submit=0); /v1/find returns authoritative submit=1 search.
+            if (_state.value.query.trim() != q || _state.value.failed) setQuery(q, immediate = true, submit = false)
             viewModelScope.launch {
                 val d = service.find(q)
                 JellytipTrace.log("search", "find '$q' -> ${d?.mode} p=${d?.p} why=${d?.why}")
+                val curSeq = _find.value.seq
                 val (s2, e2) = FindFlow.decided(_find.value, seq, q, d, System.currentTimeMillis())
                 _find.value = s2
+                if (seq == curSeq && d?.search != null) {
+                    applySubmitAnswer(q, d.search)
+                }
                 applyFind(e2, chat)
             }
         }
@@ -466,6 +499,7 @@ private fun FindHost(
                             true
                         }
                     },
+                    justSearch = { viewModel.searchChip(bridge) },
                 )
             }
         Column(modifier.fillMaxSize().background(JellytipPalette.Night)) {
@@ -495,7 +529,7 @@ private fun FindHost(
             onChat = { viewModel.askChip(bridge) },
             chatLine =
                 if (find.view == FindMode.BOTH || find.deciding) {
-                    { BothChatChip(find, chatUi.chat, onFocus = { viewModel.chatFocused(bridge) }) { viewModel.askChip(bridge) } }
+                    { BothChatChip(find, chatUi.chat) { viewModel.askChip(bridge) } }
                 } else {
                     null
                 },
@@ -508,7 +542,6 @@ private fun FindHost(
 private fun BothChatChip(
     find: FindUi,
     chat: com.github.damontecres.wholphin.jellytip.askchat.ChatState,
-    onFocus: () -> Unit,
     onClick: () -> Unit,
 ) {
     // While /v1/find decides: plain text, never a focus target that could vanish under the person
@@ -516,11 +549,10 @@ private fun BothChatChip(
         Text(FindText.DECIDING, color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
         return
     }
-    // Before the chat turn went out (BOTH waits ~3 s for a pick) the chip just offers it
     val waiting = !find.chatSent
+    val working = chat.pending != null || chat.refining != null
     Chip(
-        if (waiting) FindText.bothChip(false, false, null, 0) else FindText.bothChip(find.deciding, chat.pending != null, chat.reply.takeIf { it.isNotBlank() }, chat.cards.size),
-        modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
+        if (waiting) FindText.bothChip(false, false, null, 0) else FindText.bothChip(find.deciding, working, chat.reply.takeIf { it.isNotBlank() }, chat.cards.size),
         onClick = onClick,
     )
 }
@@ -596,8 +628,23 @@ private fun SearchContent(
                     },
             onChat = onChat,
         )
-        chatLine?.invoke()
         val answer = state.answer?.takeIf { state.query.trim().length >= 2 }
+        val isRecovery = answer != null && SearchRules.isRecoveryAnswer(answer)
+        if (chatLine != null) {
+            chatLine.invoke()
+        } else if (answer != null && !isRecovery) {
+            Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    "Showing matches for \"${state.query.trim()}\"",
+                    color = JellytipPalette.Vanilla.copy(alpha = 0.8f),
+                    fontFamily = JellytipFontFamily,
+                    fontSize = JellytipLayout.Body,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("search-status-line"),
+                )
+            }
+        }
         if (answer != null && answer.chips.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusGroup().focusRestorer()) {
                 items(answer.chips, key = { "${it.kind}:${it.value}" }) { chip ->
@@ -607,7 +654,35 @@ private fun SearchContent(
         }
         when {
             answer == null -> Suggestions(state, viewModel)
-            answer.isEmpty -> Text("Nothing found for “${state.query.trim()}”.", color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily, modifier = Modifier.padding(8.dp))
+            isRecovery ->
+                RecoveryRow(
+                    query = state.query.trim(),
+                    answer = answer,
+                    onOpenIptv = { r ->
+                        viewModel.opened("recovery iptv")
+                        viewModel.clicked { it.key == r.key }
+                        r.iptvId?.let { id ->
+                            viewModel.navigationManager.navigateTo(
+                                JellytipTitleOpen.detailsFor(id, r.title, if (r.kind == "film") "movie" else r.kind, r.libraryId, r.sources),
+                                "search recovery iptv OK",
+                            )
+                        }
+                    },
+                    onAskChat = onChat,
+                    onPickNearMiss = { title ->
+                        viewModel.setQuery(title, immediate = true)
+                        onSubmit(title)
+                    },
+                    onOpenDiscover = { title ->
+                        viewModel.opened("recovery discover")
+                        viewModel.clicked { it.source == "discover" && it.tmdbId == title.tmdbId }
+                        viewModel.navigationManager.navigateTo(Destination.JellytipDiscover(title), "search recovery discover OK")
+                    },
+                    onClear = {
+                        viewModel.setQuery("")
+                        boxFocus.tryRequestFocus()
+                    },
+                )
             else ->
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1021,16 +1096,18 @@ internal fun TopHit(
                 else -> null
             },
         ).joinToString("  ·  ")
+    val tech = if (r.source == "library" && r.id != null) JellytipTech.of(r.id) else emptySet()
+    val badge = SearchRules.resultBadge(r, tech)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 6.dp)) {
         ItemRowTitle("Top hit")
         Surface(
             onClick = onOpen,
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = com.github.damontecres.wholphin.jellytip.jellytipTileScale(TOP_W),
+            scale = jellytipTileScale(TOP_W),
             colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF141414), focusedContainerColor = Color(0xFF141414)),
-            border = com.github.damontecres.wholphin.jellytip.jellytipTileBorder(RoundedCornerShape(8.dp)),
-            glow = com.github.damontecres.wholphin.jellytip.jellytipTileGlow(),
-            modifier = Modifier.size(TOP_W, TOP_H),
+            border = jellytipTileBorder(RoundedCornerShape(8.dp)),
+            glow = jellytipTileGlow(),
+            modifier = Modifier.size(TOP_W, TOP_H).testTag("top-hit-card"),
         ) {
             var failed by remember(image) { mutableStateOf(false) }
             if (image != null && !failed) {
@@ -1052,17 +1129,268 @@ internal fun TopHit(
                         ),
                     ),
             )
+            if (badge != null) {
+                SearchBadgePill(
+                    text = badge,
+                    accent = badge == "Get it",
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).testTag("top-hit-badge"),
+                )
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.align(Alignment.BottomStart).padding(16.dp).width(TOP_W * 0.7f),
             ) {
                 Text(r.title, color = Color.White, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (r.source == "iptv") com.github.damontecres.wholphin.jellytip.iptv.IptvCornerMark(r.quality.firstOrNull()?.uppercase())
-                    Text(facts, color = JellytipPalette.Vanilla.copy(alpha = 0.8f), fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(facts, color = JellytipPalette.Vanilla.copy(alpha = 0.8f), fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/**
+ * Focusable zero-result / non-English IPTV / discover-only recovery row (spec-1b §3.2 & §4.3, design.md Screen C).
+ * Order: non-EN IPTV -> Ask Chat -> nearMiss -> Get it -> Clear. First focus NEVER lands on Get it; no subtitle claims.
+ */
+@Composable
+internal fun RecoveryRow(
+    query: String,
+    answer: SearchAnswer,
+    onOpenIptv: (SearchResult) -> Unit,
+    onAskChat: () -> Unit,
+    onPickNearMiss: (String) -> Unit,
+    onOpenDiscover: (DiscoverTitle) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val q = query.trim().ifBlank { answer.q }
+    val items = remember(answer, q) { SearchRules.recoveryItems(answer, q) }
+    val hasMediaRecovery = items.any { it is SearchRecoveryItem.NonEnIptv || it is SearchRecoveryItem.GetIt }
+    val headerText =
+        if (hasMediaRecovery) {
+            "“$q” isn't in your library"
+        } else {
+            "Nothing for “$q”. Try fewer words or ask Chat."
+        }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Text(
+            headerText,
+            color = JellytipPalette.Vanilla.copy(alpha = 0.85f),
+            fontFamily = JellytipFontFamily,
+            fontSize = JellytipLayout.Body,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 4.dp).testTag("recovery-header"),
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = JellytipLayout.FocusRoom, vertical = JellytipLayout.FocusRoom),
+            modifier = Modifier.fillMaxWidth().focusGroup().focusRestorer().testTag("recovery-row"),
+        ) {
+            items(items, key = { it.key }) { item ->
+                when (item) {
+                    is SearchRecoveryItem.NonEnIptv -> {
+                        val r = item.result
+                        val badge = SearchRules.resultBadge(r)
+                        val titleLine = listOfNotNull(r.title, r.year?.let { "($it)" }).joinToString(" ")
+                        RecoveryCard(
+                            width = 270.dp,
+                            title = titleLine,
+                            subtitle = SearchRules.nonEnIptvSubtitle(r),
+                            actionLabel = "Play",
+                            badge = badge,
+                            accentBadge = false,
+                            accentAction = true,
+                            stateKey = item.key,
+                            onClick = { onOpenIptv(r) },
+                        )
+                    }
+
+                    is SearchRecoveryItem.AskChat ->
+                        RecoveryCard(
+                            width = 250.dp,
+                            title = if (item.query.isNotBlank()) "Ask Chat about “${item.query}”" else "Ask Chat",
+                            subtitle = "Describe it, or ask for similar",
+                            actionLabel = null,
+                            badge = null,
+                            accentBadge = false,
+                            accentAction = false,
+                            stateKey = item.key,
+                            onClick = onAskChat,
+                        )
+
+                    is SearchRecoveryItem.NearMiss -> {
+                        val nm = item.item
+                        val sub = listOfNotNull(nm.year?.toString(), if (nm.kind == "series") "Series" else "Film").joinToString(" · ")
+                        RecoveryCard(
+                            width = 230.dp,
+                            title = "Try: ${nm.title}",
+                            subtitle = sub,
+                            actionLabel = null,
+                            badge = null,
+                            accentBadge = false,
+                            accentAction = false,
+                            stateKey = item.key,
+                            onClick = { onPickNearMiss(nm.title) },
+                        )
+                    }
+
+                    is SearchRecoveryItem.GetIt -> {
+                        val badge =
+                            when (item.requested) {
+                                "requested" -> "Requested"
+                                "downloading" -> "Downloading"
+                                "in_library" -> "In library"
+                                else -> "Get it"
+                            }
+                        val titleLine = listOfNotNull(item.title.title, item.title.year?.let { "($it)" }).joinToString(" ")
+                        RecoveryCard(
+                            width = 250.dp,
+                            title = titleLine,
+                            subtitle = if (item.requested == "requested") "Already requested" else "Not in your library",
+                            actionLabel = badge,
+                            badge = badge,
+                            accentBadge = badge == "Get it",
+                            accentAction = false,
+                            stateKey = item.key,
+                            onClick = { onOpenDiscover(item.title) },
+                        )
+                    }
+
+                    SearchRecoveryItem.Clear ->
+                        RecoveryCard(
+                            width = 160.dp,
+                            title = "Clear",
+                            subtitle = "Start a new search",
+                            actionLabel = null,
+                            badge = null,
+                            accentBadge = false,
+                            accentAction = false,
+                            stateKey = item.key,
+                            onClick = onClear,
+                        )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RecoveryCard(
+    width: androidx.compose.ui.unit.Dp,
+    title: String,
+    subtitle: String,
+    actionLabel: String?,
+    badge: String?,
+    accentBadge: Boolean,
+    accentAction: Boolean,
+    stateKey: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(shape),
+        border = jellytipTileBorder(shape),
+        scale = jellytipTileScale(width),
+        colors =
+            ClickableSurfaceDefaults.colors(
+                containerColor = Color.White.copy(alpha = 0.07f),
+                focusedContainerColor = Color(0xFF1E1E24),
+                contentColor = JellytipPalette.Vanilla,
+                focusedContentColor = Color.White,
+                pressedContainerColor = JellytipSurfaceFocus.Pastel,
+                pressedContentColor = JellytipSurfaceFocus.Ink,
+            ),
+        modifier =
+            Modifier
+                .size(width, 152.dp)
+                .testTag("recovery-card")
+                .semantics { stateDescription = stateKey },
+    ) {
+        Box(Modifier.fillMaxSize().padding(14.dp)) {
+            if (badge != null) {
+                SearchBadgePill(
+                    text = badge,
+                    accent = accentBadge,
+                    modifier = Modifier.align(Alignment.TopEnd).testTag("recovery-badge"),
+                )
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+            ) {
+                Text(
+                    title,
+                    fontFamily = JellytipFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        subtitle,
+                        color = JellytipPalette.Vanilla.copy(alpha = 0.78f),
+                        fontFamily = JellytipFontFamily,
+                        fontSize = JellytipLayout.Body,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (actionLabel != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        modifier =
+                            Modifier
+                                .background(
+                                    if (accentAction) JellytipPalette.Jelly else JellytipPalette.Vanilla.copy(alpha = 0.16f),
+                                    RoundedCornerShape(14.dp),
+                                ).padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            actionLabel,
+                            color = if (accentAction) Color.White else JellytipPalette.Vanilla,
+                            fontFamily = JellytipFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = JellytipLayout.MinText,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchBadgePill(
+    text: String,
+    accent: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(4.dp)
+    val bg = if (accent) JellytipPalette.Jelly else Color(0xE0101014)
+    val borderMod =
+        if (accent) {
+            Modifier
+        } else {
+            Modifier.border(BorderStroke(1.dp, JellytipPalette.Vanilla.copy(alpha = 0.65f)), shape)
+        }
+    Box(
+        modifier =
+            modifier
+                .background(bg, shape)
+                .then(borderMod)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            color = if (accent) Color.White else JellytipPalette.Vanilla,
+            fontFamily = JellytipFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = JellytipLayout.MinText,
+            maxLines = 1,
+        )
     }
 }
 
