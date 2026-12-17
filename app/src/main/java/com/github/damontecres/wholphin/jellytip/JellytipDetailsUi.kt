@@ -502,13 +502,13 @@ internal fun scoreChip(score: JellytipScore): AnnotatedString? {
     }
 }
 
-/** Ricki's own Letterboxd rating, e.g. "[LB] You \u26054\u00BD/5", plus liked heart and last watched date. */
+/** Ricki's own Letterboxd rating, e.g. "[LB] Ricki \u26054\u00BD/5", plus liked heart and last watched date. */
 internal fun myChip(
     lb: JellytipLetterboxd,
     withDate: Boolean = true,
 ): AnnotatedString? {
     val parts = mutableListOf<String>()
-    lb.myRating?.let { parts += "You \u2605${starText(it)}/5" }
+    lb.myRating?.let { parts += "Ricki \u2605${starText(it)}/5" }
     if (lb.liked) parts += "\u2665"
     if (withDate) {
         lb.watchedDates.lastOrNull()?.let { raw ->
@@ -538,7 +538,7 @@ private fun starText(rating: Double): String {
     }
 }
 
-/** Quiet one-line scores, "IMDb 8.1 · RT 95% · [LB] 3.9/5 · [LB] You ★4½/5", with Ricki's own rating in the warm accent. */
+/** Quiet one-line scores, "IMDb 8.1 · RT 95% · [LB] 3.9/5 · [LB] Ricki ★4½/5", with Ricki's own rating in the warm accent. */
 internal fun scoreLine(extras: JellytipExtras?): AnnotatedString? {
     val scores = extras?.scores.orEmpty().mapNotNull { scoreChip(it) }.take(4)
     val mine = extras?.letterboxd?.let { myChip(it, withDate = false) }
