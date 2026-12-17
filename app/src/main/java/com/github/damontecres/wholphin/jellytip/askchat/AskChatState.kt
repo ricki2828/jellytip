@@ -4,10 +4,13 @@ import com.github.damontecres.wholphin.jellytip.ask.AskChip
 import com.github.damontecres.wholphin.jellytip.ask.AskItem
 import com.github.damontecres.wholphin.jellytip.ask.AskParse
 import com.github.damontecres.wholphin.jellytip.ask.ChipData
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
+import com.github.damontecres.wholphin.jellytip.discover.DiscoverTitle
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSource
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /*
  * Chat search (TV): the turn-state machine, a port of web/src/lib/askChat.ts (jellytip-web-askchat-iptv f3db77c2, reviewed CLEAR x4).
@@ -80,6 +83,8 @@ sealed interface ChatTitle {
         val runtime: Int?,
         /** Where else this title can be played (`sources`, library first); the IPTV copy of a library title feeds the library menu's "Play from IPTV". */
         val sources: List<IptvSource> = emptyList(),
+        /** Phase 1b: "list" | "llm_pick" when returned under a titleset chip; null otherwise. */
+        val provenance: String? = null,
     ) : ChatTitle
 
     /** A TV (IPTV) title: drawn straight from these fields, never fetched from Jellyfin. */
@@ -102,8 +107,45 @@ sealed interface ChatTitle {
         val sources: List<IptvSource> = emptyList(),
         /** The library copy's id (the library entry of [sources]); null = none. OK then opens the library page. */
         val libraryId: String? = null,
+        /** Phase 1b: ISO 639-1 lowercase language code (e.g. "de") for non-English IPTV copies; null otherwise. */
+        val lang: String? = null,
+        /** Phase 1b: optional flag when [lang] matches TMDB original_language. */
+        val originalLang: Boolean? = null,
+        /** Phase 1b: "list" | "llm_pick" when returned under a titleset chip; null otherwise. */
+        val provenance: String? = null,
     ) : ChatTitle
+
+    /** Phase 1b (admin-only, non-kids): a TMDB Discover title missing from library/IPTV. OK opens Destination.JellytipDiscover, never one-tap request. */
+    data class Discover(
+        override val kind: String,
+        val tmdbId: Int,
+        val title: String,
+        val year: Int? = null,
+        val posterUrl: String? = null,
+        val rating: Double? = null,
+        /** "requested" | "downloading" | "in_library" | null */
+        val requested: String? = null,
+        val match: String? = null,
+        /** "list" | "llm_pick" | null */
+        val provenance: String? = null,
+    ) : ChatTitle {
+        fun toDiscoverTitle(): DiscoverTitle =
+            DiscoverTitle(
+                tmdbId = tmdbId,
+                mediaType = if (kind == "series") "tv" else "movie",
+                title = title,
+                year = year,
+                rating = rating,
+                posterUrl = posterUrl,
+            )
+    }
 }
+
+data class ReplyCounts(
+    val library: Int = 0,
+    val iptv: Int = 0,
+    val discover: Int = 0,
+)
 
 data class NoteAction(
     val label: String,
@@ -123,6 +165,8 @@ data class ChatBody(
     val turns: List<ChatTurn> = emptyList(),
     val chips: List<ChatChip> = emptyList(),
     val removed: List<String> = emptyList(),
+    /** Phase 1b: ask the server for two-phase responses (older servers ignore unknown fields). */
+    val phases: Boolean = true,
 ) {
     fun toJson(): String {
         val o = JSONObject()
@@ -133,6 +177,7 @@ data class ChatBody(
         o.put("turns", JSONArray(turns.map { JSONObject().put("user", it.user).put("reply", it.reply) }))
         o.put("chips", JSONArray(chips.map { JSONObject(it.raw.toString()) }))
         o.put("removed", JSONArray(removed))
+        o.put("phases", phases)
         return o.toString()
     }
 }
@@ -145,13 +190,35 @@ data class ChatResponse(
     val chips: List<ChatChip>,
     val cards: List<ChatTitle>,
     val notes: List<ChatNote>,
-    /** The sources actually searched this turn (strings): ["library"], ["library","iptv"], ["iptv"]. */
+    /** The sources actually searched this turn (strings): ["library"], ["library","iptv"], ["iptv"], optionally "discover". */
     val sources: List<String>,
     val matched: Int,
     val partial: Boolean,
     /** 23-Nov (additive): true only when a typed turn got the plain reading because the AI was unavailable; null = an older server. */
     val basic: Boolean? = null,
+    /** Phase 1b: "preliminary" | "final" (legacy servers omit -> defaults to "final"). */
+    val phase: String = "final",
+    /** Phase 1b: 0 for preliminary, 1 for final (legacy servers omit -> defaults to 1). */
+    val subRev: Int = 1,
+    /** Phase 1b: 16-hex token while phase == "preliminary"; null on final. */
+    val refineToken: String? = null,
+    /** Phase 1b: initial poll delay in ms (server default 400). */
+    val refineAfterMs: Int = 400,
+    /** Phase 1b: counts of shown cards[] by source (optional). */
+    val replyCounts: ReplyCounts? = null,
 )
+
+/** Parsed GET /v1/ask/chat/poll 200 body: either still running ("pending") or a full final [ChatResponse]. */
+sealed interface PollPayload {
+    data class Pending(
+        val rev: Int,
+        val retryAfterMs: Int,
+    ) : PollPayload
+
+    data class Final(
+        val resp: ChatResponse,
+    ) : PollPayload
+}
 
 // ---------- state ----------
 
@@ -161,6 +228,31 @@ data class ChatPending(
     val body: ChatBody,
     /** already re-sent once with fewer turns (400 / 413) */
     val trimmed: Boolean = false,
+)
+
+/** Phase-2 refinement poll in flight: Phase-1 cards/chips/input remain interactive while refining. */
+data class ChatRefining(
+    val rev: Int,
+    val token: String,
+    val startedAtMs: Long,
+    val slow: Boolean = false,
+    val refineAfterMs: Int = 400,
+)
+
+/** Single badge slot priority on ChatCard (spec-1b §4.3): Get it / Requested > language (DE) > IPTV > quality (4K). */
+enum class ChatBadgeKind { REQUEST, LANG, IPTV, QUALITY }
+
+data class ChatCardBadge(
+    val text: String,
+    val kind: ChatBadgeKind,
+)
+
+enum class ChatStatusKind { MATCHES, REFINING, REFINED, SLOW, NONE }
+
+data class ChatStatusLine(
+    val kind: ChatStatusKind,
+    val text: String,
+    val showBar: Boolean = false,
 )
 
 data class ChatState(
@@ -183,6 +275,20 @@ data class ChatState(
     val error: ChatError? = null,
     /** The body that could not be delivered (error Unreachable): Retry re-sends it. */
     val failed: ChatBody? = null,
+    /** Phase-2 poll in flight; UI stays focusable and interactive while non-null. */
+    val refining: ChatRefining? = null,
+    /** Latest subRev applied for [rev] (0 = preliminary, 1 = final). */
+    val subRev: Int = 1,
+    /** True once Phase-2 (or LLM) final refinement has landed. */
+    val refinedByChat: Boolean = false,
+    /** True when Phase-2 timed out, hit 5 s slow, or degraded on poll error/404: keeps Phase-1 cards visible. */
+    val refineSlow: Boolean = false,
+    /** Cards appended to the tail during an append-only Phase-2 commit while grid had focus. */
+    val appendedCount: Int = 0,
+    /** Counts of shown cards by source when provided by the server. */
+    val replyCounts: ReplyCounts? = null,
+    /** Last submitted user query (for status line state 1). */
+    val lastQuery: String = "",
 )
 
 /** A request to send, and the state it leaves behind (pending). */
@@ -223,8 +329,8 @@ object AskChat {
     )
 
     /**
-     * A typed or spoken turn. null for empty text, and null while another turn is pending (a second send would be built from the
-     * old server state and silently drop the pending one). The new state is pending: skeleton, no cards, local chips shown dimmed.
+     * A typed or spoken turn. null for empty text, and null while another turn's blocking HTTP POST is pending.
+     * Allowed while Phase-2 [ChatState.refining] is active: bumps rev, clears refining (caller cancels the poll).
      */
     fun submitText(
         s: ChatState,
@@ -234,12 +340,25 @@ object AskChat {
         val t = text.replace(WS, " ").trim().take(CHAT_MAX_TEXT)
         if (t.isEmpty()) return null
         val body = bodyFor(s, s.rev + 1, text = t)
-        return Issued(s.copy(rev = body.rev, pending = ChatPending(body), error = null, failed = null), body)
+        return Issued(
+            s.copy(
+                rev = body.rev,
+                pending = ChatPending(body),
+                refining = null,
+                refinedByChat = false,
+                refineSlow = false,
+                appendedCount = 0,
+                lastQuery = t,
+                error = null,
+                failed = null,
+            ),
+            body,
+        )
     }
 
     /**
-     * A chip tap: add (a refine chip) or remove (a chip's x, a note action). Pending too: no cards until it answers. null while
-     * another turn is pending, or for an add that is not a known native chip.
+     * A chip tap: add (a refine chip) or remove (a chip's x, a note action). null while a blocking POST is pending,
+     * or for an add that is not a known native chip. Allowed while [ChatState.refining] is active: bumps rev and clears refining.
      */
     fun tapChip(
         s: ChatState,
@@ -248,39 +367,349 @@ object AskChat {
         if (s.pending != null) return null
         if (op is ChatOp.Add && safeChipFor(op.data) == null) return null
         val body = bodyFor(s, s.rev + 1, op = op)
-        return Issued(s.copy(rev = body.rev, pending = ChatPending(body), error = null, failed = null), body)
+        return Issued(
+            s.copy(
+                rev = body.rev,
+                pending = ChatPending(body),
+                refining = null,
+                refinedByChat = false,
+                refineSlow = false,
+                appendedCount = 0,
+                error = null,
+                failed = null,
+            ),
+            body,
+        )
     }
 
     /**
-     * The server's answer: applied only when it is for the latest revision issued and a request is pending; anything older is
-     * dropped. Everything is replaced wholesale from the server (chips, cards, notes, mode, sources).
+     * True when Phase 2 added a narrowing safety chip (kids / noscary / notGenre such as Horror) or reported a policy/safety
+     * failure. Per spec-1b §8.1 (binding), safety beats focus: excluded Phase-1 cards are removed even while focus is in the grid.
+     */
+    fun isSafetyNarrowing(
+        prevChips: List<ChatChip>,
+        nextChips: List<ChatChip>,
+        nextNotes: List<ChatNote>,
+    ): Boolean {
+        val prevIds = prevChips.map { it.id }.toSet()
+        val addedSafety =
+            nextChips.any { c ->
+                c.id !in prevIds &&
+                    c.applied != false &&
+                    (
+                        c.id == "kids" ||
+                            c.type == "kids" ||
+                            c.id == "noscary" ||
+                            c.type == "noscary" ||
+                            c.id.equals("notgenre:Horror", ignoreCase = true) ||
+                            c.type == "notGenre"
+                    )
+            }
+        val safetyNote = nextNotes.any { it.code == "policy_check_failed" || it.code == "kids_blocks_genre" }
+        return addedSafety || safetyNote
+    }
+
+    /**
+     * When a focused card disappears (e.g. removed for safety by Phase 2), pick the nearest surviving card's key:
+     * walk outward from the old position (right neighbour first, then left); fall back to the first surviving card, or null if empty.
+     */
+    fun focusFallbackKey(
+        prevCards: List<ChatTitle>,
+        nextCards: List<ChatTitle>,
+        focusedKey: String?,
+    ): String? {
+        if (focusedKey == null || nextCards.isEmpty()) return null
+        val nextKeys = nextCards.map { cardKey(it) }
+        if (focusedKey in nextKeys) return focusedKey
+        val prevKeys = prevCards.map { cardKey(it) }
+        val oldIdx = prevKeys.indexOf(focusedKey)
+        if (oldIdx < 0) return nextKeys.first()
+        for (d in 1 until prevKeys.size) {
+            val right = oldIdx + d
+            if (right < prevKeys.size && prevKeys[right] in nextKeys) return prevKeys[right]
+            val left = oldIdx - d
+            if (left >= 0 && prevKeys[left] in nextKeys) return prevKeys[left]
+        }
+        return nextKeys.first()
+    }
+
+    /**
+     * The server's answer:
+     * - Applied only when `r.rev == s.rev` and either `s.pending != null` (Phase 1 or direct final) or `s.refining != null` (Phase 2 final with `subRev` 0 -> 1).
+     * - Legacy servers omitting `phase`/`subRev` default to `phase="final", subRev=1` and behave identically to before.
+     * - On Phase 2 (`s.refining != null`): if [gridFocused] and Phase 1 had cards, commit is APPEND-ONLY (preserving Phase-1 order and focused key),
+     *   EXCEPT when [isSafetyNarrowing] is true — safety beats focus and removes any Phase-1 card absent from Phase 2.
      */
     fun applyResponse(
         s: ChatState,
         r: ChatResponse,
+        gridFocused: Boolean = false,
+        nowMs: Long = 0L,
     ): ChatState {
-        val p = s.pending ?: return s
         if (r.rev != s.rev) return s
-        val b = p.body
-        var turns = s.turns
-        if (b.text != null) {
-            turns = (turns + ChatTurn(b.text, r.reply)).takeLast(CHAT_MAX_TURNS)
-        } else if (turns.isNotEmpty()) {
-            turns = turns.dropLast(1) + turns.last().copy(reply = r.reply) // an op restates the current reading
+        val p = s.pending
+        if (p != null) {
+            val b = p.body
+            var turns = s.turns
+            if (b.text != null) {
+                turns = (turns + ChatTurn(b.text, r.reply)).takeLast(CHAT_MAX_TURNS)
+            } else if (turns.isNotEmpty()) {
+                turns = turns.dropLast(1) + turns.last().copy(reply = r.reply) // an op restates the current reading
+            }
+            var removed = s.removed
+            val op = b.op
+            if (op is ChatOp.Remove && op.id !in removed) removed = removed + op.id
+            if (op is ChatOp.Add) {
+                val id = safeChipFor(op.data)?.id
+                removed = removed.filter { it != id }
+            }
+            val have = r.chips.map { it.id }.toSet()
+            removed = removed.filter { it !in have } // a chip the server holds is not "removed"
+            val isPreliminary = r.phase == "preliminary" && !r.refineToken.isNullOrBlank()
+            val query = b.text ?: s.lastQuery
+            return ChatState(
+                turns = turns,
+                chips = r.chips,
+                removed = removed,
+                rev = s.rev,
+                pending = null,
+                reply = r.reply,
+                cards = r.cards,
+                notes = r.notes,
+                mode = r.mode,
+                basic = if (isPreliminary) false else basicLabel(r, b),
+                sources = r.sources,
+                matched = r.matched,
+                error = null,
+                failed = null,
+                refining =
+                    if (isPreliminary) {
+                        ChatRefining(rev = s.rev, token = r.refineToken!!, startedAtMs = nowMs, slow = false, refineAfterMs = r.refineAfterMs)
+                    } else {
+                        null
+                    },
+                subRev = if (isPreliminary) r.subRev.coerceAtMost(0) else r.subRev,
+                refinedByChat = !isPreliminary && r.mode == "llm" && r.reply.isNotBlank(),
+                refineSlow = false,
+                appendedCount = 0,
+                replyCounts = r.replyCounts,
+                lastQuery = query,
+            )
         }
-        var removed = s.removed
-        val op = b.op
-        if (op is ChatOp.Remove && op.id !in removed) removed = removed + op.id
-        if (op is ChatOp.Add) {
-            val id = safeChipFor(op.data)?.id
-            removed = removed.filter { it != id }
-        }
+        val ref = s.refining ?: return s
+        if (ref.rev != s.rev || r.phase != "final" || r.subRev <= s.subRev) return s
+        val turns =
+            if (s.turns.isNotEmpty()) {
+                s.turns.dropLast(1) + s.turns.last().copy(reply = r.reply)
+            } else {
+                s.turns
+            }
         val have = r.chips.map { it.id }.toSet()
-        removed = removed.filter { it !in have } // a chip the server holds is not "removed"
+        val removed = s.removed.filter { it !in have }
+        val safetyNarrowed = isSafetyNarrowing(s.chips, r.chips, r.notes)
+        val (finalCards, appended) =
+            if (gridFocused && s.cards.isNotEmpty()) {
+                val nextByKey = r.cards.associateBy { cardKey(it) }
+                val prevKeys = s.cards.map { cardKey(it) }.toSet()
+                val kept =
+                    if (safetyNarrowed) {
+                        // Safety beats focus (§8.1): drop any Phase-1 card excluded by Phase 2, keeping surviving order stable
+                        s.cards.mapNotNull { nextByKey[cardKey(it)] }
+                    } else {
+                        // Append-only under grid focus (§4.2 / G2): never move or remove Phase-1 cards
+                        s.cards.map { nextByKey[cardKey(it)] ?: it }
+                    }
+                val keptKeys = kept.map { cardKey(it) }.toSet()
+                val extra = r.cards.filter { cardKey(it) !in keptKeys }
+                (kept + extra) to extra.count { cardKey(it) !in prevKeys }
+            } else {
+                r.cards to 0
+            }
+        val basic = r.basic ?: (r.mode == "fallback" && s.lastQuery.isNotBlank())
         return ChatState(
-            turns = turns, chips = r.chips, removed = removed, rev = s.rev, pending = null, reply = r.reply, cards = r.cards,
-            notes = r.notes, mode = r.mode, basic = basicLabel(r, b), sources = r.sources, matched = r.matched, error = null, failed = null,
+            turns = turns,
+            chips = r.chips,
+            removed = removed,
+            rev = s.rev,
+            pending = null,
+            reply = r.reply,
+            cards = finalCards,
+            notes = r.notes,
+            mode = r.mode,
+            basic = basic,
+            sources = r.sources,
+            matched = r.matched,
+            error = null,
+            failed = null,
+            refining = null,
+            subRev = r.subRev,
+            refinedByChat = r.mode == "llm" || r.reply != s.reply || finalCards != s.cards,
+            refineSlow = false,
+            appendedCount = appended,
+            replyCounts = r.replyCounts,
+            lastQuery = s.lastQuery,
         )
+    }
+
+    /** Mark an active Phase-2 poll as slow (after 5 s): status line switches to state 4 while poll may still finish up to cap. */
+    fun markRefineSlow(
+        s: ChatState,
+        rev: Int,
+    ): ChatState {
+        val ref = s.refining ?: return s
+        if (ref.rev != rev || s.rev != rev) return s
+        return s.copy(refining = ref.copy(slow = true), refineSlow = true)
+    }
+
+    /**
+     * Poll expired (404), errored, or hit the ~9 s cap: degrade silently to the Phase-1 cards and set the "Chat is slow" status.
+     * Per spec-1b §8.3, poll failures NEVER go through [applyError] and NEVER hide Phase-1 cards.
+     */
+    fun finishRefineSlow(
+        s: ChatState,
+        rev: Int,
+    ): ChatState {
+        val ref = s.refining ?: return s
+        if (ref.rev != rev || s.rev != rev) return s
+        return s.copy(refining = null, refineSlow = true)
+    }
+
+    /** Fixed-height status line states (spec-1b §4.2, design-review G1). */
+    fun statusLine(s: ChatState): ChatStatusLine =
+        when {
+            s.refineSlow || s.refining?.slow == true ->
+                ChatStatusLine(ChatStatusKind.SLOW, "Chat is slow. These matches are from search.", showBar = false)
+
+            s.pending != null || s.refining != null ->
+                if (s.cards.isEmpty()) {
+                    ChatStatusLine(ChatStatusKind.REFINING, "Looking…", showBar = true)
+                } else {
+                    ChatStatusLine(ChatStatusKind.REFINING, "Showing matches · asking Chat to refine…", showBar = true)
+                }
+
+            s.refinedByChat && s.reply.isNotBlank() -> {
+                val extra = if (s.appendedCount > 0) " · +${s.appendedCount} more from Chat" else ""
+                ChatStatusLine(ChatStatusKind.REFINED, "Refined by Chat: ${s.reply}$extra", showBar = false)
+            }
+
+            s.turns.isNotEmpty() || s.cards.isNotEmpty() -> {
+                val q = s.lastQuery.ifBlank { s.turns.lastOrNull()?.user.orEmpty() }
+                if (q.isNotBlank()) {
+                    ChatStatusLine(ChatStatusKind.MATCHES, "Showing matches for \"$q\"", showBar = false)
+                } else if (s.reply.isNotBlank()) {
+                    ChatStatusLine(ChatStatusKind.MATCHES, s.reply, showBar = false)
+                } else {
+                    ChatStatusLine(ChatStatusKind.NONE, "", showBar = false)
+                }
+            }
+
+            else -> ChatStatusLine(ChatStatusKind.NONE, "", showBar = false)
+        }
+
+    /**
+     * Single badge slot per card (spec-1b §4.3): priority `Get it`/`Requested` > language (`DE`) > `IPTV` > quality (`4K`).
+     * Always returns at most ONE badge.
+     */
+    fun cardBadge(
+        card: ChatTitle,
+        tech: Set<String> = emptySet(),
+    ): ChatCardBadge? =
+        when (card) {
+            is ChatTitle.Discover ->
+                when (card.requested) {
+                    "requested" -> ChatCardBadge("Requested", ChatBadgeKind.REQUEST)
+                    "downloading" -> ChatCardBadge("Downloading", ChatBadgeKind.REQUEST)
+                    "in_library" -> ChatCardBadge("In library", ChatBadgeKind.REQUEST)
+                    else -> ChatCardBadge("Get it", ChatBadgeKind.REQUEST)
+                }
+
+            is ChatTitle.Iptv -> {
+                val lang = card.lang?.trim()?.takeIf { it.isNotEmpty() }
+                when {
+                    lang != null -> ChatCardBadge(lang.uppercase(Locale.ROOT), ChatBadgeKind.LANG)
+                    else -> ChatCardBadge("IPTV", ChatBadgeKind.IPTV)
+                }
+            }
+
+            is ChatTitle.Library -> {
+                val is4k =
+                    JellytipTech.UHD in tech ||
+                        tech.any { it.equals("4k", ignoreCase = true) || it.equals("uhd", ignoreCase = true) || it.equals("2160p", ignoreCase = true) }
+                if (is4k) ChatCardBadge("4K", ChatBadgeKind.QUALITY) else null
+            }
+        }
+
+    /** Human-readable English display name for an ISO 639-1 language code ("de" -> "German"). */
+    fun languageDisplayName(code: String): String {
+        val c = code.trim().lowercase(Locale.ROOT)
+        return if (c.length == 2) Locale(c).getDisplayLanguage(Locale.ENGLISH).ifBlank { c.uppercase(Locale.ROOT) } else c.uppercase(Locale.ROOT)
+    }
+
+    /** Focused-card detail strip text (56 dp bar; spec-1b §4.3): provenance ("Chat pick" or list title) + metadata, no subtitle claims. */
+    fun detailStripText(
+        card: ChatTitle,
+        chips: List<ChatChip> = emptyList(),
+        itemTitle: String? = null,
+        itemYear: Int? = null,
+        itemGenres: List<String> = emptyList(),
+    ): String {
+        val provenance =
+            when (card) {
+                is ChatTitle.Library -> card.provenance
+                is ChatTitle.Iptv -> card.provenance
+                is ChatTitle.Discover -> card.provenance
+            }
+        val provLabel =
+            when (provenance) {
+                "llm_pick" -> "Chat pick"
+                "list" -> chips.firstOrNull { it.type == "titleset" }?.label?.takeIf { it.isNotBlank() } ?: "Chat pick"
+                else -> null
+            }
+        val title =
+            when (card) {
+                is ChatTitle.Library -> itemTitle ?: card.title
+                is ChatTitle.Iptv -> card.title
+                is ChatTitle.Discover -> card.title
+            }
+        val year =
+            when (card) {
+                is ChatTitle.Library -> itemYear ?: card.year
+                is ChatTitle.Iptv -> card.year
+                is ChatTitle.Discover -> card.year
+            }
+        val sourceLabel =
+            when (card) {
+                is ChatTitle.Library -> "In your library"
+                is ChatTitle.Iptv -> {
+                    val lang = card.lang?.trim()?.takeIf { it.isNotEmpty() }?.let { languageDisplayName(it) }
+                    when {
+                        lang != null && card.originalLang == true -> "On IPTV · $lang original"
+                        lang != null -> "On IPTV · $lang"
+                        else -> "On IPTV"
+                    }
+                }
+                is ChatTitle.Discover ->
+                    when (card.requested) {
+                        "requested" -> "Requested"
+                        "downloading" -> "Downloading"
+                        "in_library" -> "In your library"
+                        else -> "Not in your library · Get it"
+                    }
+            }
+        val runtime =
+            when (card) {
+                is ChatTitle.Library -> card.runtime
+                is ChatTitle.Iptv -> card.runtime
+                is ChatTitle.Discover -> null
+            }?.takeIf { it > 0 }?.let { min -> if (min >= 60) "${min / 60}h ${min % 60}m" else "${min}m" }
+        val rating =
+            when (card) {
+                is ChatTitle.Iptv -> card.rating
+                is ChatTitle.Discover -> card.rating
+                is ChatTitle.Library -> null
+            }?.takeIf { it > 0.0 }?.let { String.format(Locale.US, "★ %.1f", it) }
+        val genres = itemGenres.take(2).joinToString(", ").takeIf { it.isNotEmpty() }
+        return listOfNotNull(provLabel, title, year?.toString(), genres, runtime, rating, sourceLabel).joinToString(" · ")
     }
 
     /**
@@ -486,22 +915,79 @@ object AskChat {
         return when (o.optString("source")) {
             "library" -> {
                 val id = o.optString("id", "").ifEmpty { return null }
-                ChatTitle.Library(kind, id, optStr(o, "title"), optInt(o, "year"), optStr(o, "certification"), optInt(o, "runtime"), IptvVodParse.sources(o.optJSONArray("sources")))
+                ChatTitle.Library(
+                    kind = kind,
+                    id = id,
+                    title = optStr(o, "title"),
+                    year = optInt(o, "year"),
+                    certification = optStr(o, "certification"),
+                    runtime = optInt(o, "runtime"),
+                    sources = IptvVodParse.sources(o.optJSONArray("sources")),
+                    provenance = optStr(o, "provenance"),
+                )
             }
 
             "iptv" -> {
                 val id = o.optString("iptvId", "").ifEmpty { return null }
                 val sources = IptvVodParse.sources(o.optJSONArray("sources"))
                 ChatTitle.Iptv(
-                    kind, id, optStr(o, "title"), optInt(o, "year"), optInt(o, "tmdbId"), optDouble(o, "rating"), optStr(o, "poster"), optStr(o, "backdrop"),
-                    strList(o.optJSONArray("quality")), strList(o.optJSONArray("tech")), o.optBoolean("catalog", false), optStr(o, "certification"),
-                    optInt(o, "runtime"), optStr(o, "audio"),
-                    sources, sources.firstOrNull { it.type == "library" }?.id,
+                    kind = kind,
+                    iptvId = id,
+                    title = optStr(o, "title"),
+                    year = optInt(o, "year"),
+                    tmdbId = optInt(o, "tmdbId"),
+                    rating = optDouble(o, "rating"),
+                    poster = optStr(o, "poster"),
+                    backdrop = optStr(o, "backdrop"),
+                    quality = strList(o.optJSONArray("quality")),
+                    tech = strList(o.optJSONArray("tech")),
+                    catalog = o.optBoolean("catalog", false),
+                    certification = optStr(o, "certification"),
+                    runtime = optInt(o, "runtime"),
+                    audio = optStr(o, "audio"),
+                    sources = sources,
+                    libraryId = sources.firstOrNull { it.type == "library" }?.id,
+                    lang = optStr(o, "lang"),
+                    originalLang = o.opt("originalLang") as? Boolean,
+                    provenance = optStr(o, "provenance"),
+                )
+            }
+
+            "discover" -> {
+                val tmdbId = optInt(o, "tmdbId")?.takeIf { it > 0 } ?: return null
+                val title = optStr(o, "title") ?: return null
+                ChatTitle.Discover(
+                    kind = kind,
+                    tmdbId = tmdbId,
+                    title = title,
+                    year = optInt(o, "year"),
+                    posterUrl = optStr(o, "posterUrl"),
+                    rating = optDouble(o, "rating"),
+                    requested = optStr(o, "requested"),
+                    match = optStr(o, "match"),
+                    provenance = optStr(o, "provenance"),
                 )
             }
 
             else -> null
         }
+    }
+
+    /** Parse a GET /v1/ask/chat/poll 200 body: either still running ("pending") or a full final [ChatResponse]. */
+    fun parsePoll(text: String?): PollPayload? {
+        val d =
+            try {
+                JSONObject(text ?: return null)
+            } catch (e: Exception) {
+                return null
+            }
+        if (d.optInt("v", -1) != 1 || !d.has("rev") || d.get("rev") !is Number) return null
+        if (optStr(d, "phase") == "pending") {
+            val rev = (d.get("rev") as Number).toInt()
+            val retryAfterMs = optInt(d, "retryAfterMs")?.coerceIn(100, 5_000) ?: 400
+            return PollPayload.Pending(rev = rev, retryAfterMs = retryAfterMs)
+        }
+        return parseResponse(text)?.let { PollPayload.Final(it) }
     }
 
     /** Wire JSON -> [ChatResponse], or null when it is not a chat answer. Malformed chips / cards / notes are dropped, not fatal. */
@@ -535,6 +1021,18 @@ object AskChat {
                     ChatNote(n.getString("text"), n.getString("code"), actions)
                 }
             } ?: emptyList()
+        val phase = optStr(d, "phase")?.takeIf { it == "preliminary" || it == "final" || it == "pending" } ?: "final"
+        val subRev = optInt(d, "subRev") ?: if (phase == "preliminary") 0 else 1
+        val refineToken = optStr(d, "refineToken")
+        val refineAfterMs = optInt(d, "refineAfterMs")?.coerceIn(100, 5_000) ?: 400
+        val replyCounts =
+            d.optJSONObject("replyCounts")?.let { rc ->
+                ReplyCounts(
+                    library = optInt(rc, "library") ?: 0,
+                    iptv = optInt(rc, "iptv") ?: 0,
+                    discover = optInt(rc, "discover") ?: 0,
+                )
+            }
         return ChatResponse(
             rev = (d.get("rev") as Number).toInt(),
             mode = mode,
@@ -546,6 +1044,11 @@ object AskChat {
             matched = optInt(d, "matched") ?: cards.size,
             partial = d.optBoolean("partial", false),
             basic = d.opt("basic") as? Boolean,
+            phase = phase,
+            subRev = subRev,
+            refineToken = refineToken,
+            refineAfterMs = refineAfterMs,
+            replyCounts = replyCounts,
         )
     }
 
@@ -557,12 +1060,13 @@ object AskChat {
         when (c) {
             is ChatTitle.Iptv -> "iptv:${c.iptvId}"
             is ChatTitle.Library -> c.id
+            is ChatTitle.Discover -> "discover:${c.kind}:${c.tmdbId}"
         }
 
     /** Library ids only: those are the ones fetched from Jellyfin. */
     fun libraryIds(cards: List<ChatTitle>): List<String> = cards.filterIsInstance<ChatTitle.Library>().map { it.id }
 
-    /** A card in the server's order with its fetched item (library) or none (TV). */
+    /** A card in the server's order with its fetched item (library) or none (TV / Discover). */
     data class Placed<T>(
         val card: ChatTitle,
         val item: T?,
@@ -570,7 +1074,7 @@ object AskChat {
 
     /**
      * The server's cards in the server's order. A library card carries its fetched item; an id the fetch dropped is a gap (no
-     * tile), never a substitute. A TV card has no item: it is drawn from its own fields and is never dropped by the fetch.
+     * tile), never a substitute. TV and Discover cards have no Jellyfin item: they are drawn from their own fields and are never dropped by the fetch.
      */
     fun <T> alignCards(
         cards: List<ChatTitle>,
@@ -582,6 +1086,7 @@ object AskChat {
         for (c in cards) {
             when (c) {
                 is ChatTitle.Iptv -> out.add(Placed(c, null))
+                is ChatTitle.Discover -> out.add(Placed(c, null))
                 is ChatTitle.Library -> by[normId(c.id)]?.let { out.add(Placed(c, it)) }
             }
         }

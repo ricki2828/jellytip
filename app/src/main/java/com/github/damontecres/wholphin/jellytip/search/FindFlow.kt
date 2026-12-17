@@ -68,11 +68,11 @@ data class FindUi(
     val feedbackSent: Boolean = false,
     /** The submit counter: an answer for an older submit is dropped. */
     val seq: Int = 0,
-    /** The chat turn for this decision went out (BOTH waits, see [FindFlow.BOTH_CHAT_DELAY_MS]). */
+    /** The chat turn for this decision went out (BOTH sends immediately; strong SEARCH skips chat). */
     val chatSent: Boolean = false,
-    /** A result was opened for this decision: BOTH's deferred chat turn is then never spent. */
+    /** A result was opened for this decision. */
     val picked: Boolean = false,
-    /** The text the server said to send to the chat (`ask.text`), for BOTH's deferred turn. */
+    /** The text the server said to send to the chat (`ask.text`). */
     val askText: String? = null,
 )
 
@@ -88,18 +88,16 @@ data class FindEffects(
     val search: String? = null,
     /** Feedback for a decision id. */
     val feedback: Pair<String, FindSwitch>? = null,
-    /** BOTH: call [FindFlow.bothTimer] after this many ms (the chat turn waits for a pick first). */
-    val chatAfterMs: Long? = null,
 )
 
 object FindFlow {
     const val RETYPE_WINDOW_MS = 60_000L
 
     /**
-     * BOTH (t3x 23-Nov): the chat turn costs an LLM call, so it is only spent when the person doesn't pick a search hit within this
-     * long, or moves to the chat chip first.
+     * BOTH (Phase 1b D4, spec-1b.md §4.1): 0 s delay — BOTH sends the chat turn immediately
+     * (paired with ASKCHAT_PHASES=1 on the server and 200 turns/day cap). Strong hits (SEARCH) still skip chat.
      */
-    const val BOTH_CHAT_DELAY_MS = 3_000L
+    const val BOTH_CHAT_DELAY_MS = 0L
 
     /**
      * A submit from the box. In the chat (view CHAT, or BOTH once the person moved into its answer) it is a follow-up and goes
@@ -133,28 +131,14 @@ object FindFlow {
         if (seq != s.seq) return s to FindEffects() // a newer submit took over
         if (d == null) return s.copy(deciding = false, view = FindMode.SEARCH, decisionId = null) to FindEffects(search = q.trim())
         val text = d.askText ?: q.trim()
+        val sendChat = d.mode == FindMode.CHAT || d.mode == FindMode.BOTH
         val next = FindUi(view = d.mode, deciding = false, decisionId = d.id, decidedQ = q.trim(), decidedAtMs = nowMs, feedbackSent = false, seq = s.seq,
-                          chatSent = d.mode == FindMode.CHAT, askText = if (d.mode == FindMode.SEARCH) null else text)
+                          chatSent = sendChat, askText = if (d.mode == FindMode.SEARCH) null else text)
         return when (d.mode) {
             FindMode.CHAT -> next to FindEffects(chat = text)
-            FindMode.BOTH -> next to FindEffects(chatAfterMs = BOTH_CHAT_DELAY_MS)
+            FindMode.BOTH -> next to FindEffects(chat = text)
             FindMode.SEARCH -> next to FindEffects()
         }
-    }
-
-    /** BOTH's wait is over (for submit [seq]): send the chat turn unless a pick came first, a newer submit took over, or it went already. */
-    fun bothTimer(
-        s: FindUi,
-        seq: Int,
-    ): Pair<FindUi, FindEffects> {
-        if (seq != s.seq || s.view != FindMode.BOTH || s.chatSent || s.picked) return s to FindEffects()
-        return s.copy(chatSent = true) to FindEffects(chat = s.askText ?: s.decidedQ)
-    }
-
-    /** BOTH: focus reached the chat chip (the person is heading for the chat answer): send it now. */
-    fun chatFocused(s: FindUi): Pair<FindUi, FindEffects> {
-        if (s.view != FindMode.BOTH || s.chatSent) return s to FindEffects()
-        return s.copy(chatSent = true) to FindEffects(chat = s.askText ?: s.decidedQ)
     }
 
     /** "Ask Chat about this" on a search answer (no chat sent yet) or on BOTH (the answer is already there): into the chat. */

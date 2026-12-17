@@ -57,11 +57,13 @@ class FindFlowTest {
         assertFalse(chat.deciding)
         val (both, e2) = FindFlow.decided(s0, s0.seq, "kids", d(FindMode.BOTH, ask = "kids"), 10)
         assertEquals(FindMode.BOTH, both.view)
-        assertNull(e2.chat) // BOTH waits before spending a chat turn
-        assertEquals(FindFlow.BOTH_CHAT_DELAY_MS, e2.chatAfterMs)
+        assertEquals(0L, FindFlow.BOTH_CHAT_DELAY_MS)
+        assertEquals("kids", e2.chat) // Phase 1b D4: BOTH sends chat immediately with 0 delay
+        assertTrue(both.chatSent)
         val (search, e3) = FindFlow.decided(s0, s0.seq, "the matrix", d(FindMode.SEARCH), 10)
         assertEquals(FindMode.SEARCH, search.view)
         assertNull(e3.chat)
+        assertFalse(search.chatSent)
     }
 
     @Test
@@ -157,20 +159,23 @@ class FindFlowTest {
     }
 
     @Test
-    fun bothSpendsTheChatTurnOnlyWithoutAPick() {
+    fun bothSendsChatImmediatelyAndStrongSearchSkipsChat() {
+        assertEquals(0L, FindFlow.BOTH_CHAT_DELAY_MS)
         val (s0, _) = FindFlow.submit(FindUi(), "kids", 0)
-        val (both, _) = FindFlow.decided(s0, s0.seq, "kids", d(FindMode.BOTH, ask = "kids"), 10)
-        val (sent, e) = FindFlow.bothTimer(both, both.seq)
-        assertEquals("kids", e.chat)
-        assertTrue(sent.chatSent)
-        assertNull(FindFlow.bothTimer(sent, sent.seq).second.chat) // once
-        val (picked, _) = FindFlow.played(both)
-        assertNull(FindFlow.bothTimer(picked, picked.seq).second.chat) // a pick came first: never spent
-        assertNull(FindFlow.bothTimer(both, both.seq - 1).second.chat) // an older submit's timer
-        val (focused, ef) = FindFlow.chatFocused(both)
-        assertEquals("kids", ef.chat)
-        assertNull(FindFlow.bothTimer(focused, focused.seq).second.chat)
-        assertNull(FindFlow.chatFocused(FindUi(view = FindMode.SEARCH)).second.chat)
+        val (both, eBoth) = FindFlow.decided(s0, s0.seq, "kids", d(FindMode.BOTH, ask = "kids"), 10)
+        assertEquals(FindMode.BOTH, both.view)
+        assertEquals("kids", eBoth.chat)
+        assertTrue(both.chatSent)
+        // Tapping Ask Chat after BOTH already sent it does not send a duplicate chat turn
+        val (intoChat, eAsk) = FindFlow.askChip(both, "kids")
+        assertEquals(FindMode.CHAT, intoChat.view)
+        assertNull(eAsk.chat)
+        // Strong hits (SEARCH) still skip chat
+        val (s1, _) = FindFlow.submit(FindUi(), "dune", 20)
+        val (search, eSearch) = FindFlow.decided(s1, s1.seq, "dune", d(FindMode.SEARCH), 30)
+        assertEquals(FindMode.SEARCH, search.view)
+        assertFalse(search.chatSent)
+        assertNull(eSearch.chat)
     }
 
     @Test
@@ -179,7 +184,6 @@ class FindFlowTest {
         val (c, e) = FindFlow.decided(s0, s0.seq, "funny", d(FindMode.CHAT, ask = "funny"), 10)
         assertTrue(c.chatSent)
         assertEquals("funny", e.chat)
-        assertNull(e.chatAfterMs)
     }
 
     @Test
@@ -218,10 +222,11 @@ class FindFlowTest {
     @Test
     fun bothSendsTheServersAskText() {
         val (s0, _) = FindFlow.submit(FindUi(), "kids", 0)
-        val (both, _) = FindFlow.decided(s0, s0.seq, "kids", d(FindMode.BOTH, ask = "films for kids"), 10)
-        assertEquals("films for kids", FindFlow.bothTimer(both, both.seq).second.chat)
-        assertEquals("films for kids", FindFlow.chatFocused(both).second.chat)
-        assertEquals("films for kids", FindFlow.askChip(both, "kids").second.chat)
+        val (both, e) = FindFlow.decided(s0, s0.seq, "kids", d(FindMode.BOTH, ask = "films for kids"), 10)
+        assertEquals("films for kids", e.chat)
+        assertTrue(both.chatSent)
+        assertNull(FindFlow.askChip(both, "kids").second.chat)
+        assertEquals("films for kids", FindFlow.askChip(both.copy(chatSent = false), "kids").second.chat)
     }
 
     @Test
