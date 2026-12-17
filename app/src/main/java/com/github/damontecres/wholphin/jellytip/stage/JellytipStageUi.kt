@@ -59,6 +59,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
+import com.github.damontecres.wholphin.jellytip.appendMark
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.home.BakedGradient
 import com.github.damontecres.wholphin.jellytip.home.jellytipBakedGradients
@@ -221,23 +222,41 @@ internal fun CriticStrip(
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         scores.forEach { s ->
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    s.mark,
-                    color = StageTokens.Muted,
-                    fontFamily = JellytipFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 10.sp,
-                    letterSpacing = 0.08.em,
-                    maxLines = 1,
-                )
-                Text(
-                    s.value,
-                    color = StageTokens.Ivory,
-                    fontFamily = JellytipFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = StageTokens.SCORE,
-                    maxLines = 1,
-                )
+                if (s.markId != null) {
+                    // The source's vector mark (Metacritic's box carries its own number); drawn once as inline content, no scrim
+                    com.github.damontecres.wholphin.jellytip.MarkText(
+                        text =
+                            androidx.compose.ui.text.buildAnnotatedString {
+                                appendMark(s.markId, s.mark)
+                                if (!s.markId.startsWith("mc_")) append(s.value)
+                            },
+                        color = StageTokens.Ivory,
+                        style =
+                            androidx.compose.ui.text.TextStyle(
+                                fontFamily = JellytipFontFamily,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = StageTokens.SCORE,
+                            ),
+                    )
+                } else {
+                    Text(
+                        s.mark,
+                        color = StageTokens.Muted,
+                        fontFamily = JellytipFontFamily,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.08.em,
+                        maxLines = 1,
+                    )
+                    Text(
+                        s.value,
+                        color = StageTokens.Ivory,
+                        fontFamily = JellytipFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = StageTokens.SCORE,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         mine?.let {
