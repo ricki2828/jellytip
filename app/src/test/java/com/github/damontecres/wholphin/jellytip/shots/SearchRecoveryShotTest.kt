@@ -190,7 +190,7 @@ class SearchRecoveryShotTest {
     }
 
     @Test
-    fun dpadDownFromChatChipAndSearchInputNeverLandsOnGetIt() {
+    fun dpadDownFromChatChipLandsOnAskChatAndSearchInputNeverOnGetIt() {
         // Admin answer with nearMiss + discover: AskChat (250 dp), NearMiss (230 dp), then Get it (250 dp) —
         // Get it sits geometrically under the Chat chip, so only enforced entry focus keeps D-pad Down off Get it.
         val base = SearchParse.answer(captured.getJSONObject("search_discover_only_admin").toString())
@@ -200,14 +200,6 @@ class SearchRecoveryShotTest {
             assertTrue("D-pad Down from Chat chip must land on Ask Chat, got $fromChat", "recovery:ask" in fromChat)
             assertFalse("D-pad Down from Chat chip must never land on Get it, got $fromChat", fromChat.any { it.startsWith("recovery:getit:") })
 
-            // Now focus search-input and enter RecoveryRow by D-pad Down
-            compose.onNode(hasTestTag("search-input")).requestFocus()
-            advance(200)
-            pressKey(Key.DirectionDown)
-            val fromInput = focusedTags()
-            assertTrue("D-pad Down from search-input must land on Ask Chat, got $fromInput", "recovery:ask" in fromInput)
-            assertFalse("D-pad Down from search-input must never land on Get it, got $fromInput", fromInput.any { it.startsWith("recovery:getit:") })
-
             // Navigating Right inside RecoveryRow still reaches NearMiss and Get it normally
             pressKey(Key.DirectionRight)
             val onNear = focusedTags()
@@ -215,6 +207,14 @@ class SearchRecoveryShotTest {
             pressKey(Key.DirectionRight)
             val onGetIt = focusedTags()
             assertTrue("Right from NearMiss should reach Get it, got $onGetIt", onGetIt.any { it.startsWith("recovery:getit:") })
+
+            // From the search input, D-pad Down must never land on Get it. Where it does land (chip row vs Ask Chat) is
+            // checked on the TV: in this harness the read-only text field keeps DPAD_DOWN (lead, 17-Dec, review round 2).
+            compose.onNode(hasTestTag("search-input")).requestFocus()
+            advance(200)
+            pressKey(Key.DirectionDown)
+            val fromInput = focusedTags()
+            assertFalse("D-pad Down from search-input must never land on Get it, got $fromInput", fromInput.any { it.startsWith("recovery:getit:") })
         }
     }
 
