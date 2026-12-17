@@ -132,7 +132,7 @@ class JourneyOrderTest {
     }
 
     @Test
-    fun seenFilmsGoToTheBackUnlessHeSetAnOrder() {
+    fun seenFilmsGoToTheBack() {
         val steps =
             listOf(
                 mk("Seen A", JvSource.LIBRARY, 1, seen = true),
@@ -144,8 +144,9 @@ class JourneyOrderTest {
         // Stable: each group keeps the server's order; nothing is dropped
         assertEquals(listOf("Thief", "Get", "Heat", "Seen A", "Seen B"), titles(JourneyOrder.partition(steps, null).strip))
         assertEquals(listOf("Thief", "Get", "Heat", "Seen A", "Seen B"), titles(JourneyOrder.partition(steps, emptyList()).strip))
-        // His own order is left as he made it
-        assertEquals(listOf("Seen B", "Thief"), titles(JourneyOrder.partition(steps, listOf("tmdb:3", "tmdb:2")).strip).take(2))
+        // His own order is kept among each group, but watched films still go to the back (Ricki 17-Dec)
+        assertEquals(listOf("Heat", "Thief", "Get", "Seen B", "Seen A"), titles(JourneyOrder.partition(steps, listOf("tmdb:5", "tmdb:3", "tmdb:2", "tmdb:1")).strip))
+        assertEquals(listOf(1, 3, 4, 0, 2), JourneyOrder.seenLast(steps.map { it }))
         // In progress (not seen) stays up front; tonight is the first unseen playable
         val strip = JourneyOrder.partition(steps, null).strip
         assertEquals("Thief", strip[JourneyOrder.tonight(strip)!!].step.title)

@@ -613,13 +613,16 @@ internal fun PathStrip(
     onGet: ((Int) -> Unit)? = null,
     asks: Map<Int, JvAsk> = emptyMap(),
 ) {
-    val w = JourneysV1.window(steps.size, now)
+    // Seen films go to the back (Ricki 17-Dec), stable; shown[p] is the step's own index, which Get / asks / dots keep using
+    val shown = remember(steps) { JourneyOrder.seenLast(steps) }
+    val w = JourneysV1.window(steps.size, now?.let { shown.indexOf(it) }?.takeIf { it >= 0 })
     // One line, always: the separators and "+n" keep their size, the step names share what is left (ellipsised), so a long
     // path never wraps or pushes the strip down
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
         if (w.before > 0) Text("+${w.before} ✓ ——", color = JvColors.Faint, fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, softWrap = false)
-        for (i in w.from..w.to) {
-            if (i > w.from) Text("—", color = JvColors.Faint, fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, softWrap = false)
+        for (p in w.from..w.to) {
+            val i = shown[p]
+            if (p > w.from) Text("—", color = JvColors.Faint, fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, softWrap = false)
             val dot = JourneysV1.dot(steps, i, now)
             val gettable = onGet != null && steps[i].source == JvSource.GETTABLE
             val item = Modifier.weight(1f, fill = false).widthIn(max = 170.dp)
