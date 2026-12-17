@@ -353,6 +353,7 @@ fun DialogItem.asSheetRow(): JellytipSheetRow =
         enabled = enabled,
         dismissOnClick = dismissOnClick,
         content = headlineContent,
+        leading = leadingContent,
         onClick = onClick,
     )
 

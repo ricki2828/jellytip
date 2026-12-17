@@ -96,4 +96,12 @@ class JellytipCinemaSheetModelTest {
         assertNull(JellytipCinemaSheetModel.count(1, "version", "versions", min = 2))
         assertEquals("1 track", JellytipCinemaSheetModel.count(1, "track", "tracks"))
     }
+
+    @Test
+    fun everyLineHasAGlyphAndDeleteHasTheBin() {
+        assertEquals("\uf2ed", JellytipCinemaSheetModel.glyph(JellytipCinemaSheetModel.Id.DELETE))
+        assertEquals("\uf164", JellytipCinemaSheetModel.glyph(JellytipCinemaSheetModel.Id.LIKE))
+        assertEquals("\uf061", JellytipCinemaSheetModel.glyph(JellytipCinemaSheetModel.Id.PAGE))
+        assertEquals("\uf061", JellytipCinemaSheetModel.glyph(JellytipCinemaSheetModel.Id.GO_TO_SERIES))
+    }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +43,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,10 +53,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.ProvideTextStyle
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
@@ -78,6 +83,8 @@ class JellytipSheetRow(
     val enabled: Boolean = true,
     val dismissOnClick: Boolean = true,
     val content: (@Composable () -> Unit)? = null,
+    /** A page's own leading icon; null = the glyph for [id]. */
+    val leading: (@Composable BoxScope.() -> Unit)? = null,
     val onClick: () -> Unit,
 ) {
     val group: JellytipSheetGroup get() = JellytipCinemaSheetModel.groupOf(id)
@@ -124,6 +131,41 @@ object JellytipCinemaSheetModel {
         const val SEND_MEDIA_INFO = "send-media-info"
         const val DELETE = "delete"
     }
+
+    /** The Font Awesome (solid) glyph in front of a line; page lines and "go to" lines get an arrow. */
+    fun glyph(id: String): String =
+        when (id) {
+            Id.PLAY -> "\uf04b"
+            Id.PLAY_FROM_START -> "\uf2ea"
+            Id.DETAILS -> "\uf05a"
+            Id.MY_LIST -> "\uf067"
+            Id.WATCHED -> "\uf06e"
+            Id.LIKE -> "\uf164"
+            Id.NOT_FOR_ME -> "\uf165"
+            Id.NOT_INTERESTED -> "\uf05e"
+            Id.PLAY_OTHER -> "\uf0ec"
+            Id.PLAY_DOUBLE -> "\uf008"
+            Id.PREV_EPISODE -> "\uf048"
+            Id.NEXT_EPISODE -> "\uf051"
+            Id.SHUFFLE -> "\uf074"
+            Id.AUDIO -> "\uf028"
+            Id.SUBTITLE_TRACK -> "\uf20a"
+            Id.VERSION -> "\uf0c5"
+            Id.ADD_TO_QUEUE -> "\uf03a"
+            Id.REMOVE_FROM_PLAYLIST -> "\uf00d"
+            Id.ADD_TO_PLAYLIST -> "\uf03a"
+            Id.REMOVE_CONTINUE_WATCHING -> "\uf00d"
+            Id.REMOVE_NEXT_UP -> "\uf00d"
+            Id.CLEAR_TRACKS -> "\uf2ea"
+            Id.PLAY_WITH -> "\uf35d"
+            Id.FIND_SUBTITLES -> "\uf20a"
+            Id.SEASON_SUBTITLES -> "\uf20a"
+            Id.CHANGE_STILL -> "\uf03e"
+            Id.MEDIA_INFO -> "\uf05a"
+            Id.SEND_MEDIA_INFO -> "\uf1d8"
+            Id.DELETE -> "\uf2ed"
+            else -> "\uf061"
+        }
 
     const val VIEWER_TITLE = "Viewer actions"
     const val ADMIN_TITLE = "Library admin"
@@ -390,6 +432,8 @@ private fun SheetRow(
     val ink = if (row.destructive) SheetTokens.Danger else SheetTokens.Ink
     val focusedInk = if (row.destructive) SheetTokens.DangerOnFocus else JellytipSurfaceFocus.Ink
     var focused by remember { mutableStateOf(false) }
+    val band = Border(BorderStroke(1.dp, SheetTokens.Danger.copy(alpha = 0.38f)), shape = shape)
+    val rest = if (row.destructive) SheetTokens.Danger.copy(alpha = 0.14f) else Color.Transparent
     Surface(
         onClick = onClick,
         enabled = row.enabled,
@@ -397,17 +441,19 @@ private fun SheetRow(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors =
             ClickableSurfaceDefaults.colors(
-                containerColor = Color.Transparent,
+                containerColor = rest,
                 contentColor = ink,
                 focusedContainerColor = JellytipSurfaceFocus.Pastel,
                 focusedContentColor = focusedInk,
-                disabledContainerColor = Color.Transparent,
+                disabledContainerColor = rest,
                 disabledContentColor = SheetTokens.InkSecondary,
             ),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border.None),
+        border = ClickableSurfaceDefaults.border(border = if (row.destructive) band else Border.None, focusedBorder = Border.None),
         modifier =
             modifier
                 .onFocusChanged { focused = it.isFocused }
+                // the red band stands a little apart from the line above it
+                .padding(top = if (row.destructive) 2.dp else 0.dp)
                 .fillMaxWidth()
                 .heightIn(min = 32.dp)
                 .testTag("cinemasheet-row-${row.id}"),
@@ -417,6 +463,15 @@ private fun SheetRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
+            val iconInk = LocalContentColor.current.let { if (focused || row.destructive) it else it.copy(alpha = it.alpha * 0.64f) }
+            Box(Modifier.size(18.dp).testTag("cinemasheet-icon-${row.id}"), contentAlignment = Alignment.Center) {
+                CompositionLocalProvider(LocalContentColor provides iconInk) {
+                    ProvideTextStyle(TextStyle(fontFamily = FontAwesome, fontSize = 12.sp)) {
+                        val leading = row.leading
+                        if (leading != null) leading() else Text(JellytipCinemaSheetModel.glyph(row.id), maxLines = 1)
+                    }
+                }
+            }
             // The label is measured first and keeps its full width; the hint takes what is left and ellipsizes (a long hint,
             // e.g. a series name, once squeezed "Go to series" down to "...")
             Box {
