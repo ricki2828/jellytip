@@ -314,7 +314,9 @@ fun JellytipHomeHero(
     val trailerUrl = JellytipTrailerControl.url
 
     // System animations off (animator scale 0): no Ken Burns drift, no hero crossfade (reducedMotion is read above)
-    val scrimState = animateFloatAsState(JellytipScrim.strength(lastUrl), if (reducedMotion) snap<Float>() else tween<Float>(400), label = "jellytip-scrim")
+    // The scrim strength steps to each still's target (baked: an animated strength would re-bake every frame); the
+    // 300 ms hero crossfade covers the step
+    val scrimTarget = JellytipScrim.strength(lastUrl)
     Box(modifier = modifier.fillMaxSize().fillFullBleed().background(JellytipPalette.Night)) {
         // Clip: the Ken Burns zoom would otherwise bleed unfaded past the hero's bottom edge (the stray grey line)
         Box(Modifier.fillMaxWidth().fillMaxHeight(JellytipHomeTokens.HERO_HEIGHT_FRACTION).clipToBounds()) {
@@ -347,7 +349,7 @@ fun JellytipHomeHero(
                 )
             }
             // One draw node for the rail strip, the corner vignette and the bottom fade (was three full-size boxes)
-            HeroScrims(scrimState)
+            HeroScrims(scrimTarget)
         }
     }
 }
@@ -356,18 +358,38 @@ private const val HERO_PLAYER_IDLE_MS = 120_000L
 
 /**
  * The hero's three gradients (nav-rail strip, soft bottom-left vignette, bottom fade into the rows), same stops and order
- * as before, baked into one bitmap (perf: three full-screen gradient rects cost ~20 ms of GPU per frame on the TV; one
- * bitmap blit ~1 ms). The scrim strength is quantised to tenths, so its 400 ms animation re-bakes at most ~10 times.
+ * as before, baked into bitmaps (perf: three full-screen gradient rects cost ~20 ms of GPU per frame on the TV; a bitmap
+ * blit ~1 ms). Rail + fade never change: baked once per size. The vignette follows [scrim] (quantised to 1/20), baked at
+ * half resolution (a smooth radial, upscaled with filtering) so a hero change re-bakes one small bitmap.
  */
 @Composable
-private fun HeroScrims(scrim: androidx.compose.runtime.State<Float>) {
-    val step by remember { derivedStateOf { (scrim.value * SCRIM_STEPS).roundToInt() } }
+private fun HeroScrims(scrim: Float) {
+    val step = (scrim * SCRIM_STEPS).roundToInt()
+    val stepState = androidx.compose.runtime.rememberUpdatedState(step)
     val density = LocalDensity.current
     Box(
         Modifier
             .fillMaxSize()
-            .jellytipBakedGradients(key = { step }) { size, k ->
+            .jellytipBakedGradients(key = { stepState.value }, scale = 0.5f) { size, k ->
                 val s = ((k as? Int) ?: 0) / SCRIM_STEPS.toFloat()
+                listOf(
+                    BakedGradient(
+                        Brush.radialGradient(
+                            0f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(JellytipHomeTokens.VIGNETTE_ALPHA, 0.94f, s)),
+                            0.55f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(0.40f, 0.80f, s)),
+                            1f to Color.Transparent,
+                            center = androidx.compose.ui.geometry.Offset(0f, size.height),
+                            radius = JellytipScrim.lerp(1400f, 2100f, s),
+                        ),
+                        size,
+                    ),
+                )
+            },
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .jellytipBakedGradients(key = { 0 }) { size, _ ->
                 val railW = with(density) { 96.dp.toPx() }.coerceAtMost(size.width)
                 listOf(
                     // The gradient must span the strip itself (startX..endX), else it is cut at 96 dp while still ~half opaque
@@ -379,16 +401,6 @@ private fun HeroScrims(scrim: androidx.compose.runtime.State<Float>) {
                             endX = railW,
                         ),
                         androidx.compose.ui.geometry.Size(railW, size.height),
-                    ),
-                    BakedGradient(
-                        Brush.radialGradient(
-                            0f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(JellytipHomeTokens.VIGNETTE_ALPHA, 0.94f, s)),
-                            0.55f to JellytipPalette.Night.copy(alpha = JellytipScrim.lerp(0.40f, 0.80f, s)),
-                            1f to Color.Transparent,
-                            center = androidx.compose.ui.geometry.Offset(0f, size.height),
-                            radius = JellytipScrim.lerp(1400f, 2100f, s),
-                        ),
-                        size,
                     ),
                     BakedGradient(
                         Brush.verticalGradient(
@@ -404,7 +416,7 @@ private fun HeroScrims(scrim: androidx.compose.runtime.State<Float>) {
     )
 }
 
-private const val SCRIM_STEPS = 10
+private const val SCRIM_STEPS = 20
 
 /** Ramps [player]'s volume to [target] over [ms] (cancellable; the last value sticks). */
 private suspend fun fadeVolume(
