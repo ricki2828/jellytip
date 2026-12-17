@@ -135,7 +135,7 @@ class ChatSender(
         var slowNotified = false
         var nextDelay = initialDelayMs.coerceIn(100L, CHAT_POLL_MAX_INTERVAL_MS)
         val path = "/v1/ask/chat/poll?rev=$rev&token=$token"
-        return try {
+        try {
             while (true) {
                 if (me.superseded) return PollResult.Cancelled
                 val elapsed = (clockMs() - started).coerceAtLeast(0L)
@@ -192,7 +192,7 @@ class ChatSender(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (me.superseded) PollResult.Cancelled else PollResult.Degraded
+            return if (me.superseded) PollResult.Cancelled else PollResult.Degraded
         } finally {
             synchronized(lock) { if (currentPoll === me) currentPoll = null }
         }
