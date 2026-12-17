@@ -490,6 +490,7 @@ class MainActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         com.github.damontecres.wholphin.jellytip.debug.JellytipTextProbe.focus(hasFocus)
+        com.github.damontecres.wholphin.jellytip.home.JellytipAmbient.windowFocused = hasFocus
     }
 
     override fun onTrimMemory(level: Int) {

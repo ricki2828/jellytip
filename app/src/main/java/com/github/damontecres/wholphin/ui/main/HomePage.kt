@@ -798,7 +798,7 @@ fun HomePageContent(
         com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.paused(
             buttonsHeld = heroButtonsHeld,
             trailerWithSound = JellytipTrailerControl.isHeroPlaying && JellytipTrailerControl.sound,
-            resumed = homeResumed,
+            resumed = com.github.damontecres.wholphin.jellytip.home.JellytipAmbient.allowed(homeResumed),
             pageFocused = hasFocus,
         )
     val latestGoSlide by rememberUpdatedState(goSlide)

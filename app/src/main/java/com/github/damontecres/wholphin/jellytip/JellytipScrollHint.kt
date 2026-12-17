@@ -2,11 +2,8 @@ package com.github.damontecres.wholphin.jellytip
 
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,19 +60,16 @@ fun BoxScopeDownHint(
         remember {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         }
-    val bob =
-        if (animate) {
-            val t = rememberInfiniteTransition(label = "jellytip-hint")
-            val v by t.animateFloat(
-                0f,
-                1f,
-                infiniteRepeatable(tween(1000, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-                label = "bob",
-            )
-            v
-        } else {
-            0f
+    // Bobs 3 times each time it appears, then holds still: an infinite transition redraws the whole page forever
+    val bobAnim = remember { Animatable(0f) }
+    LaunchedEffect(visible, animate) {
+        if (!visible || !animate) return@LaunchedEffect
+        repeat(3) {
+            bobAnim.animateTo(1f, tween(1000, easing = FastOutSlowInEasing))
+            bobAnim.animateTo(0f, tween(1000, easing = FastOutSlowInEasing))
         }
+    }
+    val bob by bobAnim.asState()
     AnimatedVisibility(visible = visible, enter = fadeIn(tween(400)), exit = fadeOut(tween(200)), modifier = modifier) {
         Box(Modifier.padding(bottom = 10.dp)) {
             Canvas(
