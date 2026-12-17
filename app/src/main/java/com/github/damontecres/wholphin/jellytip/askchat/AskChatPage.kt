@@ -48,11 +48,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -61,10 +65,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.R
@@ -297,6 +300,7 @@ class JellytipAskChatViewModel
                         _ui.update {
                             it.copy(
                                 chat = AskChat.applyResponse(it.chat, out.resp, gridFocused = gridFocused, nowMs = System.currentTimeMillis()),
+                                fetched = null,
                             )
                         }
                         val nextChat = _ui.value.chat
@@ -605,6 +609,9 @@ fun JellytipAskChatPage(
 
 private val dim = JellytipPalette.Vanilla.copy(alpha = JellytipLayout.TEXT_ALPHA)
 
+/** Test-only semantics key for card identity (does not leak raw keys to TalkBack). */
+internal val ChatCardKeyProperty = SemanticsPropertyKey<String>("ChatCardKey")
+
 /** The one-line hint under Chat's title (and the shots' assert). */
 internal const val CHAT_HOLD_HINT = "Hold Search to talk anytime"
 private val CHAT_W = 326.dp
@@ -908,8 +915,8 @@ internal fun AskChatContent(
                     Text("$hint${if (chat.matched > 0) " · ${chat.matched} fit" else ""}", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.MinText)
                 }
             }
-            // Binding §8.2: never show a Phase-2 skeleton when Phase-1 cards are already visible
-            if (pending || (shown.isEmpty() && libKey.isNotEmpty() && !ready)) {
+            // Binding §8.2: show skeleton on initial Phase-1 load (fetched == null), NEVER on Phase-2 incremental apply
+            if (pending || (fetched == null && libKey.isNotEmpty())) {
                 JellytipSkeleton(tileW = SpecialTokens.POSTER_W, tileH = SpecialTokens.POSTER_H, rows = 2, perRow = 4, title = false, modifier = Modifier.padding(JellytipLayout.FocusRoom))
             } else if (shown.isNotEmpty()) {
                 LazyVerticalGrid(
@@ -922,7 +929,7 @@ internal fun AskChatContent(
                         Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .alpha(gridAlpha.value)
+                            .graphicsLayer { alpha = gridAlpha.value }
                             .testTag("chat-grid")
                             .onFocusChanged { f ->
                                 val has = f.hasFocus
@@ -965,7 +972,7 @@ internal fun AskChatContent(
                             modifier =
                                 Modifier
                                     .testTag("chat-card")
-                                    .semantics { stateDescription = "card:$k" }
+                                    .semantics { this[ChatCardKeyProperty] = k }
                                     .then(if (needsRestore) Modifier.focusRequester(restore) else Modifier)
                                     .then(if (needsSafety) Modifier.focusRequester(safetyRestore) else Modifier),
                         )
@@ -1082,17 +1089,23 @@ private fun ChatMicButton(
     }
 }
 
-/** Slim 2 dp indeterminate refinement bar under the fixed-height status line (spec-1b §4.2, lightweight on 2 GB Chromecast). */
+/** Slim 2 dp indeterminate refinement bar under the fixed-height status line (spec-1b §4.2, drawn in drawBehind to avoid relayout). */
 @Composable
 private fun RefiningBar(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "askchat-refine-bar")
-    val fraction by transition.animateFloat(
-        initialValue = 0.15f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(animation = tween(durationMillis = 1_100, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
-        label = "askchat-refine-frac",
+    val fraction =
+        transition.animateFloat(
+            initialValue = 0.15f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(animation = tween(durationMillis = 1_100, easing = LinearEasing), repeatMode = RepeatMode.Reverse),
+            label = "askchat-refine-frac",
+        )
+    val trackColor = JellytipPalette.Vanilla.copy(alpha = 0.14f)
+    val fillColor = JellytipPalette.Jelly
+    Box(
+        modifier.drawBehind {
+            drawRect(color = trackColor)
+            drawRect(color = fillColor, size = Size(size.width * fraction.value, size.height))
+        },
     )
-    Box(modifier.background(JellytipPalette.Vanilla.copy(alpha = 0.14f))) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(JellytipPalette.Jelly))
-    }
 }

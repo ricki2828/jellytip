@@ -150,6 +150,8 @@ data class SearchGroup(
     val collections: List<SearchCollection> = emptyList(),
     val iptv: List<SearchIptv> = emptyList(),
     val discover: List<DiscoverTitle> = emptyList(),
+    /** Discover request states by [DiscoverTitle.key] for groups-only answers ("requested" | "downloading" | "in_library"). */
+    val discoverRequested: Map<String, String> = emptyMap(),
     val lists: List<SearchList> = emptyList(),
     /** `results` group: library ids (dashless) and IPTV ids in rank order. */
     val order: List<String> = emptyList(),
@@ -258,6 +260,18 @@ data class SearchSuggest(
 object SearchParse {
     private fun JSONObject.str(key: String): String? = if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() && it != "null" }
 
+    /** Server `/v1/search` Discover `requested` is an object `{"state":"requested"|"downloading"|"in_library","progress"?}` (or null); keep string fallback. */
+    private fun JSONObject.requestedState(): String? {
+        if (!has("requested") || isNull("requested")) return null
+        optJSONObject("requested")?.let { obj ->
+            return obj.str("state")
+        }
+        return str("requested")
+    }
+
+    /** A TV hub (collection row) or Discover ("Get it") title is never the Top match (web d0444d51, spec-1b §3.2). */
+    private fun SearchResult.eligibleForTop(): Boolean = hubId == null && source != "discover"
+
     private fun JSONObject.objects(key: String): List<JSONObject> {
         val a = optJSONArray(key) ?: return emptyList()
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
@@ -357,12 +371,11 @@ object SearchParse {
                                     )
                                 },
                         )
-                    "discover" ->
-                        SearchGroup(
-                            type,
-                            total,
-                            discover =
-                                items.mapNotNull {
+                    "discover" -> {
+                        val reqMap = LinkedHashMap<String, String>()
+                        val titles =
+                            items.mapNotNull {
+                                val t =
                                     DiscoverTitle(
                                         tmdbId = it.optInt("tmdbId", 0).takeIf { n -> n > 0 } ?: return@mapNotNull null,
                                         mediaType = it.str("mediaType") ?: "movie",
@@ -370,8 +383,11 @@ object SearchParse {
                                         year = it.optInt("year", 0).takeIf { y -> y > 0 },
                                         posterUrl = it.str("posterUrl"),
                                     )
-                                },
-                        )
+                                it.requestedState()?.let { st -> reqMap[t.key] = st }
+                                t
+                            }
+                        SearchGroup(type, total, discover = titles, discoverRequested = reqMap)
+                    }
                     "lists" ->
                         SearchGroup(
                             type,
@@ -389,8 +405,8 @@ object SearchParse {
             groups = groups,
             pending = strings(root.optJSONArray("pending")),
             results = results,
-            // A TV hub (collection row) is never the Top match (web d0444d51)
-            top = result(root.optJSONObject("top"))?.takeIf { it.hubId == null } ?: results?.firstOrNull { it.hubId == null },
+            // A TV hub (collection row) or Discover ("Get it") title is never the Top match (web d0444d51, spec-1b §3.2)
+            top = result(root.optJSONObject("top"))?.takeIf { it.eligibleForTop() } ?: results?.firstOrNull { it.eligibleForTop() },
             live = live(groupItems(root, "live") ?: root.optJSONArray("live"), resolve),
             liveFirst =
                 if (root.has("liveFirst")) {
@@ -511,7 +527,7 @@ object SearchParse {
                 sources = IptvVodParse.sources(o.optJSONArray("sources")),
                 lang = o.str("lang"),
                 originalLang = o.opt("originalLang") as? Boolean,
-                requested = o.str("requested"),
+                requested = o.requestedState(),
             )
         // An entry the client can't open is dropped
         val openable =
@@ -632,7 +648,7 @@ object SearchRules {
      * [RecoveryRow] (empty, non-English IPTV fallback only, or discover-only so first focus never lands on Get it).
      */
     fun isRecoveryAnswer(a: SearchAnswer): Boolean {
-        if (a.isEmpty) return true
+        if (a.isEmpty) return a.pending.isEmpty()
         if (a.live.isNotEmpty() || a.channels.isNotEmpty()) return false
         val r = a.results
         if (r != null) {
@@ -704,8 +720,7 @@ object SearchRules {
             } else {
                 a.groups
                     .filter { it.type == "discover" }
-                    .flatMap { it.discover }
-                    .map { SearchRecoveryItem.GetIt(title = it, requested = null) }
+                    .flatMap { g -> g.discover.map { SearchRecoveryItem.GetIt(title = it, requested = g.discoverRequested[it.key]) } }
             }
         return buildList {
             nonEnIptv.forEach { add(SearchRecoveryItem.NonEnIptv(it)) }

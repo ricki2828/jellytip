@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -27,6 +28,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
@@ -57,7 +59,12 @@ internal fun ChatCard(
     val card = placed.card
     val tech = if (item != null) JellytipTech.of(item.id) else emptySet()
     val badge = AskChat.cardBadge(card, tech)
-    val tileMod = modifier.onFocusChanged { if (it.isFocused) onFocused(placed) }
+    var tileFocused by remember { mutableStateOf(false) }
+    val tileMod =
+        modifier.onFocusChanged {
+            tileFocused = it.isFocused
+            if (it.isFocused) onFocused(placed)
+        }
     Box(Modifier.size(SpecialTokens.POSTER_W, SpecialTokens.POSTER_H)) {
         when {
             item != null ->
@@ -81,15 +88,25 @@ internal fun ChatCard(
             card is ChatTitle.Discover ->
                 DiscoverPosterTile(
                     card = card,
+                    badge = badge,
                     onClick = { onOpenDiscover(card) },
                     modifier = tileMod,
                 )
         }
-        if (badge != null) {
-            ChatBadgePill(
-                badge = badge,
-                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
-            )
+        if (badge != null && card !is ChatTitle.Discover) {
+            // Scale overlay around the same tile center as jellytipTileScale so the pill tracks the focused poster corner
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    val s = if (tileFocused) JellytipFocus.SCALE else 1f
+                    scaleX = s
+                    scaleY = s
+                },
+            ) {
+                ChatBadgePill(
+                    badge = badge,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                )
+            }
         }
     }
 }
@@ -97,6 +114,7 @@ internal fun ChatCard(
 @Composable
 private fun DiscoverPosterTile(
     card: ChatTitle.Discover,
+    badge: ChatCardBadge?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -109,24 +127,32 @@ private fun DiscoverPosterTile(
         scale = jellytipTileScale(SpecialTokens.POSTER_W),
         modifier = modifier.size(SpecialTokens.POSTER_W, SpecialTokens.POSTER_H),
     ) {
-        var failed by remember(card.posterUrl) { mutableStateOf(false) }
-        if (card.posterUrl != null && !failed) {
-            AsyncImage(
-                model = card.posterUrl,
-                contentDescription = card.title,
-                contentScale = ContentScale.Crop,
-                onError = { failed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    card.title,
-                    color = JellytipPalette.Vanilla,
-                    fontFamily = JellytipFontFamily,
-                    fontSize = JellytipLayout.MinText,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
+        Box(Modifier.fillMaxSize()) {
+            var failed by remember(card.posterUrl) { mutableStateOf(false) }
+            if (card.posterUrl != null && !failed) {
+                AsyncImage(
+                    model = card.posterUrl,
+                    contentDescription = card.title,
+                    contentScale = ContentScale.Crop,
+                    onError = { failed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        card.title,
+                        color = JellytipPalette.Vanilla,
+                        fontFamily = JellytipFontFamily,
+                        fontSize = JellytipLayout.MinText,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (badge != null) {
+                ChatBadgePill(
+                    badge = badge,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
                 )
             }
         }

@@ -206,6 +206,8 @@ data class ChatResponse(
     val refineAfterMs: Int = 400,
     /** Phase 1b: counts of shown cards[] by source (optional). */
     val replyCounts: ReplyCounts? = null,
+    /** True when the server explicitly emitted a `phase` field (false on legacy servers). */
+    val hasPhases: Boolean = false,
 )
 
 /** Parsed GET /v1/ask/chat/poll 200 body: either still running ("pending") or a full final [ChatResponse]. */
@@ -285,7 +287,9 @@ data class ChatState(
     val refineSlow: Boolean = false,
     /** Cards appended to the tail during an append-only Phase-2 commit while grid had focus. */
     val appendedCount: Int = 0,
-    /** Counts of shown cards by source when provided by the server. */
+    /** True when append-only Phase-2 commit kept Phase-1 cards so the shown card set differs from server `r.cards`. */
+    val appendOnlyCommit: Boolean = false,
+    /** Counts of shown cards by source when provided by the server (or recomputed under append-only). */
     val replyCounts: ReplyCounts? = null,
     /** Last submitted user query (for status line state 1). */
     val lastQuery: String = "",
@@ -348,6 +352,7 @@ object AskChat {
                 refinedByChat = false,
                 refineSlow = false,
                 appendedCount = 0,
+                appendOnlyCommit = false,
                 lastQuery = t,
                 error = null,
                 failed = null,
@@ -375,6 +380,7 @@ object AskChat {
                 refinedByChat = false,
                 refineSlow = false,
                 appendedCount = 0,
+                appendOnlyCommit = false,
                 error = null,
                 failed = null,
             ),
@@ -489,9 +495,10 @@ object AskChat {
                         null
                     },
                 subRev = if (isPreliminary) r.subRev.coerceAtMost(0) else r.subRev,
-                refinedByChat = !isPreliminary && r.mode == "llm" && r.reply.isNotBlank(),
+                refinedByChat = !isPreliminary && r.hasPhases && r.mode == "llm" && r.reply.isNotBlank(),
                 refineSlow = false,
                 appendedCount = 0,
+                appendOnlyCommit = false,
                 replyCounts = r.replyCounts,
                 lastQuery = query,
             )
@@ -525,6 +532,21 @@ object AskChat {
             } else {
                 r.cards to 0
             }
+        val appendOnlyDisagrees =
+            gridFocused &&
+                s.cards.isNotEmpty() &&
+                !safetyNarrowed &&
+                finalCards.map { cardKey(it) }.toSet() != r.cards.map { cardKey(it) }.toSet()
+        val effectiveCounts =
+            if (appendOnlyDisagrees) {
+                ReplyCounts(
+                    library = finalCards.count { it is ChatTitle.Library },
+                    iptv = finalCards.count { it is ChatTitle.Iptv },
+                    discover = finalCards.count { it is ChatTitle.Discover },
+                )
+            } else {
+                r.replyCounts
+            }
         val basic = r.basic ?: (r.mode == "fallback" && s.lastQuery.isNotBlank())
         return ChatState(
             turns = turns,
@@ -538,7 +560,7 @@ object AskChat {
             mode = r.mode,
             basic = basic,
             sources = r.sources,
-            matched = r.matched,
+            matched = if (appendOnlyDisagrees) maxOf(r.matched, finalCards.size) else r.matched,
             error = null,
             failed = null,
             refining = null,
@@ -546,7 +568,8 @@ object AskChat {
             refinedByChat = r.mode == "llm" || r.reply != s.reply || finalCards != s.cards,
             refineSlow = false,
             appendedCount = appended,
-            replyCounts = r.replyCounts,
+            appendOnlyCommit = appendOnlyDisagrees,
+            replyCounts = effectiveCounts,
             lastQuery = s.lastQuery,
         )
     }
@@ -574,11 +597,15 @@ object AskChat {
         return s.copy(refining = null, refineSlow = true)
     }
 
-    /** Fixed-height status line states (spec-1b §4.2, design-review G1). */
+    /** Fixed-height status line states (spec-1b §4.2, design-review G1, B5). */
     fun statusLine(s: ChatState): ChatStatusLine =
         when {
             s.refineSlow || s.refining?.slow == true ->
-                ChatStatusLine(ChatStatusKind.SLOW, "Chat is slow. These matches are from search.", showBar = false)
+                if (s.cards.isEmpty()) {
+                    ChatStatusLine(ChatStatusKind.SLOW, "Chat is slow. Try again or refine your search.", showBar = false)
+                } else {
+                    ChatStatusLine(ChatStatusKind.SLOW, "Chat is slow. These matches are from search.", showBar = false)
+                }
 
             s.pending != null || s.refining != null ->
                 if (s.cards.isEmpty()) {
@@ -587,10 +614,12 @@ object AskChat {
                     ChatStatusLine(ChatStatusKind.REFINING, "Showing matches · asking Chat to refine…", showBar = true)
                 }
 
-            s.refinedByChat && s.reply.isNotBlank() -> {
-                val extra = if (s.appendedCount > 0) " · +${s.appendedCount} more from Chat" else ""
-                ChatStatusLine(ChatStatusKind.REFINED, "Refined by Chat: ${s.reply}$extra", showBar = false)
-            }
+            s.refinedByChat && (s.appendOnlyCommit || s.reply.isNotBlank()) ->
+                if (s.appendOnlyCommit) {
+                    ChatStatusLine(ChatStatusKind.REFINED, formatAppendOnlyStatus(s.cards, s.appendedCount), showBar = false)
+                } else {
+                    ChatStatusLine(ChatStatusKind.REFINED, "Refined by Chat: ${s.reply}", showBar = false)
+                }
 
             s.turns.isNotEmpty() || s.cards.isNotEmpty() -> {
                 val q = s.lastQuery.ifBlank { s.turns.lastOrNull()?.user.orEmpty() }
@@ -605,6 +634,26 @@ object AskChat {
 
             else -> ChatStatusLine(ChatStatusKind.NONE, "", showBar = false)
         }
+
+    /** Recompute counts strictly from the cards on screen after an append-only Phase-2 commit (B5). */
+    private fun formatAppendOnlyStatus(
+        cards: List<ChatTitle>,
+        appendedCount: Int,
+    ): String {
+        val total = cards.size
+        val lib = cards.count { it is ChatTitle.Library }
+        val iptv = cards.count { it is ChatTitle.Iptv }
+        val disc = cards.count { it is ChatTitle.Discover }
+        val parts =
+            listOfNotNull(
+                "$total ${if (total == 1) "pick" else "picks"}",
+                if (lib > 0) "$lib in library" else null,
+                if (iptv > 0) "$iptv on IPTV" else null,
+                if (disc > 0) "$disc to request" else null,
+                if (appendedCount > 0) "+$appendedCount added" else null,
+            )
+        return "Refined by Chat: ${parts.joinToString(" · ")}"
+    }
 
     /**
      * Single badge slot per card (spec-1b §4.3): priority `Get it`/`Requested` > language (`DE`) > `IPTV` > quality (`4K`).
@@ -1049,6 +1098,7 @@ object AskChat {
             refineToken = refineToken,
             refineAfterMs = refineAfterMs,
             replyCounts = replyCounts,
+            hasPhases = d.has("phase"),
         )
     }
 

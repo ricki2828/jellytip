@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -44,8 +47,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,6 +113,7 @@ class JellytipSearchViewModel
         val state: StateFlow<JellytipSearchState> = _state
         private var job: Job? = null
         private var started = false
+        private var lastSubmitAnswerQ: String? = null
 
         fun start(initial: String) {
             if (started) return
@@ -131,10 +133,12 @@ class JellytipSearchViewModel
             _state.update { it.copy(query = q) }
             job?.cancel()
             if (q.trim().length < 2) {
+                lastSubmitAnswerQ = null
                 _state.update { it.copy(answer = null, searching = false, failed = false) }
                 return
             }
             val qTrim = q.trim()
+            if (!lastSubmitAnswerQ.equals(qTrim, ignoreCase = true)) lastSubmitAnswerQ = null
             job =
                 viewModelScope.launch {
                     if (!immediate) delay(DEBOUNCE_MS)
@@ -146,6 +150,7 @@ class JellytipSearchViewModel
                         _state.update { it.copy(available = false) }
                         return@launch
                     }
+                    if (a != null && submit) lastSubmitAnswerQ = qTrim
                     _state.update { it.copy(answer = a ?: it.answer, searching = false, failed = a == null) }
                     JellytipTrace.log("search", "q='$qTrim' submit=$submit groups=${a?.groups?.map { "${it.type}:${it.total}" }} pending=${a?.pending}")
                     if (a != null && a.pending.isNotEmpty()) {
@@ -163,6 +168,7 @@ class JellytipSearchViewModel
             val curQ = _state.value.query.trim()
             if (curQ.isNotEmpty() && !curQ.equals(qTrim, ignoreCase = true)) return
             job?.cancel()
+            lastSubmitAnswerQ = qTrim
             _state.update { it.copy(query = if (it.query.isBlank()) qTrim else it.query, answer = a, searching = false, failed = false) }
             if (a.pending.isNotEmpty()) {
                 job = viewModelScope.launch { runPendingFollowup(qTrim, a, submit = true) }
@@ -330,8 +336,13 @@ class JellytipSearchViewModel
             e.feedback?.let { service.findFeedback(it.first, it.second) }
             if (e.resetChat) chat.reset()
             e.chat?.let { chat.send(it) }
-            // Submit fallback (/v1/find 404/failed or "Just search"): pass submit=1 (never on typing)
-            e.search?.let { setQuery(it, immediate = true, submit = true) }
+            // Submit fallback (/v1/find 404/failed or "Just search"): pass submit=1 only when not already loaded with submit=1
+            e.search?.let { q ->
+                val qTrim = q.trim()
+                if (_state.value.query.trim() != qTrim || _state.value.answer == null || !lastSubmitAnswerQ.equals(qTrim, ignoreCase = true)) {
+                    setQuery(q, immediate = true, submit = true)
+                }
+            }
             val q = e.find ?: return
             val seq = _find.value.seq
             // Preview results if not already loaded for these words (typing path, submit=0); /v1/find returns authoritative submit=1 search.
@@ -632,7 +643,7 @@ private fun SearchContent(
         val isRecovery = answer != null && SearchRules.isRecoveryAnswer(answer)
         if (chatLine != null) {
             chatLine.invoke()
-        } else if (answer != null && !isRecovery) {
+        } else if (answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
                     "Showing matches for \"${state.query.trim()}\"",
@@ -697,8 +708,8 @@ private fun SearchContent(
                     }
                     if (answer.liveFirst) liveRows()
                     if (answer.results != null) {
-                        // Newer server: the top hit, one ranked row of films and shows, then people, collections, not available
-                        answer.top?.let { top -> item(key = "${answer.q}:top") { TopHit(top) { openResult(top, viewModel) } } }
+                        // Newer server: the top hit (never a Discover "Get it" card), one ranked row of films and shows, then people, collections, not available
+                        answer.top?.takeIf { it.source != "discover" }?.let { top -> item(key = "${answer.q}:top") { TopHit(top) { openResult(top, viewModel) } } }
                         val ranked = answer.rankedGroups
                         val libraryRows = ranked.takeWhile { it.type == "results" }
                         libraryRows.forEach { g -> item(key = "${answer.q}:r:${g.type}") { ResultGroup(answer.q, g, viewModel) } }
@@ -1164,6 +1175,13 @@ internal fun RecoveryRow(
 ) {
     val q = query.trim().ifBlank { answer.q }
     val items = remember(answer, q) { SearchRules.recoveryItems(answer, q) }
+    val firstEntryIndex = remember(items) { items.indexOfFirst { it !is SearchRecoveryItem.GetIt }.coerceAtLeast(0) }
+    val firstEntryFocus = remember { FocusRequester() }
+    val listState = rememberLazyListState()
+    var rowFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(firstEntryIndex, rowFocused) {
+        if (!rowFocused && firstEntryIndex in items.indices) listState.scrollToItem(firstEntryIndex)
+    }
     val hasMediaRecovery = items.any { it is SearchRecoveryItem.NonEnIptv || it is SearchRecoveryItem.GetIt }
     val headerText =
         if (hasMediaRecovery) {
@@ -1182,11 +1200,22 @@ internal fun RecoveryRow(
             modifier = Modifier.padding(start = 4.dp).testTag("recovery-header"),
         )
         LazyRow(
+            state = listState,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(horizontal = JellytipLayout.FocusRoom, vertical = JellytipLayout.FocusRoom),
-            modifier = Modifier.fillMaxWidth().focusGroup().focusRestorer().testTag("recovery-row"),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { rowFocused = it.hasFocus }
+                    .focusProperties {
+                        onEnter = {
+                            firstEntryFocus.tryRequestFocus()
+                        }
+                    }.focusGroup()
+                    .testTag("recovery-row"),
         ) {
-            items(items, key = { it.key }) { item ->
+            itemsIndexed(items, key = { _, it -> it.key }) { index, item ->
+                val entryMod = if (index == firstEntryIndex) Modifier.focusRequester(firstEntryFocus) else Modifier
                 when (item) {
                     is SearchRecoveryItem.NonEnIptv -> {
                         val r = item.result
@@ -1201,6 +1230,7 @@ internal fun RecoveryRow(
                             accentBadge = false,
                             accentAction = true,
                             stateKey = item.key,
+                            modifier = entryMod,
                             onClick = { onOpenIptv(r) },
                         )
                     }
@@ -1215,6 +1245,7 @@ internal fun RecoveryRow(
                             accentBadge = false,
                             accentAction = false,
                             stateKey = item.key,
+                            modifier = entryMod,
                             onClick = onAskChat,
                         )
 
@@ -1230,6 +1261,7 @@ internal fun RecoveryRow(
                             accentBadge = false,
                             accentAction = false,
                             stateKey = item.key,
+                            modifier = entryMod,
                             onClick = { onPickNearMiss(nm.title) },
                         )
                     }
@@ -1242,16 +1274,24 @@ internal fun RecoveryRow(
                                 "in_library" -> "In library"
                                 else -> "Get it"
                             }
+                        val sub =
+                            when (item.requested) {
+                                "requested" -> "Already requested"
+                                "downloading" -> "Downloading"
+                                "in_library" -> "In your library"
+                                else -> "Not in your library"
+                            }
                         val titleLine = listOfNotNull(item.title.title, item.title.year?.let { "($it)" }).joinToString(" ")
                         RecoveryCard(
                             width = 250.dp,
                             title = titleLine,
-                            subtitle = if (item.requested == "requested") "Already requested" else "Not in your library",
+                            subtitle = sub,
                             actionLabel = badge,
                             badge = badge,
                             accentBadge = badge == "Get it",
                             accentAction = false,
                             stateKey = item.key,
+                            modifier = entryMod,
                             onClick = { onOpenDiscover(item.title) },
                         )
                     }
@@ -1266,6 +1306,7 @@ internal fun RecoveryRow(
                             accentBadge = false,
                             accentAction = false,
                             stateKey = item.key,
+                            modifier = entryMod,
                             onClick = onClear,
                         )
                 }
@@ -1284,6 +1325,7 @@ private fun RecoveryCard(
     accentBadge: Boolean,
     accentAction: Boolean,
     stateKey: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
@@ -1302,10 +1344,9 @@ private fun RecoveryCard(
                 pressedContentColor = JellytipSurfaceFocus.Ink,
             ),
         modifier =
-            Modifier
+            modifier
                 .size(width, 152.dp)
-                .testTag("recovery-card")
-                .semantics { stateDescription = stateKey },
+                .testTag(stateKey),
     ) {
         Box(Modifier.fillMaxSize().padding(14.dp)) {
             if (badge != null) {
