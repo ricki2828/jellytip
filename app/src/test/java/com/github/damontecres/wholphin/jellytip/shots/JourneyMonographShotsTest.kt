@@ -221,10 +221,10 @@ class JourneyMonographShotsTest {
     fun frameOnTonight() {
         shot("tv2030-journey-frame", measure = {
             compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
-            // 8 steps, 2 missing: 6 tiles + "2 not available"; Thief is chapter 3 of 6 and tonight's
-            assertEquals(1, count(hasText("CHAPTER 03 OF 06 · TONIGHT'S SELECTION")))
+            // 8 steps, 2 missing: 6 tiles + "2 not available"; the 2 seen films sit at the back, so Thief is chapter 1 of 6 and tonight's
+            assertEquals(1, count(hasText("CHAPTER 01 OF 06 · TONIGHT'S SELECTION")))
             assertEquals(1, count(hasText("Thief (1981)")))
-            assertEquals(1, count(hasText("Play Step 3")))
+            assertEquals(1, count(hasText("Play Step 1")))
             assertEquals(1, count(hasText("Journeys · The road to Heat")))
             assertEquals(1, count(hasText("2 of 6 watched · 3 ready to play")))
             assertEquals(1, count(hasTestTag("jv-mark-tonight")))
@@ -280,13 +280,13 @@ class JourneyMonographShotsTest {
     @Test
     fun scrubToAnotherTile() {
         shot("tv2030-journey-scrub", steps = {
-            // Focus alone moves the frame (no OK): Heat is chapter 5
+            // Focus alone moves the frame (no OK): Heat is chapter 3 (seen films are at the back)
             compose.onNode(hasTestTag("jv-tile-4")).requestFocus()
         }, measure = {
             compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
-            assertEquals(1, count(hasText("CHAPTER 05 OF 06")))
+            assertEquals(1, count(hasText("CHAPTER 03 OF 06")))
             assertEquals(1, count(hasText("Heat (1995)")))
-            assertEquals(1, count(hasText("Play Step 5")))
+            assertEquals(1, count(hasText("Play Step 3")))
             assertEquals(1, count(hasText("The destination.")))
         }) { Page() }
     }
@@ -303,7 +303,7 @@ class JourneyMonographShotsTest {
             compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
             assertEquals(1, count(hasTestTag("jv-held")))
             assertTrue("Heat moved before Manhunter", bounds(hasTestTag("jv-tile-4")).left < bounds(hasTestTag("jv-tile-3")).left)
-            assertEquals(1, count(hasText("CHAPTER 04 OF 06")))
+            assertEquals(1, count(hasText("CHAPTER 02 OF 06")))
             assertEquals("the not-available line steps aside while moving", 0, count(hasTestTag("jv-not-available")))
         }) { Page(moving = heatKey) }
     }
@@ -343,7 +343,7 @@ class JourneyMonographShotsTest {
         press(Key.DirectionCenter)
         advance(400)
         assertEquals(1, saved.size)
-        assertEquals(listOf(keys[0], keys[1], keys[4], keys[2], keys[3], keys[6]), saved.single())
+        assertEquals(listOf(keys[4], keys[2], keys[3], keys[6], keys[0], keys[1]), saved.single())
         assertEquals("move mode ends", 0, count(hasTestTag("jv-held")))
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
     }

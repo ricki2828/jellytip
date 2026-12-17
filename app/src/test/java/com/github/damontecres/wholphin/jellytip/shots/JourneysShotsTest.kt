@@ -519,7 +519,7 @@ class JourneysShotsTest {
     fun pathBeforeStartPlayIsTheWayIn() {
         shot("jv-8-path-before-start", measure = {
             compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
-            assertEquals(1, count(hasText("Play Step 3")))
+            assertEquals(1, count(hasText("Play Step 1")))
             assertEquals("no Start button", 0, count(hasText("Start", substring = false)))
             assertEquals(0, count(hasTestTag("jv-yours")))
             inSafe("jv-8-path-before-start", "buttons", hasTestTag("jv-path-buttons"))
