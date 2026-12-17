@@ -58,10 +58,10 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.ProvideTextStyle
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.damontecres.wholphin.ui.FontAwesome
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -487,7 +487,7 @@ private fun SheetRow(
             row.hint?.let {
                 Text(
                     it,
-                    color = if (focused) SheetTokens.HintOnFocus else SheetTokens.Muted,
+                    color = if (focused && row.enabled) SheetTokens.HintOnFocus else SheetTokens.Muted,
                     fontFamily = JellytipFontFamily,
                     fontSize = 12.sp,
                     maxLines = 1,
