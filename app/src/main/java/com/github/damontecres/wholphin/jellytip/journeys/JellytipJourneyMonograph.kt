@@ -351,7 +351,7 @@ internal fun JourneyMonograph(
                         onMove = { delta ->
                             val d = draft
                             val k = moving
-                            if (d != null && k != null) JourneyOrder.move(d, d.indexOf(k), delta)?.let { draft = it }
+                            if (d != null && k != null) JourneyOrder.move(d, d.indexOf(k), delta)?.takeIf { JourneyOrder.seenStayLast(it, parts.strip) }?.let { draft = it }
                         },
                         onLeave = { if (moving != null) cancelMove() },
                         onMissing = {

@@ -487,12 +487,12 @@ object JourneysV1 {
         libraryBackdrop: String?,
     ): String? = step?.backdrop ?: step?.iptv?.backdrop ?: summary?.backdrop ?: libraryBackdrop
 
-    /** Playing step [i] while tonight's is [now] (earlier, unseen): that one was passed over, a skip. */
+    /** Playing step [i] while tonight's is [now] (earlier, unseen): that one was passed over, a skip. Replaying a seen film passes nothing over (seen films sit at the back). */
     fun skipFor(
         steps: List<JvStep>,
         i: Int,
         now: Int? = nowIndex(steps),
-    ): JvStep? = if (now != null && i > now) steps[now] else null
+    ): JvStep? = if (now != null && i > now && steps.getOrNull(i)?.seen != true) steps[now] else null
 
     /** One server signal of a play, sent in this order (web journeyPlay.ts:80-84: start first, it clears skips). */
     sealed interface Signal {

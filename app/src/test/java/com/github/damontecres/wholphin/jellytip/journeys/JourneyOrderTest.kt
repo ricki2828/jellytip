@@ -124,11 +124,45 @@ class JourneyOrderTest {
             )
         val strip = JourneyOrder.partition(steps, null).strip
         val t = JourneyOrder.tonight(strip)
-        assertEquals(listOf(JvMark.SEEN, JvMark.SKIPPED, JvMark.TONIGHT, JvMark.SKIPPED), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
+        assertEquals(listOf(JvMark.SKIPPED, JvMark.TONIGHT, JvMark.SKIPPED, JvMark.SEEN), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
         // Every playable step skipped: tonight falls back to the first skipped one, and TONIGHT wins over Skipped
         val allSkipped = JourneyOrder.partition(listOf(mk("A", JvSource.LIBRARY, 1, skipped = true), mk("B", JvSource.LIBRARY, 2, skipped = true)), null).strip
         val t2 = JourneyOrder.tonight(allSkipped)
         assertEquals(listOf(JvMark.TONIGHT, JvMark.SKIPPED), allSkipped.mapIndexed { i, e -> JourneyOrder.mark(e, i, t2) })
+    }
+
+    @Test
+    fun seenFilmsGoToTheBack() {
+        val steps =
+            listOf(
+                mk("Seen A", JvSource.LIBRARY, 1, seen = true),
+                mk("Thief", JvSource.LIBRARY, 2),
+                mk("Seen B", JvSource.IPTV, 3, seen = true),
+                mk("Get", JvSource.GETTABLE, 4),
+                mk("Heat", JvSource.LIBRARY, 5),
+            )
+        // Stable: each group keeps the server's order; nothing is dropped
+        assertEquals(listOf("Thief", "Get", "Heat", "Seen A", "Seen B"), titles(JourneyOrder.partition(steps, null).strip))
+        assertEquals(listOf("Thief", "Get", "Heat", "Seen A", "Seen B"), titles(JourneyOrder.partition(steps, emptyList()).strip))
+        // His own order is kept among each group, but watched films still go to the back (Ricki 17-Dec)
+        assertEquals(listOf("Heat", "Thief", "Get", "Seen B", "Seen A"), titles(JourneyOrder.partition(steps, listOf("tmdb:5", "tmdb:3", "tmdb:2", "tmdb:1")).strip))
+        assertEquals(listOf(1, 3, 4, 0, 2), JourneyOrder.seenLast(steps.map { it }))
+        // In progress (not seen) stays up front; tonight is the first unseen playable
+        val strip = JourneyOrder.partition(steps, null).strip
+        assertEquals("Thief", strip[JourneyOrder.tonight(strip)!!].step.title)
+        // Replaying a seen film at the back passes nothing over: no skip of tonight
+        assertEquals(listOf(JourneysV1.Signal.Play(1)), JourneyOrder.playSignals("active", strip, 3))
+        // Playing an unseen later one still skips tonight
+        assertEquals(listOf(JourneysV1.Signal.Skip(2), JourneysV1.Signal.Play(5)), JourneyOrder.playSignals("active", strip, 2))
+    }
+
+    @Test
+    fun aMoveAcrossTheSeenLineIsRefused() {
+        val items = JourneyOrder.partition(listOf(mk("A", JvSource.LIBRARY, 1), mk("B", JvSource.LIBRARY, 2), mk("S", JvSource.LIBRARY, 3, seen = true)), null).strip
+        val keys = items.map { it.key }
+        assertTrue(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 0, 1)!!, items))
+        assertFalse(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 1, 1)!!, items))
+        assertFalse(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 2, -1)!!, items))
     }
 
     @Test
@@ -149,7 +183,7 @@ class JourneyOrderTest {
         val steps = listOf(mk("Seen", JvSource.LIBRARY, 1, seen = true), mk("Thief", JvSource.LIBRARY, 2), mk("Get", JvSource.GETTABLE, 3), mk("Heat", JvSource.IPTV, 4))
         val strip = JourneyOrder.partition(steps, null).strip
         val t = JourneyOrder.tonight(strip)
-        assertEquals(listOf(JvMark.SEEN, JvMark.TONIGHT, JvMark.GET, JvMark.NONE), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
+        assertEquals(listOf(JvMark.TONIGHT, JvMark.GET, JvMark.NONE, JvMark.SEEN), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
     }
 
     @Test
