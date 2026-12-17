@@ -60,6 +60,8 @@ import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.jellytip.home.BakedGradient
+import com.github.damontecres.wholphin.jellytip.home.jellytipBakedGradients
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 
@@ -434,20 +436,24 @@ internal fun JellytipStageBackdrop(
  */
 @Composable
 internal fun JellytipStageScrim(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0f to StageTokens.Void.copy(alpha = StageTokens.SCRIM),
-                        0.38f to StageTokens.Void.copy(alpha = StageTokens.SCRIM),
-                        0.6f to Color.Transparent,
+    // Both gradients baked into one bitmap (perf: two full-screen gradient rects cost ~20 ms of GPU per frame on the TV)
+    Box(
+        modifier
+            .fillMaxSize()
+            .jellytipBakedGradients(key = { 0 }) { size, _ ->
+                listOf(
+                    BakedGradient(
+                        Brush.horizontalGradient(
+                            0f to StageTokens.Void.copy(alpha = StageTokens.SCRIM),
+                            0.38f to StageTokens.Void.copy(alpha = StageTokens.SCRIM),
+                            0.6f to Color.Transparent,
+                        ),
+                        size,
                     ),
-                ),
-        )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to StageTokens.Void)))
-    }
+                    BakedGradient(Brush.verticalGradient(0.5f to Color.Transparent, 1f to StageTokens.Void), size),
+                )
+            },
+    )
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
