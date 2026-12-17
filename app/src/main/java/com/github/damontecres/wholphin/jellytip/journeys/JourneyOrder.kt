@@ -82,6 +82,15 @@ object JourneyOrder {
         return copy
     }
 
+    /**
+     * Ricki 17-Dec: films already seen go to the back of the strip (still in the journey, just after the unseen). Only when he has not
+     * set his own order: a saved order is his and stays as he left it. Stable: each group keeps its order. In progress counts as unseen.
+     */
+    fun watchedLast(
+        items: List<JvEntry>,
+        saved: List<String>?,
+    ): List<JvEntry> = if (saved.isNullOrEmpty()) items.sortedBy { it.step.seen } else items
+
     fun partition(
         steps: List<JvStep>,
         saved: List<String>?,
@@ -90,7 +99,7 @@ object JourneyOrder {
         val strip = ArrayList<JvEntry>()
         val gone = ArrayList<JvEntry>()
         steps.forEachIndexed { i, st -> (if (inStrip(st)) strip else gone) += JvEntry(st, i, keys[i]) }
-        return JvParts(apply(strip, saved), gone)
+        return JvParts(watchedLast(apply(strip, saved), saved), gone)
     }
 
     /** Tonight's tile: [JourneysV1.nowIndex] applied to the strip in HIS order (first unseen, unskipped, playable). */
