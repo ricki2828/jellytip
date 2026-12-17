@@ -619,7 +619,7 @@ internal fun PathStrip(
     // One line, always: the separators and "+n" keep their size, the step names share what is left (ellipsised), so a long
     // path never wraps or pushes the strip down
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
-        if (w.before > 0) Text("+${w.before} ✓ ——", color = JvColors.Faint, fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, softWrap = false)
+        if (w.before > 0) Text("+${w.before}${if ((0 until w.from).all { steps[shown[it]].seen }) " ✓" else ""} ——", color = JvColors.Faint, fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, softWrap = false)
         for (p in w.from..w.to) {
             val i = shown[p]
             if (p > w.from) Text("—", color = JvColors.Faint, fontFamily = JellytipFontFamily, fontSize = 14.sp, maxLines = 1, softWrap = false)

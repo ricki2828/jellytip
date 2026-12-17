@@ -88,6 +88,19 @@ object JourneyOrder {
      */
     fun watchedLast(items: List<JvEntry>): List<JvEntry> = items.sortedBy { it.step.seen }
 
+    /** True when [keys] still has every seen step after every unseen one: a move that crosses that line would only snap back, so it is refused. */
+    fun seenStayLast(
+        keys: List<String>,
+        items: List<JvEntry>,
+    ): Boolean {
+        val seen = items.associate { it.key to it.step.seen }
+        var sawSeen = false
+        for (k in keys) {
+            if (seen[k] == true) sawSeen = true else if (sawSeen) return false
+        }
+        return true
+    }
+
     /** The same rule for a plain step list: the indices of [steps], unseen first then seen, each in its own order. */
     fun seenLast(steps: List<JvStep>): List<Int> = steps.indices.sortedBy { steps[it].seen }
 
