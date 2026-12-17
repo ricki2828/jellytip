@@ -59,6 +59,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
+import com.github.damontecres.wholphin.jellytip.appendMark
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.home.BakedGradient
 import com.github.damontecres.wholphin.jellytip.home.jellytipBakedGradients
@@ -226,7 +227,7 @@ internal fun CriticStrip(
                     com.github.damontecres.wholphin.jellytip.MarkText(
                         text =
                             androidx.compose.ui.text.buildAnnotatedString {
-                                com.github.damontecres.wholphin.jellytip.appendMark(s.markId, s.mark)
+                                appendMark(s.markId, s.mark)
                                 if (!s.markId.startsWith("mc_")) append(s.value)
                             },
                         color = StageTokens.Ivory,
