@@ -1,0 +1,744 @@
+{
+  "search_funny_games_admin": {
+    "q": "funny games",
+    "parsed": {
+      "text": "funny games",
+      "filters": {
+        "decade": null,
+        "year": null,
+        "country": null,
+        "language": null,
+        "genre": null,
+        "runtimeMax": null,
+        "runtimeMin": null,
+        "unwatched": null,
+        "tech": null,
+        "kind": null,
+        "season": null,
+        "episode": null,
+        "mood": null,
+        "person": null
+      }
+    },
+    "groups": [
+      {
+        "type": "discover",
+        "items": [
+          {
+            "tmdbId": 8461,
+            "mediaType": "movie",
+            "title": "Funny Games",
+            "year": 2007,
+            "posterUrl": "https://image.tmdb.org/t/p/w342/fg2007.jpg",
+            "requested": null
+          }
+        ]
+      },
+      {
+        "type": "iptv",
+        "items": [
+          {
+            "iptvId": "p1:m:10234",
+            "name": "Funny Games",
+            "year": 1997,
+            "kind": "movie",
+            "tech": [
+              "4K"
+            ],
+            "poster": "https://image.tmdb.org/t/p/w342/fg1997.jpg",
+            "backdrop": null,
+            "quality": [
+              "1080p"
+            ],
+            "rating": 7.6,
+            "source": "iptv",
+            "lang": "de",
+            "originalLang": true
+          }
+        ]
+      }
+    ],
+    "top": {
+      "kind": "film",
+      "source": "iptv",
+      "iptvId": "p1:m:10234",
+      "title": "Funny Games",
+      "year": 1997,
+      "tmdbId": 10234,
+      "rating": 7.6,
+      "poster": "https://image.tmdb.org/t/p/w342/fg1997.jpg",
+      "backdrop": null,
+      "quality": [
+        "1080p"
+      ],
+      "tech": [
+        "4K"
+      ],
+      "catalog": false,
+      "lang": "de",
+      "originalLang": true,
+      "score": 1.14
+    },
+    "results": [
+      {
+        "kind": "film",
+        "source": "iptv",
+        "iptvId": "p1:m:10234",
+        "title": "Funny Games",
+        "year": 1997,
+        "tmdbId": 10234,
+        "rating": 7.6,
+        "poster": "https://image.tmdb.org/t/p/w342/fg1997.jpg",
+        "backdrop": null,
+        "quality": [
+          "1080p"
+        ],
+        "tech": [
+          "4K"
+        ],
+        "catalog": false,
+        "lang": "de",
+        "originalLang": true,
+        "score": 1.14
+      },
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 8461,
+        "title": "Funny Games",
+        "year": 2007,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/fg2007.jpg",
+        "requested": null,
+        "score": 1.042
+      }
+    ],
+    "nonEnFallback": true,
+    "nearMiss": [],
+    "techs": {},
+    "logoStyles": {},
+    "untitled": [],
+    "pending": [],
+    "ms": 12.0
+  },
+  "search_nearmiss_nonadmin": {
+    "q": "Crimsn Falcn",
+    "parsed": {
+      "text": "crimsn falcn",
+      "filters": {
+        "decade": null,
+        "year": null,
+        "country": null,
+        "language": null,
+        "genre": null,
+        "runtimeMax": null,
+        "runtimeMin": null,
+        "unwatched": null,
+        "tech": null,
+        "kind": null,
+        "season": null,
+        "episode": null,
+        "mood": null,
+        "person": null
+      }
+    },
+    "groups": [],
+    "top": null,
+    "results": [],
+    "nonEnFallback": false,
+    "nearMiss": [
+      {
+        "title": "Crimson Falcon",
+        "year": 2022,
+        "kind": "film"
+      }
+    ],
+    "techs": {},
+    "logoStyles": {},
+    "untitled": [],
+    "pending": [],
+    "ms": 12.0
+  },
+  "search_discover_only_admin": {
+    "q": "Marty Supreme",
+    "parsed": {
+      "text": "marty supreme",
+      "filters": {
+        "decade": null,
+        "year": null,
+        "country": null,
+        "language": null,
+        "genre": null,
+        "runtimeMax": null,
+        "runtimeMin": null,
+        "unwatched": null,
+        "tech": null,
+        "kind": null,
+        "season": null,
+        "episode": null,
+        "mood": null,
+        "person": null
+      }
+    },
+    "groups": [
+      {
+        "type": "discover",
+        "items": [
+          {
+            "tmdbId": 991003,
+            "mediaType": "movie",
+            "title": "Marty Supreme",
+            "year": 2025,
+            "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+            "requested": null
+          }
+        ]
+      }
+    ],
+    "top": {
+      "kind": "film",
+      "source": "discover",
+      "tmdbId": 991003,
+      "title": "Marty Supreme",
+      "year": 2025,
+      "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+      "requested": null,
+      "score": 1.065
+    },
+    "results": [
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991003,
+        "title": "Marty Supreme",
+        "year": 2025,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+        "requested": null,
+        "score": 1.065
+      }
+    ],
+    "nonEnFallback": false,
+    "nearMiss": [],
+    "techs": {},
+    "logoStyles": {},
+    "untitled": [],
+    "pending": [],
+    "ms": 12.0
+  },
+  "search_xyzzy": {
+    "q": "xyzzy nonexistent movie 1999",
+    "parsed": {
+      "text": "xyzzy nonexistent",
+      "filters": {
+        "decade": null,
+        "year": 1999,
+        "country": null,
+        "language": null,
+        "genre": null,
+        "runtimeMax": null,
+        "runtimeMin": null,
+        "unwatched": null,
+        "tech": null,
+        "kind": "Movie",
+        "season": null,
+        "episode": null,
+        "mood": null,
+        "person": null
+      }
+    },
+    "groups": [],
+    "top": null,
+    "results": [],
+    "nonEnFallback": false,
+    "nearMiss": [],
+    "techs": {},
+    "logoStyles": {},
+    "untitled": [],
+    "pending": [],
+    "ms": 12.0
+  },
+  "search_legacy_flags_off": {
+    "q": "Dune: Part Two",
+    "parsed": {
+      "text": "dune part two",
+      "filters": {
+        "decade": null,
+        "year": null,
+        "country": null,
+        "language": null,
+        "genre": null,
+        "runtimeMax": null,
+        "runtimeMin": null,
+        "unwatched": null,
+        "tech": null,
+        "kind": null,
+        "season": null,
+        "episode": null,
+        "mood": null,
+        "person": null
+      }
+    },
+    "groups": [
+      {
+        "type": "films",
+        "total": 1,
+        "items": [
+          {
+            "id": "00000000000000000000000000000009",
+            "name": "Dune: Part Two",
+            "year": 2024,
+            "kind": "Movie",
+            "match": "title",
+            "score": 1.0
+          }
+        ]
+      },
+      {
+        "type": "discover",
+        "items": [
+          {
+            "tmdbId": 991003,
+            "mediaType": "movie",
+            "title": "dune part two",
+            "year": 2025,
+            "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+            "requested": null
+          }
+        ]
+      }
+    ],
+    "top": {
+      "kind": "film",
+      "source": "library",
+      "id": "00000000000000000000000000000009",
+      "title": "Dune: Part Two",
+      "year": 2024,
+      "tmdbId": 693134,
+      "rating": 8.3,
+      "match": "title",
+      "played": false,
+      "score": 1.203
+    },
+    "results": [
+      {
+        "kind": "film",
+        "source": "library",
+        "id": "00000000000000000000000000000009",
+        "title": "Dune: Part Two",
+        "year": 2024,
+        "tmdbId": 693134,
+        "rating": 8.3,
+        "match": "title",
+        "played": false,
+        "score": 1.203
+      },
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991003,
+        "title": "dune part two",
+        "year": 2025,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/ms2025.jpg",
+        "requested": null,
+        "score": 1.065
+      }
+    ],
+    "techs": {},
+    "logoStyles": {},
+    "untitled": [],
+    "pending": [
+      "iptv"
+    ],
+    "ms": 12.0
+  },
+  "askchat_phase1_preliminary": {
+    "v": 1,
+    "rev": 1,
+    "mode": "fallback",
+    "basic": false,
+    "turn": "text",
+    "reply": "2021-2031",
+    "chips": [
+      {
+        "id": "years:2026-2026",
+        "label": "2026",
+        "data": {
+          "t": "years",
+          "from": 2026,
+          "to": 2026
+        },
+        "removable": true,
+        "applied": false
+      }
+    ],
+    "refine": [],
+    "sources": [
+      "library",
+      "iptv"
+    ],
+    "cards": [
+      {
+        "kind": "film",
+        "source": "library",
+        "id": "00000000000000000000000000000007",
+        "title": "Sinners",
+        "year": 2025,
+        "tmdbId": 1233413,
+        "rating": 7.9,
+        "match": "filter",
+        "played": false,
+        "score": 0.205,
+        "certification": "R",
+        "runtime": 137,
+        "sources": [
+          {
+            "type": "library",
+            "id": "00000000000000000000000000000007"
+          },
+          {
+            "type": "iptv",
+            "id": "p1:m:1233413",
+            "quality": [
+              "1080p"
+            ],
+            "tech": [],
+            "copies": 1
+          }
+        ]
+      },
+      {
+        "kind": "film",
+        "source": "library",
+        "id": "00000000000000000000000000000009",
+        "title": "Dune: Part Two",
+        "year": 2024,
+        "tmdbId": 693134,
+        "rating": 8.3,
+        "match": "filter",
+        "played": false,
+        "score": 0.203,
+        "certification": "PG-13",
+        "runtime": 166,
+        "sources": [
+          {
+            "type": "library",
+            "id": "00000000000000000000000000000009"
+          }
+        ]
+      },
+      {
+        "kind": "film",
+        "source": "library",
+        "id": "00000000000000000000000000000005",
+        "title": "Anora",
+        "year": 2024,
+        "tmdbId": 1064213,
+        "rating": 7.5,
+        "match": "filter",
+        "played": false,
+        "score": 0.182,
+        "certification": "R",
+        "runtime": 139,
+        "sources": [
+          {
+            "type": "library",
+            "id": "00000000000000000000000000000005"
+          }
+        ]
+      },
+      {
+        "kind": "film",
+        "source": "library",
+        "id": "00000000000000000000000000000006",
+        "title": "The Brutalist",
+        "year": 2024,
+        "tmdbId": 549509,
+        "rating": 7.8,
+        "match": "filter",
+        "played": false,
+        "score": 0.18,
+        "certification": "R",
+        "runtime": 215,
+        "sources": [
+          {
+            "type": "library",
+            "id": "00000000000000000000000000000006"
+          }
+        ]
+      },
+      {
+        "kind": "film",
+        "source": "iptv",
+        "iptvId": "p1:m:991002",
+        "title": "Hamnet",
+        "year": 2025,
+        "tmdbId": 991002,
+        "rating": 8.0,
+        "poster": null,
+        "backdrop": null,
+        "quality": [
+          "4k"
+        ],
+        "tech": [
+          "4K"
+        ],
+        "catalog": false,
+        "certification": "PG-13",
+        "runtime": 128,
+        "match": "filter",
+        "score": 0.168,
+        "sources": [
+          {
+            "type": "iptv",
+            "id": "p1:m:991002",
+            "quality": [
+              "4k"
+            ],
+            "tech": [
+              "4K"
+            ],
+            "copies": 1
+          }
+        ]
+      },
+      {
+        "kind": "film",
+        "source": "iptv",
+        "iptvId": "p1:m:991001",
+        "title": "Sentimental Value",
+        "year": 2025,
+        "tmdbId": 991001,
+        "rating": 7.7,
+        "poster": null,
+        "backdrop": null,
+        "quality": [
+          "1080p"
+        ],
+        "tech": [],
+        "catalog": false,
+        "certification": "R",
+        "runtime": 122,
+        "match": "filter",
+        "score": 0.167,
+        "sources": [
+          {
+            "type": "iptv",
+            "id": "p1:m:991001",
+            "quality": [
+              "1080p"
+            ],
+            "tech": [],
+            "copies": 1
+          }
+        ]
+      },
+      {
+        "kind": "film",
+        "source": "iptv",
+        "iptvId": "p1:m:444444",
+        "title": "Unrelated IPTV Film",
+        "year": 2024,
+        "tmdbId": 444444,
+        "rating": 8.9,
+        "poster": null,
+        "backdrop": null,
+        "quality": [
+          "4k"
+        ],
+        "tech": [
+          "4K"
+        ],
+        "catalog": false,
+        "certification": "PG-13",
+        "runtime": 110,
+        "match": "filter",
+        "score": 0.161,
+        "sources": [
+          {
+            "type": "iptv",
+            "id": "p1:m:444444",
+            "quality": [
+              "4k"
+            ],
+            "tech": [
+              "4K"
+            ],
+            "copies": 1
+          }
+        ]
+      }
+    ],
+    "matched": 7,
+    "partial": false,
+    "notes": [
+      {
+        "text": "Nothing matched, so I widened the years by 5 on each side.",
+        "code": "relaxed_years"
+      }
+    ],
+    "phase": "preliminary",
+    "subRev": 0,
+    "refineToken": "0123456789abcdef",
+    "refineAfterMs": 400,
+    "replyCounts": {
+      "library": 4,
+      "iptv": 3,
+      "discover": 0
+    }
+  },
+  "askchat_poll_pending": {
+    "v": 1,
+    "rev": 1,
+    "subRev": 0,
+    "phase": "pending",
+    "retryAfterMs": 400
+  },
+  "askchat_poll_final": {
+    "v": 1,
+    "rev": 1,
+    "mode": "llm",
+    "basic": false,
+    "turn": "text",
+    "reply": "4 Chat picks · 1 in library · 1 on IPTV · 2 to request",
+    "chips": [
+      {
+        "id": "titleset:d1615ec6b1",
+        "label": "Chat picks",
+        "server": true,
+        "data": {
+          "t": "titleset",
+          "src": "llm",
+          "listId": null,
+          "items": [
+            [
+              "movie",
+              1064213
+            ],
+            [
+              "movie",
+              991002
+            ],
+            [
+              "movie",
+              991003
+            ],
+            [
+              "movie",
+              991004
+            ]
+          ]
+        },
+        "removable": true
+      }
+    ],
+    "refine": [],
+    "sources": [
+      "library",
+      "iptv",
+      "discover"
+    ],
+    "cards": [
+      {
+        "kind": "film",
+        "source": "library",
+        "id": "00000000000000000000000000000005",
+        "title": "Anora",
+        "year": 2024,
+        "tmdbId": 1064213,
+        "rating": 7.5,
+        "match": "filter",
+        "played": false,
+        "score": 0.182,
+        "certification": "R",
+        "runtime": 139,
+        "sources": [
+          {
+            "type": "library",
+            "id": "00000000000000000000000000000005"
+          }
+        ],
+        "provenance": "llm_pick"
+      },
+      {
+        "kind": "film",
+        "source": "iptv",
+        "iptvId": "p1:m:991002",
+        "title": "Hamnet",
+        "year": 2025,
+        "tmdbId": 991002,
+        "rating": 8.0,
+        "poster": null,
+        "backdrop": null,
+        "quality": [
+          "4k"
+        ],
+        "tech": [
+          "4K"
+        ],
+        "catalog": false,
+        "certification": "PG-13",
+        "runtime": 128,
+        "match": "filter",
+        "score": 0.168,
+        "sources": [
+          {
+            "type": "iptv",
+            "id": "p1:m:991002",
+            "quality": [
+              "4k"
+            ],
+            "tech": [
+              "4K"
+            ],
+            "copies": 1
+          }
+        ],
+        "provenance": "llm_pick"
+      },
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991003,
+        "title": "Marty Supreme",
+        "year": 2025,
+        "posterUrl": null,
+        "rating": null,
+        "requested": "requested",
+        "match": "titleset",
+        "provenance": "llm_pick"
+      },
+      {
+        "kind": "film",
+        "source": "discover",
+        "tmdbId": 991004,
+        "title": "Bugonia",
+        "year": 2025,
+        "posterUrl": null,
+        "rating": null,
+        "requested": null,
+        "match": "titleset",
+        "provenance": "llm_pick"
+      }
+    ],
+    "matched": 4,
+    "partial": false,
+    "notes": [
+      {
+        "text": "These are Chat's own picks and may not reflect the latest releases or nominations.",
+        "code": "llm_knowledge_cutoff"
+      }
+    ],
+    "phase": "final",
+    "subRev": 1,
+    "refineToken": null,
+    "refineAfterMs": 400,
+    "replyCounts": {
+      "library": 1,
+      "iptv": 1,
+      "discover": 2
+    }
+  },
+  "askchat_poll_expired_404": {
+    "error": "not found",
+    "code": "poll_expired"
+  }
+}

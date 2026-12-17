@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.currentTime
@@ -160,7 +161,154 @@ class AskChatTransportTest {
             assertEquals(0, j.getJSONArray("turns").length())
             assertEquals(0, j.getJSONArray("chips").length())
             assertEquals(0, j.getJSONArray("removed").length())
+            assertTrue(j.getBoolean("phases"))
             assertTrue(!j.has("op"))
+        }
+
+    // ---------- Phase 1b polling ----------
+
+    private val captured1b: JSONObject by lazy {
+        JSONObject(javaClass.classLoader!!.getResourceAsStream("jellytip/phase1b-server-captured.json")!!.bufferedReader().readText())
+    }
+
+    @Test
+    fun pollSucceedsAfterPendingAndRampsInterval() =
+        runTest {
+            val pendingJson = captured1b.getJSONObject("askchat_poll_pending").toString()
+            val finalJson = captured1b.getJSONObject("askchat_poll_final").toString()
+            val paths = mutableListOf<String>()
+            val times = mutableListOf<Long>()
+            var calls = 0
+            val sender =
+                ChatSender(
+                    poster = answering(200, respWithRev(1)),
+                    getter =
+                        ChatGet { path, _ ->
+                            paths.add(path)
+                            times.add(currentTime)
+                            calls++
+                            if (calls <= 2) 200 to pendingJson else 200 to finalJson
+                        },
+                    clockMs = { currentTime },
+                )
+            var slowFired = false
+            val res = sender.poll(rev = 1, token = "0123456789abcdef", initialDelayMs = 400L, onSlow = { slowFired = true })
+            assertTrue(res is PollResult.Final)
+            assertEquals(1, (res as PollResult.Final).resp.subRev)
+            assertEquals("final", res.resp.phase)
+            assertTrue(!slowFired)
+            assertEquals(3, calls)
+            assertEquals("/v1/ask/chat/poll?rev=1&token=0123456789abcdef", paths.first())
+            // Initial wait 400 ms, then ramps to 800 ms
+            assertEquals(listOf(400L, 1200L, 2000L), times)
+        }
+
+    @Test
+    fun pollCancelledByCancelPollAndByNewSend() =
+        runTest {
+            val gate = CompletableDeferred<Pair<Int, String>?>()
+            val sender =
+                ChatSender(
+                    poster = answering(200, respWithRev(2)),
+                    getter = ChatGet { _, _ -> gate.await() },
+                    clockMs = { currentTime },
+                )
+            val p1 = async { sender.poll(rev = 1, token = "0123456789abcdef") }
+            advanceTimeBy(450L)
+            runCurrent()
+            sender.cancelPoll()
+            gate.complete(200 to captured1b.getJSONObject("askchat_poll_final").toString())
+            assertEquals(PollResult.Cancelled, p1.await())
+
+            // New send() also cancels an in-flight poll
+            val gate2 = CompletableDeferred<Pair<Int, String>?>()
+            val sender2 =
+                ChatSender(
+                    poster = answering(200, respWithRev(2)),
+                    getter = ChatGet { _, _ -> gate2.await() },
+                    clockMs = { currentTime },
+                )
+            val p2 = async { sender2.poll(rev = 1, token = "0123456789abcdef") }
+            advanceTimeBy(450L)
+            runCurrent()
+            val sendRes = sender2.send(body(2))
+            assertTrue(sendRes is Sent.Ok)
+            gate2.complete(200 to captured1b.getJSONObject("askchat_poll_final").toString())
+            assertEquals(PollResult.Cancelled, p2.await())
+        }
+
+    @Test
+    fun pollExpired404AndErrorsDegradeSilently() =
+        runTest {
+            val expiredJson = captured1b.getJSONObject("askchat_poll_expired_404").toString()
+            val s404 =
+                ChatSender(
+                    poster = answering(200, respWithRev(1)),
+                    getter = ChatGet { _, _ -> 404 to expiredJson },
+                    clockMs = { currentTime },
+                )
+            assertEquals(PollResult.Degraded, s404.poll(rev = 1, token = "0123456789abcdef"))
+
+            val s500 =
+                ChatSender(
+                    poster = answering(200, respWithRev(1)),
+                    getter = ChatGet { _, _ -> 500 to "{}" },
+                    clockMs = { currentTime },
+                )
+            assertEquals(PollResult.Degraded, s500.poll(rev = 1, token = "0123456789abcdef"))
+
+            val sNull =
+                ChatSender(
+                    poster = answering(200, respWithRev(1)),
+                    getter = ChatGet { _, _ -> null },
+                    clockMs = { currentTime },
+                )
+            assertEquals(PollResult.Degraded, sNull.poll(rev = 1, token = "0123456789abcdef"))
+        }
+
+    @Test
+    fun pollSlowFiresAt5sAndCapsAt9s() =
+        runTest {
+            val pendingJson = captured1b.getJSONObject("askchat_poll_pending").toString()
+            var slowAt: Long? = null
+            var slowCount = 0
+            val sender =
+                ChatSender(
+                    poster = answering(200, respWithRev(1)),
+                    getter = ChatGet { _, _ -> 200 to pendingJson },
+                    clockMs = { currentTime },
+                )
+            val res =
+                sender.poll(
+                    rev = 1,
+                    token = "0123456789abcdef",
+                    onSlow = {
+                        slowCount++
+                        slowAt = currentTime
+                    },
+                )
+            assertEquals(PollResult.Degraded, res)
+            assertEquals(1, slowCount)
+            assertEquals(CHAT_POLL_SLOW_MS, slowAt)
+            assertTrue("poll capped at ~9 s (was $currentTime)", currentTime in CHAT_POLL_CAP_MS..(CHAT_POLL_CAP_MS + 100L))
+        }
+
+    @Test
+    fun pollLateFinalBetween5sAnd9sStillApplies() =
+        runTest {
+            val pendingJson = captured1b.getJSONObject("askchat_poll_pending").toString()
+            val finalJson = captured1b.getJSONObject("askchat_poll_final").toString()
+            var slowFired = false
+            val sender =
+                ChatSender(
+                    poster = answering(200, respWithRev(1)),
+                    getter = ChatGet { _, _ -> if (currentTime >= 6_000L) 200 to finalJson else 200 to pendingJson },
+                    clockMs = { currentTime },
+                )
+            val res = sender.poll(rev = 1, token = "0123456789abcdef", onSlow = { slowFired = true })
+            assertTrue(slowFired)
+            assertTrue(res is PollResult.Final)
+            assertTrue(currentTime in 6_000L..CHAT_POLL_CAP_MS)
         }
 
     @Test

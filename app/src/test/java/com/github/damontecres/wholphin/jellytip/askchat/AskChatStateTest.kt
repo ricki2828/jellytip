@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.jellytip.askchat
 import com.github.damontecres.wholphin.jellytip.ask.AskItem
 import com.github.damontecres.wholphin.jellytip.ask.AskParse
 import com.github.damontecres.wholphin.jellytip.ask.ChipData
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -586,5 +587,246 @@ class AskChatStateTest {
         val b = send(o, "scary")
         assertSame(b.state, AskChat.applyResponse(b.state, resp(rev = a.body.rev, reply = "OLD")))
         assertEquals("NEW", AskChat.applyResponse(b.state, resp(rev = b.body.rev, reply = "NEW")).reply)
+    }
+
+    // ---------- Phase 1b: two-phase, append-only vs safety, Discover/lang/provenance, badge priority ----------
+
+    private val captured1b: JSONObject by lazy {
+        JSONObject(javaClass.classLoader!!.getResourceAsStream("jellytip/phase1b-server-captured.json")!!.bufferedReader().readText())
+    }
+
+    @Test
+    fun phase1bPreliminaryThenFinalSubRevZeroToOneFromRealServerFixture() {
+        val p1Json = captured1b.getJSONObject("askchat_phase1_preliminary").toString()
+        val p2Json = captured1b.getJSONObject("askchat_poll_final").toString()
+        val r1 = AskChat.parseResponse(p1Json)!!
+        val r2 = AskChat.parseResponse(p2Json)!!
+
+        assertEquals("preliminary", r1.phase)
+        assertEquals(0, r1.subRev)
+        assertEquals("0123456789abcdef", r1.refineToken)
+        assertEquals(400, r1.refineAfterMs)
+        assertEquals(ReplyCounts(library = 4, iptv = 3, discover = 0), r1.replyCounts)
+
+        assertEquals("final", r2.phase)
+        assertEquals(1, r2.subRev)
+        assertNull(r2.refineToken)
+        assertEquals(ReplyCounts(library = 1, iptv = 1, discover = 2), r2.replyCounts)
+        assertTrue(r2.cards.any { it is ChatTitle.Discover })
+
+        val issued = send(ChatState(), "2026 oscar contenders")
+        assertTrue(issued.body.phases)
+        assertTrue(JSONObject(issued.body.toJson()).getBoolean("phases"))
+
+        val s1 = AskChat.applyResponse(issued.state, r1, gridFocused = false, nowMs = 1_000L)
+        assertNull(s1.pending)
+        assertNotNull(s1.refining)
+        assertEquals(0, s1.subRev)
+        assertEquals("0123456789abcdef", s1.refining!!.token)
+        assertEquals(7, s1.cards.size)
+        assertFalse(s1.basic)
+        assertEquals(ChatStatusKind.REFINING, AskChat.statusLine(s1).kind)
+        assertTrue(AskChat.statusLine(s1).showBar)
+
+        val s2 = AskChat.applyResponse(s1, r2, gridFocused = false, nowMs = 2_500L)
+        assertNull(s2.pending)
+        assertNull(s2.refining)
+        assertEquals(1, s2.subRev)
+        assertTrue(s2.refinedByChat)
+        assertEquals(0, s2.appendedCount)
+        assertEquals(4, s2.cards.size)
+        assertEquals(1, s2.turns.size)
+        assertEquals(r2.reply, s2.turns.last().reply)
+        assertTrue(AskChat.statusLine(s2).text.startsWith("Refined by Chat:"))
+        // Duplicate final for same rev/subRev is ignored
+        assertSame(s2, AskChat.applyResponse(s2, r2))
+    }
+
+    @Test
+    fun phase1bSubmitOrTapDuringRefiningBumpsRevAndClearsRefining() {
+        val r1 = AskChat.parseResponse(captured1b.getJSONObject("askchat_phase1_preliminary").toString())!!
+        val r2 = AskChat.parseResponse(captured1b.getJSONObject("askchat_poll_final").toString())!!
+        val s1 = AskChat.applyResponse(send(ChatState(), "2026 oscar contenders").state, r1, nowMs = 1_000L)
+        assertNotNull(s1.refining)
+
+        // Chip tap allowed during refining (not blocked by pending)
+        val tapped = AskChat.tapChip(s1, ChatOp.Remove("years:2026-2026"))!!
+        assertEquals(2, tapped.body.rev)
+        assertNull(tapped.state.refining)
+        assertNotNull(tapped.state.pending)
+        // Late Phase-2 final for rev 1 is dropped
+        assertSame(tapped.state, AskChat.applyResponse(tapped.state, r2))
+
+        // New text turn also allowed during refining
+        val nextText = AskChat.submitText(s1, "french thrillers")!!
+        assertEquals(2, nextText.body.rev)
+        assertNull(nextText.state.refining)
+        assertSame(nextText.state, AskChat.applyResponse(nextText.state, r2))
+    }
+
+    @Test
+    fun phase1bAppendOnlyWhileGridFocusedVsReplaceWhenUnfocused() {
+        val p1Cards = listOf(lib("a"), lib("b"), lib("c"), lib("d"))
+        val p2Cards = listOf(lib("e"), lib("c"), lib("f"), lib("a"))
+        val p1 = resp(rev = 1, reply = "2026", cards = p1Cards).copy(phase = "preliminary", subRev = 0, refineToken = "0123456789abcdef")
+        val p2 = resp(rev = 1, reply = "4 Chat picks", mode = "llm", cards = p2Cards).copy(phase = "final", subRev = 1)
+
+        val s1 = AskChat.applyResponse(send(ChatState(), "2026 oscar contenders").state, p1, nowMs = 100L)
+
+        // Focused in grid: Phase-1 cards stay in exact order, unseen Phase-2 cards appended at tail
+        val sFocused = AskChat.applyResponse(s1, p2, gridFocused = true, nowMs = 800L)
+        assertEquals(listOf("a", "b", "c", "d", "e", "f"), keys(sFocused.cards))
+        assertEquals(2, sFocused.appendedCount)
+        assertTrue(AskChat.statusLine(sFocused).text.contains("+2 more from Chat"))
+
+        // Not focused in grid: Phase 2 replaces wholesale
+        val sUnfocused = AskChat.applyResponse(s1, p2, gridFocused = false, nowMs = 800L)
+        assertEquals(listOf("e", "c", "f", "a"), keys(sUnfocused.cards))
+        assertEquals(0, sUnfocused.appendedCount)
+        assertFalse(AskChat.statusLine(sUnfocused).text.contains("more from Chat"))
+    }
+
+    @Test
+    fun phase1bSafetyBeatsFocusRemovesExcludedCardsAndMovesFocusToNeighbour() {
+        val p1Cards = listOf(lib("safe1"), lib("adult2"), lib("adult3"), lib("safe4"))
+        val p2Cards = listOf(lib("safe1"), lib("safe4"), lib("kids5"))
+        val p1 = resp(rev = 1, reply = "Comedy", chips = listOf(comedy), cards = p1Cards).copy(phase = "preliminary", subRev = 0, refineToken = "0123456789abcdef")
+        val p2Kids = resp(rev = 1, reply = "Family picks · PG or under", mode = "llm", chips = listOf(comedy, kids), cards = p2Cards).copy(phase = "final", subRev = 1)
+
+        val s1 = AskChat.applyResponse(send(ChatState(), "funny for the kids").state, p1, nowMs = 100L)
+        // Even with gridFocused = true, Phase-2 kids chip removes excluded adult2/adult3
+        val s2 = AskChat.applyResponse(s1, p2Kids, gridFocused = true, nowMs = 900L)
+        assertEquals(listOf("safe1", "safe4", "kids5"), keys(s2.cards))
+        assertFalse("adult2" in keys(s2.cards))
+        assertFalse("adult3" in keys(s2.cards))
+
+        // Focus fallback moves from removed adult2 -> right surviving neighbour safe4 (or safe1 when at end)
+        assertEquals("safe4", AskChat.focusFallbackKey(s1.cards, s2.cards, "adult2"))
+        assertEquals("safe4", AskChat.focusFallbackKey(s1.cards, s2.cards, "adult3"))
+        assertEquals("safe1", AskChat.focusFallbackKey(s1.cards, s2.cards, "safe1"))
+        assertNull(AskChat.focusFallbackKey(s1.cards, emptyList(), "adult2"))
+
+        // noscary chip also counts as safety narrowing
+        val noscary = serverChip("noscary", "nothing scary", """{"t":"noscary"}""")
+        val p2NoScary = resp(rev = 1, reply = "nothing scary", mode = "llm", chips = listOf(comedy, noscary), cards = listOf(lib("safe1"))).copy(phase = "final", subRev = 1)
+        val s3 = AskChat.applyResponse(s1, p2NoScary, gridFocused = true, nowMs = 900L)
+        assertEquals(listOf("safe1"), keys(s3.cards))
+    }
+
+    @Test
+    fun phase1bDiscoverCardsLangProvenanceAndTitlesetChipEcho() {
+        val rFinal = AskChat.parseResponse(captured1b.getJSONObject("askchat_poll_final").toString())!!
+        val discRequested = rFinal.cards[2] as ChatTitle.Discover
+        val discFresh = rFinal.cards[3] as ChatTitle.Discover
+        assertEquals("discover:film:991003", AskChat.cardKey(discRequested))
+        assertEquals("requested", discRequested.requested)
+        assertEquals("llm_pick", discRequested.provenance)
+        assertEquals("movie", discRequested.toDiscoverTitle().mediaType)
+        assertEquals(991003, discRequested.toDiscoverTitle().tmdbId)
+        assertNull(discFresh.requested)
+        assertEquals("llm_pick", (rFinal.cards[0] as ChatTitle.Library).provenance)
+        assertEquals("llm_pick", (rFinal.cards[1] as ChatTitle.Iptv).provenance)
+
+        // alignCards keeps Discover cards without Jellyfin fetch; libraryIds omits them
+        val aligned = AskChat.alignCards(rFinal.cards, emptyList<String>()) { it }
+        assertEquals(listOf("iptv:p1:m:991002", "discover:film:991003", "discover:film:991004"), aligned.map { AskChat.cardKey(it.card) })
+        assertEquals(listOf("00000000000000000000000000000005"), AskChat.libraryIds(rFinal.cards))
+
+        // titleset chip round-trips byte-identical on follow-up turn
+        val s1 = AskChat.applyResponse(send(ChatState(), "2026 oscar contenders").state, rFinal)
+        val follow = send(s1, "only under 2 hours")
+        val sentChips = JSONObject(follow.body.toJson()).getJSONArray("chips")
+        assertEquals(captured1b.getJSONObject("askchat_poll_final").getJSONArray("chips").toString(), sentChips.toString())
+
+        // IPTV card lang & originalLang parsing
+        val rLang =
+            AskChat.parseResponse(
+                """{"v":1,"rev":1,"mode":"llm","reply":"r","cards":[{"kind":"film","source":"iptv","iptvId":"p1:m:10234","title":"Funny Games","year":1997,"lang":"de","originalLang":true,"provenance":"llm_pick"}]}""",
+            )!!
+        val deCard = rLang.cards[0] as ChatTitle.Iptv
+        assertEquals("de", deCard.lang)
+        assertEquals(true, deCard.originalLang)
+        assertEquals("llm_pick", deCard.provenance)
+    }
+
+    @Test
+    fun phase1bSingleBadgeSlotPriority() {
+        val getIt = ChatTitle.Discover("film", 10, "Fresh Film", 2025, requested = null)
+        val requested = ChatTitle.Discover("film", 11, "Req Film", 2025, requested = "requested")
+        val deIptv4k = tv("p1:m:20").copy(quality = listOf("4k"), tech = listOf("4K"), lang = "de", originalLang = true)
+        val enIptv4k = tv("p1:m:21").copy(quality = listOf("4k"), tech = listOf("4K"), lang = null)
+        val libCard = lib("a")
+
+        assertEquals(ChatCardBadge("Get it", ChatBadgeKind.REQUEST), AskChat.cardBadge(getIt, setOf(JellytipTech.UHD)))
+        assertEquals(ChatCardBadge("Requested", ChatBadgeKind.REQUEST), AskChat.cardBadge(requested, setOf(JellytipTech.UHD)))
+        assertEquals(ChatCardBadge("DE", ChatBadgeKind.LANG), AskChat.cardBadge(deIptv4k, setOf(JellytipTech.UHD)))
+        assertEquals(ChatCardBadge("IPTV", ChatBadgeKind.IPTV), AskChat.cardBadge(enIptv4k, setOf(JellytipTech.UHD)))
+        assertEquals(ChatCardBadge("4K", ChatBadgeKind.QUALITY), AskChat.cardBadge(libCard, setOf(JellytipTech.UHD)))
+        assertNull(AskChat.cardBadge(libCard, emptySet()))
+    }
+
+    @Test
+    fun phase1bStatusLineStatesAndSlowDegradeKeepPhase1Cards() {
+        // State 2 before cards ("Looking…")
+        val pending = send(ChatState(), "funny games").state
+        val stLooking = AskChat.statusLine(pending)
+        assertEquals(ChatStatusKind.REFINING, stLooking.kind)
+        assertEquals("Looking…", stLooking.text)
+        assertTrue(stLooking.showBar)
+
+        // State 2 with Phase-1 cards
+        val p1 = resp(rev = 1, reply = "2026", cards = listOf(lib("a"))).copy(phase = "preliminary", subRev = 0, refineToken = "0123456789abcdef")
+        val s1 = AskChat.applyResponse(pending, p1, nowMs = 0L)
+        val stRef = AskChat.statusLine(s1)
+        assertEquals(ChatStatusKind.REFINING, stRef.kind)
+        assertEquals("Showing matches · asking Chat to refine…", stRef.text)
+        assertTrue(stRef.showBar)
+
+        // State 4 slow (5 s) and degraded poll keep Phase-1 cards intact
+        val sSlow = AskChat.markRefineSlow(s1, 1)
+        assertEquals(ChatStatusKind.SLOW, AskChat.statusLine(sSlow).kind)
+        assertEquals("Chat is slow. These matches are from search.", AskChat.statusLine(sSlow).text)
+        assertEquals(listOf("a"), keys(sSlow.cards))
+        val sDone = AskChat.finishRefineSlow(sSlow, 1)
+        assertNull(sDone.refining)
+        assertNull(sDone.error)
+        assertEquals(listOf("a"), keys(sDone.cards))
+        assertEquals("Chat is slow. These matches are from search.", AskChat.statusLine(sDone).text)
+
+        // State 1 plain search matches (non-LLM direct final)
+        val plain = AskChat.applyResponse(send(ChatState(), "comedies").state, resp(rev = 1, mode = "fallback", reply = "Comedy", cards = listOf(lib("b"))))
+        assertEquals(ChatStatusKind.MATCHES, AskChat.statusLine(plain).kind)
+        assertEquals("Showing matches for \"comedies\"", AskChat.statusLine(plain).text)
+    }
+
+    @Test
+    fun phase1bDetailStripShowsProvenanceAndNeverClaimsSubtitles() {
+        val listChip = serverChip("titleset:abc1234567", "2025 Oscar Nominees", """{"t":"titleset","src":"list","listId":"oscars_2025","items":[["movie",1064213]]}""")
+        val libList = ChatTitle.Library("film", "a", "Anora", 2024, "R", 139, provenance = "list")
+        val stripList = AskChat.detailStripText(libList, chips = listOf(listChip), itemGenres = listOf("Drama", "Comedy"))
+        assertTrue(stripList.startsWith("2025 Oscar Nominees · Anora · 2024"))
+
+        val discLlm = ChatTitle.Discover("film", 991003, "Marty Supreme", 2025, rating = 8.1, provenance = "llm_pick")
+        val stripLlm = AskChat.detailStripText(discLlm)
+        assertTrue(stripLlm.startsWith("Chat pick · Marty Supreme · 2025"))
+        assertTrue(stripLlm.contains("Not in your library · Get it"))
+
+        val deIptv = tv("p1:m:10234").copy(title = "Funny Games", year = 1997, lang = "de", originalLang = true)
+        val stripDe = AskChat.detailStripText(deIptv)
+        assertTrue(stripDe.contains("German original"))
+        assertFalse(stripDe.lowercase().contains("sub"))
+    }
+
+    @Test
+    fun phase1bLegacyResponseWithoutPhaseOrSubRevDefaultsToFinal() {
+        val r = AskChat.parseResponse(live.getJSONObject("headline").getJSONObject("resp").toString())!!
+        assertEquals("final", r.phase)
+        assertEquals(1, r.subRev)
+        assertNull(r.refineToken)
+        assertNull(r.replyCounts)
+        val s = AskChat.applyResponse(send(ChatState(), "kids").state, r)
+        assertNull(s.refining)
+        assertEquals(1, s.subRev)
+        assertEquals(24, s.cards.size)
     }
 }
