@@ -67,6 +67,7 @@ import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroBackdrop
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroHeader
+import com.github.damontecres.wholphin.jellytip.journeys.JourneyOrder
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyV1Content
 import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1
 import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1Content
@@ -261,14 +262,15 @@ class JourneysShotsTest {
             inSafe("jv-1-hero", "Get it", hasTestTag("jv-get"))
             inSafe("jv-1-hero", "why", hasTestTag("jv-why"))
             inSafe("jv-1-hero", "path strip", hasTestTag("jv-path-strip"))
-            // 6 steps, window of 5 around tonight's: "+1 ✓" then steps 2-6
-            val w = JourneysV1.window(heat.steps.size, 2)
-            assertEquals(1, w.from)
-            heat.steps.drop(1).filter { it.source != JvSource.GETTABLE }.forEach { assertEquals("strip shows ${it.title}", 1, count(hasText(it.title, substring = false))) }
+            // 6 steps, seen ones at the back (Ricki 17-Dec): tonight is first, a window of 5 and "— +1" after it
+            val shown = JourneyOrder.seenLast(heat.steps)
+            val w = JourneysV1.window(heat.steps.size, 0)
+            assertEquals(0, w.from)
+            (w.from..w.to).map { heat.steps[shown[it]] }.filter { it.source != JvSource.GETTABLE }.forEach { assertEquals("strip shows ${it.title}", 1, count(hasText(it.title, substring = false))) }
             // a gettable step is a focusable "Get it" chip on the strip (admin)
             assertEquals(1, count(hasTestTag("jv-strip-get-3")))
             assertEquals(1, count(hasText("Manhunter · Get it")))
-            assertEquals(1, count(hasText("+1 ✓ ——")))
+            assertEquals(1, count(hasText("— +1")))
             assertEquals(1, count(hasText("YOUR JOURNEY: THE ROAD TO HEAT · STEP 3 OF 6")))
             assertEquals(1, count(hasText("▶  Play Thief")))
             assertEquals(1, count(hasText("Get Manhunter")))
@@ -468,7 +470,7 @@ class JourneysShotsTest {
             val strip = bounds(hasTestTag("jv-path-strip"))
             val h = (strip.bottom - strip.top).value
             assertTrue("strip height $h", h < 30f)
-            assertEquals(1, count(hasText("— +54")))
+            assertEquals(1, count(hasText("— +94")))
         }) { JourneysV1Content(page(home, j), noop, isAdmin = true, restoreId = null) }
     }
 
