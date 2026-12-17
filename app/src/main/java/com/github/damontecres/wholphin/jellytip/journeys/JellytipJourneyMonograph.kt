@@ -830,7 +830,7 @@ private fun StripTile(
             }
             Spacer(Modifier.height(6.dp))
             // two lines always reserved, so year and runtime line up across the strip
-            Text(st.title, color = if (artAlpha < 1f && !focused) MonoTokens.InkSecondary else MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(st.title, color = if (artAlpha < 1f && !focused) MonoTokens.InkSecondary else MonoTokens.Ivory, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, letterSpacing = 0.sp, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(JourneyOrder.tileMeta(st), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 11.sp, maxLines = 1)
         }
     }
