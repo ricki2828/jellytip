@@ -157,6 +157,15 @@ class JourneyOrderTest {
     }
 
     @Test
+    fun aMoveAcrossTheSeenLineIsRefused() {
+        val items = JourneyOrder.partition(listOf(mk("A", JvSource.LIBRARY, 1), mk("B", JvSource.LIBRARY, 2), mk("S", JvSource.LIBRARY, 3, seen = true)), null).strip
+        val keys = items.map { it.key }
+        assertTrue(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 0, 1)!!, items))
+        assertFalse(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 1, 1)!!, items))
+        assertFalse(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 2, -1)!!, items))
+    }
+
+    @Test
     fun getMarkSaysGetOnlyToAnAdmin() {
         assertEquals("+ Get", JourneyOrder.getMarkLabel(true, null))
         assertEquals("On its way", JourneyOrder.getMarkLabel(true, JvAsk(JvAskState.QUEUED)))
