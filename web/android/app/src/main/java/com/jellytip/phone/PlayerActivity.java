@@ -107,6 +107,8 @@ public class PlayerActivity extends AppCompatActivity {
     private static final int MAX_RECONNECTS = 5;
     private static final long NOTE_MS = 6_000;
     private static final long STALL_MS = 12_000;
+    /** Live through our relay: the byte count has stood still this long while buffering = the stream is dead, reconnect (the server ends it itself after 6 s). */
+    private static final long ZERO_RX_MS = 6_000;
     /** Live: gather this much before resuming after a rebuffer (media3's 5 s ran dry again). Kept well under STALL_MS. */
     private static final int LIVE_REBUFFER_MS = 7_000;
     private static final long PRE_CARD_MS = 10_000;
@@ -197,6 +199,14 @@ public class PlayerActivity extends AppCompatActivity {
     private long frozenPos = -1;
     private long frozenSince;
     private final PictureWatch pictureWatch = new PictureWatch();
+    private final DropStormWatch dropWatch = new DropStormWatch();
+    private final RxQuiet rxQuiet = new RxQuiet();
+    /** Decoder soft resets (video track off, then on: a fresh codec, the same connection) for this channel; see softResetDecoder. */
+    private int softResets;
+    private long lastSoftReset;
+    private static final int MAX_SOFT_RESETS = 3;
+    private static final long SOFT_RESET_GAP_MS = 10_000;
+    private View stuckCard;
     private String videoDecoder = "none";
     /** Live only: what was drawn and dropped, and every wait, for the debug report. */
     private PlayLog playLog;
@@ -828,6 +838,7 @@ public class PlayerActivity extends AppCompatActivity {
                 if (closing || player == null) return;
                 boolean stalled = player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING;
                 long now = android.os.SystemClock.elapsedRealtime();
+                rxQuiet.quietMs(rxBytes.get(), now);
                 watchPicture(now);
                 if (!stalled) {
                     stalledSince = 0;
@@ -855,16 +866,19 @@ public class PlayerActivity extends AppCompatActivity {
                     // From kick-off buffering for 12 s (a dead archive): back to live, not an endless spinner
                     stalledSince = now;
                     kickOffFailed("stalled 12 s");
-                } else if (now - stalledSince >= STALL_MS && !fromKickOff) {
+                } else if (now - stalledSince >= (live && relayed() && rxQuiet.quietMs(rxBytes.get(), now) >= ZERO_RX_MS ? ZERO_RX_MS : STALL_MS) && !fromKickOff) {
                     stalledSince = now;
-                    // No other channel to move to: reload this one (the live edge), a few times, before waiting it out
-                    if (!failover("stalled 12 s") && reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
+                    // Never another channel: on a one-connection account that is a second reconnect and not what he chose.
+                    // Reload this one (the live edge) a few times, then say so and let him tap.
+                    if (reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
                         reconnects++;
                         stallReloads++;
                         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect" + stats() + "\"}");
                         player.setMediaItem(item);
                         player.prepare();
                         player.setPlayWhenReady(true);
+                    } else {
+                        showStuck("stalled");
                     }
                 }
                 handler.postDelayed(this, 1_000);
@@ -924,8 +938,78 @@ public class PlayerActivity extends AppCompatActivity {
             c.ensureUpdated();
             rendered = c.renderedOutputBufferCount;
         }
-        if (!pictureWatch.frozen(expected, rendered, now)) return;
+        int dropped = c == null ? 0 : c.droppedBufferCount;
+        boolean storm = dropWatch.storm(expected, rendered, dropped, now);
+        boolean frozen = pictureWatch.frozen(expected, rendered, now);
+        if (storm && !frozen) {
+            // A backlog the decoder can only clear by dropping (890 of 896 frames on 18-Dec): a fresh codec on the same connection
+            if (softResets < MAX_SOFT_RESETS && now - lastSoftReset >= SOFT_RESET_GAP_MS) softResetDecoder("drop storm");
+            return;
+        }
+        if (!frozen) return;
+        // Frozen picture with data in hand: a fresh codec first (no provider reconnect); the reload only when that did not help
+        if (softResets < 2 && now - lastSoftReset >= SOFT_RESET_GAP_MS) {
+            softResetDecoder("picture frozen video=" + video.width + "x" + video.height);
+            return;
+        }
         reloadLive("picture frozen video=" + video.width + "x" + video.height);
+    }
+
+    /** Video track off, then on: the decoder is released and a new one starts on the same buffered data. No network. */
+    private void softResetDecoder(String why) {
+        if (player == null || closing) return;
+        softResets++;
+        lastSoftReset = android.os.SystemClock.elapsedRealtime();
+        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"decoder soft reset " + why + " n=" + softResets + stats() + "\"}");
+        sendPerf();
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build());
+        handler.postDelayed(
+            () -> {
+                if (player == null) return;
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build());
+            },
+            250
+        );
+    }
+
+    /** The reloads are used up: say so and wait for a tap (it asks for a fresh link, since the old one may be dead). */
+    private void showStuck(String why) {
+        if (closing || stuckCard != null) return;
+        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stuck card " + why + stats() + "\"}");
+        sendPerf();
+        if (player != null) player.pause();
+        spinner.setVisibility(View.GONE);
+        android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+        card.setOrientation(android.widget.LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setBackgroundColor(0xCC000000);
+        card.setPadding(dp(24), dp(20), dp(24), dp(20));
+        TextView msg = new TextView(this);
+        msg.setText("Stream stuck");
+        msg.setTextColor(Color.WHITE);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        msg.setGravity(Gravity.CENTER);
+        card.addView(msg);
+        TextView retry = pill("Tap to retry", 0xFF2E7D32);
+        retry.setGravity(Gravity.CENTER);
+        retry.setOnClickListener(v -> retryStuck());
+        android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(12);
+        card.addView(retry, rlp);
+        stuckCard = card;
+        root.addView(card, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+    }
+
+    private void retryStuck() {
+        if (stuckCard != null) root.removeView(stuckCard);
+        stuckCard = null;
+        liveReloads = 0;
+        stallReloads = 0;
+        reconnects = 0;
+        softResets = 0;
+        stalledSince = 0;
+        spinner.setVisibility(View.VISIBLE);
+        backToLiveAfterKickOff("Reconnected");
     }
 
     /** What the picture decoder has been doing, for the debug report. Counts start again with each new decoder. */
@@ -957,7 +1041,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** Open the same live link again (it picks up at the edge), a few times, then another channel or an error. */
     private void reloadLive(String why) {
-        if (player == null || closing || !pending.isEmpty()) return; // a new link is already on its way
+        if (player == null || closing || !pending.isEmpty() || stuckCard != null) return; // a new link is already on its way, or the stuck card is up
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastLiveReload > LIVE_RELOAD_WINDOW_MS || !java.util.Objects.equals(channelId, reloadChannel)) liveReloads = 0;
         reloadChannel = channelId;
@@ -971,7 +1055,7 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         if (liveReloads >= MAX_LIVE_RELOADS) {
-            if (!failover(why)) close("error", null);
+            showStuck(why);
             return;
         }
         liveReloads++;
@@ -1029,7 +1113,9 @@ public class PlayerActivity extends AppCompatActivity {
         tracks.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
         tracks.clearOverridesOfType(C.TRACK_TYPE_TEXT);
         tracks.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+        tracks.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false); // (a soft reset was waiting to turn it back on)
         player.setTrackSelectionParameters(tracks.build());
+        softResets = 0;
         // another channel / link: its audio may differ, so the foreign-audio subtitle rule looks again (and its subtitles go)
         langDone = audioLangs.length == 0 || alwaysSubsOn;
         if (!alwaysSubsOn) player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredTextLanguages(defaultTextLangs).build());
