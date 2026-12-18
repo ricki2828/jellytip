@@ -818,6 +818,7 @@ public class PlayerActivity extends AppCompatActivity {
             long at = player.getCurrentPosition();
             final MediaItem was = item;
             final int gen = ++recoveryGen; // supersedes a reload still waiting to run (and the other way round)
+            reloadPending = false;
             handler.postDelayed(
                 () -> {
                     if (closing || stuckCard != null || item != was || gen != recoveryGen) return; // (another channel or recovery took over meanwhile: leave it be)
@@ -892,6 +893,7 @@ public class PlayerActivity extends AppCompatActivity {
                         reconnects++;
                         stallReloads++;
                         recoveryGen++; // any delayed reload or reconnect is superseded by this one
+                        reloadPending = false;
                         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect" + stats() + "\"}");
                         player.setMediaItem(item);
                         player.prepare();
@@ -1098,7 +1100,7 @@ public class PlayerActivity extends AppCompatActivity {
         final int gen = ++recoveryGen;
         handler.postDelayed(
             () -> {
-                reloadPending = false;
+                if (gen == recoveryGen) reloadPending = false; // (a superseded reload leaves the flag to whatever replaced it)
                 if (closing || player == null || item != was || stuckCard != null || gen != recoveryGen) return;
                 pictureWatch.expectMoving(android.os.SystemClock.elapsedRealtime()); // a reloaded stream owes moving video too
                 player.setMediaItem(item);
@@ -1234,8 +1236,8 @@ public class PlayerActivity extends AppCompatActivity {
             0,
             0,
             (url, mime, error) -> {
-                if (closing || !java.util.Objects.equals(forChannel, channelId)) return; // another channel took over while this was asked for
                 kickOffFailing = false;
+                if (closing || !java.util.Objects.equals(forChannel, channelId)) return; // another channel took over while this was asked for
                 if (url == null) {
                     android.widget.Toast.makeText(this, "Back to live".equals(note) ? "Can't go back to live" : "Reconnected".equals(note) ? ("full".equals(error) ? kickOffRefusal(error) : "Can't reconnect") : note, android.widget.Toast.LENGTH_LONG).show();
                     close("ended", null);
