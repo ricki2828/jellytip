@@ -16,7 +16,7 @@ import {
   askChip, autoEscalate, bothLine, chatOff, decided, DEFER_CHAT_MS, deferredScrolled, deferredTimer, emptyFind, FIND_ERROR, findRetryMs, FOLLOW_UP_PLACEHOLDER, leave, opened, PLACEHOLDER, retryFind,
   interrupt, searchChip, startOver, submit, typing, type FindUi, type Step,
 } from "../lib/oneBox";
-import { TYPEAHEAD_DEBOUNCE_MS, escalationFor, fixedLine, type Escalate } from "../lib/searchFix";
+import { TYPEAHEAD_DEBOUNCE_MS, escalateGate, fixedLine, type Escalate } from "../lib/searchFix";
 import { chatCall, chatState, find as findApi, findFeedback, noRoute } from "../api/find";
 import { useVoice } from "../lib/useVoice";
 import { ChatAnswer, useChatCards, type ChatFetched } from "../components/ChatAnswer";
@@ -543,6 +543,10 @@ export function Search({ initial }: { initial: string }) {
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The escalate text already sent to the chat (once per text; Start over forgets it). */
   const escalated = useRef<string | null>(null);
+  /** The words last submitted explicitly (Enter, deep link, recent/try chip, suggestion pick). Typeahead pauses never escalate. */
+  const explicit = useRef<string>(restored ? "" : initial.replace(/\s+/g, " ").trim());
+  /** The chat was asked automatically for this text: "Just search for this" is offered to go back. */
+  const [autoAsked, setAutoAsked] = useState(false);
   const sender = useRef<ChatSender | null>(null);
   if (!sender.current) sender.current = new ChatSender(chatCall);
   /** The term the results on screen belong to: the typed search skips it (a find answered it, or Back restored it). */
@@ -597,7 +601,7 @@ export function Search({ initial }: { initial: string }) {
         shownTerm.current = resultsFor.current = norm(t);
         setUnified(r);
         setFallback(null);
-        if (escalateInline(r, null, true)) return;
+        if (escalateInline(r, null, t)) return;
         await lateGroups(r, it, ctl.signal, live);
         return;
       }
@@ -615,12 +619,15 @@ export function Search({ initial }: { initial: string }) {
   };
   // The server found nothing and says to ask the chat (`escalate`, from /v1/search or /v1/find): do it now, inline, once per text.
   // Only while the plain results are showing (not in a chat), and never when chat is off. While typing the words stay in the box.
-  const escalateInline = (r: SearchResult, top: Escalate | null, typing: boolean): boolean => {
-    if (chatState.off || findRef.current.view !== "search" || chatRef.current.pending) return false;
-    const text = escalationFor(top ?? r.escalate, searchHasHits(r), escalated.current);
+  const escalateInline = (r: SearchResult, top: Escalate | null, words: string): boolean => {
+    const text = escalateGate({
+      escalate: top ?? r.escalate, hasHits: searchHasHits(r), explicit: norm(words) === explicit.current, already: escalated.current,
+      chatOff: chatState.off, view: findRef.current.view, chatPending: !!chatRef.current.pending,
+    });
     if (!text) return false;
     escalated.current = text;
-    apply(autoEscalate(findRef.current, text, typing));
+    setAutoAsked(true);
+    apply(autoEscalate(findRef.current, text)); // the box becomes the chat's follow-up line (emptied)
     return true;
   };
   // A group answered late (Discover: TMDB slower than 40 ms; IPTV: copies still being verified): ask again for just that group and
@@ -750,7 +757,7 @@ export function Search({ initial }: { initial: string }) {
       if (out.kind === "ok" && out.d.mode !== "search") warm();
       apply(decided(findRef.current, seq, out, Date.now()));
       // The server found nothing and says to ask the chat (`escalate`): do it now, inline, instead of waiting for the Ask chip.
-      if (out.kind === "ok" && out.d.mode === "search" && out.d.search && findRef.current.seq === seq && escalateInline(out.d.search, out.d.escalate, false)) return;
+      if (out.kind === "ok" && out.d.mode === "search" && out.d.search && findRef.current.seq === seq && escalateInline(out.d.search, out.d.escalate, t)) return;
       pendingLate?.();
     });
   };
@@ -769,6 +776,7 @@ export function Search({ initial }: { initial: string }) {
     if (retryTimer.current) clearTimeout(retryTimer.current); // a new submit replaces a pending Try again
     retryTimer.current = null;
     setRetryWait(false);
+    explicit.current = norm(text);
     const r = submit(findRef.current, text, Date.now(), noRoute.missing(Date.now()));
     if (!r.fx.find && !r.fx.search && !r.fx.chat) return;
     if (r.fx.chat && chatRef.current.pending) return; // a follow-up while a turn is out: keep what was typed
@@ -843,6 +851,7 @@ export function Search({ initial }: { initial: string }) {
     if (t.state !== findRef.current) apply(t);
   };
   const pick = (v: string) => {
+    explicit.current = norm(v);
     apply(interrupt(findRef.current));
     setWords(v);
     input.current?.focus();
@@ -854,6 +863,8 @@ export function Search({ initial }: { initial: string }) {
   };
   const doStartOver = () => {
     escalated.current = null;
+    explicit.current = "";
+    setAutoAsked(false);
     voice.cancel();
     voice.setError(null);
     findCtl.current?.abort();
@@ -995,8 +1006,13 @@ export function Search({ initial }: { initial: string }) {
             Ask Chat about this ›
           </button>
         )}
-        {chatShown && find.decided === "chat" && !chat.pending && chat.turns.length > 0 && (
-          <button className="chip" data-nav data-testid="search-chip" onClick={() => apply(searchChip(findRef.current))}>
+        {chatShown && (find.decided === "chat" || autoAsked) && !chat.pending && chat.turns.length > 0 && (
+          <button className="chip" data-nav data-testid="search-chip" onClick={() => {
+              escalated.current = findRef.current.q; // declined: this text is never auto-asked again
+              explicit.current = "";
+              setAutoAsked(false);
+              apply(searchChip(findRef.current));
+            }}>
             Just search for this
           </button>
         )}

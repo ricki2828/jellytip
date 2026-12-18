@@ -50,6 +50,19 @@ export const relaxedYearsText = (r: RelaxedYears): string => `Showing ${span(r.t
 export const busyDelayMs = (retryAfterMs: unknown): number =>
   typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs) ? Math.min(10_000, Math.max(500, Math.round(retryAfterMs))) : BUSY_DEFAULT_MS;
 
+/**
+ * The text to auto-ask the chat, or null. Only for an EXPLICIT submit of these words (Enter, deep link, recent/try chip, suggestion
+ * pick), never for a typeahead pause (`explicit` is the last explicitly submitted text, `term` what was searched), only when the plain
+ * results are showing and chat is on, and never for a text already asked or declined ("Just search for this" sets `already`).
+ */
+export function escalateGate(o: { escalate: Escalate | null; hasHits: boolean; explicit: boolean; already: string | null; chatOff: boolean; view: string; chatPending: boolean }): string | null {
+  if (!o.explicit || o.chatOff || o.view !== "search" || o.chatPending) return null;
+  return escalationFor(o.escalate, o.hasHits, o.already);
+}
+
+/** The server's own "years relaxed" note is on screen (then our relaxedYears line would repeat it). Exact code match. */
+export const hasRelaxedNote = (notes: { code: string; text: string }[]): boolean => notes.some((n) => n.code === "relaxed_years" && n.text.trim() !== "");
+
 /** "Showing results for ..." line for a corrected query (never when it equals what was typed). */
 export const fixedLine = (typed: string, qFixed: string | null): string | null =>
   qFixed && qFixed.trim().toLowerCase() !== typed.trim().toLowerCase() ? `Showing results for \u201c${qFixed}\u201d` : null;

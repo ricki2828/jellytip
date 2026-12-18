@@ -199,3 +199,8 @@
     min-height: 44px;
   }
 }
+.search-fixed {
+  margin: 0 var(--pad) 12px;
+  color: var(--dim);
+  font-size: 14px;
+}

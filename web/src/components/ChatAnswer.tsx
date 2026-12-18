@@ -6,7 +6,7 @@ import { getItems, type Item } from "../api/jellyfin";
 import { itemsByIds } from "./ServerRow";
 import { Card } from "./Card";
 import { IptvCard } from "./IptvTile";
-import { BUSY_TEXT, relaxedYearsText } from "../lib/searchFix";
+import { BUSY_TEXT, hasRelaxedNote, relaxedYearsText } from "../lib/searchFix";
 import { alignCards, cardKeyOf, displayChips, isIptvCard, libraryIds, refineChat, scopeHint, TOO_LONG_TEXT, type ChatState, type Op } from "../lib/askChat";
 import "./ChatAnswer.css";
 
@@ -102,9 +102,11 @@ export function ChatAnswer({
           </div>
         )}
         {state.pending && state.busyTry > 0 && (
-          <p className="ac-reply ac-dim" role="status" data-testid="chat-busy-retry">
-            Chat is busy, trying again…
-          </p>
+          <div className="ac-turn" data-testid="chat-busy-retry">
+            <p className="ac-reply ac-dim" role="status">
+              Chat is busy, trying again…
+            </p>
+          </div>
         )}
         {state.pending && !state.pending.body.text && state.busyTry === 0 && (
           <p className="ac-reply ac-dim" role="status">
@@ -160,7 +162,7 @@ export function ChatAnswer({
           {hasProvisional && <span className="ac-hint">reading…</span>}
         </div>
       )}
-      {state.relaxedYears && !pending && !state.notes.some((n) => /relax/i.test(n.code) && n.text.trim() !== "") && (
+      {state.relaxedYears && !pending && !hasRelaxedNote(state.notes) && (
         <p className="ac-note-text" data-testid="relaxed-years">
           {relaxedYearsText(state.relaxedYears)}
         </p>

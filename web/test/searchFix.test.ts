@@ -161,3 +161,34 @@ test("/find top-level qFixed is read; absent = null", () => {
   assert.equal(d.qFixed, "oscar contenders 2026");
   assert.equal(parseFind({ v: 1, id: "f", mode: "search", search: empty(), ask: null }, parseSearch)!.qFixed, null);
 });
+
+// ---- review 2: explicit submit only ----
+import { escalateGate, hasRelaxedNote } from "../src/lib/searchFix.ts";
+const gate = (o: Partial<Parameters<typeof escalateGate>[0]> = {}) =>
+  escalateGate({ escalate: parseEscalate(ESC), hasHits: false, explicit: true, already: null, chatOff: false, view: "search", chatPending: false, ...o });
+
+test("escalateGate: explicit submit escalates; a typeahead pause never does", () => {
+  assert.equal(gate(), "oscars contenders 2026");
+  assert.equal(gate({ explicit: false }), null); // debounced typing: no LLM turn
+});
+
+test("escalateGate: 'Just search for this' (already = declined text) suppresses it; hits / chat off / chat view / pending also do", () => {
+  assert.equal(gate({ already: "oscars contenders 2026" }), null);
+  assert.equal(gate({ already: "something else" }), "oscars contenders 2026");
+  assert.equal(gate({ hasHits: true }), null);
+  assert.equal(gate({ chatOff: true }), null);
+  assert.equal(gate({ view: "chat" }), null);
+  assert.equal(gate({ chatPending: true }), null);
+  assert.equal(gate({ escalate: null }), null);
+});
+
+test("autoEscalate empties the box (no stale follow-up text): keepBox is never set by the explicit path", () => {
+  assert.equal(autoEscalate(emptyFind(), "oscars contenders 2026").fx.keepBox, undefined);
+});
+
+test("hasRelaxedNote matches code relaxed_years exactly and needs text", () => {
+  assert.equal(hasRelaxedNote([{ code: "relaxed_years", text: "Widened" }]), true);
+  assert.equal(hasRelaxedNote([{ code: "relaxed_years", text: " " }]), false);
+  assert.equal(hasRelaxedNote([{ code: "not_relaxed_yearsish", text: "x" }]), false);
+  assert.equal(hasRelaxedNote([{ code: "llm_knowledge_cutoff", text: "x" }]), false);
+});
