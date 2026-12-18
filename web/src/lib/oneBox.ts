@@ -5,6 +5,8 @@
 //
 // Every step returns the new state plus the effects the screen must run (call find, send a chat turn, search plainly, feedback).
 
+import { parseEscalate, type Escalate } from "./searchFix.ts";
+
 export type FindMode = "search" | "chat" | "both";
 export type FindSwitch = "ask_chip" | "retyped" | "search_chip" | "played";
 
@@ -18,6 +20,8 @@ export interface FindDecision<S> {
   search: S | null;
   /** The text to send to /v1/ask/chat (null for search). */
   askText: string | null;
+  /** 18-Dec (additive, top level of /v1/find): "no hits, ask the chat this"; null from an older server. */
+  escalate: Escalate | null;
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -37,6 +41,7 @@ export function parseFind<S>(d: unknown, parseSearch: (raw: unknown) => S | null
     why: typeof d.why === "string" ? d.why : "",
     search,
     askText: mode === "search" ? null : ask,
+    escalate: parseEscalate(d.escalate),
   };
 }
 
@@ -208,6 +213,16 @@ export function askChip(s: FindUi, text: string): Step {
   if (!already && q) fx.chat = s.askText && same(q, s.q) ? s.askText : q;
   if (!already && s.view !== "both") fx.resetChat = true;
   return { state: { ...state, view: "chat", q, deferred: s.view === "both" ? "sent" : "none" }, fx };
+}
+
+/**
+ * The server said "no hits, ask the chat this" (`escalate`): the chat is asked at once and its answer shows in place of the empty results.
+ * Not a user switch: no feedback is sent (the router was not overruled). The words become the chat's, "Just search for this" is still there.
+ */
+export function autoEscalate(s: FindUi, text: string): Step {
+  const q = norm(text);
+  if (!q) return { state: s, fx: {} };
+  return { state: { ...s, view: "chat", q, deferred: "none" }, fx: { chat: q, resetChat: true, stopTimer: true } };
 }
 
 /** "Just search for this" under a chat answer (decision mode chat): the plain results for the same words. */

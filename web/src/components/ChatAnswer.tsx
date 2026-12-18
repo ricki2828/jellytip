@@ -6,6 +6,7 @@ import { getItems, type Item } from "../api/jellyfin";
 import { itemsByIds } from "./ServerRow";
 import { Card } from "./Card";
 import { IptvCard } from "./IptvTile";
+import { BUSY_TEXT, relaxedYearsText } from "../lib/searchFix";
 import { alignCards, cardKeyOf, displayChips, isIptvCard, libraryIds, refineChat, scopeHint, TOO_LONG_TEXT, type ChatState, type Op } from "../lib/askChat";
 import "./ChatAnswer.css";
 
@@ -98,6 +99,11 @@ export function ChatAnswer({
             </p>
           </div>
         )}
+        {state.pending && state.busyTry > 0 && (
+          <p className="ac-reply ac-dim" role="status" data-testid="chat-busy-retry">
+            Chat is busy, trying again…
+          </p>
+        )}
         {state.pending && !state.pending.body.text && (
           <p className="ac-reply ac-dim" role="status">
             Updating…
@@ -108,6 +114,14 @@ export function ChatAnswer({
       {state.error === "unreachable" && (
         <div className="rows-error" role="alert">
           <p>Couldn't reach chat.</p>
+          <button className="btn" data-nav onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      )}
+      {state.error === "busy" && (
+        <div className="rows-error" role="alert" data-testid="chat-busy">
+          <p>{BUSY_TEXT}</p>
           <button className="btn" data-nav onClick={onRetry}>
             Retry
           </button>
@@ -143,6 +157,11 @@ export function ChatAnswer({
           })}
           {hasProvisional && <span className="ac-hint">reading…</span>}
         </div>
+      )}
+      {state.relaxedYears && !pending && !state.notes.some((n) => /relax/i.test(n.code)) && (
+        <p className="ac-note-text" data-testid="relaxed-years">
+          {relaxedYearsText(state.relaxedYears)}
+        </p>
       )}
       {state.notes.length > 0 && !pending && (
         <div className="ac-notes">

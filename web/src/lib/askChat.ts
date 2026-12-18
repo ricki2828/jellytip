@@ -6,6 +6,7 @@
 // (provisional, dimmed); a text can tighten safety (kids), so stale cards are never shown under it.
 import type { Item } from "../api/jellyfin";
 import { chipFor, parseAsk, refineOptions, type Chip, type ChipData } from "./askParse.ts";
+import { busyDelayMs, MAX_BUSY_RETRIES, parseRelaxedYears, type RelaxedYears } from "./searchFix.ts";
 
 export const MAX_TURNS = 6;
 export const MAX_TEXT = 300;
@@ -116,6 +117,11 @@ export interface ChatResponse {
   basic?: boolean;
   /** 23-Nov (additive): what the turn was. */
   turn?: "text" | "op";
+  /** 18-Dec (additive): the AI was busy and the server did NOT answer (no cards): re-send after `retryAfterMs`. */
+  busy?: boolean;
+  retryAfterMs?: number;
+  /** 18-Dec (additive): the year range the server widened to find anything. */
+  relaxedYears?: RelaxedYears;
 }
 
 /**
@@ -126,7 +132,7 @@ export const basicLabel = (r: ChatResponse, b: ChatBody): boolean => (typeof r.b
 
 // ---------- state ----------
 
-export type ChatError = null | "off" | "signedOut" | "unreachable" | "tooLong";
+export type ChatError = null | "off" | "signedOut" | "unreachable" | "tooLong" | "busy";
 export const TOO_LONG_TEXT = "Couldn't send that \u2014 try a shorter message";
 export interface ChatState {
   turns: Turn[];
@@ -146,12 +152,16 @@ export interface ChatState {
   sources: string[];
   matched: number;
   error: ChatError;
-  /** The body that could not be delivered (error "unreachable"): Retry re-sends it. */
+  /** The body that could not be delivered (error "unreachable" / "busy"): Retry re-sends it. */
   failed: ChatBody | null;
+  /** Automatic re-sends of the pending turn so far (the server said busy). */
+  busyTry: number;
+  /** The year range the server widened for the current answer. */
+  relaxedYears: RelaxedYears | null;
 }
 
 export const emptyState = (): ChatState => ({
-  turns: [], chips: [], removed: [], rev: 0, pending: null, reply: "", cards: [], notes: [], mode: null, basic: false, sources: [], matched: 0, error: null, failed: null,
+  turns: [], chips: [], removed: [], rev: 0, pending: null, reply: "", cards: [], notes: [], mode: null, basic: false, sources: [], matched: 0, error: null, failed: null, busyTry: 0, relaxedYears: null,
 });
 
 const bodyFor = (s: ChatState, rev: number, extra: { text?: string; op?: Op }): ChatBody => ({
@@ -203,7 +213,15 @@ export function applyResponse(s: ChatState, r: ChatResponse): ChatState {
   }
   const have = new Set(r.chips.map((c) => c.id));
   removed = removed.filter((x) => !have.has(x)); // a chip the server holds is not "removed"
-  return { turns, chips: r.chips, removed, rev: s.rev, pending: null, reply: r.reply, cards: r.cards, notes: r.notes, mode: r.mode, basic: basicLabel(r, b), sources: r.sources, matched: r.matched, error: null, failed: null };
+  return { turns, chips: r.chips, removed, rev: s.rev, pending: null, reply: r.reply, cards: r.cards, notes: r.notes, mode: r.mode, basic: basicLabel(r, b), sources: r.sources, matched: r.matched, error: null, failed: null, busyTry: 0, relaxedYears: r.relaxedYears ?? null };
+}
+
+/** The server answered `busy` (no cards): keep the turn pending and re-send after the server's delay, up to MAX_BUSY_RETRIES times, then
+ *  a clean "Chat is busy, try again" (Retry re-sends). Never shows anything unfiltered. `retryMs` null = do not re-send. */
+export function applyBusy(s: ChatState, r: ChatResponse): { state: ChatState; retryMs: number | null } {
+  if (!s.pending || r.rev !== s.rev) return { state: s, retryMs: null };
+  if (s.busyTry >= MAX_BUSY_RETRIES) return { state: { ...s, pending: null, error: "busy", failed: s.pending.body, cards: [], notes: [], matched: 0, busyTry: 0, relaxedYears: null }, retryMs: null };
+  return { state: { ...s, busyTry: s.busyTry + 1 }, retryMs: busyDelayMs(r.retryAfterMs) };
 }
 
 /** A failed request for revision `rev` (ignored when a newer one has been issued).
@@ -228,8 +246,8 @@ export function applyError(s: ChatState, rev: number, status: number): { state: 
 
 /** Retry after "unreachable": the same body again (same rev: nothing newer was issued). */
 export function retry(s: ChatState): { state: ChatState; body: ChatBody } | null {
-  if (s.error !== "unreachable" || !s.failed) return null;
-  return { state: { ...s, pending: { body: s.failed }, error: null, failed: null }, body: s.failed };
+  if ((s.error !== "unreachable" && s.error !== "busy") || !s.failed) return null;
+  return { state: { ...s, pending: { body: s.failed }, error: null, failed: null, busyTry: 0 }, body: s.failed };
 }
 
 const strip = ({ pos: _p, src: _s, ...c }: Chip): Chip => c;
@@ -262,7 +280,9 @@ const isOp = (x: unknown): x is Op => isObj(x) && ((typeof x.remove === "string"
 
 /** Wire JSON -> ChatResponse, or null when it is not a chat answer. Malformed chips / cards / notes are dropped, not fatal. */
 export function parseResponse(d: unknown): ChatResponse | null {
-  if (!isObj(d) || d.v !== 1 || typeof d.rev !== "number" || (d.mode !== "llm" && d.mode !== "fallback") || typeof d.reply !== "string") return null;
+  // a busy answer ({busy:true, retryAfterMs, cards:[]}) may omit the reading fields: it is still an answer for its rev
+  const busy = isObj(d) && d.busy === true && typeof d.rev === "number";
+  if (!isObj(d) || (!busy && (d.v !== 1 || (d.mode !== "llm" && d.mode !== "fallback") || typeof d.reply !== "string")) || typeof d.rev !== "number") return null;
   const chips = (Array.isArray(d.chips) ? d.chips : []).filter((c): c is ChatChip => isObj(c) && typeof c.id === "string" && typeof c.label === "string" && isObj(c.data) && typeof c.data.t === "string");
   const cards = (Array.isArray(d.cards) ? d.cards : []).filter(
     (c): c is ChatCard =>
@@ -277,8 +297,8 @@ export function parseResponse(d: unknown): ChatResponse | null {
   return {
     v: 1,
     rev: d.rev,
-    mode: d.mode,
-    reply: d.reply,
+    mode: d.mode === "llm" ? "llm" : "fallback",
+    reply: typeof d.reply === "string" ? d.reply : "",
     chips,
     cards,
     notes,
@@ -287,6 +307,9 @@ export function parseResponse(d: unknown): ChatResponse | null {
     partial: d.partial === true,
     ...(typeof d.basic === "boolean" ? { basic: d.basic } : {}),
     ...(d.turn === "text" || d.turn === "op" ? { turn: d.turn } : {}),
+    ...(d.busy === true ? { busy: true } : {}),
+    ...(typeof d.retryAfterMs === "number" ? { retryAfterMs: d.retryAfterMs } : {}),
+    ...(parseRelaxedYears(d.relaxedYears) ? { relaxedYears: parseRelaxedYears(d.relaxedYears)! } : {}),
   };
 }
 

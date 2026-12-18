@@ -2,6 +2,7 @@
 // GET /v1/search → grouped results + the plain-English filters the server read out of the query (shown as chips).
 
 import { parseFixture, type Fixture } from "./matchInfo.ts";
+import { parseEscalate, parseQFixed, type Escalate } from "./searchFix.ts";
 import { parsePhase, parseStartsAt, type Phase } from "./preGame.ts";
 import { isPre, startsLine } from "./preGame.ts";
 import { timeChip } from "./upcoming.ts";
@@ -222,6 +223,9 @@ export interface SearchResult {
   top: SearchEntry | null;
   /** Groups the server is still fetching (Discover waits at most 40 ms for TMDB): ask again for just those. */
   pending: string[];
+  /** 18-Dec (additive): the server's normalised query, and its "no hits: ask the chat this" hint; null from an older server. */
+  qFixed: string | null;
+  escalate: Escalate | null;
 }
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -396,6 +400,8 @@ export function parseSearch(raw: unknown): SearchResult | null {
     logoStyles: r.logoStyles,
     untitled: strs(r.untitled),
     pending: strs(r.pending),
+    qFixed: parseQFixed(r.qFixed),
+    escalate: parseEscalate(r.escalate),
     ...parseResults(r.results, r.top),
     ...parseLiveGroups(r, g, filters),
   };
@@ -502,3 +508,7 @@ export function mergeLate(r: SearchResult, late: SearchResult, what: "iptv" | "d
   }
   return { ...r, iptv: late.iptv, results, pending };
 }
+
+/** Nothing at all came back (every group empty): the case where the server's `escalate` applies. */
+export const searchHasHits = (r: SearchResult): boolean =>
+  r.films.length + r.shows.length + r.people.length + r.collections.length + r.lists.length + r.iptv.length + r.discover.length + (r.live?.length ?? 0) + (r.channels?.length ?? 0) + (r.results?.length ?? 0) > 0;

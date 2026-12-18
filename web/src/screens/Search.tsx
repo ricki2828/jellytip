@@ -9,13 +9,14 @@ import { resolveSeasonEpisode, searchJellyfin } from "../api/searchTask";
 import { parseIntent, serverQuery, type SearchIntent } from "../lib/searchIntent";
 import { availability, groupEntries, iptvLanguageNote, latestGuard } from "../lib/searchRank";
 import { addRecent, clearRecent as clearLocalRecent, loadRecent } from "../lib/searchRecent";
-import { filterChips, isEmpty, mergeLate, seasonHint, withoutFilter, type DiscoverHit, type LibHit, type SearchEntry, type SearchResult } from "../lib/search";
+import { filterChips, isEmpty, mergeLate, seasonHint, withoutFilter, searchHasHits, type DiscoverHit, type LibHit, type SearchEntry, type SearchResult } from "../lib/search";
 import { go, isRestoring } from "../lib/router";
-import { applyError, applyResponse, ChatSender, dismissNotice, emptyState, noticeSeen, NOTICE_TEXT, retry as chatRetry, startOver as chatStartOver, submitText, tapChip, type ChatBody, type ChatState } from "../lib/askChat";
+import { applyBusy, applyError, applyResponse, ChatSender, dismissNotice, emptyState, noticeSeen, NOTICE_TEXT, retry as chatRetry, startOver as chatStartOver, submitText, tapChip, type ChatBody, type ChatState } from "../lib/askChat";
 import {
-  askChip, bothLine, chatOff, decided, DEFER_CHAT_MS, deferredScrolled, deferredTimer, emptyFind, FIND_ERROR, findRetryMs, FOLLOW_UP_PLACEHOLDER, leave, opened, PLACEHOLDER, retryFind,
+  askChip, autoEscalate, bothLine, chatOff, decided, DEFER_CHAT_MS, deferredScrolled, deferredTimer, emptyFind, FIND_ERROR, findRetryMs, FOLLOW_UP_PLACEHOLDER, leave, opened, PLACEHOLDER, retryFind,
   interrupt, searchChip, startOver, submit, typing, type FindUi, type Step,
 } from "../lib/oneBox";
+import { TYPEAHEAD_DEBOUNCE_MS, escalationFor } from "../lib/searchFix";
 import { chatCall, chatState, find as findApi, findFeedback, noRoute } from "../api/find";
 import { useVoice } from "../lib/useVoice";
 import { ChatAnswer, useChatCards, type ChatFetched } from "../components/ChatAnswer";
@@ -36,7 +37,7 @@ import { GetItSheet, stateText } from "../components/GetItSheet";
 
 /** TMDB collections have their own page; TV ones are Collections-hub rows. */
 const collPath = (c: { hubId?: string; tmdbCollectionId?: number | null }) => (c.hubId ? `/collections/${encodeURIComponent(c.hubId)}` : `/collection/${c.tmdbCollectionId}`);
-const DEBOUNCE_MS = 150;
+const DEBOUNCE_MS = TYPEAHEAD_DEBOUNCE_MS;
 
 // Library items fetched for results, per signed-in user (a different user starts empty)
 let cacheUser = "";
@@ -537,6 +538,7 @@ export function Search({ initial }: { initial: string }) {
   const findCtl = useRef<AbortController | null>(null);
   const deferTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const busyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sender = useRef<ChatSender | null>(null);
   if (!sender.current) sender.current = new ChatSender(chatCall);
   /** The term the results on screen belong to: the typed search skips it (a find answered it, or Back restored it). */
@@ -622,6 +624,18 @@ export function Search({ initial }: { initial: string }) {
   const runChat = (body: ChatBody) => {
     void sender.current!.send(body).then((out) => {
       if (out.kind === "aborted") return; // a newer request replaced it
+      if (out.kind === "ok" && out.resp.busy) {
+        // the AI is busy: the server sent no cards. Keep the turn pending and re-send (max 3), then "Chat is busy, try again"
+        const b = applyBusy(chatRef.current, out.resp);
+        commitChat(b.state);
+        if (b.retryMs != null) {
+          busyTimer.current = setTimeout(() => {
+            busyTimer.current = null;
+            if (chatRef.current.pending && chatRef.current.rev === body.rev) runChat(body);
+          }, b.retryMs);
+        }
+        return;
+      }
       if (out.kind === "ok") return commitChat(applyResponse(chatRef.current, out.resp));
       const e = applyError(chatRef.current, body.rev, out.status);
       if (e.state.error === "off") {
@@ -636,6 +650,8 @@ export function Search({ initial }: { initial: string }) {
   };
   const dispatchChat = (r: { state: ChatState; body: ChatBody } | null) => {
     if (!r) return false; // refused: a turn is pending (the controls are disabled too)
+    if (busyTimer.current) clearTimeout(busyTimer.current);
+    busyTimer.current = null;
     commitChat(r.state);
     runChat(r.body);
     return true;
@@ -659,6 +675,8 @@ export function Search({ initial }: { initial: string }) {
       return;
     }
     if (fx.resetChat) {
+      if (busyTimer.current) clearTimeout(busyTimer.current);
+      busyTimer.current = null;
       sender.current!.cancel();
       commitChat(chatStartOver(chatRef.current));
     }
@@ -707,6 +725,11 @@ export function Search({ initial }: { initial: string }) {
       }
       if (out.kind === "ok" && out.d.mode !== "search") warm();
       apply(decided(findRef.current, seq, out, Date.now()));
+      // The server found nothing and says to ask the chat (`escalate`): do it now, inline, instead of waiting for the Ask chip.
+      if (out.kind === "ok" && out.d.mode === "search" && out.d.search && !chatState.off && findRef.current.seq === seq) {
+        const text = escalationFor(out.d.escalate ?? out.d.search.escalate, searchHasHits(out.d.search), null);
+        if (text) apply(autoEscalate(findRef.current, text));
+      }
     });
   };
 
@@ -777,6 +800,7 @@ export function Search({ initial }: { initial: string }) {
   useEffect(
     () => () => {
       stopDefer();
+      if (busyTimer.current) clearTimeout(busyTimer.current);
       if (retryTimer.current) clearTimeout(retryTimer.current);
       liveCtl.current?.abort();
       findCtl.current?.abort();
