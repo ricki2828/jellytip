@@ -1102,7 +1102,9 @@ public class PlayerActivity extends AppCompatActivity {
             () -> {
                 if (gen == recoveryGen) reloadPending = false; // (a superseded reload leaves the flag to whatever replaced it)
                 if (closing || player == null || item != was || stuckCard != null || gen != recoveryGen) return;
-                pictureWatch.expectMoving(android.os.SystemClock.elapsedRealtime()); // a reloaded stream owes moving video too
+                if (why.startsWith("picture frozen") || why.startsWith("drop storm")) { // (a picture that was moving owes moving video; a still slate after a plain stream end does not)
+                    pictureWatch.expectMoving(android.os.SystemClock.elapsedRealtime());
+                }
                 player.setMediaItem(item);
                 player.prepare();
             },
