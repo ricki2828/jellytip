@@ -678,7 +678,8 @@ private fun SearchContent(
         val isRecovery = answer != null && SearchRules.isRecoveryAnswer(answer)
         // Search fix 2: the server normalised the words (voice garble, "20-26"): say what it searched for
         val fixed = answer?.let { SearchFix.fixedFor(state.query, it.qFixed) }
-        if (fixed != null && answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
+        val statusShown = answer?.let { !isRecovery && !(it.isEmpty && it.pending.isNotEmpty()) } == true
+        if (fixed != null && statusShown) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
                     SearchFix.statusLine(state.query, fixed),
@@ -693,7 +694,7 @@ private fun SearchContent(
         }
         if (chatLine != null) {
             chatLine.invoke()
-        } else if ((fixed == null || isRecovery || (answer?.isEmpty == true && answer.pending.isNotEmpty())) && answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
+        } else if (statusShown && fixed == null) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
                     "Showing matches for \"${state.query.trim()}\"",

@@ -97,6 +97,22 @@ class SearchFixTest {
     }
 
     @Test
+    fun justSearchDoesNotReEscalateUntilANewSubmit() {
+        val (esc, _) = FindFlow.escalate(FindUi(), "oscars contenders 2026")
+        val (back, _) = FindFlow.searchChip(esc, "oscars contenders 2026")
+        assertEquals(FindMode.SEARCH, back.view)
+        // the server's escalate.q may differ from the words in the box: still nothing
+        assertNull(FindFlow.escalate(back, "oscar contenders 2026").second.chat)
+        // a new submit clears it
+        val (sub, _) = FindFlow.submit(back, "best of 2026", 0L)
+        assertFalse(sub.suppressEscalate)
+        assertNull(sub.escalatedQ)
+        // find failed (null decision) -> plain search path may escalate again
+        val (fallback, _) = FindFlow.decided(sub, sub.seq, "best of 2026", null, 0L)
+        assertEquals("best of 2026", FindFlow.escalate(fallback, "best of 2026").second.chat)
+    }
+
+    @Test
     fun findBodyTopLevelQFixedAndEscalateAreParsed() {
         val j = """{"v":1,"id":"f_1","mode":"search","p":0.9,"why":"x","qFixed":"oscar contenders 2026","escalate":{"to":"ask","q":"oscar contenders 2026"},"search":{"q":"a","groups":[],"results":[]}}"""
         val d = FindParse.decision(j) { SearchParse.answer(it) }!!

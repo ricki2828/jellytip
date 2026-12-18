@@ -82,6 +82,8 @@ data class FindUi(
     val askText: String? = null,
     /** Search fix 2: the words the server told us to escalate to Chat (once per words). */
     val escalatedQ: String? = null,
+    /** "Just search" / Back from the chat: the person chose plain results, so a zero-hit answer must not escalate again. */
+    val suppressEscalate: Boolean = false,
 )
 
 /** What a step asks the page to do besides showing [FindUi]. */
@@ -124,7 +126,7 @@ object FindFlow {
         val retyped =
             s.decisionId != null && !s.feedbackSent && s.decidedQ != null && !s.decidedQ.equals(t, ignoreCase = true) &&
                 nowMs - s.decidedAtMs in 0..RETYPE_WINDOW_MS
-        val next = s.copy(deciding = true, seq = s.seq + 1, feedbackSent = s.feedbackSent || retyped)
+        val next = s.copy(deciding = true, seq = s.seq + 1, feedbackSent = s.feedbackSent || retyped, suppressEscalate = false, escalatedQ = null)
         return next to FindEffects(find = t, resetChat = true, feedback = if (retyped) s.decisionId!! to FindSwitch.RETYPED else null)
     }
 
@@ -137,7 +139,7 @@ object FindFlow {
         nowMs: Long,
     ): Pair<FindUi, FindEffects> {
         if (seq != s.seq) return s to FindEffects() // a newer submit took over
-        if (d == null) return s.copy(deciding = false, view = FindMode.SEARCH, decisionId = null) to FindEffects(search = q.trim())
+        if (d == null) return s.copy(deciding = false, view = FindMode.SEARCH, decisionId = null, escalatedQ = null, suppressEscalate = false) to FindEffects(search = q.trim())
         val text = d.askText ?: q.trim()
         val sendChat = d.mode == FindMode.CHAT || d.mode == FindMode.BOTH
         val next = FindUi(view = d.mode, deciding = false, decisionId = d.id, decidedQ = q.trim(), decidedAtMs = nowMs, feedbackSent = false, seq = s.seq,
@@ -159,7 +161,7 @@ object FindFlow {
         q: String,
     ): Pair<FindUi, FindEffects> {
         val t = q.trim()
-        if (t.isEmpty() || s.deciding || s.view != FindMode.SEARCH) return s to FindEffects()
+        if (t.isEmpty() || s.deciding || s.suppressEscalate || s.view != FindMode.SEARCH) return s to FindEffects()
         if (s.escalatedQ.equals(t, ignoreCase = true)) return s to FindEffects()
         return s.copy(view = FindMode.BOTH, chatSent = true, askText = t, escalatedQ = t, seq = s.seq + 1) to FindEffects(chat = t)
     }
@@ -197,7 +199,7 @@ object FindFlow {
         viaBack: Boolean = false,
     ): Pair<FindUi, FindEffects> {
         val fb = s.decisionId?.takeIf { !s.feedbackSent && !viaBack }?.let { it to FindSwitch.SEARCH_CHIP }
-        return s.copy(view = FindMode.SEARCH, deciding = false, seq = s.seq + 1, feedbackSent = s.feedbackSent || fb != null) to
+        return s.copy(view = FindMode.SEARCH, deciding = false, seq = s.seq + 1, feedbackSent = s.feedbackSent || fb != null, suppressEscalate = true) to
             FindEffects(search = q.trim(), resetChat = true, feedback = fb)
     }
 
