@@ -16,7 +16,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [30])
 class SearchFixTest {
-    private fun answer(extra: String = "", results: String = "[]") = SearchParse.answer("""{"q":"oscars contenders 2026","groups":[],"results":$results$extra}""")
+    private fun answer(
+        extra: String = "",
+        groups: String = "[]",
+    ) = SearchParse.answer("""{"q":"oscars contenders 2026","groups":$groups,"results":[]$extra}""")
 
     @Test
     fun typingWaitsAtLeast250msAndSubmitDoesNot() {
@@ -73,8 +76,9 @@ class SearchFixTest {
         assertNull(SearchFix.escalationFor(flagged, submit = false)) // typing never spends a chat turn
         assertNull(SearchFix.escalationFor(answer(), submit = true)) // server did not ask for it
         assertNull(SearchFix.escalationFor(null, submit = true))
-        val hit = answer(""","escalate":{"to":"ask","q":"x"}""", results = """[{"kind":"film","source":"library","id":"11111111-1111-1111-1111-111111111111","title":"X"}]""")
-        if (!hit.isEmpty) assertNull(SearchFix.escalationFor(hit, submit = true)) // hits: never escalate
+        val hit = answer(""","escalate":{"to":"ask","q":"x"}""", groups = """[{"type":"films","total":1,"items":[{"id":"11111111-1111-1111-1111-111111111111"}]}]""")
+        assertFalse(hit.isEmpty)
+        assertNull(SearchFix.escalationFor(hit, submit = true)) // hits: never escalate
     }
 
     @Test
