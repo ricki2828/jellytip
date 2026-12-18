@@ -82,7 +82,9 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -112,6 +114,11 @@ class JellytipSearchViewModel
         private val _state = MutableStateFlow(JellytipSearchState(available = service.available))
         val state: StateFlow<JellytipSearchState> = _state
         private var job: Job? = null
+        private val latest = LatestRequest()
+
+        /** Search fix 2: a submitted search found nothing and the server said to ask Chat: the page sends these words to the chat. */
+        private val _escalations = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        val escalations: SharedFlow<String> = _escalations
         private var started = false
         private var lastSubmitAnswerQ: String? = null
 
@@ -132,6 +139,7 @@ class JellytipSearchViewModel
         ) {
             _state.update { it.copy(query = q) }
             job?.cancel()
+            val reqId = latest.next()
             if (q.trim().length < 2) {
                 lastSubmitAnswerQ = null
                 _state.update { it.copy(answer = null, searching = false, failed = false) }
@@ -141,18 +149,20 @@ class JellytipSearchViewModel
             if (!lastSubmitAnswerQ.equals(qTrim, ignoreCase = true)) lastSubmitAnswerQ = null
             job =
                 viewModelScope.launch {
-                    if (!immediate) delay(DEBOUNCE_MS)
+                    val wait = SearchFix.debounceMs(immediate, submit)
+                    if (wait > 0) delay(wait)
                     _state.update { it.copy(searching = true) }
                     val a = service.search(qTrim, submit = submit)
                     // A newer query took over while this one was out: drop the stale answer
-                    if (_state.value.query.trim() != qTrim) return@launch
+                    if (!latest.isCurrent(reqId) || _state.value.query.trim() != qTrim) return@launch
                     if (service.available == false) {
                         _state.update { it.copy(available = false) }
                         return@launch
                     }
                     if (a != null && submit) lastSubmitAnswerQ = qTrim
                     _state.update { it.copy(answer = a ?: it.answer, searching = false, failed = a == null) }
-                    JellytipTrace.log("search", "q='$qTrim' submit=$submit groups=${a?.groups?.map { "${it.type}:${it.total}" }} pending=${a?.pending}")
+                    JellytipTrace.log("search", "q='$qTrim' submit=$submit groups=${a?.groups?.map { "${it.type}:${it.total}" }} pending=${a?.pending} qFixed=${a?.qFixed} escalate=${a?.escalate?.q}")
+                    SearchFix.escalationFor(a, submit)?.let { _escalations.tryEmit(it) }
                     if (a != null && a.pending.isNotEmpty()) {
                         runPendingFollowup(qTrim, a, submit = submit)
                     }
@@ -168,8 +178,10 @@ class JellytipSearchViewModel
             val curQ = _state.value.query.trim()
             if (curQ.isNotEmpty() && !curQ.equals(qTrim, ignoreCase = true)) return
             job?.cancel()
+            latest.invalidate() // the authoritative submit answer: an older typeahead answer must not land after it
             lastSubmitAnswerQ = qTrim
             _state.update { it.copy(query = if (it.query.isBlank()) qTrim else it.query, answer = a, searching = false, failed = false) }
+            SearchFix.escalationFor(a, submit = true)?.let { _escalations.tryEmit(it) }
             if (a.pending.isNotEmpty()) {
                 job = viewModelScope.launch { runPendingFollowup(qTrim, a, submit = true) }
             }
@@ -292,6 +304,17 @@ class JellytipSearchViewModel
             applyFind(e, chat)
         }
 
+        /** Search fix 2: the server said nothing was found and to ask Chat with [q]: do it by itself, results stay on screen. */
+        fun escalate(
+            q: String,
+            chat: ChatBridge,
+        ) {
+            val (s, e) = FindFlow.escalate(_find.value, q)
+            _find.value = s
+            JellytipTrace.log("search", "escalate '$q' -> chat=${e.chat != null}")
+            applyFind(e, chat)
+        }
+
         /** Start over in the chat: an empty box, plain search. */
         fun findStartOver(chat: ChatBridge) {
             val (s, e) = FindFlow.startOver(_find.value)
@@ -381,7 +404,6 @@ class JellytipSearchViewModel
         }
 
         companion object {
-            private const val DEBOUNCE_MS = 150L
             private const val PENDING_MS = 300L
             private const val PENDING_IPTV_MS = 1_000L
             private const val PENDING_IPTV_LAST_MS = 2_500L
@@ -441,6 +463,7 @@ private fun FindHost(
                 override fun warm() = chatVm.warmOnce()
             }
         }
+    LaunchedEffect(viewModel, bridge) { viewModel.escalations.collect { q -> viewModel.escalate(q, bridge) } }
     DisposableEffect(chatVm, bridge) {
         chatVm.voiceRoute = { t ->
             if (chatVm.hasTurns()) {
@@ -563,7 +586,7 @@ private fun BothChatChip(
     val waiting = !find.chatSent
     val working = chat.pending != null || chat.refining != null
     Chip(
-        if (waiting) FindText.bothChip(false, false, null, 0) else FindText.bothChip(find.deciding, working, chat.reply.takeIf { it.isNotBlank() }, chat.cards.size),
+        if (waiting) FindText.bothChip(false, false, null, 0) else FindText.bothChip(find.deciding, working, chat.reply.takeIf { it.isNotBlank() }, chat.cards.size, busy = chat.error == com.github.damontecres.wholphin.jellytip.askchat.ChatError.Busy),
         onClick = onClick,
     )
 }
@@ -641,9 +664,24 @@ private fun SearchContent(
         )
         val answer = state.answer?.takeIf { state.query.trim().length >= 2 }
         val isRecovery = answer != null && SearchRules.isRecoveryAnswer(answer)
+        // Search fix 2: the server normalised the words (voice garble, "20-26"): say what it searched for
+        val fixed = answer?.let { SearchFix.fixedFor(state.query, it.qFixed) }
+        if (fixed != null) {
+            Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
+                Text(
+                    SearchFix.statusLine(state.query, fixed),
+                    color = JellytipPalette.Vanilla.copy(alpha = 0.8f),
+                    fontFamily = JellytipFontFamily,
+                    fontSize = JellytipLayout.Body,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("search-fixed-line"),
+                )
+            }
+        }
         if (chatLine != null) {
             chatLine.invoke()
-        } else if (answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
+        } else if (fixed == null && answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
                     "Showing matches for \"${state.query.trim()}\"",

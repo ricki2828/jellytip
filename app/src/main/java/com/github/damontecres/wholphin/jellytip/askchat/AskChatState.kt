@@ -8,6 +8,7 @@ import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
 import com.github.damontecres.wholphin.jellytip.discover.DiscoverTitle
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSource
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse
+import com.github.damontecres.wholphin.jellytip.search.RelaxedYears
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -208,6 +209,11 @@ data class ChatResponse(
     val replyCounts: ReplyCounts? = null,
     /** True when the server explicitly emitted a `phase` field (false on legacy servers). */
     val hasPhases: Boolean = false,
+    /** Search fix 3: the AI was busy; `cards` is empty on purpose (never the unfiltered catalogue). Retry after [retryAfterMs]. */
+    val busy: Boolean = false,
+    val retryAfterMs: Int? = null,
+    /** Search fix 3: the server widened the years asked for (also surfaced as a note). */
+    val relaxedYears: RelaxedYears? = null,
 )
 
 /** Parsed GET /v1/ask/chat/poll 200 body: either still running ("pending") or a full final [ChatResponse]. */
@@ -224,7 +230,7 @@ sealed interface PollPayload {
 
 // ---------- state ----------
 
-enum class ChatError { Off, SignedOut, Unreachable, TooLong }
+enum class ChatError { Off, SignedOut, Unreachable, TooLong, Busy }
 
 data class ChatPending(
     val body: ChatBody,
@@ -810,10 +816,23 @@ object AskChat {
      */
     fun startOver(s: ChatState): ChatState = ChatState(rev = s.rev + 1)
 
-    /** Retry after "unreachable": the same body again (same rev: nothing newer was issued). */
+    /**
+     * Search fix 3: the AI stayed busy through every automatic retry. Same shape as unreachable (Retry sends [failed] again), but the
+     * page says "Chat is busy, try again." and shows no cards.
+     */
+    fun applyBusy(
+        s: ChatState,
+        rev: Int,
+    ): ErrorResult {
+        val p = s.pending
+        if (p == null || rev != s.rev) return ErrorResult(s, null)
+        return ErrorResult(s.copy(pending = null, error = ChatError.Busy, failed = p.body, cards = emptyList(), notes = emptyList(), matched = 0), null)
+    }
+
+    /** Retry after "unreachable" or "busy": the same body again (same rev: nothing newer was issued). */
     fun retry(s: ChatState): Issued? {
         val f = s.failed ?: return null
-        if (s.error != ChatError.Unreachable) return null
+        if (s.error != ChatError.Unreachable && s.error != ChatError.Busy) return null
         return Issued(s.copy(pending = ChatPending(f), error = null, failed = null), f)
     }
 
@@ -1067,6 +1086,11 @@ object AskChat {
                     ChatNote(n.getString("text"), n.getString("code"), actions)
                 }
             } ?: emptyList()
+        val noteCodes = d.optJSONArray("note_codes")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        val busy = d.optBoolean("busy", false) || ("llm_busy" in noteCodes && cards.isEmpty())
+        val relaxed = RelaxedYears.parse(d)
+        // The years are always on screen: the server's own relaxed_years note stays; without one the structured field makes it
+        val allNotes = if (relaxed != null && notes.none { it.code == RelaxedYears.NOTE_CODE }) notes + ChatNote(relaxed.text, RelaxedYears.NOTE_CODE, emptyList()) else notes
         val phase = optStr(d, "phase")?.takeIf { it == "preliminary" || it == "final" || it == "pending" } ?: "final"
         val subRev = optInt(d, "subRev") ?: if (phase == "preliminary") 0 else 1
         val refineToken = optStr(d, "refineToken")
@@ -1085,7 +1109,7 @@ object AskChat {
             reply = d.getString("reply"),
             chips = chips,
             cards = cards,
-            notes = notes,
+            notes = allNotes,
             sources = strList(d.optJSONArray("sources")),
             matched = optInt(d, "matched") ?: cards.size,
             partial = d.optBoolean("partial", false),
@@ -1096,6 +1120,9 @@ object AskChat {
             refineAfterMs = refineAfterMs,
             replyCounts = replyCounts,
             hasPhases = d.has("phase"),
+            busy = busy,
+            retryAfterMs = optInt(d, "retryAfterMs"),
+            relaxedYears = relaxed,
         )
     }
 

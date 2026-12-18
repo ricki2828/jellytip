@@ -693,13 +693,13 @@ class JellytipApi
                                     rb != null -> post(rb)
                                 }
                             }.build()
+                    // Cancellable: a cancelled caller (stale typeahead) aborts the HTTP call instead of leaving it running
                     client
                         .newBuilder()
                         .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                         .build()
                         .newCall(request)
-                        .execute()
-                        .use { it.code to it.body.string() }
+                        .awaitCancellable()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -875,3 +875,27 @@ internal class BoundedCache<K : Any, V : Any>(
         marker: V,
     ): Boolean = map.put(key, marker) == null
 }
+
+/** Runs the call on OkHttp's dispatcher and cancels it when the coroutine is cancelled -> (http code, body). */
+private suspend fun okhttp3.Call.awaitCancellable(): Pair<Int, String> =
+    kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { runCatching { cancel() } }
+        enqueue(
+            object : okhttp3.Callback {
+                override fun onFailure(
+                    call: okhttp3.Call,
+                    e: java.io.IOException,
+                ) {
+                    if (cont.isActive) cont.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(
+                    call: okhttp3.Call,
+                    response: okhttp3.Response,
+                ) {
+                    val r = runCatching { response.use { it.code to it.body.string() } }
+                    if (cont.isActive) cont.resumeWith(r)
+                }
+            },
+        )
+    }

@@ -176,6 +176,10 @@ data class SearchAnswer(
     val nonEnFallback: Boolean = false,
     /** Phase 1b: up to 2 trigram near-miss suggestions on submit when `results` is empty (empty when omitted). */
     val nearMiss: List<SearchNearMiss> = emptyList(),
+    /** Search fix 2: the server's normalised words (voice garble rescued, "20-26" -> "2026"); null = none / older server. */
+    val qFixed: String? = null,
+    /** Search fix 2: nothing found, so ask Chat with this text by itself (submit only); null = none / older server. */
+    val escalate: SearchEscalate? = null,
 ) {
     val isEmpty
         get() =
@@ -425,6 +429,8 @@ object SearchParse {
                         kind = m.str("kind") ?: "film",
                     )
                 }.take(2),
+            qFixed = SearchFix.parseQFixed(root),
+            escalate = SearchFix.parseEscalate(root),
         )
     }
 

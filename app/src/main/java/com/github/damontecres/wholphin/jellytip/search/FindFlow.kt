@@ -74,6 +74,8 @@ data class FindUi(
     val picked: Boolean = false,
     /** The text the server said to send to the chat (`ask.text`). */
     val askText: String? = null,
+    /** Search fix 2: the words the server told us to escalate to Chat (once per words). */
+    val escalatedQ: String? = null,
 )
 
 /** What a step asks the page to do besides showing [FindUi]. */
@@ -141,6 +143,21 @@ object FindFlow {
         }
     }
 
+    /**
+     * Search fix 2: a submitted search found nothing and the server said `escalate {to: ask, q}`: send [q] to the chat by itself and
+     * show the results with the chat answer under them (BOTH). Only from the plain results (a chat already on screen is left alone),
+     * never while a decision is on its way, and once per words.
+     */
+    fun escalate(
+        s: FindUi,
+        q: String,
+    ): Pair<FindUi, FindEffects> {
+        val t = q.trim()
+        if (t.isEmpty() || s.deciding || s.view != FindMode.SEARCH) return s to FindEffects()
+        if (s.escalatedQ.equals(t, ignoreCase = true)) return s to FindEffects()
+        return s.copy(view = FindMode.BOTH, chatSent = true, askText = t, escalatedQ = t, seq = s.seq + 1) to FindEffects(chat = t)
+    }
+
     /** "Ask Chat about this" on a search answer (no chat sent yet) or on BOTH (the answer is already there): into the chat. */
     fun askChip(
         s: FindUi,
@@ -201,10 +218,12 @@ object FindText {
         chatPending: Boolean,
         reply: String?,
         picks: Int,
+        busy: Boolean = false,
     ): String =
         when {
             deciding -> DECIDING
             chatPending -> "Asking Chat about this…"
+            busy -> "${ChatBusy.GIVE_UP_TEXT}  ›"
             reply != null && picks > 0 -> "Chat: $reply · $picks ${if (picks == 1) "pick" else "picks"}  ›"
             else -> "Ask Chat about this  ›"
         }

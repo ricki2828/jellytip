@@ -94,6 +94,7 @@ import com.github.damontecres.wholphin.jellytip.ask.askItem
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
+import com.github.damontecres.wholphin.jellytip.search.ChatBusy
 import com.github.damontecres.wholphin.jellytip.specials.SpecialTokens
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.components.SearchEditTextBox
@@ -106,6 +107,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -286,7 +288,10 @@ class JellytipAskChatViewModel
             _ui.update { it.copy(notice = false) }
         }
 
-        private fun send(body: ChatBody) {
+        private fun send(
+            body: ChatBody,
+            busyAttempt: Int = 0,
+        ) {
             val user = serverRepository.currentUser?.id
             viewModelScope.launch {
                 when (val out = sender.send(body)) {
@@ -295,6 +300,20 @@ class JellytipAskChatViewModel
                     is Sent.Ok -> {
                         if (serverRepository.currentUser?.id != user) return@launch
                         if (_ui.value.chat.pending == null || out.resp.rev != _ui.value.chat.rev) return@launch // started over meanwhile
+                        if (out.resp.busy) {
+                            // Search fix 3: the AI is busy and the server sent no cards (never the whole catalogue): wait, ask again, then say so
+                            val attempt = busyAttempt + 1
+                            JellytipTrace.log("askchat", "busy attempt=$attempt retryAfterMs=${out.resp.retryAfterMs}")
+                            if (ChatBusy.shouldRetry(attempt)) {
+                                delay(ChatBusy.retryDelayMs(out.resp.retryAfterMs))
+                                if (serverRepository.currentUser?.id != user) return@launch
+                                if (_ui.value.chat.pending == null || _ui.value.chat.rev != body.rev) return@launch // started over meanwhile
+                                send(body, attempt)
+                            } else {
+                                _ui.update { it.copy(chat = AskChat.applyBusy(it.chat, body.rev).state) }
+                            }
+                            return@launch
+                        }
                         // the IPTV copies of the library titles shown: the library hold-OK menu offers "Play from IPTV" for them
                         out.resp.cards.filterIsInstance<ChatTitle.Library>().forEach { c -> JellytipTitleSources.put(c.id, c.sources) }
                         _ui.update {
@@ -892,9 +911,9 @@ internal fun AskChatContent(
                     }
                 }
             }
-            if (chat.error == ChatError.Unreachable) {
+            if (chat.error == ChatError.Unreachable || chat.error == ChatError.Busy) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Couldn't reach chat.", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body)
+                    Text(if (chat.error == ChatError.Busy) ChatBusy.GIVE_UP_TEXT else "Couldn't reach chat.", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body)
                     AskButton("Retry", primary = false, modifier = Modifier.chatDisabled(pending)) { actions.retry() }
                     if (actions.justSearch != null) {
                         AskButton("Just search", primary = false, modifier = Modifier.testTag("chat-just-search").chatDisabled(pending)) { actions.justSearch.invoke() }
