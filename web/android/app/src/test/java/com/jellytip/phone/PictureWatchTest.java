@@ -59,4 +59,23 @@ public class PictureWatchTest {
         assertFalse(w.frozen(true, 1, 1_000));
         assertFalse(w.frozen(true, 1, 30_000));
     }
+
+    @Test
+    public void aDecoderStartedOnPurposeThatNeverShowsAFrameIsReportedAgain() {
+        PictureWatch w = moving(100, 0);
+        assertTrue(w.frozen(true, 100, 5_000));
+        w.expectMoving();
+        // the new decoder: counts start again at 0 and stay there
+        assertFalse(w.frozen(true, 0, 6_000));
+        assertFalse(w.frozen(true, 0, 10_999));
+        assertTrue(w.frozen(true, 0, 11_000));
+    }
+
+    @Test
+    public void withoutTheHintANewDecoderThatShowsNothingIsNotReported() {
+        PictureWatch w = moving(100, 0);
+        assertTrue(w.frozen(true, 100, 5_000));
+        assertFalse(w.frozen(true, 0, 6_000));
+        assertFalse(w.frozen(true, 0, 60_000));
+    }
 }

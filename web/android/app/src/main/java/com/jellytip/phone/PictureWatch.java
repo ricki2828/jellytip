@@ -13,15 +13,25 @@ final class PictureWatch {
 
     private int rendered = -1;
     private boolean armed;
+    private boolean forced;
     private long since;
 
     /**
      * Call about once a second. [expected]: a picture should be moving right now. True once, [FROZEN_MS] after moving
      * video stopped; not again until it moves.
      */
+    /** A fresh decoder was just started on purpose: it counts as owing moving video even before it has shown any. */
+    void expectMoving() {
+        forced = true;
+        armed = true;
+    }
+
     boolean frozen(boolean expected, int renderedFrames, long now) {
-        if (rendered >= 0 && renderedFrames < rendered) armed = false; // a new decoder
-        else if (rendered >= 0 && renderedFrames - rendered >= MOVING) armed = true;
+        if (rendered >= 0 && renderedFrames < rendered) armed = forced; // a new decoder
+        else if (rendered >= 0 && renderedFrames - rendered >= MOVING) {
+            armed = true;
+            forced = false;
+        }
         if (!expected || renderedFrames != rendered) {
             rendered = renderedFrames;
             since = now;

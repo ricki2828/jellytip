@@ -795,7 +795,7 @@ public class PlayerActivity extends AppCompatActivity {
             return;
         }
         // A reload refused because this stream was replaced or the account is taken: never fail over and steal it back
-        if (live && liveReloads > 0 && http != null && (http.responseCode == 409 || http.responseCode == 410)) {
+        if (live && (liveReloads > 0 || stallReloads > 0 || reconnects > 0) && http != null && (http.responseCode == 409 || http.responseCode == 410)) {
             close("error", error);
             return;
         }
@@ -811,7 +811,7 @@ public class PlayerActivity extends AppCompatActivity {
             long at = player.getCurrentPosition();
             handler.postDelayed(
                 () -> {
-                    if (closing) return;
+                    if (closing || stuckCard != null) return;
                     if (live) player.setMediaItem(item);
                     else player.setMediaItem(item, at);
                     player.prepare();
@@ -836,6 +836,10 @@ public class PlayerActivity extends AppCompatActivity {
             @Override
             public void run() {
                 if (closing || player == null) return;
+                if (stuckCard != null) { // waiting for a tap: no automatic recovery meanwhile
+                    handler.postDelayed(this, 1_000);
+                    return;
+                }
                 boolean stalled = player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING;
                 long now = android.os.SystemClock.elapsedRealtime();
                 rxQuiet.quietMs(rxBytes.get(), now);
@@ -943,7 +947,13 @@ public class PlayerActivity extends AppCompatActivity {
         boolean frozen = pictureWatch.frozen(expected, rendered, now);
         if (storm && !frozen) {
             // A backlog the decoder can only clear by dropping (890 of 896 frames on 18-Dec): a fresh codec on the same connection
-            if (softResets < MAX_SOFT_RESETS && now - lastSoftReset >= SOFT_RESET_GAP_MS) softResetDecoder("drop storm");
+            if (now - lastSoftReset >= SOFT_RESET_GAP_MS) {
+                if (softResets < MAX_SOFT_RESETS) softResetDecoder("drop storm");
+                else {
+                    lastSoftReset = now;
+                    reloadLive("drop storm"); // a fresh codec did not clear it: reopen the stream (bounded by the reload cap, then the stuck card)
+                }
+            }
             return;
         }
         if (!frozen) return;
@@ -962,6 +972,7 @@ public class PlayerActivity extends AppCompatActivity {
         lastSoftReset = android.os.SystemClock.elapsedRealtime();
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"decoder soft reset " + why + " n=" + softResets + stats() + "\"}");
         sendPerf();
+        pictureWatch.expectMoving(); // the new decoder must show moving video within FROZEN_MS of starting, or the next step runs
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build());
         handler.postDelayed(
             () -> {
@@ -1000,9 +1011,14 @@ public class PlayerActivity extends AppCompatActivity {
         root.addView(card, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
     }
 
-    private void retryStuck() {
-        if (stuckCard != null) root.removeView(stuckCard);
+    private void clearStuck() {
+        if (stuckCard != null && root != null) root.removeView(stuckCard);
         stuckCard = null;
+    }
+
+    private void retryStuck() {
+        clearStuck();
+        lastSoftReset = 0;
         liveReloads = 0;
         stallReloads = 0;
         reconnects = 0;
@@ -1062,7 +1078,7 @@ public class PlayerActivity extends AppCompatActivity {
         final MediaItem was = item;
         handler.postDelayed(
             () -> {
-                if (closing || player == null || item != was) return;
+                if (closing || player == null || item != was || stuckCard != null) return;
                 player.setMediaItem(item);
                 player.prepare();
             },
@@ -1116,6 +1132,8 @@ public class PlayerActivity extends AppCompatActivity {
         tracks.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false); // (a soft reset was waiting to turn it back on)
         player.setTrackSelectionParameters(tracks.build());
         softResets = 0;
+        lastSoftReset = 0;
+        clearStuck();
         // another channel / link: its audio may differ, so the foreign-audio subtitle rule looks again (and its subtitles go)
         langDone = audioLangs.length == 0 || alwaysSubsOn;
         if (!alwaysSubsOn) player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setPreferredTextLanguages(defaultTextLangs).build());
@@ -1987,7 +2005,8 @@ public class PlayerActivity extends AppCompatActivity {
                 if (closing || player == null) return;
                 switch (intent.getIntExtra("control", 0)) {
                     case PIP_PLAY_PAUSE:
-                        player.setPlayWhenReady(!player.getPlayWhenReady());
+                        if (stuckCard != null) retryStuck();
+                        else player.setPlayWhenReady(!player.getPlayWhenReady());
                         break;
                     case PIP_LIVE:
                         if (fromKickOff && kickOffButton != null) toggleKickOff();
@@ -2021,10 +2040,12 @@ public class PlayerActivity extends AppCompatActivity {
             closeTracksMenu();
             hidePreCard();
             if (noteView != null) noteView.setVisibility(View.GONE);
+            if (stuckCard != null) stuckCard.setVisibility(View.GONE);
             if (liveDrawer != null) liveDrawer.hideNow();
         } else {
             view.setUseController(true);
             view.showController();
+            if (stuckCard != null) stuckCard.setVisibility(View.VISIBLE);
             updateCenteredPlay();
             applyRotationRule();
         }
