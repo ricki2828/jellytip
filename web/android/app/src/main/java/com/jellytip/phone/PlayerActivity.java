@@ -208,6 +208,9 @@ public class PlayerActivity extends AppCompatActivity {
     private static final long SOFT_RESET_GAP_MS = 10_000;
     private View stuckCard;
     private boolean reloadPending;
+    private String recoveryChannel;
+    /** Bumped whenever a recovery is scheduled or a link is replaced: a delayed callback of an older generation does nothing. */
+    private int recoveryGen;
     private String videoDecoder = "none";
     /** Live only: what was drawn and dropped, and every wait, for the debug report. */
     private PlayLog playLog;
@@ -259,6 +262,7 @@ public class PlayerActivity extends AppCompatActivity {
         growing = in.getBooleanExtra(EXTRA_GROWING, false);
         catchUpTarget = !live && in.getBooleanExtra(EXTRA_CATCH_UP, false);
         channelId = in.getStringExtra(EXTRA_CHANNEL_ID);
+        recoveryChannel = channelId;
         channelTitle = in.getStringExtra(EXTRA_TITLE);
         String[] altIds = in.getStringArrayExtra(EXTRA_ALT_IDS);
         String[] altNames = in.getStringArrayExtra(EXTRA_ALT_NAMES);
@@ -813,9 +817,10 @@ public class PlayerActivity extends AppCompatActivity {
             reconnects++;
             long at = player.getCurrentPosition();
             final MediaItem was = item;
+            final int gen = ++recoveryGen; // supersedes a reload still waiting to run (and the other way round)
             handler.postDelayed(
                 () -> {
-                    if (closing || stuckCard != null || item != was) return; // (another channel took over meanwhile: leave it be)
+                    if (closing || stuckCard != null || item != was || gen != recoveryGen) return; // (another channel or recovery took over meanwhile: leave it be)
                     if (live) player.setMediaItem(item);
                     else player.setMediaItem(item, at);
                     player.prepare();
@@ -886,6 +891,7 @@ public class PlayerActivity extends AppCompatActivity {
                     if (reconnects < MAX_RECONNECTS && stallReloads < MAX_STALL_RELOADS) {
                         reconnects++;
                         stallReloads++;
+                        recoveryGen++; // any delayed reload or reconnect is superseded by this one
                         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect" + stats() + "\"}");
                         player.setMediaItem(item);
                         player.prepare();
@@ -1089,10 +1095,11 @@ public class PlayerActivity extends AppCompatActivity {
         }
         liveReloads++;
         final MediaItem was = item;
+        final int gen = ++recoveryGen;
         handler.postDelayed(
             () -> {
                 reloadPending = false;
-                if (closing || player == null || item != was || stuckCard != null) return;
+                if (closing || player == null || item != was || stuckCard != null || gen != recoveryGen) return;
                 pictureWatch.expectMoving(android.os.SystemClock.elapsedRealtime()); // a reloaded stream owes moving video too
                 player.setMediaItem(item);
                 player.prepare();
@@ -1149,6 +1156,12 @@ public class PlayerActivity extends AppCompatActivity {
         softResets = 0;
         lastSoftReset = 0;
         reloadPending = false;
+        if (!java.util.Objects.equals(recoveryChannel, channelId)) { // a genuinely different channel (failover or in-place switch): its own budget
+            recoveryChannel = channelId;
+            stallReloads = 0;
+            liveReloads = 0;
+        }
+        recoveryGen++; // whatever recovery was waiting to run belongs to the old link
         pictureWatch.reset(); // (a new link: its picture owes nothing from the old one; a slate on the next channel is not a freeze)
         dropWatch.reset();
         rxQuiet.reset();
@@ -1197,8 +1210,6 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 channelId = alt[0];
                 titleView.setText(alt[1]);
-                stallReloads = 0; // a genuinely different channel: its own recovery budget and first-failure rules
-                liveReloads = 0;
                 switchTo(url, mime, false);
                 android.widget.Toast.makeText(this, "Switched to " + alt[1], android.widget.Toast.LENGTH_SHORT).show();
             }
