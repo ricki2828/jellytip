@@ -185,7 +185,7 @@ export function submitText(s: ChatState, text: string): { state: ChatState; body
   const t = text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
   if (!t) return null;
   const body = bodyFor(s, s.rev + 1, { text: t });
-  return { state: { ...s, rev: body.rev, pending: { body }, error: null, failed: null }, body };
+  return { state: { ...s, rev: body.rev, pending: { body }, error: null, failed: null, busyTry: 0, relaxedYears: null }, body };
 }
 
 /** A chip tap: `{add: ChipData}` (a refine chip) or `{remove: id}` (a chip's x, a note action). Pending too: no cards until it answers.
@@ -194,7 +194,7 @@ export function tapChip(s: ChatState, op: Op): { state: ChatState; body: ChatBod
   if (s.pending) return null;
   if ("add" in op && !safeChipFor(op.add)) return null;
   const body = bodyFor(s, s.rev + 1, { op });
-  return { state: { ...s, rev: body.rev, pending: { body }, error: null, failed: null }, body };
+  return { state: { ...s, rev: body.rev, pending: { body }, error: null, failed: null, busyTry: 0, relaxedYears: null }, body };
 }
 
 /** The server's answer. Applied only when it is for the latest revision issued and a request is pending; anything older is dropped.
@@ -230,18 +230,18 @@ export function applyBusy(s: ChatState, r: ChatResponse): { state: ChatState; re
  *  body, and the cards of the superseded reading stay hidden until a newer response is applied. */
 export function applyError(s: ChatState, rev: number, status: number): { state: ChatState; resend: ChatBody | null } {
   if (!s.pending || rev !== s.rev) return { state: s, resend: null };
-  if (status === 404) return { state: { ...s, pending: null, error: "off" }, resend: null };
-  if (status === 401 || status === 403) return { state: { ...s, pending: null, error: "signedOut" }, resend: null };
+  if (status === 404) return { state: { ...s, pending: null, error: "off", busyTry: 0, relaxedYears: null }, resend: null };
+  if (status === 401 || status === 403) return { state: { ...s, pending: null, error: "signedOut", busyTry: 0, relaxedYears: null }, resend: null };
   if (status === 400 || status === 413) {
     const b = s.pending.body;
     if (!s.pending.trimmed && b.turns.length > 0) {
       const body: ChatBody = { ...b, turns: b.turns.slice(b.turns.length - Math.floor(b.turns.length / 2)) };
       return { state: { ...s, pending: { body, trimmed: true } }, resend: body };
     }
-    return { state: { ...s, pending: null, error: "tooLong", cards: [], notes: [], matched: 0 }, resend: null };
+    return { state: { ...s, pending: null, error: "tooLong", cards: [], notes: [], matched: 0, busyTry: 0, relaxedYears: null }, resend: null };
   }
   // the superseded reading's cards, notes and count are not shown any more: only a newer response brings cards back
-  return { state: { ...s, pending: null, error: "unreachable", failed: s.pending.body, cards: [], notes: [], matched: 0 }, resend: null };
+  return { state: { ...s, pending: null, error: "unreachable", failed: s.pending.body, cards: [], notes: [], matched: 0, busyTry: 0, relaxedYears: null }, resend: null };
 }
 
 /** Retry after "unreachable": the same body again (same rev: nothing newer was issued). */

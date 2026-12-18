@@ -127,3 +127,37 @@ test("busyDelayMs clamps; fixedLine only when different", () => {
   assert.equal(fixedLine("Heat", "heat"), null);
   assert.equal(fixedLine("x", null), null);
 });
+
+// ---- review 1 fixes ----
+import { applyError, tapChip } from "../src/lib/askChat.ts";
+
+test("a new turn / chip tap / error clears busyTry and relaxedYears (no leak across turns)", () => {
+  const dirty = { ...submitText(emptyState(), "a")!.state, busyTry: 3, relaxedYears: { from: [2026, 2026], to: [2025, 2027] } as { from: [number, number]; to: [number, number] } };
+  const settled = { ...dirty, pending: null };
+  assert.equal(submitText(settled, "b")!.state.busyTry, 0);
+  assert.equal(submitText(settled, "b")!.state.relaxedYears, null);
+  const tapped = tapChip(settled, { remove: "x" })!.state;
+  assert.deepEqual([tapped.busyTry, tapped.relaxedYears], [0, null]);
+  for (const status of [0, 500, 404, 401, 400]) {
+    const e = applyError(dirty, dirty.rev, status).state;
+    assert.deepEqual([e.busyTry, e.relaxedYears], [0, null], `status ${status}`);
+  }
+  // after 3 busy replies + a timeout, the next turn gets its full 3 retries again
+  const next = submitText(applyError(dirty, dirty.rev, 0).state, "again")!.state;
+  assert.equal(applyBusy(next, parseResponse({ v: 1, rev: next.rev, busy: true })!).retryMs, 2000);
+});
+
+test("escalation while typing keeps the box; submit path empties it; same text only once", () => {
+  const s = emptyFind();
+  assert.equal(autoEscalate(s, "oscars contenders 2026", true).fx.keepBox, true);
+  assert.equal(autoEscalate(s, "oscars contenders 2026").fx.keepBox, undefined);
+  const e = parseEscalate(ESC);
+  assert.equal(escalationFor(e, false, null), "oscars contenders 2026");
+  assert.equal(escalationFor(e, false, "oscars contenders 2026"), null);
+});
+
+test("/find top-level qFixed is read; absent = null", () => {
+  const d = parseFind({ v: 1, id: "f", mode: "search", search: empty(), ask: null, qFixed: "oscar contenders 2026" }, parseSearch)!;
+  assert.equal(d.qFixed, "oscar contenders 2026");
+  assert.equal(parseFind({ v: 1, id: "f", mode: "search", search: empty(), ask: null }, parseSearch)!.qFixed, null);
+});

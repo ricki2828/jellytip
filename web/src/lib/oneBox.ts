@@ -5,7 +5,7 @@
 //
 // Every step returns the new state plus the effects the screen must run (call find, send a chat turn, search plainly, feedback).
 
-import { parseEscalate, type Escalate } from "./searchFix.ts";
+import { parseEscalate, parseQFixed, type Escalate } from "./searchFix.ts";
 
 export type FindMode = "search" | "chat" | "both";
 export type FindSwitch = "ask_chip" | "retyped" | "search_chip" | "played";
@@ -22,6 +22,8 @@ export interface FindDecision<S> {
   askText: string | null;
   /** 18-Dec (additive, top level of /v1/find): "no hits, ask the chat this"; null from an older server. */
   escalate: Escalate | null;
+  /** 18-Dec (additive, top level of /v1/find): the server's normalised query; null from an older server. */
+  qFixed: string | null;
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -42,6 +44,7 @@ export function parseFind<S>(d: unknown, parseSearch: (raw: unknown) => S | null
     search,
     askText: mode === "search" ? null : ask,
     escalate: parseEscalate(d.escalate),
+    qFixed: parseQFixed(d.qFixed),
   };
 }
 
@@ -121,6 +124,8 @@ export interface FindEffects {
   chat?: string;
   /** Clear the chat (Start over, a new question, back to search). */
   resetChat?: boolean;
+  /** with `chat`: leave the typed words in the box (an auto-escalation while typing). */
+  keepBox?: boolean;
   /** Search plainly for this text (a 404 fallback, a decision without a search body, "Just search for this"). */
   search?: string;
   /** Feedback for a decision id (at most once per id). */
@@ -217,12 +222,14 @@ export function askChip(s: FindUi, text: string): Step {
 
 /**
  * The server said "no hits, ask the chat this" (`escalate`): the chat is asked at once and its answer shows in place of the empty results.
- * Not a user switch: no feedback is sent (the router was not overruled). The words become the chat's, "Just search for this" is still there.
+ * Not a user switch: no feedback is sent (the router was not overruled). The words become the chat's; the box is emptied for the follow-up
+ * line unless `keepBox` (the escalation came while the user was still typing: their words stay). No "Just search for this" chip
+ * (it needs a chat decision); Start over returns to plain search.
  */
-export function autoEscalate(s: FindUi, text: string): Step {
+export function autoEscalate(s: FindUi, text: string, keepBox = false): Step {
   const q = norm(text);
   if (!q) return { state: s, fx: {} };
-  return { state: { ...s, view: "chat", q, deferred: "none" }, fx: { chat: q, resetChat: true, stopTimer: true } };
+  return { state: { ...s, view: "chat", q, deferred: "none" }, fx: { chat: q, resetChat: true, stopTimer: true, ...(keepBox ? { keepBox: true } : {}) } };
 }
 
 /** "Just search for this" under a chat answer (decision mode chat): the plain results for the same words. */

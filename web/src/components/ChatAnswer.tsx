@@ -94,9 +94,11 @@ export function ChatAnswer({
         {state.pending?.body.text && (
           <div className="ac-turn">
             {!compact && <p className="ac-user">{state.pending.body.text}</p>}
-            <p className="ac-reply ac-dim" role="status">
-              Reading…
-            </p>
+            {state.busyTry === 0 && (
+              <p className="ac-reply ac-dim" role="status">
+                Reading…
+              </p>
+            )}
           </div>
         )}
         {state.pending && state.busyTry > 0 && (
@@ -104,7 +106,7 @@ export function ChatAnswer({
             Chat is busy, trying again…
           </p>
         )}
-        {state.pending && !state.pending.body.text && (
+        {state.pending && !state.pending.body.text && state.busyTry === 0 && (
           <p className="ac-reply ac-dim" role="status">
             Updating…
           </p>
@@ -158,7 +160,7 @@ export function ChatAnswer({
           {hasProvisional && <span className="ac-hint">reading…</span>}
         </div>
       )}
-      {state.relaxedYears && !pending && !state.notes.some((n) => /relax/i.test(n.code)) && (
+      {state.relaxedYears && !pending && !state.notes.some((n) => /relax/i.test(n.code) && n.text.trim() !== "") && (
         <p className="ac-note-text" data-testid="relaxed-years">
           {relaxedYearsText(state.relaxedYears)}
         </p>

@@ -16,7 +16,7 @@ import {
   askChip, autoEscalate, bothLine, chatOff, decided, DEFER_CHAT_MS, deferredScrolled, deferredTimer, emptyFind, FIND_ERROR, findRetryMs, FOLLOW_UP_PLACEHOLDER, leave, opened, PLACEHOLDER, retryFind,
   interrupt, searchChip, startOver, submit, typing, type FindUi, type Step,
 } from "../lib/oneBox";
-import { TYPEAHEAD_DEBOUNCE_MS, escalationFor } from "../lib/searchFix";
+import { TYPEAHEAD_DEBOUNCE_MS, escalationFor, fixedLine, type Escalate } from "../lib/searchFix";
 import { chatCall, chatState, find as findApi, findFeedback, noRoute } from "../api/find";
 import { useVoice } from "../lib/useVoice";
 import { ChatAnswer, useChatCards, type ChatFetched } from "../components/ChatAnswer";
@@ -539,6 +539,10 @@ export function Search({ initial }: { initial: string }) {
   const deferTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The typeahead's debounce timer: a submit (Enter) cancels it so no duplicate /v1/search follows the /v1/find. */
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The escalate text already sent to the chat (once per text; Start over forgets it). */
+  const escalated = useRef<string | null>(null);
   const sender = useRef<ChatSender | null>(null);
   if (!sender.current) sender.current = new ChatSender(chatCall);
   /** The term the results on screen belong to: the typed search skips it (a find answered it, or Back restored it). */
@@ -565,6 +569,8 @@ export function Search({ initial }: { initial: string }) {
   // ---- plain search (typing, a 404 fallback, "Just search for this") ----
   const runSearch = (t: string, delay: number) => {
     liveCtl.current?.abort();
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
     const ticket = guard.current.next();
     if (t.length < 2) {
       setUnified(null);
@@ -574,7 +580,9 @@ export function Search({ initial }: { initial: string }) {
     const ctl = (liveCtl.current = new AbortController());
     const live = () => !ctl.signal.aborted && guard.current.isCurrent(ticket);
     const it = parseIntent(t);
-    const timer = setTimeout(async () => {
+    const timer = (searchTimer.current = setTimeout(async () => {
+      searchTimer.current = null;
+      if (!live()) return;
       const r = await searchAll(serverQuery(it), ctl.signal);
       if (!live()) return;
       setBlocked(false);
@@ -589,6 +597,7 @@ export function Search({ initial }: { initial: string }) {
         shownTerm.current = resultsFor.current = norm(t);
         setUnified(r);
         setFallback(null);
+        if (escalateInline(r, null, true)) return;
         await lateGroups(r, it, ctl.signal, live);
         return;
       }
@@ -598,11 +607,21 @@ export function Search({ initial }: { initial: string }) {
       shownTerm.current = resultsFor.current = norm(t);
       setUnified(null);
       setFallback(items);
-    }, delay);
+    }, delay));
     return () => {
       ctl.abort();
       clearTimeout(timer);
     };
+  };
+  // The server found nothing and says to ask the chat (`escalate`, from /v1/search or /v1/find): do it now, inline, once per text.
+  // Only while the plain results are showing (not in a chat), and never when chat is off. While typing the words stay in the box.
+  const escalateInline = (r: SearchResult, top: Escalate | null, typing: boolean): boolean => {
+    if (chatState.off || findRef.current.view !== "search" || chatRef.current.pending) return false;
+    const text = escalationFor(top ?? r.escalate, searchHasHits(r), escalated.current);
+    if (!text) return false;
+    escalated.current = text;
+    apply(autoEscalate(findRef.current, text, typing));
+    return true;
   };
   // A group answered late (Discover: TMDB slower than 40 ms; IPTV: copies still being verified): ask again for just that group and
   // merge it into what is on screen. The server sends each at most once per query per 20 s, so this cannot loop.
@@ -688,7 +707,7 @@ export function Search({ initial }: { initial: string }) {
       runSearch(t, 0);
     }
     if (fx.chat) {
-      if (step.state.view === "chat") setQ(""); // the box is the follow-up line now
+      if (step.state.view === "chat" && !fx.keepBox) setQ(""); // the box is the follow-up line now
       dispatchChat(submitText(chatRef.current, fx.chat));
     }
     if (fx.armTimer) {
@@ -702,10 +721,13 @@ export function Search({ initial }: { initial: string }) {
   const startFind = (t: string, seq: number) => {
     // the typed search for these words is superseded by the find (it never lands over its answer)
     liveCtl.current?.abort();
+    if (searchTimer.current) clearTimeout(searchTimer.current); // Enter before the debounce: no second /v1/search
+    searchTimer.current = null;
     guard.current.next();
     shownTerm.current = norm(t);
     findCtl.current?.abort();
     const ctl = (findCtl.current = new AbortController());
+    let pendingLate: (() => void) | null = null;
     void findApi(t, ctl.signal).then((out) => {
       if (ctl.signal.aborted || findRef.current.seq !== seq) return;
       if (out.kind === "error" && resultsFor.current !== norm(t)) {
@@ -716,20 +738,20 @@ export function Search({ initial }: { initial: string }) {
       if (out.kind === "ok" && out.d.search) {
         resultsFor.current = norm(t);
         setBlocked(false);
-        setUnified(out.d.search);
+        const found = { ...out.d.search, qFixed: out.d.search.qFixed ?? out.d.qFixed };
+        setUnified(found);
         setFallback(null);
         const it = parseIntent(t);
         const ticket = guard.current.next();
         const live = () => !ctl.signal.aborted && guard.current.isCurrent(ticket);
-        void lateGroups(out.d.search, it, ctl.signal, live);
+        // (an escalation below switches to the chat: no late-group polling for results nobody will see)
+        pendingLate = () => void lateGroups(found, it, ctl.signal, live);
       }
       if (out.kind === "ok" && out.d.mode !== "search") warm();
       apply(decided(findRef.current, seq, out, Date.now()));
       // The server found nothing and says to ask the chat (`escalate`): do it now, inline, instead of waiting for the Ask chip.
-      if (out.kind === "ok" && out.d.mode === "search" && out.d.search && !chatState.off && findRef.current.seq === seq) {
-        const text = escalationFor(out.d.escalate ?? out.d.search.escalate, searchHasHits(out.d.search), null);
-        if (text) apply(autoEscalate(findRef.current, text));
-      }
+      if (out.kind === "ok" && out.d.mode === "search" && out.d.search && findRef.current.seq === seq && escalateInline(out.d.search, out.d.escalate, false)) return;
+      pendingLate?.();
     });
   };
 
@@ -801,6 +823,7 @@ export function Search({ initial }: { initial: string }) {
     () => () => {
       stopDefer();
       if (busyTimer.current) clearTimeout(busyTimer.current);
+      if (searchTimer.current) clearTimeout(searchTimer.current);
       if (retryTimer.current) clearTimeout(retryTimer.current);
       liveCtl.current?.abort();
       findCtl.current?.abort();
@@ -830,6 +853,7 @@ export function Search({ initial }: { initial: string }) {
     setRecent(addRecent(localStorage, userId, t));
   };
   const doStartOver = () => {
+    escalated.current = null;
     voice.cancel();
     voice.setError(null);
     findCtl.current?.abort();
@@ -1021,6 +1045,11 @@ export function Search({ initial }: { initial: string }) {
                   void clearServerRecent();
                 }}
               />
+            )}
+            {term.length >= 2 && unified && fixedLine(term, unified.qFixed) && (
+              <p className="search-fixed" role="status" data-testid="search-fixed">
+                {fixedLine(term, unified.qFixed)}
+              </p>
             )}
             {term.length >= 2 && unified && <Unified r={unified} intent={intent} onChip={pick} />}
             {term.length >= 2 && fallback && <Fallback results={fallback} q={term} />}
