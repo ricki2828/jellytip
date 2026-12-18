@@ -44,4 +44,12 @@ public class DropStormWatchTest {
         w.storm(false, 0, 0, 0);
         assertFalse(w.storm(false, 0, 500, 3_000));
     }
+
+    @Test
+    public void resetStartsANewWindow() {
+        DropStormWatch w = new DropStormWatch();
+        w.storm(true, 0, 0, 0);
+        w.reset();
+        assertFalse(w.storm(true, 10, 500, 3_000)); // (first call after a reset only takes the baseline)
+    }
 }

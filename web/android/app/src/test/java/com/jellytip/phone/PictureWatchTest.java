@@ -87,4 +87,13 @@ public class PictureWatchTest {
         assertFalse(w.frozen(true, 100, 7_000)); // (same count as before the reload: the window runs from 6 s)
         assertTrue(w.frozen(true, 100, 11_000));
     }
+
+    @Test
+    public void resetOnANewChannelDropsTheForcedExpectation() {
+        PictureWatch w = moving(100, 0);
+        w.expectMoving(1_000);
+        w.reset();
+        // the next channel shows a still slate: zero movement, never reported
+        for (int i = 0; i < 60; i++) assertFalse(w.frozen(true, 1, 2_000L + i * 1_000L));
+    }
 }

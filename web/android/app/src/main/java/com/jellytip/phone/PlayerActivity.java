@@ -207,6 +207,7 @@ public class PlayerActivity extends AppCompatActivity {
     private static final int MAX_SOFT_RESETS = 3;
     private static final long SOFT_RESET_GAP_MS = 10_000;
     private View stuckCard;
+    private boolean reloadPending;
     private String videoDecoder = "none";
     /** Live only: what was drawn and dropped, and every wait, for the debug report. */
     private PlayLog playLog;
@@ -784,7 +785,7 @@ public class PlayerActivity extends AppCompatActivity {
         PlayerPlugin p = PlayerPlugin.current;
         if (p != null) p.emit("playerError", ev);
         if (stuckCard != null) return; // waiting for his tap: an error from the stopped source changes nothing
-        boolean recovering = live && !fromKickOff && (liveReloads > 0 || stallReloads > 0 || reconnects > 0);
+        boolean recovering = live && !fromKickOff && (liveReloads > 0 || stallReloads > 0 || reconnects > 0 || softResets > 0);
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             player.seekToDefaultPosition();
             player.prepare();
@@ -1017,6 +1018,7 @@ public class PlayerActivity extends AppCompatActivity {
         card.addView(retry, rlp);
         stuckCard = card;
         if (isInPictureInPictureMode()) card.setVisibility(View.GONE);
+        updatePip();
         root.addView(card, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
     }
 
@@ -1074,7 +1076,8 @@ public class PlayerActivity extends AppCompatActivity {
         String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s reload=" + (liveReloads + 1) + stats();
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"" + detail + "\"}");
         sendPerf();
-        pictureWatch.expectMoving(now); // a reloaded stream owes moving video too: a decoder that stays at 0 frames is reported again
+        if (reloadPending) return; // one at a time: the next freeze report waits for this reload to run
+        reloadPending = true;
         // Direct (the provider's own address): nothing arbitrates the one connection, so reopening could cut off another screen
         if (!relayed()) {
             close("error", null);
@@ -1088,7 +1091,9 @@ public class PlayerActivity extends AppCompatActivity {
         final MediaItem was = item;
         handler.postDelayed(
             () -> {
+                reloadPending = false;
                 if (closing || player == null || item != was || stuckCard != null) return;
+                pictureWatch.expectMoving(android.os.SystemClock.elapsedRealtime()); // a reloaded stream owes moving video too
                 player.setMediaItem(item);
                 player.prepare();
             },
@@ -1143,6 +1148,10 @@ public class PlayerActivity extends AppCompatActivity {
         player.setTrackSelectionParameters(tracks.build());
         softResets = 0;
         lastSoftReset = 0;
+        reloadPending = false;
+        pictureWatch.reset(); // (a new link: its picture owes nothing from the old one; a slate on the next channel is not a freeze)
+        dropWatch.reset();
+        rxQuiet.reset();
         clearStuck();
         // another channel / link: its audio may differ, so the foreign-audio subtitle rule looks again (and its subtitles go)
         langDone = audioLangs.length == 0 || alwaysSubsOn;
@@ -1188,6 +1197,8 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 channelId = alt[0];
                 titleView.setText(alt[1]);
+                stallReloads = 0; // a genuinely different channel: its own recovery budget and first-failure rules
+                liveReloads = 0;
                 switchTo(url, mime, false);
                 android.widget.Toast.makeText(this, "Switched to " + alt[1], android.widget.Toast.LENGTH_SHORT).show();
             }
@@ -1991,7 +2002,7 @@ public class PlayerActivity extends AppCompatActivity {
         android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(16, 9));
         android.graphics.Rect hint = new android.graphics.Rect();
         if (view != null && view.getGlobalVisibleRect(hint) && hint.width() > 0) b.setSourceRectHint(hint);
-        boolean playing = player != null && player.getPlayWhenReady();
+        boolean playing = player != null && player.getPlayWhenReady() && stuckCard == null;
         java.util.List<android.app.RemoteAction> actions = new java.util.ArrayList<>();
         actions.add(pipAction(PIP_PLAY_PAUSE, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play"));
         if (fromKickOff || growing) actions.add(pipAction(PIP_LIVE, android.R.drawable.ic_media_next, "Back to live"));

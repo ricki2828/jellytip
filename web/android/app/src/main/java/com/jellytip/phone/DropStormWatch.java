@@ -12,6 +12,10 @@ final class DropStormWatch {
     private long since = -1;
     private int rendered0, dropped0;
 
+    void reset() {
+        since = -1;
+    }
+
     /** True at the end of a window that was a storm. A decoder whose counts went down (a new one) starts a new window. */
     boolean storm(boolean expected, int renderedFrames, int droppedFrames, long now) {
         if (!expected || since < 0 || renderedFrames < rendered0 || droppedFrames < dropped0) {

@@ -20,6 +20,12 @@ final class PictureWatch {
      * Call about once a second. [expected]: a picture should be moving right now. True once, [FROZEN_MS] after moving
      * video stopped; not again until it moves.
      */
+    void reset() {
+        rendered = -1;
+        armed = false;
+        forced = false;
+    }
+
     /** A fresh decoder was just started on purpose: it counts as owing moving video even before it has shown any. */
     void expectMoving(long now) {
         forced = true;
