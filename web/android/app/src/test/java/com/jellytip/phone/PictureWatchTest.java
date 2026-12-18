@@ -64,7 +64,7 @@ public class PictureWatchTest {
     public void aDecoderStartedOnPurposeThatNeverShowsAFrameIsReportedAgain() {
         PictureWatch w = moving(100, 0);
         assertTrue(w.frozen(true, 100, 5_000));
-        w.expectMoving();
+        w.expectMoving(5_000);
         // the new decoder: counts start again at 0 and stay there
         assertFalse(w.frozen(true, 0, 6_000));
         assertFalse(w.frozen(true, 0, 10_999));
@@ -77,5 +77,14 @@ public class PictureWatchTest {
         assertTrue(w.frozen(true, 100, 5_000));
         assertFalse(w.frozen(true, 0, 6_000));
         assertFalse(w.frozen(true, 0, 60_000));
+    }
+
+    @Test
+    public void aReloadThatStaysAtZeroFramesIsReportedAgainAfterTheWindow() {
+        PictureWatch w = moving(100, 0);
+        assertTrue(w.frozen(true, 100, 5_000));
+        w.expectMoving(6_000);
+        assertFalse(w.frozen(true, 100, 7_000)); // (same count as before the reload: the window runs from 6 s)
+        assertTrue(w.frozen(true, 100, 11_000));
     }
 }

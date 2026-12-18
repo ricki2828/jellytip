@@ -783,19 +783,21 @@ public class PlayerActivity extends AppCompatActivity {
         ev.put("reconnects", reconnects);
         PlayerPlugin p = PlayerPlugin.current;
         if (p != null) p.emit("playerError", ev);
+        if (stuckCard != null) return; // waiting for his tap: an error from the stopped source changes nothing
+        boolean recovering = live && !fromKickOff && (liveReloads > 0 || stallReloads > 0 || reconnects > 0);
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             player.seekToDefaultPosition();
             player.prepare();
             return;
         }
         // The link ran out while reloading (4 h): ask for a fresh one for this channel, which is refused if another screen has it
-        if (live && !fromKickOff && liveReloads > 0 && liveReloads < MAX_LIVE_RELOADS && http != null && http.responseCode == 403) {
+        if (recovering && liveReloads < MAX_LIVE_RELOADS && http != null && http.responseCode == 403) {
             liveReloads++;
             backToLiveAfterKickOff("Reconnected");
             return;
         }
         // A reload refused because this stream was replaced or the account is taken: never fail over and steal it back
-        if (live && (liveReloads > 0 || stallReloads > 0 || reconnects > 0) && http != null && (http.responseCode == 409 || http.responseCode == 410)) {
+        if (recovering && http != null && (http.responseCode == 409 || http.responseCode == 410)) {
             close("error", error);
             return;
         }
@@ -809,9 +811,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (network && reconnects < MAX_RECONNECTS) {
             reconnects++;
             long at = player.getCurrentPosition();
+            final MediaItem was = item;
             handler.postDelayed(
                 () -> {
-                    if (closing || stuckCard != null) return;
+                    if (closing || stuckCard != null || item != was) return; // (another channel took over meanwhile: leave it be)
                     if (live) player.setMediaItem(item);
                     else player.setMediaItem(item, at);
                     player.prepare();
@@ -825,7 +828,12 @@ public class PlayerActivity extends AppCompatActivity {
             kickOffFailed("error " + error.getErrorCodeName());
             return;
         }
-        // Live: a fatal error moves to the event's next channel before giving up
+        // After any same-link recovery: never another channel (a second reconnect on the one connection); say so and let him tap
+        if (recovering) {
+            showStuck("error " + error.getErrorCodeName());
+            return;
+        }
+        // Live, first failure on this channel: a fatal error moves to the event's next channel before giving up
         if (live && !fromKickOff && failover("error " + error.getErrorCodeName())) return;
         close("error", error);
     }
@@ -972,7 +980,7 @@ public class PlayerActivity extends AppCompatActivity {
         lastSoftReset = android.os.SystemClock.elapsedRealtime();
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"decoder soft reset " + why + " n=" + softResets + stats() + "\"}");
         sendPerf();
-        pictureWatch.expectMoving(); // the new decoder must show moving video within FROZEN_MS of starting, or the next step runs
+        pictureWatch.expectMoving(lastSoftReset); // the new decoder must show moving video within FROZEN_MS of starting, or the next step runs
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build());
         handler.postDelayed(
             () -> {
@@ -988,7 +996,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (closing || stuckCard != null) return;
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stuck card " + why + stats() + "\"}");
         sendPerf();
-        if (player != null) player.pause();
+        if (player != null) player.stop(); // let go of the stream (and so the provider's one connection) until he taps
         spinner.setVisibility(View.GONE);
         android.widget.LinearLayout card = new android.widget.LinearLayout(this);
         card.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -1008,6 +1016,7 @@ public class PlayerActivity extends AppCompatActivity {
         rlp.topMargin = dp(12);
         card.addView(retry, rlp);
         stuckCard = card;
+        if (isInPictureInPictureMode()) card.setVisibility(View.GONE);
         root.addView(card, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
     }
 
@@ -1065,6 +1074,7 @@ public class PlayerActivity extends AppCompatActivity {
         String detail = why + " state=" + player.getPlaybackState() + " pos=" + player.getCurrentPosition() / 1000 + "s reload=" + (liveReloads + 1) + stats();
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"" + detail + "\"}");
         sendPerf();
+        pictureWatch.expectMoving(now); // a reloaded stream owes moving video too: a decoder that stays at 0 frames is reported again
         // Direct (the provider's own address): nothing arbitrates the one connection, so reopening could cut off another screen
         if (!relayed()) {
             close("error", null);
@@ -1195,12 +1205,14 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void backToLiveAfterKickOff(String note) {
+        final String forChannel = channelId;
         requestUrl(
             "live",
             channelId,
             0,
             0,
             (url, mime, error) -> {
+                if (closing || !java.util.Objects.equals(forChannel, channelId)) return; // another channel took over while this was asked for
                 kickOffFailing = false;
                 if (url == null) {
                     android.widget.Toast.makeText(this, "Back to live".equals(note) ? "Can't go back to live" : "Reconnected".equals(note) ? ("full".equals(error) ? kickOffRefusal(error) : "Can't reconnect") : note, android.widget.Toast.LENGTH_LONG).show();

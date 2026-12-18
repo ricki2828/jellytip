@@ -21,9 +21,10 @@ final class PictureWatch {
      * video stopped; not again until it moves.
      */
     /** A fresh decoder was just started on purpose: it counts as owing moving video even before it has shown any. */
-    void expectMoving() {
+    void expectMoving(long now) {
         forced = true;
         armed = true;
+        since = now;
     }
 
     boolean frozen(boolean expected, int renderedFrames, long now) {
