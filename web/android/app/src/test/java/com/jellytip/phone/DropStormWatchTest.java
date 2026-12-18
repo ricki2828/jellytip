@@ -52,4 +52,18 @@ public class DropStormWatchTest {
         w.reset();
         assertFalse(w.storm(true, 10, 500, 3_000)); // (first call after a reset only takes the baseline)
     }
+
+    @Test
+    public void aTwentyFiveFpsChannelAtNinetySixPercentDropsIsAStorm() {
+        DropStormWatch w = new DropStormWatch();
+        w.storm(true, 0, 0, 0);
+        assertTrue(w.storm(true, 3, 72, 3_000));
+    }
+
+    @Test
+    public void aBriefBurstOfDropsWithPlentyShownIsNot() {
+        DropStormWatch w = new DropStormWatch();
+        w.storm(true, 0, 0, 0);
+        assertFalse(w.storm(true, 120, 45, 3_000));
+    }
 }

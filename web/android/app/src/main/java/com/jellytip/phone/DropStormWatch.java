@@ -7,7 +7,7 @@ package com.jellytip.phone;
 final class DropStormWatch {
 
     static final long WINDOW_MS = 3_000;
-    static final int DROPPED = 90;
+    static final int DROPPED = 40; // per 3 s window: 13 fps worth, so a 25 fps channel at 96% drops (72) is caught too
 
     private long since = -1;
     private int rendered0, dropped0;
