@@ -176,6 +176,7 @@ class JellytipAskChatViewModel
             )
         private var fetchJob: Job? = null
         private var pollJob: Job? = null
+        private var sendJob: Job? = null
         @Volatile
         private var gridFocused: Boolean = false
         private var activeUserId: UUID? = serverRepository.currentUser?.id
@@ -249,6 +250,7 @@ class JellytipAskChatViewModel
             JellytipTrace.log("askchat", "start over")
             chatVoice.cancel()
             pollJob?.cancel()
+            sendJob?.cancel()
             sender.cancelAll()
             fetchJob?.cancel()
             lastOpened = null
@@ -293,7 +295,8 @@ class JellytipAskChatViewModel
             busyAttempt: Int = 0,
         ) {
             val user = serverRepository.currentUser?.id
-            viewModelScope.launch {
+            sendJob?.cancel() // a busy wait for an older turn must not resend over this one
+            sendJob = viewModelScope.launch {
                 when (val out = sender.send(body)) {
                     Sent.Aborted -> {}
 
@@ -370,6 +373,11 @@ class JellytipAskChatViewModel
                         }
 
                         is PollResult.Final -> {
+                            if (outcome.resp.busy) {
+                                // busy refinement: keep the Phase-1 cards, never wipe them or claim "Refined by Chat"
+                                _ui.update { it.copy(chat = AskChat.finishRefineSlow(it.chat, rev)) }
+                                return@launch
+                            }
                             outcome.resp.cards.filterIsInstance<ChatTitle.Library>().forEach { c -> JellytipTitleSources.put(c.id, c.sources) }
                             // Binding §8.2: NEVER null `fetched` on Phase-2 apply so Phase-1 cards stay visible until new IDs load
                             _ui.update {

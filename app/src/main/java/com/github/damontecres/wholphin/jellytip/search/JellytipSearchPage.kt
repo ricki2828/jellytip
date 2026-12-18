@@ -114,6 +114,7 @@ class JellytipSearchViewModel
         private val _state = MutableStateFlow(JellytipSearchState(available = service.available))
         val state: StateFlow<JellytipSearchState> = _state
         private var job: Job? = null
+        private var findJob: Job? = null
         private val latest = LatestRequest()
 
         /** Search fix 2: a submitted search found nothing and the server said to ask Chat: the page sends these words to the chat. */
@@ -139,6 +140,7 @@ class JellytipSearchViewModel
         ) {
             _state.update { it.copy(query = q) }
             job?.cancel()
+            if (!immediate && !submit) dropFindInFlight()
             val reqId = latest.next()
             if (q.trim().length < 2) {
                 lastSubmitAnswerQ = null
@@ -167,6 +169,14 @@ class JellytipSearchViewModel
                         runPendingFollowup(qTrim, a, submit = submit)
                     }
                 }
+        }
+
+        /** A typing edit: a /v1/find still out is stale (its decision must not switch the view or send the old words to Chat). */
+        private fun dropFindInFlight() {
+            if (findJob?.isActive != true) return
+            findJob?.cancel()
+            findJob = null
+            _find.update { it.copy(deciding = false, seq = it.seq + 1) }
         }
 
         /** Apply the `submit=1` search answer embedded inside `/v1/find` (carries nonEnFallback / nearMiss / submit discover). */
@@ -370,14 +380,16 @@ class JellytipSearchViewModel
             val seq = _find.value.seq
             // Preview results if not already loaded for these words (typing path, submit=0); /v1/find returns authoritative submit=1 search.
             if (_state.value.query.trim() != q || _state.value.failed) setQuery(q, immediate = true, submit = false)
-            viewModelScope.launch {
+            findJob?.cancel()
+            findJob = viewModelScope.launch {
                 val d = service.find(q)
                 JellytipTrace.log("search", "find '$q' -> ${d?.mode} p=${d?.p} why=${d?.why}")
                 val curSeq = _find.value.seq
                 val (s2, e2) = FindFlow.decided(_find.value, seq, q, d, System.currentTimeMillis())
                 _find.value = s2
                 if (seq == curSeq && d?.search != null) {
-                    applySubmitAnswer(q, d.search)
+                    // top-level qFixed / escalate on /v1/find win over (or fill in) the nested search body's
+                    applySubmitAnswer(q, d.search.copy(qFixed = d.qFixed ?: d.search.qFixed, escalate = d.escalate ?: d.search.escalate))
                 }
                 applyFind(e2, chat)
             }
@@ -666,7 +678,7 @@ private fun SearchContent(
         val isRecovery = answer != null && SearchRules.isRecoveryAnswer(answer)
         // Search fix 2: the server normalised the words (voice garble, "20-26"): say what it searched for
         val fixed = answer?.let { SearchFix.fixedFor(state.query, it.qFixed) }
-        if (fixed != null) {
+        if (fixed != null && answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
                     SearchFix.statusLine(state.query, fixed),
@@ -681,7 +693,7 @@ private fun SearchContent(
         }
         if (chatLine != null) {
             chatLine.invoke()
-        } else if (fixed == null && answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
+        } else if ((fixed == null || isRecovery || (answer?.isEmpty == true && answer.pending.isNotEmpty())) && answer != null && !isRecovery && !(answer.isEmpty && answer.pending.isNotEmpty())) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
                 Text(
                     "Showing matches for \"${state.query.trim()}\"",

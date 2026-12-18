@@ -21,6 +21,9 @@ data class FindDecision(
     val search: SearchAnswer?,
     /** The text to send to /v1/ask/chat (null for SEARCH). */
     val askText: String?,
+    /** Search fix 2: top-level `qFixed` / `escalate` on the /v1/find body (the nested search body may carry its own). */
+    val qFixed: String? = null,
+    val escalate: SearchEscalate? = null,
 )
 
 object FindParse {
@@ -40,7 +43,10 @@ object FindParse {
         val id = o.optString("id").takeIf { it.isNotBlank() } ?: return null
         val search = o.optJSONObject("search")?.let { searchParse(it.toString()) }
         val ask = o.optJSONObject("ask")?.optString("text")?.takeIf { it.isNotBlank() }
-        return FindDecision(id, mode, o.optDouble("p", 0.0), o.optString("why"), search, if (mode == FindMode.SEARCH) null else ask)
+        return FindDecision(
+            id, mode, o.optDouble("p", 0.0), o.optString("why"), search, if (mode == FindMode.SEARCH) null else ask,
+            qFixed = SearchFix.parseQFixed(o), escalate = SearchFix.parseEscalate(o),
+        )
     }
 }
 

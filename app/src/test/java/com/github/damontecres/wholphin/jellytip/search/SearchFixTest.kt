@@ -89,10 +89,22 @@ class SearchFixTest {
         assertEquals(FindMode.BOTH, s1.view)
         assertTrue(s1.chatSent)
         // the same words again, a chat already on screen, or a decision in flight: nothing
-        assertNull(FindFlow.escalate(s1, "oscars contenders 2026").second.chat)
+        assertNull(FindFlow.escalate(s1, "oscars contenders 2026").second.chat) // view is BOTH
+        assertNull(FindFlow.escalate(s1.copy(view = FindMode.SEARCH), "Oscars Contenders 2026").second.chat) // same words, back on results: once only
         assertNull(FindFlow.escalate(s0.copy(view = FindMode.CHAT), "q").second.chat)
         assertNull(FindFlow.escalate(s0.copy(deciding = true), "q").second.chat)
         assertNull(FindFlow.escalate(s0, "  ").second.chat)
+    }
+
+    @Test
+    fun findBodyTopLevelQFixedAndEscalateAreParsed() {
+        val j = """{"v":1,"id":"f_1","mode":"search","p":0.9,"why":"x","qFixed":"oscar contenders 2026","escalate":{"to":"ask","q":"oscar contenders 2026"},"search":{"q":"a","groups":[],"results":[]}}"""
+        val d = FindParse.decision(j) { SearchParse.answer(it) }!!
+        assertEquals("oscar contenders 2026", d.qFixed)
+        assertEquals(SearchEscalate("ask", "oscar contenders 2026"), d.escalate)
+        val old = FindParse.decision("""{"id":"f","mode":"search","search":{"q":"a","groups":[]}}""") { SearchParse.answer(it) }!!
+        assertNull(old.qFixed)
+        assertNull(old.escalate)
     }
 
     @Test
