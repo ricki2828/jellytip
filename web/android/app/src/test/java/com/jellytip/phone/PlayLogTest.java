@@ -22,6 +22,7 @@ public class PlayLogTest {
         log.window(20_000, 0, decoder, counters(900, 1_000, 95), 3, 2_500_000, 20_000);
         String s = log.drain();
         assertTrue(s, s.contains("rendered=500 queued=500 dropped=5"));
+        assertTrue(s, s.contains("qRatio=1.00"));
         assertTrue(s, s.contains("rxKbps=1000"));
     }
 

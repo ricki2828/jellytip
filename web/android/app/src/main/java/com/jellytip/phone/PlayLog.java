@@ -92,7 +92,11 @@ final class PlayLog {
         if (decoder == null) s.append(" noDecoder");
         else {
             if (!seen.containsKey(decoder)) s.append(" newDecoder");
-            changes(s, seen.put(decoder, counters.clone()), counters);
+            long[] prev = seen.put(decoder, counters.clone());
+            changes(s, prev, counters);
+            long dRendered = counters[0] - (prev == null ? 0 : prev[0]);
+            long dQueued = counters[1] - (prev == null ? 0 : prev[1]);
+            s.append(" qRatio=").append(LiveAvcPolicy.formatQueueRatio(dRendered, dQueued));
             s.append(" maxDropRunEver=").append(maxDropRunEver);
         }
         synchronized (this) {

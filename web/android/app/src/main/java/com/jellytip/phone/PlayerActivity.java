@@ -37,9 +37,10 @@ import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.extractor.DefaultExtractorsFactory;
-import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.ui.PlayerView;
 import com.getcapacitor.JSObject;
 import java.util.List;
@@ -201,11 +202,11 @@ public class PlayerActivity extends AppCompatActivity {
     private final PictureWatch pictureWatch = new PictureWatch();
     private final DropStormWatch dropWatch = new DropStormWatch();
     private final RxQuiet rxQuiet = new RxQuiet();
-    /** Decoder soft resets (video track off, then on: a fresh codec, the same connection) for this channel; see softResetDecoder. */
-    private int softResets;
-    private long lastSoftReset;
-    private static final int MAX_SOFT_RESETS = 3;
-    private static final long SOFT_RESET_GAP_MS = 10_000;
+    /** Live H.264 framing + one-shot Exynos HW->SW AVC fallback policy (replaces broken track-toggle soft resets). */
+    private final LiveAvcPolicy avcPolicy = new LiveAvcPolicy();
+    private boolean playerSwAvc;
+    private long lastRecoveryAction;
+    private static final long RECOVERY_GAP_MS = 10_000;
     private View stuckCard;
     private boolean reloadPending;
     private String recoveryChannel;
@@ -495,68 +496,12 @@ public class PlayerActivity extends AppCompatActivity {
             }
         );
 
-        DefaultHttpDataSource.Factory http =
-            new DefaultHttpDataSource.Factory()
-                .setUserAgent("Jellytip-phone")
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(10_000)
-                .setReadTimeoutMs(20_000);
-        DefaultExtractorsFactory extractors =
-            new DefaultExtractorsFactory()
-                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
-                .setTsExtractorTimestampSearchBytes(1500 * 188);
-        // Platform decoders first; FFmpeg (AC-3, E-AC-3, DTS, MP2…) when the device has none for the track
-        DefaultRenderersFactory renderers =
-            new DefaultRenderersFactory(this)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                .setEnableDecoderFallback(true);
-        // Live: smooth over a provider clock that restarts or jumps mid-stream (the picture flashed back and forth)
-        androidx.media3.datasource.DataSource.Factory media = http;
-        if (live) media = () -> new RetimingDataSource(http.createDataSource(), () -> !fromKickOff && !growing, () -> handler.post(this::reportClockJump), rxBytes);
-        player =
-            new ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(media, extractors))
-                .setSeekBackIncrementMs(SEEK_BACK_MS)
-                .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
-                .setLoadControl(live
-                    ? new DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS, LIVE_REBUFFER_MS)
-                        .build()
-                    : new DefaultLoadControl())
-                .build();
-        player.addAnalyticsListener(
-            new androidx.media3.exoplayer.analytics.AnalyticsListener() {
-                @Override
-                public void onVideoDecoderInitialized(
-                    androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time, String name, long at, long took) {
-                    videoDecoder = name;
-                    note("decoder " + name);
-                }
-
-                @Override
-                public void onVideoDisabled(
-                    androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time,
-                    androidx.media3.exoplayer.DecoderCounters counters) {
-                    if (playLog != null) {
-                        playLog.retired(android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis(), counters, counts(counters));
-                    }
-                }
-
-                @Override
-                public void onVideoInputFormatChanged(
-                    androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime time,
-                    Format format,
-                    androidx.media3.exoplayer.DecoderReuseEvaluation reuse) {
-                    note("format " + format.width + "x" + format.height + " codecs=" + format.codecs + " fps=" + format.frameRate
-                        + " refresh=" + getWindowManager().getDefaultDisplay().getRefreshRate());
-                }
-            }
-        );
-        view.setPlayer(player);
         if (live) {
             playLog = new PlayLog(android.os.SystemClock.elapsedRealtime());
-            PlayLog log = playLog;
-            player.setVideoFrameMetadataListener((ptsUs, releaseNs, format, mediaFormat) -> log.frame(ptsUs, releaseNs));
+        }
+        player = buildPlayer();
+        view.setPlayer(player);
+        if (live) {
             handler.postDelayed(perfTick, PlayLog.BEAT_MS);
         }
         applyLanguagePrefs(in);
@@ -583,13 +528,114 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (type != null) b.setMimeType(type);
         item = b.build();
-        player.addListener(listener);
         if (resumeMs > 0 && !live) player.setMediaItem(item, resumeMs);
         else player.setMediaItem(item);
         player.setPlayWhenReady(true);
         player.prepare();
         if (!live) handler.postDelayed(progressTick, PROGRESS_MS);
         if (live || catchUpTarget) handler.postDelayed(stallTick, 1_000);
+    }
+
+    private final AnalyticsListener analyticsListener =
+        new AnalyticsListener() {
+            @Override
+            public void onVideoDecoderInitialized(AnalyticsListener.EventTime time, String name, long at, long took) {
+                videoDecoder = name;
+                note("decoder " + name + " swFallback=" + avcPolicy.isSwFallbackActive());
+            }
+
+            @Override
+            public void onVideoDisabled(AnalyticsListener.EventTime time, androidx.media3.exoplayer.DecoderCounters counters) {
+                if (playLog != null) {
+                    playLog.retired(android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis(), counters, counts(counters));
+                }
+            }
+
+            @Override
+            public void onVideoInputFormatChanged(
+                AnalyticsListener.EventTime time,
+                Format format,
+                androidx.media3.exoplayer.DecoderReuseEvaluation reuse
+            ) {
+                note(
+                    "format " + format.width + "x" + format.height + " codecs=" + format.codecs + " fps=" + format.frameRate
+                        + " refresh=" + getWindowManager().getDefaultDisplay().getRefreshRate()
+                );
+            }
+        };
+
+    /** Builds ExoPlayer with H.264 1.0x TS framing and live-only SW AVC fallback selector. */
+    private ExoPlayer buildPlayer() {
+        DefaultHttpDataSource.Factory http =
+            new DefaultHttpDataSource.Factory()
+                .setUserAgent("Jellytip-phone")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(10_000)
+                .setReadTimeoutMs(20_000);
+        DefaultExtractorsFactory extractors =
+            new DefaultExtractorsFactory()
+                .setTsExtractorFlags(LiveAvcPolicy.TS_EXTRACTOR_FLAGS)
+                .setTsExtractorTimestampSearchBytes(1500 * 188);
+        // Platform decoders first (with optional live H.264 SW fallback); FFmpeg audio for AC-3/E-AC-3/DTS/MP2
+        final boolean preferSwForLiveAvc = avcPolicy.shouldPreferSoftwareAvc(live, fromKickOff, MimeTypes.VIDEO_H264);
+        playerSwAvc = preferSwForLiveAvc;
+        DefaultRenderersFactory renderers =
+            new DefaultRenderersFactory(this)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                .setEnableDecoderFallback(true)
+                .setMediaCodecSelector(
+                    (mimeType, requiresSecureDecoder, requiresTunnelingDecoder) ->
+                        LiveAvcPolicy.orderDecoders(
+                            MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder),
+                            info -> info.name,
+                            avcPolicy.shouldPreferSoftwareAvc(live, fromKickOff, mimeType)
+                        )
+                );
+        // Live: smooth over a provider clock that restarts or jumps mid-stream (the picture flashed back and forth)
+        androidx.media3.datasource.DataSource.Factory media = http;
+        if (live) media = () -> new RetimingDataSource(http.createDataSource(), () -> !fromKickOff && !growing, () -> handler.post(this::reportClockJump), rxBytes);
+        ExoPlayer built =
+            new ExoPlayer.Builder(this, renderers)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(media, extractors))
+                .setSeekBackIncrementMs(SEEK_BACK_MS)
+                .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
+                .setLoadControl(
+                    live
+                        ? new DefaultLoadControl.Builder()
+                            .setBufferDurationsMs(
+                                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                                LIVE_REBUFFER_MS
+                            )
+                            .build()
+                        : new DefaultLoadControl()
+                )
+                .build();
+        built.addAnalyticsListener(analyticsListener);
+        built.addListener(listener);
+        if (live && playLog != null) {
+            PlayLog log = playLog;
+            built.setVideoFrameMetadataListener((ptsUs, releaseNs, format, mediaFormat) -> log.frame(ptsUs, releaseNs));
+        }
+        return built;
+    }
+
+    /** Releases the current ExoPlayer (and its MediaCodec instance) and attaches a fresh one with the current codec policy. */
+    private void rebuildPlayer(TrackSelectionParameters keepTracks) {
+        if (view != null) view.setPlayer(null);
+        if (player != null) {
+            player.removeListener(listener);
+            player.removeAnalyticsListener(analyticsListener);
+            player.release();
+            player = null;
+        }
+        videoDecoder = "none";
+        player = buildPlayer();
+        if (keepTracks != null) {
+            player.setTrackSelectionParameters(keepTracks.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build());
+        }
+        if (view != null) view.setPlayer(player);
     }
 
     private void toggleTracksMenu() {
@@ -789,7 +835,7 @@ public class PlayerActivity extends AppCompatActivity {
         PlayerPlugin p = PlayerPlugin.current;
         if (p != null) p.emit("playerError", ev);
         if (stuckCard != null) return; // waiting for his tap: an error from the stopped source changes nothing
-        boolean recovering = live && !fromKickOff && (liveReloads > 0 || stallReloads > 0 || reconnects > 0 || softResets > 0);
+        boolean recovering = live && !fromKickOff && (liveReloads > 0 || stallReloads > 0 || reconnects > 0 || avcPolicy.isSwFallbackActive());
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             player.seekToDefaultPosition();
             player.prepare();
@@ -963,41 +1009,47 @@ public class PlayerActivity extends AppCompatActivity {
         boolean storm = dropWatch.storm(expected, rendered, dropped, now);
         boolean frozen = pictureWatch.frozen(expected, rendered, now);
         if (storm && !frozen) {
-            // A backlog the decoder can only clear by dropping (890 of 896 frames on 18-Dec): a fresh codec on the same connection
-            if (now - lastSoftReset >= SOFT_RESET_GAP_MS) {
-                if (softResets < MAX_SOFT_RESETS) softResetDecoder("drop storm");
-                else {
-                    lastSoftReset = now;
-                    reloadLive("drop storm"); // a fresh codec did not clear it: reopen the stream (bounded by the reload cap, then the stuck card)
+            if (lastRecoveryAction == 0 || now - lastRecoveryAction >= RECOVERY_GAP_MS) {
+                lastRecoveryAction = now;
+                if (avcPolicy.canEscalateToSwAvc(live, fromKickOff, relayed(), channelId, video.sampleMimeType, video.codecs, videoDecoder)) {
+                    switchToSwAvc("drop storm");
+                } else {
+                    reloadLive("drop storm");
                 }
             }
             return;
         }
         if (!frozen) return;
-        // Frozen picture with data in hand: a fresh codec first (no provider reconnect); the reload only when that did not help
-        if (softResets < 2 && now - lastSoftReset >= SOFT_RESET_GAP_MS) {
-            softResetDecoder("picture frozen video=" + video.width + "x" + video.height);
+        String why = "picture frozen video=" + video.width + "x" + video.height;
+        if (avcPolicy.canEscalateToSwAvc(live, fromKickOff, relayed(), channelId, video.sampleMimeType, video.codecs, videoDecoder)) {
+            lastRecoveryAction = now;
+            switchToSwAvc(why);
             return;
         }
-        reloadLive("picture frozen video=" + video.width + "x" + video.height);
+        reloadLive(why);
     }
 
-    /** Video track off, then on: the decoder is released and a new one starts on the same buffered data. No network. */
-    private void softResetDecoder(String why) {
-        if (player == null || closing) return;
-        softResets++;
-        lastSoftReset = android.os.SystemClock.elapsedRealtime();
-        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"decoder soft reset " + why + " n=" + softResets + stats() + "\"}");
+    /**
+     * One-shot escalation for live H.264 on a hardware AVC decoder (e.g. Exynos) that froze or hit a drop storm:
+     * releases the HW codec and rebuilds ExoPlayer preferring c2.android.avc.decoder for the active channel.
+     */
+    private void switchToSwAvc(String why) {
+        if (player == null || closing || !pending.isEmpty() || stuckCard != null || item == null) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        avcPolicy.activateSwFallback(channelId);
+        recoveryGen++; // supersedes any delayed reload or reconnect
+        reloadPending = false;
+        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"sw avc fallback " + why + stats() + "\"}");
         sendPerf();
-        pictureWatch.expectMoving(lastSoftReset); // the new decoder must show moving video within FROZEN_MS of starting, or the next step runs
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build());
-        handler.postDelayed(
-            () -> {
-                if (player == null) return;
-                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build());
-            },
-            250
-        );
+        dropWatch.reset();
+        rxQuiet.reset();
+        pictureWatch.expectMoving(now);
+        if (playLog != null) playLog.newLink(now, System.currentTimeMillis());
+        TrackSelectionParameters keepTracks = player.getTrackSelectionParameters();
+        rebuildPlayer(keepTracks);
+        player.setMediaItem(item);
+        player.setPlayWhenReady(true);
+        player.prepare();
     }
 
     /** The reloads are used up: say so and wait for a tap (it asks for a fresh link, since the old one may be dead). */
@@ -1037,11 +1089,10 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void retryStuck() {
         clearStuck();
-        lastSoftReset = 0;
+        lastRecoveryAction = 0;
         liveReloads = 0;
         stallReloads = 0;
         reconnects = 0;
-        softResets = 0;
         stalledSince = 0;
         spinner.setVisibility(View.VISIBLE);
         backToLiveAfterKickOff("Reconnected");
@@ -1055,9 +1106,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (c != null) {
             c.ensureUpdated();
             counts = " rendered=" + c.renderedOutputBufferCount + " queued=" + c.queuedInputBufferCount
+                + " qRatio=" + LiveAvcPolicy.formatQueueRatio(c.renderedOutputBufferCount, c.queuedInputBufferCount)
                 + " dropped=" + c.droppedBufferCount + " skipped=" + c.skippedOutputBufferCount;
         }
-        return " decoder=" + videoDecoder + counts + " buffered=" + player.getTotalBufferedDuration() + "ms";
+        return " decoder=" + videoDecoder + " swFallback=" + avcPolicy.isSwFallbackActive() + counts + " buffered=" + player.getTotalBufferedDuration() + "ms";
     }
 
     /** The provider's clock jumped and was smoothed over: tell the web app, at most every 5 minutes. */
@@ -1155,10 +1207,15 @@ public class PlayerActivity extends AppCompatActivity {
         tracks.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
         tracks.clearOverridesOfType(C.TRACK_TYPE_TEXT);
         tracks.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
-        tracks.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false); // (a soft reset was waiting to turn it back on)
-        player.setTrackSelectionParameters(tracks.build());
-        softResets = 0;
-        lastSoftReset = 0;
+        tracks.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false);
+        avcPolicy.onChannelChanged(channelId);
+        boolean wantSw = avcPolicy.shouldPreferSoftwareAvc(live, fromKickOff, MimeTypes.VIDEO_H264);
+        if (wantSw != playerSwAvc) {
+            rebuildPlayer(tracks.build());
+        } else {
+            player.setTrackSelectionParameters(tracks.build());
+        }
+        lastRecoveryAction = 0;
         reloadPending = false;
         if (!java.util.Objects.equals(recoveryChannel, channelId)) { // a genuinely different channel (failover or in-place switch): its own budget
             recoveryChannel = channelId;
@@ -1497,8 +1554,10 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void release() {
+        avcPolicy.reset();
         if (player != null) {
             player.removeListener(listener);
+            player.removeAnalyticsListener(analyticsListener);
             player.release();
             player = null;
         }
