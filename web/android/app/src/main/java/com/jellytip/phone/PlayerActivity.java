@@ -107,10 +107,8 @@ public class PlayerActivity extends AppCompatActivity {
     private static final long PROGRESS_MS = 30_000;
     private static final int MAX_RECONNECTS = 5;
     private static final long NOTE_MS = 6_000;
-    private static final long STALL_MS = 12_000;
-    /** Live through our relay: the byte count has stood still this long while buffering = the stream is dead, reconnect (the server ends it itself after 6 s). */
-    private static final long ZERO_RX_MS = 6_000;
-    /** Live: gather this much before resuming after a rebuffer (media3's 5 s ran dry again). Kept well under STALL_MS. */
+    private static final long STALL_MS = LiveStallPolicy.STALL_MS;
+    /** Live: gather this much before resuming after a rebuffer (media3's 5 s ran dry again). Kept well under RELAYED_TRICKLE_STALL_MS. */
     private static final int LIVE_REBUFFER_MS = 7_000;
     private static final long PRE_CARD_MS = 10_000;
     private static final long URL_TIMEOUT_MS = 15_000;
@@ -202,6 +200,7 @@ public class PlayerActivity extends AppCompatActivity {
     private final PictureWatch pictureWatch = new PictureWatch();
     private final DropStormWatch dropWatch = new DropStormWatch();
     private final RxQuiet rxQuiet = new RxQuiet();
+    private final LiveStallPolicy stallPolicy = new LiveStallPolicy();
     /** Live H.264 framing + one-shot Exynos HW->SW AVC fallback policy (replaces broken track-toggle soft resets). */
     private final LiveAvcPolicy avcPolicy = new LiveAvcPolicy();
     private boolean playerSwAvc;
@@ -528,6 +527,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (type != null) b.setMimeType(type);
         item = b.build();
+        if (live && !fromKickOff) stallPolicy.markOpenInFlight();
         if (resumeMs > 0 && !live) player.setMediaItem(item, resumeMs);
         else player.setMediaItem(item);
         player.setPlayWhenReady(true);
@@ -777,6 +777,7 @@ public class PlayerActivity extends AppCompatActivity {
                 updateCenteredPlay();
                 if (state == Player.STATE_READY) {
                     reconnects = 0;
+                    stallPolicy.markReady();
                     if (toLiveEdge) {
                         toLiveEdge = false;
                         long d = player.getDuration();
@@ -878,7 +879,11 @@ public class PlayerActivity extends AppCompatActivity {
             handler.postDelayed(
                 () -> {
                     if (closing || stuckCard != null || item != was || gen != recoveryGen) return; // (another channel or recovery took over meanwhile: leave it be)
-                    if (live) player.setMediaItem(item);
+                    if (live) {
+                        rxQuiet.reset();
+                        stallPolicy.markOpenInFlight();
+                        player.setMediaItem(item);
+                    }
                     else player.setMediaItem(item, at);
                     player.prepare();
                 },
@@ -913,7 +918,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 boolean stalled = player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING;
                 long now = android.os.SystemClock.elapsedRealtime();
-                rxQuiet.quietMs(rxBytes.get(), now);
+                long quietMs = rxQuiet.quietMs(rxBytes.get(), now);
                 watchPicture(now);
                 if (!stalled) {
                     stalledSince = 0;
@@ -941,7 +946,9 @@ public class PlayerActivity extends AppCompatActivity {
                     // From kick-off buffering for 12 s (a dead archive): back to live, not an endless spinner
                     stalledSince = now;
                     kickOffFailed("stalled 12 s");
-                } else if (now - stalledSince >= (live && relayed() && rxQuiet.quietMs(rxBytes.get(), now) >= ZERO_RX_MS ? ZERO_RX_MS : STALL_MS) && !fromKickOff) {
+                } else if (stallPolicy.shouldReconnect(live, fromKickOff, relayed(), now - stalledSince, quietMs)) {
+                    long stalledMs = now - stalledSince;
+                    boolean wasOpen = stallPolicy.isOpenInFlight();
                     stalledSince = now;
                     // Never another channel: on a one-connection account that is a second reconnect and not what he chose.
                     // Reload this one (the live edge) a few times, then say so and let him tap.
@@ -950,7 +957,13 @@ public class PlayerActivity extends AppCompatActivity {
                         stallReloads++;
                         recoveryGen++; // any delayed reload or reconnect is superseded by this one
                         reloadPending = false;
-                        emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect" + stats() + "\"}");
+                        emitEvent(
+                            "failover",
+                            "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"stall reconnect openInFlight=" + wasOpen
+                                + " stalledMs=" + stalledMs + " quietMs=" + quietMs + stats() + "\"}"
+                        );
+                        rxQuiet.reset();
+                        stallPolicy.markOpenInFlight();
                         player.setMediaItem(item);
                         player.prepare();
                         player.setPlayWhenReady(true);
@@ -1052,6 +1065,7 @@ public class PlayerActivity extends AppCompatActivity {
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"sw avc fallback " + why + stats() + "\"}");
         dropWatch.reset();
         rxQuiet.reset();
+        stallPolicy.markOpenInFlight();
         pictureWatch.expectMoving(now);
         TrackSelectionParameters keepTracks = player.getTrackSelectionParameters();
         rebuildPlayer(keepTracks);
@@ -1169,6 +1183,8 @@ public class PlayerActivity extends AppCompatActivity {
                 if (why.startsWith("picture frozen") || why.startsWith("drop storm")) { // (a picture that was moving owes moving video; a still slate after a plain stream end does not)
                     pictureWatch.expectMoving(android.os.SystemClock.elapsedRealtime());
                 }
+                rxQuiet.reset();
+                stallPolicy.markOpenInFlight();
                 player.setMediaItem(item);
                 player.prepare();
             },
@@ -1237,6 +1253,8 @@ public class PlayerActivity extends AppCompatActivity {
         pictureWatch.reset(); // (a new link: its picture owes nothing from the old one; a slate on the next channel is not a freeze)
         dropWatch.reset();
         rxQuiet.reset();
+        if (live && !fromKickOff) stallPolicy.markOpenInFlight();
+        else stallPolicy.markReady();
         clearStuck();
         // another channel / link: its audio may differ, so the foreign-audio subtitle rule looks again (and its subtitles go)
         langDone = audioLangs.length == 0 || alwaysSubsOn;
