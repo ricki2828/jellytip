@@ -1065,7 +1065,7 @@ body::before {
   will-change: transform;
 }
 @keyframes cs-slide-x-out {
-  from { transform: translateX(0); opacity: 1; }
+  from { opacity: 1; }
   to { transform: translateX(28px); opacity: 0; }
 }
 @keyframes cs-fade-out {
@@ -1099,7 +1099,7 @@ body::before {
     touch-action: none;
   }
   @keyframes cs-slide-y-out {
-    from { transform: translateY(0); opacity: 1; }
+    from { opacity: 1; }
     to { transform: translateY(100%); opacity: 0; }
   }
 }
