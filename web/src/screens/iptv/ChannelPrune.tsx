@@ -20,7 +20,25 @@ export function ChannelPrune({ pid, catId, name, onClose, onStats }: { pid: stri
   const [scroll, setScroll] = useState(0);
   const [vh, setVh] = useState(420);
   const box = useRef<HTMLDivElement>(null);
+  const scrollRaf = useRef<number | null>(null);
   useEscapeClose(onClose);
+
+  const onScroll = useCallback(() => {
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      const el = box.current;
+      if (!el) return;
+      const top = el.scrollTop;
+      setScroll((cur) => (Math.floor(cur / ROW_H) === Math.floor(top / ROW_H) ? cur : top));
+    });
+  }, []);
+  useEffect(
+    () => () => {
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     const a = await groupChannels(pid, catId);
@@ -113,10 +131,10 @@ export function ChannelPrune({ pid, catId, name, onClose, onStats }: { pid: stri
                 Select none
               </button>
             </div>
-            <div ref={box} className="prune-list" onScroll={(e) => setScroll(e.currentTarget.scrollTop)}>
+            <div ref={box} className="prune-list" onScroll={onScroll}>
               <div style={{ height: view.length * ROW_H, position: "relative" }}>
                 {view.slice(win.from, win.to).map((ch, i) => (
-                  <label key={ch.sid} className={`prune-row${sel.has(ch.sid) ? " on" : ""}${ch.hidden ? " hid" : ""}`} style={{ position: "absolute", top: (win.from + i) * ROW_H, height: ROW_H, left: 0, right: 0 }}>
+                  <label key={ch.sid} className={`prune-row${sel.has(ch.sid) ? " on" : ""}${ch.hidden ? " hid" : ""}`} style={{ position: "absolute", top: 0, transform: `translate3d(0, ${(win.from + i) * ROW_H}px, 0)`, height: ROW_H, left: 0, right: 0 }}>
                     <input type="checkbox" data-nav checked={sel.has(ch.sid)} onChange={() => toggle(ch.sid)} />
                     {ch.logo && logoSrc(ch.logo, 96) ? <img className="onnow-logo" src={logoSrc(ch.logo, 96)!} alt="" loading="lazy" /> : <span className="onnow-logo blank">{ch.name.slice(0, 2)}</span>}
                     <span className="prune-name">{ch.name}</span>

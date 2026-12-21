@@ -20,7 +20,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle cinema film grain overlay */
+/* Subtle cinema film grain overlay (desktop/fine-pointer only; disabled on mobile WebView to prevent full-screen SVG overdraw) */
 body::before {
   content: "";
   position: fixed;
@@ -29,6 +29,11 @@ body::before {
   z-index: 90;
   opacity: 0.024;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@media (max-width: 767px), (pointer: coarse) {
+  body::before {
+    display: none;
+  }
 }
 
 /* --- Strict :focus-visible (fixes sticky white focus on mouse click!) --- */
@@ -54,7 +59,7 @@ body::before {
   white-space: nowrap;
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  transition: transform var(--dur-focus) var(--ease-cinema), background var(--dur-micro), border-color var(--dur-micro), box-shadow var(--dur-focus) var(--ease-cinema);
+  transition: transform var(--dur-focus) var(--ease-cinema), background-color var(--dur-micro), border-color var(--dur-micro);
 }
 .btn:hover:not(:disabled) {
   background: var(--control-hover);
@@ -229,7 +234,7 @@ body::before {
   font-weight: 500;
   color: var(--ink-secondary);
   white-space: nowrap;
-  transition: all var(--dur-micro) var(--ease-cinema);
+  transition: color var(--dur-micro) var(--ease-cinema), background-color var(--dur-micro) var(--ease-cinema);
 }
 .sub-tabs a:hover,
 .live-tabs a:hover {
@@ -265,15 +270,28 @@ body::before {
   box-shadow: var(--specular-top);
 }
 
-/* Phone 5-Room Bottom Bar */
-@media (max-width: 767px) {
+/* Phone 5-Room Bottom Bar, Safe-Area Clearance & 44px Touch Targets */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) and (max-height: 520px) {
+  .nav {
+    height: calc(var(--nav-h) + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) max(var(--gutter), env(safe-area-inset-right, 0px)) 0 max(var(--gutter), env(safe-area-inset-left, 0px));
+  }
+  .sub-tabs,
+  .live-tabs {
+    margin: calc(var(--nav-h) + env(safe-area-inset-top, 0px) + 6px) var(--gutter) 12px;
+  }
+  .sub-tabs a,
+  .live-tabs a {
+    min-height: 44px;
+  }
   .tabbar {
-    height: var(--tabbar-h);
+    height: calc(var(--tabbar-h) + var(--safe-b, 0px));
+    padding: 4px env(safe-area-inset-right, 0px) var(--safe-b, 0px) env(safe-area-inset-left, 0px);
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    background: rgba(8, 8, 10, 0.92);
-    backdrop-filter: blur(22px);
-    -webkit-backdrop-filter: blur(22px);
+    background: rgba(8, 8, 10, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border-top: 1px solid var(--border-hairline);
   }
   .tabbar a {
@@ -354,7 +372,7 @@ body::before {
 .card,
 .poster-card {
   border-radius: var(--r-lg);
-  transition: transform var(--dur-focus) var(--ease-cinema), box-shadow var(--dur-focus) var(--ease-cinema), opacity var(--dur-focus) var(--ease-cinema), border-color var(--dur-focus);
+  transition: transform var(--dur-focus) var(--ease-cinema), opacity var(--dur-focus) var(--ease-cinema), border-color var(--dur-focus);
 }
 .card-img,
 .poster-card-img {
@@ -412,7 +430,7 @@ body::before {
   border: 1px solid transparent;
   color: var(--ink-primary);
   cursor: pointer;
-  transition: all var(--dur-focus) var(--ease-cinema);
+  transition: background-color var(--dur-focus) var(--ease-cinema), border-color var(--dur-focus) var(--ease-cinema);
 }
 .ribbon-slot:hover,
 .ribbon-slot:focus-visible {
@@ -629,7 +647,7 @@ body::before {
   from { transform: translateX(28px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (hover: none) and (pointer: coarse) and (max-height: 520px) {
   .cs-sheet {
     top: auto;
     left: 0;
@@ -638,7 +656,16 @@ body::before {
     width: 100%;
     max-height: 82dvh;
     border-radius: 20px 20px 0 0;
+    padding-bottom: calc(20px + var(--safe-b, 0px));
     animation: cs-slide-y var(--dur-sheet) var(--ease-cinema) both;
+  }
+  .cs-close {
+    position: relative;
+  }
+  .cs-close::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
   }
   @keyframes cs-slide-y {
     from { transform: translateY(36px); opacity: 0; }
@@ -779,7 +806,7 @@ body::before {
   border: 1px solid var(--border-hairline);
   text-align: left;
   cursor: pointer;
-  transition: all var(--dur-focus) var(--ease-cinema);
+  transition: transform var(--dur-focus) var(--ease-cinema), background-color var(--dur-focus) var(--ease-cinema), border-color var(--dur-focus) var(--ease-cinema);
 }
 .jv-strip-step:hover {
   background: rgba(255, 255, 255, 0.06);
@@ -1002,4 +1029,34 @@ body::before {
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--border-hairline);
+}
+
+/* Mobile/Touch GPU Blur Budget: placed last so it overrides .btn, .nav.solid, .sub-tabs, .live-tabs, .night-ribbon, .cs-scrim, and .cs-sheet */
+@media (max-width: 767px), (pointer: coarse) {
+  .btn,
+  .sub-tabs,
+  .live-tabs,
+  .night-ribbon,
+  .cs-scrim {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .sub-tabs,
+  .live-tabs,
+  .night-ribbon {
+    background: rgba(17, 17, 20, 0.94);
+  }
+  .cs-scrim {
+    background: rgba(8, 8, 10, 0.78);
+  }
+  .nav.solid {
+    background: rgba(8, 8, 10, 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .cs-sheet {
+    background: rgba(20, 20, 26, 0.96);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
 }

@@ -84,13 +84,14 @@
   border-radius: 4px;
 }
 .row-title-more {
+  display: inline-block;
   margin-left: 6px;
   color: var(--faint);
-  transition: margin 0.15s ease, color 0.15s ease;
+  transition: transform 0.15s ease, color 0.15s ease;
 }
 .row-title-link:hover .row-title-more,
 .row-title-link:focus .row-title-more {
-  margin-left: 10px;
+  transform: translateX(4px);
   color: var(--vanilla);
 }
 .row-title-link:focus {

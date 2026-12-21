@@ -268,6 +268,11 @@
     opacity: 0.3;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .iptv-rec.recording strong::before {
+    animation: none;
+  }
+}
 .iptv-rec-text {
   display: flex;
   flex-direction: column;
@@ -411,10 +416,12 @@
 }
 .livetv-row {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
   height: var(--row-h);
   display: flex;
+  contain: style;
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 .livetv-chan {
@@ -1210,11 +1217,13 @@
   background: rgba(255, 255, 255, 0.04);
 }
 .prune-row {
+  top: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 10px;
   box-sizing: border-box;
+  contain: layout style paint;
   cursor: pointer;
 }
 .prune-row.on {
@@ -1462,10 +1471,18 @@
   z-index: 7;
   width: min(100%, max(300px, 46%), 380px);
   overflow: hidden;
+  isolation: isolate;
+}
+.ld-wrap:not(.embedded)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: rgba(0, 0, 0, 0.35);
+  pointer-events: none;
   animation: ld-scrim-in 260ms ease-out both;
 }
-.ld-wrap.out {
+.ld-wrap.out:not(.embedded)::before {
   animation: ld-scrim-out 200ms ease-in both;
 }
 .ld-wrap .live-drawer {
@@ -1495,18 +1512,18 @@
 }
 @keyframes ld-scrim-in {
   from {
-    background: rgba(0, 0, 0, 0);
+    opacity: 0;
   }
   to {
-    background: rgba(0, 0, 0, 0.35);
+    opacity: 1;
   }
 }
 @keyframes ld-scrim-out {
   from {
-    background: rgba(0, 0, 0, 0.35);
+    opacity: 1;
   }
   to {
-    background: rgba(0, 0, 0, 0);
+    opacity: 0;
   }
 }
 .ld-tab {
@@ -1521,7 +1538,17 @@
   }
 }
 .ld-new {
-  animation: ld-slide-down 320ms ease-out both, ld-highlight 1600ms ease-out both;
+  position: relative;
+  animation: ld-slide-down 320ms ease-out both;
+}
+.ld-new::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+  animation: ld-highlight 1600ms ease-out both;
 }
 @keyframes ld-slide-down {
   from {
@@ -1535,10 +1562,10 @@
 }
 @keyframes ld-highlight {
   from {
-    background: rgba(255, 255, 255, 0.22);
+    opacity: 1;
   }
   to {
-    background: transparent;
+    opacity: 0;
   }
 }
 .ld-pulse {
@@ -1559,10 +1586,13 @@
 @media (prefers-reduced-motion: reduce) {
   .ld-wrap,
   .ld-wrap.out,
+  .ld-wrap::before,
+  .ld-wrap.out::before,
   .ld-wrap .live-drawer,
   .ld-wrap.out .live-drawer,
   .ld-tab,
   .ld-new,
+  .ld-new::before,
   .ld-pulse {
     animation: none !important;
   }

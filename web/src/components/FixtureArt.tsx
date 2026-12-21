@@ -1,6 +1,6 @@
 // League/sport artwork behind Game Centre's hero and fixture tiles (Ricki 21-Nov), washed in the team colours. The overlay
 // numbers and their contrast proof live in lib/artOverlay. No art, or art that fails to load, leaves the plain look.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { logoSrc } from "../api/iptv";
 import type { TeamColors } from "../lib/broadcast";
 import { heroOverlay, tileOverlay } from "../lib/artOverlay";
@@ -18,9 +18,27 @@ export function useArt(u: string | null | undefined, size: 192 | 960): { src: st
 
 /** Hero layers: the art full-bleed (a slow pan unless reduced motion), the team-colour gradient and the bottom scrim. */
 export function HeroArt({ src, colours, onError }: { src: string; colours: TeamColors; onError: () => void }) {
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [offscreen, setOffscreen] = useState(false);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const el = imgRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry) setOffscreen(!entry.isIntersecting);
+      },
+      { threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [src]);
+
   return (
     <>
-      <img className="lh-art" src={src} alt="" decoding="async" onError={onError} />
+      <img ref={imgRef} className={`lh-art${offscreen ? " offscreen" : ""}`} src={src} alt="" decoding="async" onError={onError} />
       <span className="lh-overlay" style={{ background: heroOverlay(colours) }} aria-hidden />
     </>
   );

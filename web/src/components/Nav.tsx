@@ -81,10 +81,28 @@ export function Nav({ current }: { current: string }) {
 
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const on = () => setScrolled(window.scrollY > 32);
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
+    if (typeof IntersectionObserver === "undefined") {
+      const on = () => setScrolled(window.scrollY > 32);
+      on();
+      window.addEventListener("scroll", on, { passive: true });
+      return () => window.removeEventListener("scroll", on);
+    }
+    const sentinel = document.createElement("div");
+    sentinel.setAttribute("aria-hidden", "true");
+    sentinel.style.cssText = "position:absolute;top:0;left:0;width:1px;height:32px;pointer-events:none;opacity:0;";
+    document.body.appendChild(sentinel);
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry) setScrolled(!entry.isIntersecting);
+      },
+      { threshold: 0 },
+    );
+    io.observe(sentinel);
+    return () => {
+      io.disconnect();
+      sentinel.remove();
+    };
   }, []);
 
   // Global Cmd+K / Ctrl+K opens Ask

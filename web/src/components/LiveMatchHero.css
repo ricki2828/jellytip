@@ -158,6 +158,9 @@
   .lh-art {
     animation: lh-pan 32s ease-in-out infinite alternate;
   }
+  .lh-art.offscreen {
+    animation-play-state: paused;
+  }
 }
 @keyframes lh-pan {
   from {

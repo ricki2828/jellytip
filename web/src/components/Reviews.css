@@ -175,6 +175,11 @@
     opacity: 1;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .details-quote {
+    animation: none;
+  }
+}
 .details-quote.phone {
   position: static;
   width: auto;

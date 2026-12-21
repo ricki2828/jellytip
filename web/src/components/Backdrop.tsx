@@ -17,6 +17,7 @@ export function Backdrop({ url, focal, kenBurns = false }: { url: string | null;
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [layers, setLayers] = useState<Layer[]>([]);
+  const [offscreen, setOffscreen] = useState(false);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -25,6 +26,24 @@ export function Backdrop({ url, focal, kenBurns = false }: { url: string | null;
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!kenBurns || typeof IntersectionObserver === "undefined") {
+      setOffscreen(false);
+      return;
+    }
+    const el = box.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry) setOffscreen(!entry.isIntersecting);
+      },
+      { threshold: 0 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [kenBurns]);
 
   useEffect(() => {
     if (!url) return;
@@ -54,7 +73,7 @@ export function Backdrop({ url, focal, kenBurns = false }: { url: string | null;
           key={l.url}
           src={l.url}
           alt=""
-          className={`backdrop-img in${i === layers.length - 1 ? " top" : ""}${kenBurns ? " kb" : ""}`}
+          className={`backdrop-img in${i === layers.length - 1 ? " top" : ""}${kenBurns ? " kb" : ""}${kenBurns && offscreen ? " offscreen" : ""}`}
           style={{ objectPosition: focalPosition(l.focal, size.w, size.h, l.w, l.h), transformOrigin: focalOrigin(l.focal, size.w, size.h, l.w, l.h) }}
         />
       ))}

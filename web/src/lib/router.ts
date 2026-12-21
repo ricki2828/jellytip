@@ -143,35 +143,47 @@ function restore(e: NavEntry) {
     let moved = false;
     const rows = screenRows();
     const age = Date.now() - t0;
+
+    // Read phase: measure all horizontal rows and vertical anchor before any DOM writes
+    const rowWrites: { key: string; el: HTMLElement; left: number }[] = [];
     for (const [key, left] of pendingRows) {
       const r = findRow(rows, key);
       if (!r) continue;
       const max = r.el.scrollWidth - r.el.clientWidth;
       // a row still showing its skeleton cards isn't its real width yet: never clamp to that
       if (max >= left - 1 || (age > ROW_CLAMP_AFTER_MS && max > 0 && !r.el.querySelector(".card-skeleton"))) {
-        r.el.scrollLeft = Math.min(left, max);
-        pendingRows.delete(key);
-        moved = true;
+        rowWrites.push({ key, el: r.el, left: Math.min(left, max) });
       }
     }
     let placed = true;
+    let verticalWant: number | null = null;
+    let focusEl: HTMLElement | null = null;
     if (vertical) {
+      const curY = window.scrollY;
       const a = e.anchor ? findRow(anchorCandidates(rows), e.anchor!.key) : undefined;
-      const target = a ? anchorScroll(window.scrollY, a.box.getBoundingClientRect().top, e.anchor!.top) : e.scrollY ?? 0;
+      const target = a ? anchorScroll(curY, a.box.getBoundingClientRect().top, e.anchor!.top) : e.scrollY ?? 0;
       const room = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const want = Math.min(target, room); // too short yet: as far as it goes, so a lazy next page loads in
-      if (Math.abs(window.scrollY - want) >= 1) {
-        window.scrollTo(0, want);
-        moved = true;
-      }
-      placed = room + 2 >= target && Math.abs(window.scrollY - target) < 1;
+      if (Math.abs(curY - want) >= 1) verticalWant = want;
+      placed = verticalWant === null && room + 2 >= target && Math.abs(curY - target) < 1;
       if (!focused && e.focus && !matchMedia("(hover: none) and (pointer: coarse)").matches) {
-        const el = [...document.querySelectorAll<HTMLElement>("[data-nav]")].find((n) => focusName(n) === e.focus);
-        if (el) {
-          el.focus({ preventScroll: true });
-          focused = true;
-        }
+        focusEl = [...document.querySelectorAll<HTMLElement>("[data-nav]")].find((n) => focusName(n) === e.focus) ?? null;
       }
+    }
+
+    // Write phase: apply all scroll and focus updates together with zero interleaved reflows
+    for (const w of rowWrites) {
+      w.el.scrollLeft = w.left;
+      pendingRows.delete(w.key);
+      moved = true;
+    }
+    if (verticalWant !== null) {
+      window.scrollTo(0, verticalWant);
+      moved = true;
+    }
+    if (focusEl) {
+      focusEl.focus({ preventScroll: true });
+      focused = true;
     }
     still = placed && !moved ? still + 1 : 0;
     if (vertical && still >= SETTLED_TICKS) endVertical();

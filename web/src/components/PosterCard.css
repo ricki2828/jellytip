@@ -9,7 +9,7 @@
   overflow: hidden;
   background: var(--tile);
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, opacity 0.3s ease, filter 0.3s ease;
+  transition: transform 0.16s ease, opacity 0.3s ease;
 }
 div.poster {
   cursor: default;
@@ -50,12 +50,15 @@ div.poster {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
   pointer-events: none;
 }
-.poster:hover,
+@media (hover: hover) and (pointer: fine) {
+  .poster:hover {
+    transform: scale(1.04);
+    z-index: 2;
+  }
+}
 .poster:focus {
   transform: scale(1.04);
   z-index: 2;
-}
-.poster:focus {
   box-shadow: 0 0 0 2px var(--vanilla);
 }
 .poster.faded {

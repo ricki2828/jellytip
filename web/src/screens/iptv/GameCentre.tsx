@@ -362,7 +362,7 @@ function FixtureGameCentre({ items, degraded, more, expanded, focusFid }: { item
     el.scrollIntoView({ block: "center" });
     el.focus({ preventScroll: true });
     el.classList.add("gc-flash");
-    const t = window.setTimeout(() => el.classList.remove("gc-flash"), 2500);
+    const t = window.setTimeout(() => el.classList.remove("gc-flash"), 700);
     return () => window.clearTimeout(t);
   }, [focusFid, groups]);
 

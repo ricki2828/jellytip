@@ -222,25 +222,39 @@ export function LiveTv() {
   }, [channels, range, from, to]);
 
   // ---- layout ----
-  const onScroll = useCallback(() => {
+  const scrollRaf = useRef<number | null>(null);
+  const updateRange = useCallback(() => {
     const el = scroller.current;
     if (!el || !channels) return;
     const r = visibleRows(Math.max(0, el.scrollTop - ROW_H), el.clientHeight, ROW_H, channels.length);
     setRange((cur) => (cur[0] === r[0] && cur[1] === r[1] ? cur : r));
   }, [channels]);
+  const onScroll = useCallback(() => {
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      updateRange();
+    });
+  }, [updateRange]);
   useEffect(() => {
-    onScroll();
-  }, [onScroll]);
+    updateRange();
+    return () => {
+      if (scrollRaf.current !== null) {
+        cancelAnimationFrame(scrollRaf.current);
+        scrollRaf.current = null;
+      }
+    };
+  }, [updateRange]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       setWidth(el.clientWidth);
-      onScroll();
+      updateRange();
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [onScroll, channels !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [updateRange, channels !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const t = setInterval(() => setNow(nowSec()), 30_000);
@@ -508,7 +522,7 @@ export function LiveTv() {
                 const progs = guide[ch.id];
                 const blocks = progs ? layoutRow(progs, from, to, pps, now) : [];
                 return (
-                  <div key={ch.id} className="livetv-row" style={{ top: idx * ROW_H }} {...rowMenu(ch)}>
+                  <div key={ch.id} className="livetv-row" style={{ transform: `translate3d(0, ${idx * ROW_H}px, 0)` }} {...rowMenu(ch)}>
                     <button className="livetv-chan" data-nav data-chan={ch.id} onClick={() => playChannel(ch)} onContextMenu={(e) => (e.preventDefault(), void fav(ch))} title={`${ch.name} · play`}>
                       <ChannelLogo ch={ch} />
                       {phone && ch.quality && <SportBadges quality={ch.quality} size="sm" />}

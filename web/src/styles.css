@@ -6,17 +6,8 @@
   font-display: swap;
 }
 
+/* Canonical design tokens & legacy aliases live in styles/tokens.css */
 :root {
-  --night: #0a0a0a;
-  --tile: #141414;
-  --vanilla: #f2f2f0;
-  --dim: rgba(242, 242, 240, 0.62);
-  --faint: rgba(242, 242, 240, 0.38);
-  --jelly: #e2264d;
-  --warm: #ffb74d;
-  --pad: clamp(20px, 4vw, 64px);
-  --card-w: 264px;
-  --text: 14px;
   color-scheme: dark;
 }
 
@@ -525,19 +516,22 @@ img {
   overflow: hidden;
   background: var(--tile);
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.16s ease;
   text-align: left;
 }
 .card.fluid {
   width: 100%;
   aspect-ratio: 16 / 9;
 }
-.card:hover,
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    transform: scale(1.04);
+    z-index: 2;
+  }
+}
 .card:focus {
   transform: scale(1.04);
   z-index: 2;
-}
-.card:focus {
   box-shadow: 0 0 0 2px var(--vanilla), 0 8px 24px rgba(0, 0, 0, 0.6);
 }
 .card-skeleton {
@@ -561,6 +555,11 @@ img {
 .card-blur {
   filter: blur(16px) brightness(0.55);
   transform: scale(1.2);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .card-blur {
+    filter: blur(8px) brightness(0.55);
+  }
 }
 .card-blur.in {
   opacity: 1;
@@ -716,6 +715,9 @@ img {
 .backdrop-img.top.kb {
   animation: fade-in 0.7s ease, ken-burns 24s ease-in-out infinite alternate;
 }
+.backdrop-img.kb.offscreen {
+  animation-play-state: paused;
+}
 @keyframes ken-burns {
   from {
     transform: scale(1);
@@ -743,6 +745,14 @@ img {
   height: 100%;
   object-fit: cover;
   animation: fade-in 0.8s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .backdrop-img.top,
+  .backdrop-img.kb,
+  .backdrop-img.top.kb,
+  .hero-trailer {
+    animation: none;
+  }
 }
 .hero-click {
   position: absolute;
@@ -1426,9 +1436,6 @@ button.overview.open {
 }
 
 @media (max-width: 720px) {
-  :root {
-    --card-w: 200px;
-  }
   .title-text.big {
     font-size: 30px;
   }
@@ -1480,9 +1487,6 @@ button.overview.open {
 /* Phone layout: narrow screens, and phones held landscape. Keep in step with PHONE_QUERY in src/lib/device.ts. */
 @media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-height: 520px) {
   :root {
-    --pad: 16px;
-    --card-w: 216px;
-    --tabbar-h: 58px;
     --safe-b: env(safe-area-inset-bottom, 0px);
   }
   html {
