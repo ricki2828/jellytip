@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSlidingPill } from "../lib/slidingPill";
 import { go, isRootRoute, systemBack } from "../lib/router";
 import { useInbox } from "../api/inboxStore";
 import { unreadCount } from "../lib/inbox";
@@ -127,6 +128,10 @@ export function Nav({ current }: { current: string }) {
     return () => m.removeEventListener("change", on);
   }, []);
 
+  const bar = useRef<HTMLDivElement>(null);
+  const barPill = useRef<HTMLSpanElement>(null);
+  useSlidingPill(bar, barPill, activeRoom ?? "", 22);
+
   const again = (targetRoute: string, roomKey?: RoomKey) => (e: React.MouseEvent) => {
     if (current === targetRoute || (roomKey && activeRoom === roomKey && current === targetRoute)) {
       e.preventDefault();
@@ -183,7 +188,8 @@ export function Nav({ current }: { current: string }) {
         <AvatarMenu active={active === "you" || (active === "homevideos" && phone)} />
       </div>
       {/* Phone: clean 5-Room bottom bar */}
-      <div className="tabbar" role="tablist">
+      <div className="tabbar" role="tablist" ref={bar}>
+        <span className="tab-pill" ref={barPill} aria-hidden />
         {ROOMS.map((r) => (
           <a
             key={r.key}

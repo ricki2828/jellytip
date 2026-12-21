@@ -204,3 +204,39 @@
   color: var(--dim);
   font-size: 14px;
 }
+
+/* Stage 4: calm thinking status: verb + dotted scan band. Transform/opacity only, no blur. */
+.ac-think {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  color: var(--dim);
+  padding-right: 18px;
+}
+.ac-think-verb {
+  position: relative;
+  z-index: 1;
+}
+.ac-scan {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 60%;
+  background: radial-gradient(circle, rgba(212, 175, 55, 0.85) 0.9px, transparent 1.3px) 0 0 / 5px 5px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 50%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 50%, transparent);
+  transform: translate3d(-100%, 0, 0);
+  animation: ac-scan 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform;
+  pointer-events: none;
+}
+@keyframes ac-scan {
+  to {
+    transform: translate3d(180%, 0, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac-scan {
+    animation: none;
+    opacity: 0;
+  }
+}

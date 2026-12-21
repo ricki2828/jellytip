@@ -1,6 +1,11 @@
 // Lower-third style toast: a team-colour bar, an icon block, a small-caps kicker, a big condensed message and a sub line. Slides in
 // from the right (transform only). Used by the flip, moment and fantasy toasts.
+import { useEffect, useState } from "react";
+import { SHOW_MS } from "../lib/alertPolicy";
 import "../screens/iptv/iptv.css";
+
+/** The exit starts this long before the parent removes the toast (parents unmount at SHOW_MS). */
+export const TOAST_OUT_MS = 200;
 
 export interface ToastData {
   color: string;
@@ -17,8 +22,15 @@ const ICON = {
 };
 
 export function BroadcastToast({ t, level = 0, id }: { t: ToastData; level?: number; id?: number }) {
+  // Crisp exit: the parent unmounts at SHOW_MS, so the toast slides out for the last TOAST_OUT_MS of it (transform + opacity only)
+  const [out, setOut] = useState(false);
+  useEffect(() => {
+    setOut(false);
+    const t = window.setTimeout(() => setOut(true), Math.max(SHOW_MS - TOAST_OUT_MS, 0));
+    return () => window.clearTimeout(t);
+  }, [id]);
   return (
-    <div key={id} className="bc-toast" role="status" style={{ ["--tc" as string]: t.color, top: `calc(var(--safe-t, 0px) + ${64 + level * 84}px)` }}>
+    <div key={id} className={`bc-toast${out ? " out" : ""}`} role="status" style={{ ["--tc" as string]: t.color, top: `calc(var(--safe-t, 0px) + ${64 + level * 84}px)` }}>
       <i aria-hidden />
       <span className="ic" aria-hidden>
         <svg viewBox="0 0 24 24">

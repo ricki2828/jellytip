@@ -1,4 +1,4 @@
-/* Companion: stage grid (squeeze-back), side panel, scorebug. Opacity-only motion, no blur, no scrim, no per-frame size animation. */
+/* Companion: stage grid (squeeze-back), side panel, scorebug. Transform/opacity-only motion, no blur, no scrim, no per-frame size animation. */
 .cp-stage {
   position: absolute;
   inset: 0;
@@ -106,7 +106,12 @@
   font: 600 14px/1.2 inherit;
   white-space: nowrap;
   cursor: pointer;
-  animation: cp-bug-in 150ms ease-out both;
+  animation: cp-bug-spring 320ms cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  transform-origin: 100% 0;
+}
+.cp-bug.out {
+  pointer-events: none;
+  animation: cp-bug-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 .cp-bug b {
   letter-spacing: 0.04em;
@@ -130,6 +135,26 @@
   outline: 2px solid #fff;
   outline-offset: 2px;
 }
+@keyframes cp-bug-spring {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, -8px, 0) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes cp-bug-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(18px, -8px, 0) scale(0.92);
+  }
+}
 @keyframes cp-bug-in {
   from {
     opacity: 0;
@@ -139,8 +164,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cp-bug {
-    animation: none;
+  .cp-bug,
+  .cp-bug.out {
+    animation: none !important;
   }
 }
 @media (max-width: 480px) {

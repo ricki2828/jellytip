@@ -8,6 +8,7 @@ import { Card } from "./Card";
 import { IptvCard } from "./IptvTile";
 import { BUSY_TEXT, hasRelaxedNote, relaxedYearsText } from "../lib/searchFix";
 import { alignCards, cardKeyOf, displayChips, isIptvCard, libraryIds, refineChat, scopeHint, TOO_LONG_TEXT, type ChatState, type Op } from "../lib/askChat";
+import { useThinkingVerb } from "../lib/aiReveal";
 import "./ChatAnswer.css";
 
 export type ChatFetched = { key: string; items: Item[]; people: Item[] };
@@ -42,6 +43,19 @@ export function useChatCards(state: ChatState, userId: string, initial: ChatFetc
     // cardKey stands for the ids; userId so another signed-in user never sees these tiles
   }, [cardKey, userId]); // eslint-disable-line react-hooks/exhaustive-deps
   return fetched;
+}
+
+/** "Reading…" as a calm status verb with a dotted scan band (transform only, no blur; static under reduced motion). */
+function ThinkingStatus() {
+  const verb = useThinkingVerb(true);
+  return (
+    <p className="ac-reply ac-think" role="status" aria-label="Reading">
+      <span className="ac-think-verb" aria-hidden>
+        {verb}…
+      </span>
+      <span className="ac-scan" aria-hidden />
+    </p>
+  );
 }
 
 export function ChatAnswer({
@@ -95,9 +109,7 @@ export function ChatAnswer({
           <div className="ac-turn">
             {!compact && <p className="ac-user">{state.pending.body.text}</p>}
             {state.busyTry === 0 && (
-              <p className="ac-reply ac-dim" role="status">
-                Reading…
-              </p>
+              <ThinkingStatus />
             )}
           </div>
         )}

@@ -15,6 +15,8 @@ import { go } from "../lib/router";
 import { skippedNote } from "../lib/streamFail";
 import { flashNote } from "./TasteButtons";
 import { HeroArt, LeagueBadge, useArt } from "./FixtureArt";
+import { Odo } from "./Odo";
+import { heroSlideKeyframes } from "../lib/stage4Motion";
 import { logSportAt, useSportShown, type SportPlace } from "../api/sportEvents";
 import type { SportSurface } from "../lib/sportEvents";
 import "./LiveMatchHero.css";
@@ -136,6 +138,16 @@ export function LiveMatchHero({ picks, nowSec, kicker, autoFocus, spoilers = fal
   const c = useFixtureColours(f ?? { matchId: null });
   const art = useArt(f?.art, 960);
   const shownAt = Math.min(index, picks.length - 1);
+  // Directional broadcast cross-slide when cycling: WAAPI on the live node (transform + opacity only), so the ‹ › button keeps focus.
+  const dir = useRef<1 | -1>(1);
+  const lastAt = useRef(shownAt);
+  useEffect(() => {
+    if (lastAt.current === shownAt) return;
+    lastAt.current = shownAt;
+    const el = ref.current;
+    if (!el || typeof el.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    el.animate(heroSlideKeyframes(dir.current), { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }, [shownAt]);
   const place: SportPlace | null = f ? { fid: f.fid, surface, section: surface === "gamecentre" ? "hero" : undefined, pos: shownAt + 1, listId: f.listId } : null;
   useSportShown(ref, place);
   useEffect(() => {
@@ -199,13 +211,13 @@ export function LiveMatchHero({ picks, nowSec, kicker, autoFocus, spoilers = fal
         </div>
         {n > 1 && (
           <div className="lh-cycle">
-            <button className="btn small" data-nav aria-label="Previous game" onClick={() => setIndex((i) => cycle(Math.min(i, n - 1), n, -1))}>
+            <button className="btn small" data-nav aria-label="Previous game" onClick={() => { dir.current = -1; setIndex((i) => cycle(Math.min(i, n - 1), n, -1)); }}>
               ‹
             </button>
             <span>
-              {Math.min(index, n - 1) + 1} of {n} of your games live
+              <Odo value={shownAt + 1} /> of {n} of your games live
             </span>
-            <button className="btn small" data-nav aria-label="Next game" onClick={() => setIndex((i) => cycle(Math.min(i, n - 1), n, 1))}>
+            <button className="btn small" data-nav aria-label="Next game" onClick={() => { dir.current = 1; setIndex((i) => cycle(Math.min(i, n - 1), n, 1)); }}>
               ›
             </button>
           </div>

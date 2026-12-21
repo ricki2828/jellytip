@@ -1031,6 +1031,154 @@ body::before {
   border-top: 1px solid var(--border-hairline);
 }
 
+/* ===== Stage 4: Swipe-Physics CinemaSheet, 120Hz Glide Tabs, Broadcast polish =====
+   Compositor-only (transform / opacity); nothing here blurs. */
+
+/* CinemaSheet: asymmetric ~320ms in / 220ms out, grabber pill, finger-tracked drag (JS writes translate3d on the node). */
+.cs-grab {
+  display: none;
+}
+.cs-sheet {
+  transition: transform 220ms var(--ease-cinema);
+}
+.cs-sheet.open {
+  animation: cs-slide-x 320ms var(--ease-cinema) backwards;
+}
+.cs-scrim.open {
+  animation: cs-fade 320ms var(--ease-cinema) backwards;
+}
+.cs-sheet.closing {
+  pointer-events: none;
+  animation: cs-slide-x-out var(--cs-out-ms, 220ms) cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.cs-scrim.closing {
+  pointer-events: none;
+  animation: cs-fade-out 220ms linear forwards;
+}
+.cs-sheet.closing.drag-out {
+  animation: none;
+  opacity: 0;
+  transition: transform 220ms cubic-bezier(0.4, 0, 1, 1), opacity 220ms linear;
+}
+.cs-sheet.dragging {
+  transition: none;
+  will-change: transform;
+}
+@keyframes cs-slide-x-out {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(28px); opacity: 0; }
+}
+@keyframes cs-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (max-width: 767px), (hover: none) and (pointer: coarse) and (max-height: 520px) {
+  .cs-sheet.open {
+    animation: cs-slide-y 320ms var(--ease-cinema) backwards;
+  }
+  .cs-sheet.closing {
+    animation: cs-slide-y-out var(--cs-out-ms, 220ms) cubic-bezier(0.4, 0, 1, 1) forwards;
+  }
+  .cs-grab {
+    display: block;
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    margin: -8px auto -6px;
+    border-radius: var(--r-pill);
+    background: rgba(255, 255, 255, 0.28);
+    touch-action: none;
+  }
+  .cs-grab::after {
+    content: "";
+    position: absolute;
+    inset: -14px -32px;
+  }
+  .cs-head {
+    touch-action: none;
+  }
+  @keyframes cs-slide-y-out {
+    from { transform: translateY(0); opacity: 1; }
+    to { transform: translateY(100%); opacity: 0; }
+  }
+}
+
+/* One sliding pill under the active tab (LiveTabs / WatchTabs / phone tabbar): translate3d + scaleX, measured on change only. */
+.tab-pill {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 100px;
+  border-radius: var(--r-pill);
+  background: var(--focus-fill);
+  transform-origin: 0 50%;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.has-pill > .tab-pill {
+  opacity: 1;
+}
+.pill-ready > .tab-pill {
+  transition: transform 320ms var(--ease-cinema);
+}
+.sub-tabs > a,
+.live-tabs > a {
+  position: relative;
+  z-index: 1;
+}
+.sub-tabs.has-pill > a.active,
+.live-tabs.has-pill > a.active {
+  background: transparent;
+}
+.tabbar > .tab-pill {
+  top: 0;
+  bottom: auto;
+  height: 2px;
+  background: var(--accent-jelly, var(--jelly));
+}
+.tabbar > a {
+  z-index: 1;
+}
+
+/* Tactile press (:active is momentary, so it cannot stick on touch the way :hover does) */
+.card.card:active,
+.poster.poster:active,
+.btn.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Broadcast scorebug spring + toast exit, hero slide handled by WAAPI */
+.bc-toast.out {
+  animation: flip-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+@keyframes flip-out {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(120%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-sheet,
+  .cs-sheet.open,
+  .cs-sheet.closing,
+  .cs-scrim.open,
+  .cs-scrim.closing,
+  .bc-toast.out {
+    animation: none !important;
+    transition: none !important;
+  }
+  .pill-ready > .tab-pill {
+    transition: none;
+  }
+  .card.card:active,
+  .poster.poster:active,
+  .btn.btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
 /* Mobile/Touch GPU Blur Budget: placed last so it overrides .btn, .nav.solid, .sub-tabs, .live-tabs, .night-ribbon, .cs-scrim, and .cs-sheet */
 @media (max-width: 767px), (pointer: coarse) {
   .btn,
