@@ -58,7 +58,7 @@ export const Scorebug = memo(function Scorebug({ view, panelOpen }: { view: Feed
     }
   };
   return (
-    <button type="button" className={`cp-bug${pinned ? " pinned" : ""}${show ? "" : " out"}`} data-nav={pinned || undefined} tabIndex={pinned ? undefined : -1} aria-pressed={pinned} title={pinned ? "Unpin the score" : "Keep the score on screen"} onClick={toggle}>
+    <button type="button" className={`cp-bug${pinned ? " pinned" : ""}${show ? "" : " out"}`} disabled={!show} data-nav={(show && pinned) || undefined} tabIndex={show && pinned ? undefined : -1} aria-pressed={pinned} title={pinned ? "Unpin the score" : "Keep the score on screen"} onClick={toggle}>
       <b>{shown.teams[0]}</b>
       <span className="cp-bug-score">
         <Odo value={shown.score[0]} /> – <Odo value={shown.score[1]} />

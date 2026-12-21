@@ -116,6 +116,7 @@ export function FlipAlerts({ matchId, active, drawerOpen, reveal, replay = false
       alive = false;
       window.removeEventListener(EVENT, on);
       window.clearTimeout(timer.current);
+      setToast(null); // the removal timer is gone: never leave a (now self-exiting, invisible) toast mounted
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchId, live]);

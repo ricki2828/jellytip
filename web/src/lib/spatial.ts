@@ -11,7 +11,7 @@ function candidates(): HTMLElement[] {
   // An open sheet owns the arrow keys: nothing behind it can be reached
   const scope = topmost(Array.from(document.querySelectorAll(MODAL_SELECTOR))) ?? document;
   return Array.from(scope.querySelectorAll<HTMLElement>("[data-nav]")).filter((el) => {
-    if ((el as HTMLButtonElement).disabled) return false;
+    if ((el as HTMLButtonElement).disabled || el.closest("[inert]")) return false;
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   });
