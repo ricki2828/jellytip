@@ -621,10 +621,20 @@ public class PlayerActivity extends AppCompatActivity {
         return built;
     }
 
+    /** Logs the outgoing video decoder's final counters before removing analyticsListener / releasing ExoPlayer. */
+    private void retireVideoDecoder() {
+        if (playLog == null || player == null) return;
+        androidx.media3.exoplayer.DecoderCounters c = player.getVideoDecoderCounters();
+        if (c != null) {
+            playLog.retired(android.os.SystemClock.elapsedRealtime(), System.currentTimeMillis(), c, counts(c));
+        }
+    }
+
     /** Releases the current ExoPlayer (and its MediaCodec instance) and attaches a fresh one with the current codec policy. */
     private void rebuildPlayer(TrackSelectionParameters keepTracks) {
         if (view != null) view.setPlayer(null);
         if (player != null) {
+            retireVideoDecoder();
             player.removeListener(listener);
             player.removeAnalyticsListener(analyticsListener);
             player.release();
@@ -1011,7 +1021,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (storm && !frozen) {
             if (lastRecoveryAction == 0 || now - lastRecoveryAction >= RECOVERY_GAP_MS) {
                 lastRecoveryAction = now;
-                if (avcPolicy.canEscalateToSwAvc(live, fromKickOff, relayed(), channelId, video.sampleMimeType, video.codecs, videoDecoder)) {
+                if (avcPolicy.decideLiveRecovery(live, fromKickOff, relayed(), channelId, video.sampleMimeType, video.codecs, videoDecoder) == LiveAvcPolicy.RecoveryAction.ESCALATE_SW_AVC) {
                     switchToSwAvc("drop storm");
                 } else {
                     reloadLive("drop storm");
@@ -1021,7 +1031,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (!frozen) return;
         String why = "picture frozen video=" + video.width + "x" + video.height;
-        if (avcPolicy.canEscalateToSwAvc(live, fromKickOff, relayed(), channelId, video.sampleMimeType, video.codecs, videoDecoder)) {
+        if (avcPolicy.decideLiveRecovery(live, fromKickOff, relayed(), channelId, video.sampleMimeType, video.codecs, videoDecoder) == LiveAvcPolicy.RecoveryAction.ESCALATE_SW_AVC) {
             lastRecoveryAction = now;
             switchToSwAvc(why);
             return;
@@ -1040,13 +1050,13 @@ public class PlayerActivity extends AppCompatActivity {
         recoveryGen++; // supersedes any delayed reload or reconnect
         reloadPending = false;
         emitEvent("failover", "{\"from\":\"" + channelId + "\",\"to\":\"" + channelId + "\",\"why\":\"sw avc fallback " + why + stats() + "\"}");
-        sendPerf();
         dropWatch.reset();
         rxQuiet.reset();
         pictureWatch.expectMoving(now);
-        if (playLog != null) playLog.newLink(now, System.currentTimeMillis());
         TrackSelectionParameters keepTracks = player.getTrackSelectionParameters();
         rebuildPlayer(keepTracks);
+        sendPerf();
+        if (playLog != null) playLog.newLink(now, System.currentTimeMillis());
         player.setMediaItem(item);
         player.setPlayWhenReady(true);
         player.prepare();
@@ -1089,6 +1099,8 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void retryStuck() {
         clearStuck();
+        // Reset SW AVC fallback so user-initiated Retry gets a clean attempt back on HW (switchTo rebuilds if playerSwAvc is true)
+        avcPolicy.reset();
         lastRecoveryAction = 0;
         liveReloads = 0;
         stallReloads = 0;
@@ -1209,8 +1221,7 @@ public class PlayerActivity extends AppCompatActivity {
         tracks.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
         tracks.setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false);
         avcPolicy.onChannelChanged(channelId);
-        boolean wantSw = avcPolicy.shouldPreferSoftwareAvc(live, fromKickOff, MimeTypes.VIDEO_H264);
-        if (wantSw != playerSwAvc) {
+        if (avcPolicy.needsPlayerRebuild(live, fromKickOff, playerSwAvc)) {
             rebuildPlayer(tracks.build());
         } else {
             player.setTrackSelectionParameters(tracks.build());

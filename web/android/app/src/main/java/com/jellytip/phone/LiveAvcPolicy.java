@@ -64,9 +64,27 @@ final class LiveAvcPolicy {
         return swFallbackChannel;
     }
 
+    /**
+     * Recovery decision on a live drop storm or video freeze:
+     * <ul>
+     *   <li>{@link #ESCALATE_SW_AVC}: once per channel visit when a relayed live H.264 stream fails on a HW AVC codec.</li>
+     *   <li>{@link #RELOAD_LIVE}: bounded same-link reload (leads to stuck card). If SW AVC itself storms/freezes, it
+     *       never oscillates back to HW automatically; user-initiated Retry calls {@link #reset()} to try HW again.</li>
+     * </ul>
+     */
+    enum RecoveryAction {
+        ESCALATE_SW_AVC,
+        RELOAD_LIVE
+    }
+
     /** True only when the MediaCodecSelector should prefer c2.android.avc.decoder for this MIME type. */
     boolean shouldPreferSoftwareAvc(boolean live, boolean fromKickOff, String mimeType) {
         return live && !fromKickOff && swFallbackActive && MimeTypes.VIDEO_H264.equalsIgnoreCase(mimeType);
+    }
+
+    /** True when the active ExoPlayer instance's SW-AVC selector mode differs from the desired policy mode. */
+    boolean needsPlayerRebuild(boolean live, boolean fromKickOff, boolean currentPlayerSwAvc) {
+        return shouldPreferSoftwareAvc(live, fromKickOff, MimeTypes.VIDEO_H264) != currentPlayerSwAvc;
     }
 
     /**
@@ -112,6 +130,20 @@ final class LiveAvcPolicy {
         if (!live || fromKickOff || !relayed) return false;
         if (swFallbackActive) return false;
         return isHardwareAvc(sampleMimeType, codecs, activeDecoder);
+    }
+
+    RecoveryAction decideLiveRecovery(
+        boolean live,
+        boolean fromKickOff,
+        boolean relayed,
+        String channelId,
+        String sampleMimeType,
+        String codecs,
+        String activeDecoder
+    ) {
+        return canEscalateToSwAvc(live, fromKickOff, relayed, channelId, sampleMimeType, codecs, activeDecoder)
+            ? RecoveryAction.ESCALATE_SW_AVC
+            : RecoveryAction.RELOAD_LIVE;
     }
 
     void activateSwFallback(String channelId) {

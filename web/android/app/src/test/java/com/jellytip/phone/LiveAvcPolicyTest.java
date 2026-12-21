@@ -107,6 +107,58 @@ public class LiveAvcPolicyTest {
     }
 
     @Test
+    public void swStormFallsThroughToBoundedReloadAndRetryStuckRestoresHw() {
+        LiveAvcPolicy p = new LiveAvcPolicy();
+        // Initial live H.264 freeze/storm on Exynos HW escalates once to SW AVC
+        assertEquals(
+            LiveAvcPolicy.RecoveryAction.ESCALATE_SW_AVC,
+            p.decideLiveRecovery(true, false, true, "ch1", MimeTypes.VIDEO_H264, "avc1.4D402A", "c2.exynos.h264.decoder")
+        );
+        p.activateSwFallback("ch1");
+        boolean playerSwAvc = true;
+        // Same-channel reload keeps SW active without redundant rebuild
+        assertFalse(p.onChannelChanged("ch1"));
+        assertFalse(p.needsPlayerRebuild(true, false, playerSwAvc));
+
+        // If SW AVC itself hits a drop storm or freeze, do NOT oscillate back to HW: use bounded RELOAD_LIVE -> stuck card
+        assertEquals(
+            LiveAvcPolicy.RecoveryAction.RELOAD_LIVE,
+            p.decideLiveRecovery(true, false, true, "ch1", MimeTypes.VIDEO_H264, "avc1.4D402A", "c2.android.avc.decoder")
+        );
+
+        // User taps Retry on stuck card -> retryStuck() calls reset() -> switchTo() sees needsPlayerRebuild -> restores HW
+        p.reset();
+        assertTrue(p.needsPlayerRebuild(true, false, playerSwAvc));
+        playerSwAvc = false;
+        assertFalse(p.needsPlayerRebuild(true, false, playerSwAvc));
+        // Clean HW retry has one-shot SW escalation re-armed
+        assertEquals(
+            LiveAvcPolicy.RecoveryAction.ESCALATE_SW_AVC,
+            p.decideLiveRecovery(true, false, true, "ch1", MimeTypes.VIDEO_H264, "avc1.4D402A", "c2.exynos.h264.decoder")
+        );
+    }
+
+    @Test
+    public void kickOffRoundTripAndChannelSwitchTriggerExpectedPlayerRebuilds() {
+        LiveAvcPolicy p = new LiveAvcPolicy();
+        p.activateSwFallback("ch1");
+        boolean playerSwAvc = true;
+
+        // Entering From kick-off (catch-up archive) rebuilds back to HW decode
+        assertTrue(p.needsPlayerRebuild(true, true, playerSwAvc));
+        playerSwAvc = false;
+
+        // Returning to live on the same channel restores SW AVC cleanly without re-hitting HW freeze
+        assertFalse(p.onChannelChanged("ch1"));
+        assertTrue(p.needsPlayerRebuild(true, false, playerSwAvc));
+        playerSwAvc = true;
+
+        // Switching to a different channel clears SW fallback and rebuilds back to HW so the new channel tries HW first
+        assertTrue(p.onChannelChanged("ch2"));
+        assertTrue(p.needsPlayerRebuild(true, false, playerSwAvc));
+    }
+
+    @Test
     public void queueRatioFormatsCleanly() {
         assertEquals("-", LiveAvcPolicy.formatQueueRatio(0, 10));
         assertEquals("1.00", LiveAvcPolicy.formatQueueRatio(502, 502));
