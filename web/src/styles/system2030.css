@@ -1114,12 +1114,12 @@ body::before {
   border-radius: var(--r-pill);
   background: var(--focus-fill);
   transform-origin: 0 50%;
-  opacity: 0;
+  display: none; /* no active tab measured: take no scroll width */
   pointer-events: none;
   will-change: transform;
 }
 .has-pill > .tab-pill {
-  opacity: 1;
+  display: block;
 }
 .pill-ready > .tab-pill {
   transition: transform 320ms var(--ease-cinema);
