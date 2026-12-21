@@ -9,11 +9,12 @@ export function LiveTabs({ current }: { current: string }) {
   const active = liveTabFor(current);
   const strip = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
-  useSlidingPill(strip, pill, active ?? "");
+  const tabs = liveTabs({ ...f, liveTv: f.liveTv || current === "livetv" });
+  useSlidingPill(strip, pill, `${active ?? ""}|${tabs.join(",")}|${f.ready}`);
   return (
     <div className="live-tabs" role="tablist" aria-label="Live" ref={strip}>
       <span className="tab-pill" ref={pill} aria-hidden />
-      {liveTabs({ ...f, liveTv: f.liveTv || current === "livetv" }).map((k) => (
+      {tabs.map((k) => (
         <a key={k} href={liveTabHref(k)} role="tab" aria-selected={active === k} data-nav className={active === k ? "active" : ""}>
           {LIVE_TAB_LABEL[k]}
           {k === "recordings" && f.ready > 0 && <span className="nav-badge" aria-label={`${f.ready} ready to watch`}>{f.ready}</span>}

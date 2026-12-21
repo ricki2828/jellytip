@@ -39,6 +39,10 @@ test("releaseVelocity uses the two newest samples (px/ms, down positive)", () =>
   assert.equal(releaseVelocity([{ y: 0, t: 0 }]), 0);
   assert.equal(releaseVelocity([{ y: 0, t: 0 }, { y: 50, t: 100 }]), 0.5);
   assert.equal(releaseVelocity([{ y: 0, t: 5 }, { y: 50, t: 5 }]), 0);
+  // pointerup repeating the last move coordinate (same y, ~same t) must not erase a fast swipe
+  assert.ok(releaseVelocity([{ y: 0, t: 0 }, { y: 30, t: 16 }, { y: 70, t: 32 }, { y: 70, t: 33 }]) > 1);
+  // a genuine pause before lifting reads as stopped
+  assert.ok(releaseVelocity([{ y: 0, t: 0 }, { y: 70, t: 20 }, { y: 70, t: 400 }]) === 0);
 });
 
 test("exit is asymmetric (220ms out) and instant under reduced motion", () => {
@@ -53,9 +57,12 @@ test("CinemaSheet stays mounted for the exit, drags via ref (no per-frame state)
   assert.ok(!/if \(!open\) return null/.test(sheetTsx), "no abrupt unmount");
   assert.match(sheetTsx, /if \(!open && !mounted\) return null/);
   assert.match(sheetTsx, /requestAnimationFrame\(paint\)/);
-  assert.match(sheetTsx, /style\.transform = `translate3d\(0, \$\{dragOffset\(d\.dy\)\}px, 0\)`/);
+  assert.match(sheetTsx, /style\.transform = `translate3d\(0, \$\{d\.base \+ dragOffset\(d\.dy\)\}px, 0\)`/);
   assert.ok(!/setDrag\b|setDy|setOffset/.test(sheetTsx), "drag offset must not live in React state");
   assert.match(sheetTsx, /className="cs-grab"/);
+  assert.match(sheetTsx, /el\.inert = !open/, "closing sheet is inert");
+  assert.match(sheetTsx, /getAnimations\?\.\(\)\.forEach\(\(a\) => a\.cancel\(\)\)/, "a drag during the entrance takes over from the animation");
+  assert.match(sheetTsx, /if \(!open\) endDrag\(\)/, "closing mid-drag drops the gesture");
   assert.match(sheetTsx, /the release itself is a sample/, "a finger that stopped before lifting must not flick-dismiss");
 });
 

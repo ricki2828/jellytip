@@ -40,6 +40,7 @@ export function useSlidingPill(stripRef: RefObject<HTMLElement | null>, pillRef:
     const raf = requestAnimationFrame(() => strip.classList.add("pill-ready"));
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null;
     ro?.observe(strip);
+    strip.querySelectorAll("a").forEach((a) => ro?.observe(a)); // a badge or font swap resizes a tab without resizing a full-width strip
     return () => {
       cancelAnimationFrame(raf);
       ro?.disconnect();

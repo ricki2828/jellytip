@@ -25,7 +25,7 @@ export function WatchTabs({ current }: { current: string }) {
   const tabs = BASE_TABS.filter((k) => k !== "collections" || hasHub || current === "collections" || current === "collectionrow");
   const strip = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
-  useSlidingPill(strip, pill, `${active}:${tabs.length}`);
+  useSlidingPill(strip, pill, `${active}|${tabs.join(",")}`);
   return (
     <div className="sub-tabs watch-tabs" role="tablist" aria-label="Watch" ref={strip}>
       <span className="tab-pill" ref={pill} aria-hidden />

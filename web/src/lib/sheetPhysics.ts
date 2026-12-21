@@ -22,13 +22,17 @@ export interface DragSample {
   t: number;
 }
 
-/** Downward px/ms from the two newest samples (0 when there is not enough to tell). */
-export function releaseVelocity(samples: readonly DragSample[]): number {
+/** Trailing window used for flick speed: long enough to survive a repeated final coordinate, short enough that a real pause reads as stopped. */
+export const VELOCITY_WINDOW_MS = 100;
+
+/** Downward px/ms over the trailing window ending at the newest sample (the release is the newest, so a pause before lifting decays it). */
+export function releaseVelocity(samples: readonly DragSample[], windowMs = VELOCITY_WINDOW_MS): number {
   if (samples.length < 2) return 0;
-  const a = samples[samples.length - 2];
-  const b = samples[samples.length - 1];
-  const dt = b.t - a.t;
-  return dt > 0 ? (b.y - a.y) / dt : 0;
+  const last = samples[samples.length - 1];
+  let first = last;
+  for (let i = samples.length - 2; i >= 0 && last.t - samples[i].t <= windowMs; i--) first = samples[i];
+  const dt = last.t - first.t;
+  return dt > 0 ? (last.y - first.y) / dt : 0;
 }
 
 export function shouldDismiss(dy: number, velocity: number, height: number): boolean {
