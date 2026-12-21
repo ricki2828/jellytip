@@ -35,9 +35,10 @@ export function releaseVelocity(samples: readonly DragSample[], windowMs = VELOC
   return dt > 0 ? (last.y - first.y) / dt : 0;
 }
 
-export function shouldDismiss(dy: number, velocity: number, height: number): boolean {
+/** dy = how far the sheet is from rest (distance rule); fingerDy = how far the finger actually travelled (flick minimum; defaults to dy). */
+export function shouldDismiss(dy: number, velocity: number, height: number, fingerDy = dy): boolean {
   if (!(dy > 0) || !(height > 0)) return false;
-  return dy >= height * SHEET_DISMISS_FRACTION || (velocity >= SHEET_FLICK_VELOCITY && dy >= SHEET_FLICK_MIN_DY);
+  return dy >= height * SHEET_DISMISS_FRACTION || (velocity >= SHEET_FLICK_VELOCITY && fingerDy >= SHEET_FLICK_MIN_DY);
 }
 
 export const prefersReducedMotion = (): boolean => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -32,6 +32,7 @@ test("shouldDismiss: distance threshold, flick, and never for upward / zero-heig
   assert.equal(shouldDismiss(10, 2, 600), false, "tiny flick ignored");
   assert.equal(shouldDismiss(-80, 3, 600), false);
   assert.equal(shouldDismiss(300, 0, 0), false);
+  assert.equal(shouldDismiss(35, 2, 600, 5), false, "entrance offset must not count toward the flick minimum");
 });
 
 test("releaseVelocity uses the two newest samples (px/ms, down positive)", () => {

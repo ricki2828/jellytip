@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { dragOffset, exitMs, prefersReducedMotion, releaseVelocity, shouldDismiss, SHEET_OUT_MS, type DragSample } from "../lib/sheetPhysics";
 
@@ -84,7 +84,7 @@ export function CinemaSheet({ open, title, subtitle, onClose, children }: { open
     d.samples.push({ y: e.clientY, t: e.timeStamp });
     const el = sheetRef.current;
     const h = el?.offsetHeight ?? 0;
-    if (e.type !== "pointercancel" && shouldDismiss(d.base + d.dy, releaseVelocity(d.samples), h)) {
+    if (e.type !== "pointercancel" && shouldDismiss(d.base + d.dy, releaseVelocity(d.samples), h, d.dy)) {
       // fly out from where the finger left it, then let the normal close unmount it
       if (el) el.style.transform = `translate3d(0, ${h}px, 0)`;
       setDragOut(true);
@@ -113,7 +113,8 @@ export function CinemaSheet({ open, title, subtitle, onClose, children }: { open
   }, [open, onClose]);
 
   // the closing sheet is inert: no focus, no taps, no AT while it slides away (focus went back to the opener already)
-  useEffect(() => {
+  // layout effect: runs before the focus effect above, so a reopen inside the exit window is focusable again
+  useLayoutEffect(() => {
     const el = sheetRef.current;
     if (!el) return;
     el.inert = !open;
@@ -126,7 +127,7 @@ export function CinemaSheet({ open, title, subtitle, onClose, children }: { open
   return createPortal(
     <>
       <div className={`cs-scrim ${closing ? "closing" : "open"}`} onClick={closing ? undefined : onClose} aria-hidden />
-      <aside ref={sheetRef} className={`cs-sheet ${closing ? "closing" : "open"}${dragOut ? " drag-out" : ""}`} style={{ ["--cs-out-ms" as string]: `${SHEET_OUT_MS}ms` }} role="dialog" aria-modal="true" aria-label={title}>
+      <aside ref={sheetRef} className={`cs-sheet ${closing ? "closing" : "open"}${dragOut ? " drag-out" : ""}`} style={{ ["--cs-out-ms" as string]: `${SHEET_OUT_MS}ms` }} role={closing ? "presentation" : "dialog"} aria-modal={closing ? undefined : "true"} aria-label={title}>
         <div className="cs-grab" aria-hidden onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
         <div className="cs-head" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <div className="cs-head-text">
