@@ -8,6 +8,9 @@ export interface Fetchers {
   jf(id: string): Promise<string | null>;
   /** The companion's detail answer: HTTP-ish status plus the trailer field of a 200. Throws on network failure. */
   iptv(id: string): Promise<{ status: number; trailer?: string | null; startMs?: number | null; endMs?: number | null }>;
+  /** Where that library title's trailer starts and ends when it plays by itself; null = not known (yet). Asked on every resolve, so
+   *  a companion that was slow once does not fix the title to the fallback skip for the whole session. */
+  jfTrim?(id: string): Promise<{ startMs?: number | null; endMs?: number | null } | null>;
   /** Companion-relative path to absolute URL. */
   rel(path: string): string;
 }
@@ -16,6 +19,13 @@ export function createResolver(f: Fetchers, cache = new TrailerCache(2), now: ()
   let gen = 0;
 
   async function resolve(t: Exclude<PreviewTarget, { kind: "direct" }>): Promise<string | null> {
+    if (t.kind !== "jf" || !f.jfTrim) return plain(t);
+    const started = gen;
+    const [url, trim] = await Promise.all([plain(t), f.jfTrim(t.id).catch(() => null)]);
+    return url && started === gen ? withTrailerStart(url, trim?.startMs, trim?.endMs) : null;
+  }
+
+  async function plain(t: Exclude<PreviewTarget, { kind: "direct" }>): Promise<string | null> {
     const key = targetKey(t);
     if (!cache.shouldFetch(key, now())) return cache.get(key);
     const started = gen;

@@ -25,6 +25,8 @@ import { cardLayers, heroItemId, specialPick, type ImagePick } from "../../lib/a
 import { go } from "../../lib/router";
 import { claimVideo, releaseVideo, useVideoBlocked } from "../../lib/videoFocus";
 import { useSoundBack } from "../../lib/soundBack";
+import { atTrailerEnd, previewStart, withTrailerStart } from "../../lib/trailerStart";
+import { trailerTrim } from "../../lib/useTrailerPreview";
 import { useIsPhone } from "../../lib/device";
 import { placeSpecials } from "../../lib/specialsPlacement";
 import { Backdrop } from "../Backdrop";
@@ -166,8 +168,9 @@ function TrailerBreakBlock({ s }: { s: TrailerBreak }) {
 
   useEffect(() => {
     let alive = true;
-    if (s.trailerItemId) setTrailer(trailerStreamUrl(s.trailerItemId));
-    else localTrailers(s.itemId).then((t) => alive && setTrailer(t[0] ? trailerStreamUrl(t[0].Id) : null));
+    const clip = s.trailerItemId ? Promise.resolve(trailerStreamUrl(s.trailerItemId)) : localTrailers(s.itemId).then((t) => (t[0] ? trailerStreamUrl(t[0].Id) : null));
+    // Plays by itself: opens past the rating card, loops before the end cards
+    void Promise.all([clip, trailerTrim(s.itemId)]).then(([url, trim]) => alive && setTrailer(url && withTrailerStart(url, trim?.startMs, trim?.endMs)));
     return () => {
       alive = false;
     };
@@ -199,6 +202,11 @@ function TrailerBreakBlock({ s }: { s: TrailerBreak }) {
   const pick = useSpecialStill(item);
   if (!item) return null;
   const playing = wantPlay && !blocked;
+  // Loops from where it opened, not from the rating card at 0:00
+  const again = (v: HTMLVideoElement) => {
+    v.currentTime = previewStart(trailer ?? "", v.duration * 1000).offsetMs / 1000;
+    if (playing) v.play().catch(() => undefined);
+  };
   return (
     <section className={`special trailer-break${playing ? " playing" : ""}`} ref={box}>
       <button
@@ -239,8 +247,13 @@ function TrailerBreakBlock({ s }: { s: TrailerBreak }) {
             src={trailer}
             muted
             playsInline
-            loop
             preload="none"
+            onLoadedMetadata={(e) => {
+              const st = previewStart(trailer, e.currentTarget.duration * 1000);
+              if (st.seek) e.currentTarget.currentTime = st.offsetMs / 1000;
+            }}
+            onTimeUpdate={(e) => !sound && atTrailerEnd(trailer, e.currentTarget.currentTime) && again(e.currentTarget)}
+            onEnded={(e) => again(e.currentTarget)}
             onPlaying={() => setFramed(true)}
           />
         )}

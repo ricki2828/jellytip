@@ -15,17 +15,21 @@ import { heroLastInputAt, heroRestTrailers, heroSubscribe, installHeroInput, not
 export const TRAILER_DELAY_MS = 2500;
 const START_WAIT_MS = 1500;
 
+/** Where a library title's trailer starts and ends when it plays by itself (companion backdrop answer, usually cached by now).
+ *  Slow or down = null after START_WAIT_MS: the fixed skip this time, the known start the next. */
+export const trailerTrim = (id: string) =>
+  Promise.race([
+    backdropInfo(id, { priority: "high" }).then((b) => (b ? { startMs: b.trailerStartMs, endMs: b.trailerEndMs } : null), () => null),
+    new Promise<null>((r) => setTimeout(() => r(null), START_WAIT_MS)),
+  ]);
+
 const resolver = createResolver({
   // jf() throws on failure, so a 401 or a network blip is a transient miss, never "this title has no trailer"
   jf: async (id) => {
-    // The start past the rating card / studio logo comes with the companion's backdrop answer (usually cached by now);
-    // slow or down = the fixed skip, the preview never waits long for it
-    const trim = Promise.race([backdropInfo(id, { priority: "high" }).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), START_WAIT_MS))]);
     const t = (await jf<Item[]>(`/Users/${uid()}/Items/${id}/LocalTrailers`))[0];
-    if (!t) return null;
-    const w = await trim;
-    return withTrailerStart(trailerStreamUrl(t.Id), w?.trailerStartMs, w?.trailerEndMs);
+    return t ? trailerStreamUrl(t.Id) : null;
   },
+  jfTrim: trailerTrim,
   iptv: async (id) => {
     const a = await vodItem(id);
     return { status: a.status, trailer: a.status === 200 ? a.data?.trailer : null, startMs: a.data?.trailerStartMs, endMs: a.data?.trailerEndMs };

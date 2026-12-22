@@ -64,3 +64,17 @@ test("the end cards: carried beside the start, stopped at, never a stump", () =>
   assert.equal(atTrailerEnd("/jf/v", 9999), false);
   assert.deepEqual(previewStart("/v#end=78.3", 120_000), { offsetMs: 6000, seek: true });
 });
+
+test("a library title: a companion that was slow once costs one fixed skip, not the session's", async () => {
+  let trim: { startMs: number; endMs: number } | null = null;
+  let asks = 0;
+  const r = createResolver({ jf: async () => (asks++, "/jf/v"), jfTrim: async () => trim, iptv: async () => ({ status: 404 }), rel: (p) => p });
+  assert.equal(await r.resolve({ kind: "jf", id: "a" }), "/jf/v");
+  trim = { startMs: 7500, endMs: 78_300 };
+  assert.equal(await r.resolve({ kind: "jf", id: "a" }), "/jf/v#t=7.5&end=78.3");
+  assert.equal(asks, 1); // the library itself is asked once
+  const none = createResolver({ jf: async () => null, jfTrim: async () => trim, iptv: async () => ({ status: 404 }), rel: (p) => p });
+  assert.equal(await none.resolve({ kind: "jf", id: "a" }), null);
+  const down = createResolver({ jf: async () => "/jf/v", jfTrim: async () => Promise.reject(new Error("x")), iptv: async () => ({ status: 404 }), rel: (p) => p });
+  assert.equal(await down.resolve({ kind: "jf", id: "a" }), "/jf/v");
+});
