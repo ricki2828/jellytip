@@ -1,5 +1,5 @@
 {
-  "name": "Dip (provisional, not picked)",
+  "name": "Dip",
   "on": {
     "coatrest": { "opacity": 0 },
     "coat": { "opacity": 1, "accent": true }
