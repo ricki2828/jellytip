@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -132,6 +133,9 @@ class JtKitShotsTest {
     /**
      * One change on a row of icons (72 dp, then the small drawing at 18 dp, then heart on cream), shot before it, on its
      * first frame, at three steps on the way and settled. No frame may show the finished look early or a blank coat late.
+     * The last heart on cream is a plain JtIcon given the same change: what it shows on "first frame" is what Compose had
+     * drawn by then, so a move is late only if it is later than this one. [oldFirstFrame] keeps the sequence these shots
+     * used at first (state set, one frame), which is taken before the change is composed.
      */
     private fun steps(
         name: String,
@@ -139,11 +143,15 @@ class JtKitShotsTest {
         toOn: Boolean,
         swapTo: JtIconData? = null,
         offAtOnce: Boolean = false,
+        oldFirstFrame: Boolean = false,
     ) {
         val row = listOf(JtIcons.Heart, JtIcons.Pause, JtIcons.Watch, JtIcons.SkipForward, JtIcons.Add, JtIcons.Ask)
         var changed by mutableStateOf(false)
+        var composed = false
         compose.mainClock.autoAdvance = false
         compose.setContent {
+            val now = changed
+            SideEffect { composed = now }
             Tv {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     listOf(72.dp, 18.dp).forEach { size ->
@@ -159,8 +167,9 @@ class JtKitShotsTest {
                             }
                         }
                     }
-                    Box(Modifier.background(JellytipFocus.Cream)) {
+                    Row(Modifier.background(JellytipFocus.Cream), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         JtDipIcon(JtIcons.Heart, on = if (changed) toOn else fromOn, tint = JellytipPalette.Night, size = 72.dp, offAtOnce = offAtOnce)
+                        JtIcon(JtIcons.Heart, on = if (changed) toOn else fromOn, tint = JellytipPalette.Night, size = 72.dp)
                     }
                 }
             }
@@ -171,6 +180,15 @@ class JtKitShotsTest {
         shoot("0-before")
         compose.runOnIdle { changed = true }
         compose.mainClock.advanceTimeByFrame()
+        if (!oldFirstFrame) {
+            var frames = 1
+            while (!composed && frames < 5) {
+                compose.mainClock.advanceTimeByFrame()
+                frames++
+            }
+            println("jtkit-$name: the change was composed on frame $frames")
+            assertTrue("the change was never composed", composed)
+        }
         shoot("1-first-frame")
         listOf("2" to 48L, "3" to 48L, "4" to 80L).forEach { (step, ms) ->
             compose.mainClock.advanceTimeBy(ms)
@@ -188,6 +206,9 @@ class JtKitShotsTest {
 
     @Test
     fun offAtOnce() = steps("dip-off-at-once", fromOn = true, toOn = false, offAtOnce = true)
+
+    @Test
+    fun offAtOnceOldFirstFrame() = steps("control-old-first-frame", fromOn = true, toOn = false, offAtOnce = true, oldFirstFrame = true)
 
     @Test
     fun arrivesOn() = steps("dip-arrives-on", fromOn = false, toOn = true, swapTo = JtIcons.Check)
