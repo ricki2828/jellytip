@@ -49,17 +49,7 @@ class JtPress internal constructor(
 internal fun pressScale(
     from: Float,
     t: Float,
-): Float {
-    val at = JtDipSpec.PressAt
-    val sizes = JtDipSpec.PressScale
-    for (i in 1 until at.size) {
-        if (t <= at[i]) {
-            val a = if (i == 1) from else sizes[i - 1]
-            return a + (sizes[i] - a) * ((t - at[i - 1]) / (at[i] - at[i - 1]))
-        }
-    }
-    return 1f
-}
+): Float = keyed(JtDipSpec.PressAt, JtDipSpec.PressScale, t, from)
 
 @Composable
 fun rememberJtPress(): JtPress {
@@ -74,3 +64,43 @@ fun Modifier.jtPress(press: JtPress): Modifier =
         scaleX = s
         scaleY = s
     }
+
+/**
+ * "Get it" was pressed: its badge goes down once and comes back, while the icon's coat rises (JtTurnOn.Get, the same time).
+ * Call [play] from onClick and put [jtBadgeDip] on the badge. A second press starts from where the badge is.
+ */
+@Stable
+class JtBadgeDip internal constructor(
+    private val scope: CoroutineScope,
+    private val reduced: Boolean,
+) {
+    private class Run(
+        val from: Float,
+    ) {
+        val clock = Animatable(0f)
+    }
+
+    private var run by mutableStateOf<Run?>(null)
+    private var job: Job? = null
+
+    /** In dp, downwards. Read while drawing. */
+    val offset: Float
+        get() = run?.let { badgeY(it.from, it.clock.value) } ?: 0f
+
+    /** Nothing plays under reduced motion. */
+    fun play() {
+        if (reduced) return
+        val next = Run(offset)
+        job?.cancel()
+        run = next
+        job = scope.launch { next.clock.animateTo(1f, tween(durationMillis = JtMoves.Get.MS, easing = LinearEasing)) }
+    }
+}
+
+@Composable
+fun rememberJtBadgeDip(reduced: Boolean = rememberReducedMotion()): JtBadgeDip {
+    val scope = rememberCoroutineScope()
+    return remember(scope, reduced) { JtBadgeDip(scope, reduced) }
+}
+
+fun Modifier.jtBadgeDip(badge: JtBadgeDip): Modifier = graphicsLayer { translationY = badge.offset * density }

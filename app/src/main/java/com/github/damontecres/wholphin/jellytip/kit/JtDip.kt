@@ -1,16 +1,15 @@
 package com.github.damontecres.wholphin.jellytip.kit
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -21,90 +20,100 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalContentColor
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /*
- * The dip (direction A, provisional): the coat's wave rises or falls inside the icon's outline. At rest an icon is its
- * static drawing; the wave exists only while it moves, and stops exactly where the drawing has it. Units are grid units.
+ * The dip: the coat's wave rises or falls inside the icon's outline. At rest an icon is its static drawing; the wave exists
+ * only while it moves, and stops exactly where the drawing has it. Units are grid units. What each move plays is in JtMovePlan.kt.
  */
 
 private const val COAT = "coat"
 private const val COAT_REST = "coatrest"
 
-/** The outline an icon's coat lives in, the wave's height at rest and dipped, and its shift sideways. */
-@Immutable
-internal class JtDipForm(
-    val clip: String,
-    val rest: Float,
-    val dip: Float,
-    val phase: Float,
-) {
-    fun still(on: Boolean): Float = if (on) dip else rest
-}
-
-/** One move: the wave goes [from] to [over], just past its line, then settles at [end]. [fade] has no wave (reduced motion). */
-internal class JtDipMove(
-    val from: Float,
-    val over: Float,
-    val end: Float,
-    val millis: Int,
-    val fade: Boolean = false,
-) {
-    /** 0 to 1 over [millis]. Each move has its own, so a new move and its start appear in the same frame. */
-    val clock = Animatable(0f)
-
-    /** The wave's height at [t], 0 to 1 of the time. */
-    fun y(t: Float): Float {
-        val split = JtDipSpec.SPLIT
-        return if (t < split) {
-            from + (over - from) * JtEase.Cinema.transform(t / split)
-        } else {
-            over + (end - over) * JtDipSpec.SetEasing.transform(((t - split) / (1f - split)).coerceAtMost(1f))
-        }
-    }
-}
-
-/** What a change plays, or null when it is instant. [y] is where the wave is now, moving or not. */
-internal fun planDip(
-    form: JtDipForm,
-    iconChanged: Boolean,
-    on: Boolean,
-    offAtOnce: Boolean,
-    reduced: Boolean,
-    y: Float,
-): JtDipMove? {
-    if (!on && offAtOnce) return null
-    val end = form.still(on)
-    if (reduced) return if (on && !iconChanged) JtDipMove(end, end, end, JtDuration.REDUCED_OPACITY, fade = true) else null
-    return JtDipMove(
-        from = if (iconChanged) JtDipSpec.EMPTY else y,
-        over = if (on || iconChanged) end - JtDipSpec.OVERSHOOT else end + JtDipSpec.OVERSHOOT,
-        end = end,
-        millis =
-            when {
-                !iconChanged -> JtDipSpec.DIP_MS
-                on -> JtDipSpec.ARRIVE_MS
-                else -> JtDipSpec.SURGE_MS
-            },
-    )
-}
-
-/** What the icon last finished changing to, and the move in flight. */
+/** What the icon last changed to, and the move in flight. One move at a time: a new one takes over from the last. */
 private class JtDipState(
     icon: JtIconData,
     on: Boolean,
+    focused: Boolean,
+    ticks: Int,
 ) {
     var icon by mutableStateOf(icon)
     var on by mutableStateOf(on)
+    var focused by mutableStateOf(focused)
+    var ticks by mutableStateOf(ticks)
     var move by mutableStateOf<JtDipMove?>(null)
+    private var job: Job? = null
 
-    fun y(form: JtDipForm): Float {
-        val m = move
-        return if (m == null || m.fade) form.still(on) else m.y(m.clock.value)
+    /** The wave in flight, if there is one. */
+    private fun wave(): JtDipMove? = move?.takeIf { it.waves }
+
+    /** What the inputs ask for that has not started yet. A lost focus asks for nothing: a coat on its way up gets there. */
+    fun ask(
+        want: JtDipWant,
+        reduced: Boolean,
+    ): Boolean = icon !== want.icon || on != want.on || ticks != want.ticks || (want.focused && !focused && !reduced)
+
+    /** Only when [ask] is true. Null: the change is instant. When several came at once, the change of icon or on wins. */
+    fun plan(
+        want: JtDipWant,
+        form: JtDipForm,
+        length: Float,
+        reduced: Boolean,
+    ): JtDipMove? {
+        val m = wave()
+        val t = m?.clock?.value ?: 0f
+        val x = m?.x(t) ?: 0f
+        val y = m?.y(t)
+        val iconChanged = icon !== want.icon
+        return when {
+            iconChanged || on != want.on -> {
+                planDip(form, iconChanged, want.on, want.offAtOnce, reduced, y ?: form.still(on), x, want.turnOn, length)
+            }
+            ticks != want.ticks -> planTick(form, want.on, reduced, y ?: form.still(on), x, length)
+            else -> planSurge(form, want.on, reduced, y, x, length)
+        }
+    }
+
+    fun follow(
+        want: JtDipWant,
+        form: JtDipForm,
+        length: Float,
+        reduced: Boolean,
+        scope: CoroutineScope,
+    ) {
+        val asked = ask(want, reduced)
+        val next = if (asked) plan(want, form, length, reduced) else move
+        icon = want.icon
+        on = want.on
+        focused = want.focused
+        ticks = want.ticks
+        if (!asked) return
+        job?.cancel()
+        move = next
+        if (next == null) return
+        job =
+            scope.launch {
+                val spec = tween<Float>(durationMillis = next.millis, easing = LinearEasing)
+                if (next.waves) next.clock.animateTo(1f, spec) else withContext(FullTime) { next.clock.animateTo(1f, spec) }
+                if (move === next) move = null
+            }
     }
 }
 
-/** Compose ends animations at once when the system scale is 0; the reduced-motion fade is meant to take its 120 ms. */
+/** The inputs of one composition. */
+private class JtDipWant(
+    val icon: JtIconData,
+    val on: Boolean,
+    val focused: Boolean,
+    val ticks: Int,
+    val offAtOnce: Boolean,
+    val turnOn: JtTurnOn,
+)
+
+/** Compose ends animations at once when the system scale is 0; the reduced-motion fade and tick are meant to take their time. */
 private object FullTime : MotionDurationScale {
     override val scaleFactor: Float = 1f
 }
@@ -118,10 +127,14 @@ private class JtDipPaths(
 }
 
 /**
- * JtIcon whose changes move (direction A, provisional). [on] dips the icon or lets the coat fall back; a new [icon] swaps
- * the drawing at once and its coat comes up from the bottom. The first composition is still. Set [offAtOnce] for tabs and
- * the rail, where turning off means another item took over; leave it off for a toggle. A change during a move starts from
- * where the wave is, never after it.
+ * JtIcon whose changes move. [on] dips the icon or lets the coat fall back; a new [icon] swaps the drawing at once and its
+ * coat comes up from the bottom. The first composition is still. A change during a move starts from where the wave is,
+ * never after it, and every move ends exactly on the static drawing.
+ *
+ * - [offAtOnce]: for tabs and the rail, where turning off means another item took over; leave it off for a toggle.
+ * - [focused]: the control this icon belongs to has TV focus. The coat follows when it arrives; nothing plays when it goes.
+ * - [ticks]: add one for each press of "skip 10 seconds", and the coat goes up and comes back.
+ * - [turnOn]: how off to on moves: the plain dip, "Get it" or listening.
  */
 @Composable
 fun JtDipIcon(
@@ -132,6 +145,10 @@ fun JtDipIcon(
     size: Dp = 24.dp,
     offAtOnce: Boolean = false,
     accent: Color = JellytipPalette.Jelly,
+    focused: Boolean = false,
+    ticks: Int = 0,
+    turnOn: JtTurnOn = JtTurnOn.Dip,
+    reduced: Boolean = rememberReducedMotion(),
 ) {
     val drawing = icon.at(size)
     val form = JtDipSpec.Forms[drawing.name] ?: JtDipSpec.Forms[icon.name]
@@ -139,59 +156,41 @@ fun JtDipIcon(
         JtIcon(icon, modifier, tint = tint, size = size, on = on, accent = accent)
         return
     }
-    val reduced = rememberReducedMotion()
-    val state = remember { JtDipState(icon, on) }
+    val small = drawing !== icon
+    val length = if (small) JtMoves.WAVE_LENGTH_SMALL else JtMoves.WAVE_LENGTH
+    val state = remember { JtDipState(icon, on, focused, ticks) }
+    val scope = rememberCoroutineScope()
     val art = remember(drawing) { JtIconArt(drawing) }
-    val paths = remember(drawing) { JtDipPaths(form, small = drawing !== icon) }
+    val paths = remember(drawing) { JtDipPaths(form, small) }
+    val want = JtDipWant(icon, on, focused, ticks, offAtOnce, turnOn)
 
-    LaunchedEffect(icon, on) {
-        val iconChanged = state.icon !== icon
-        if (!iconChanged && state.on == on) return@LaunchedEffect
-        val move = planDip(form, iconChanged, on, offAtOnce, reduced, state.y(form))
-        state.icon = icon
-        state.on = on
-        state.move = move
-        if (move != null) {
-            val spec = tween<Float>(durationMillis = move.millis, easing = LinearEasing)
-            if (move.fade) withContext(FullTime) { move.clock.animateTo(1f, spec) } else move.clock.animateTo(1f, spec)
-            state.move = null
-        }
-    }
+    LaunchedEffect(icon, on, focused, ticks) { state.follow(want, form, length, reduced, scope) }
 
     Canvas(modifier.size(size)) {
         // The effect above starts after this change is first drawn, so that one frame works out where the move begins:
         // drawing the finished look there would flash it before the move
-        val iconChanged = state.icon !== icon
-        val pending = iconChanged || state.on != on
-        val move = state.move
-        val instant = !on && offAtOnce
-        val fade = if (pending) reduced && on && !iconChanged else move != null && move.fade
-        val waving = if (pending) !reduced && !instant else move != null && !move.fade
-        val y =
-            when {
-                !waving -> 0f
-                pending && iconChanged -> JtDipSpec.EMPTY
-                else -> state.y(form)
-            }
-        val scope = art.scope
-        scope.reset()
-        if (waving) {
-            scope.find(COAT).alpha = 0f
-            scope.find(COAT_REST).alpha = 0f
-        } else if (fade) {
-            scope.find(COAT_REST).alpha = 1f
-            scope.find(COAT).alpha = if (pending || move == null) 0f else move.clock.value
+        val asked = state.ask(want, reduced)
+        val move = if (asked) state.plan(want, form, length, reduced) else state.move
+        val t = if (asked || move == null) 0f else move.clock.value
+        val parts = art.scope
+        parts.reset()
+        if (move != null && move.waves) {
+            parts.find(COAT).alpha = 0f
+            parts.find(COAT_REST).alpha = 0f
+        } else if (move != null && move.fade) {
+            parts.find(COAT_REST).alpha = 1f
+            parts.find(COAT).alpha = t
         }
         inIconGrid(drawing) {
-            if (waving) {
+            if (move != null && move.waves) {
                 withTransform({
                     clipPath(paths.clip)
-                    translate(form.phase, y)
+                    translate(form.phase + move.x(t), move.y(t))
                 }) {
-                    drawPath(paths.wave, if (on) accent else tint)
+                    drawPath(paths.wave, if (move.dipped) accent else tint)
                 }
             }
-            drawParts(art, tint, accent, on)
+            drawParts(art, tint, accent, move?.dipped ?: on)
         }
     }
 }
