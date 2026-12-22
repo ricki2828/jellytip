@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { JT_ACCENT, JT_SMALL_MAX, JtIcon, type JtIconProps } from "./JtIcon.tsx";
+import { JT_ACCENT, JtIcon, jtDrawing, type JtIconProps } from "./JtIcon.tsx";
+import { JT_ICONS } from "./icons.gen.ts";
 import { JT_DIP } from "./dip.gen.ts";
 import { createDip, dipForm } from "./dip.ts";
 
@@ -15,7 +16,7 @@ interface Props extends JtIconProps {
  */
 export function JtDipIcon({ offAtOnce = false, ...icon }: Props) {
   const { name, on, size = 24 } = icon;
-  const small = size <= JT_SMALL_MAX;
+  const small = jtDrawing(name, size) !== JT_ICONS[name];
   const form = dipForm(name, small);
   const clip = `jt-dip-${useId().replace(/\W/g, "")}`;
   const svg = useRef<SVGSVGElement>(null);
