@@ -40,7 +40,8 @@ elements may share one. A part may rest at `opacity="0"` and be shown by motion.
 | scale, about the middle by default | `scaleX`, `scaleY`, `pivotX`, `pivotY` | `transform: scale()`, `transform-origin` |
 | draw a stroke on | `trim = 0.5f` | `jtTrim(0, 1)`, or `stroke-dasharray: 1 2` |
 
-- `trim` starts every contour of a part together. To draw them one after another, give them separate parts.
+- `trim` starts every contour of a part together and measures against their total length, so a part with two equal contours
+  is already complete at 0.5. For exact timing, or one after another, give each contour its own part.
 - TV: read animated values inside the `parts` block. It runs while drawing, so the icon redraws without recomposing.
   A part name the drawing does not have changes nothing and gives no warning.
 - Web: import `kit.css` once. Set the settled state first, then call `jtAnimate(el, frames, "focus")` towards it.

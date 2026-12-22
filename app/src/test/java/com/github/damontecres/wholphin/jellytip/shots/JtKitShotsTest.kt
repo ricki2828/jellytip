@@ -85,13 +85,13 @@ class JtKitShotsTest {
         compose.onRoot().captureRoboImage(out("jtkit-tokens"))
     }
 
-    /** Rows: as drawn, trim 0.5, alpha 0.3, moved 4 units down, scaled to half about the middle. */
+    /** Rows: as drawn, trim 0.25, alpha 0.3, moved 4 units down, scaled to half about the middle. */
     @Test
     fun partOverrides() {
         val rows: List<JtPartOverride.() -> Unit> =
             listOf(
                 {},
-                { trim = 0.5f },
+                { trim = 0.25f },
                 { alpha = 0.3f },
                 { translateY = 4f },
                 {
