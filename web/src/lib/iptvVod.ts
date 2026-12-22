@@ -2,6 +2,7 @@
 // "IPTV movies / series" and "Rows + franchises". Anything with source "iptv" gets the corner dot + "via IPTV".
 import { parseFailFor, type LastFail } from "./streamFail.ts";
 import { parseTech } from "./techBadges.ts";
+import { trailerStartMs } from "./trailerStart.ts";
 
 export interface VodProgress {
   position: number;
@@ -84,6 +85,8 @@ export interface VodDetail extends VodItem {
   logo?: string | null;
   /** Trailer address: a web link, or a companion-relative video path. */
   trailer?: string | null;
+  /** Where the trailer starts when it plays by itself (ms); null = not known. The Trailer button ignores it. */
+  trailerStartMs?: number | null;
   director?: string | null;
   copies?: VodCopy[];
   seasons?: { season: number; episodes: VodEpisode[] }[];
@@ -206,6 +209,7 @@ export function parseVodDetail(raw: unknown): VodDetail | null {
     castList,
     logo: str(r.logo),
     trailer: str(r.trailer),
+    trailerStartMs: trailerStartMs(r.trailerStartMs),
     director: str(r.director),
     seasons,
     lastFail: parseFailFor(base.id, r.lastFail),

@@ -10,7 +10,8 @@ import { useVideoBlocked } from "../lib/videoFocus";
 import { useSoundBack } from "../lib/soundBack";
 import { jfTarget, type PreviewTarget } from "../lib/trailerPreview";
 import { usePreviewLifecycle, useTrailerPreview } from "../lib/useTrailerPreview";
-import { startOffsetMs, STALL_RELEASE_MS } from "../lib/heroRest";
+import { STALL_RELEASE_MS } from "../lib/heroRest";
+import { previewStart } from "../lib/trailerStart";
 import { setHeroPlaying, setHeroSound } from "../lib/heroTrailer";
 import { Backdrop } from "./Backdrop";
 import { ScoreLine } from "./ScoreLine";
@@ -74,17 +75,17 @@ interface HeroVideoEvents {
   onStall: () => void;
 }
 
-/** `skipIntro`: start past the studio logo (TV TRAILER_SKIP_START_MS; short or unknown-length clips play from the start). */
-function HeroVideo({ v, skipIntro = false, ev }: { v: ReturnType<typeof useHeroVideo>; skipIntro?: boolean; ev?: HeroVideoEvents }) {
+/** Starts past the rating card / studio logo (lib/trailerStart). */
+function HeroVideo({ v, ev }: { v: ReturnType<typeof useHeroVideo>; ev?: HeroVideoEvents }) {
   const offset = useRef(0);
   const stall = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(stall.current), [v.live]);
   if (!v.live) return null;
   const onMeta = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const el = e.currentTarget;
-    const at = skipIntro ? startOffsetMs(el.duration * 1000) / 1000 : 0;
-    offset.current = at * 1000;
-    if (at > 0) el.currentTime = at;
+    const s = previewStart(v.live ?? "", el.duration * 1000);
+    offset.current = s.offsetMs;
+    if (s.seek) el.currentTime = s.offsetMs / 1000;
   };
   const progress = () => window.clearTimeout(stall.current);
   const waiting = () => {
@@ -236,7 +237,7 @@ export function Hero({ item, kicker, rotating = false }: { item: Item | null; ki
   return (
     <div className="hero">
       <Backdrop url={pick.url} focal={pick.focal} kenBurns={!trailer} />
-      <HeroVideo v={v} skipIntro ev={events} />
+      <HeroVideo v={v} ev={events} />
       <div className="hero-click" onClick={onHeroClick} aria-hidden />
       <div className="scrim-left" />
       <div className="scrim-bottom" />

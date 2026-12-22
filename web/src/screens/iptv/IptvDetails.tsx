@@ -8,6 +8,7 @@ import { errorText, streamUrl, vodFavourite, vodItem } from "../../api/iptv";
 import { dropPersonalCaches } from "../../api/companion";
 import { iptvPlayable } from "../../lib/trailerPreview";
 import { useTrailerPreview } from "../../lib/useTrailerPreview";
+import { withTrailerStart } from "../../lib/trailerStart";
 import { emitSignal, useDetailDwell, useTrailerWatch } from "../../api/signals";
 import { safeArt } from "../../components/IptvTile";
 import { tmdbSized } from "../../components/FranchiseRow";
@@ -129,7 +130,8 @@ export function IptvDetails({ id }: { id: string }) {
   }, [d, season, primary]);
 
   // The companion's cached trailer plays muted in the backdrop after a rest; off while the Trailer modal is open
-  const playable = d && !trailerUrl ? iptvPlayable(d.trailer, streamUrl) : null;
+  const clip = d && !trailerUrl ? iptvPlayable(d.trailer, streamUrl) : null;
+  const playable = clip && withTrailerStart(clip, d?.trailerStartMs);
   const preview = useTrailerPreview(playable ? { kind: "direct", key: `iptv:${d?.id}`, url: playable } : null, { trigger: "passive" });
 
   if (err)

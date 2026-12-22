@@ -9,6 +9,7 @@ import { parseFeaturePairs } from "../lib/specialsIptv";
 import { parseCollection, parseRows, type Collection, type ServerRow } from "../lib/rows";
 import { registerLogoStyles } from "../lib/logoStyle";
 import { registerTechs } from "../lib/techBadges";
+import { trailerStartMs } from "../lib/trailerStart";
 import { parseGenres, parseTitles, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
 import { isNotFound } from "../lib/journeysV1";
 import { makeCached, type Job, type RequestOptions } from "../lib/cachedLookup";
@@ -152,6 +153,8 @@ export interface BackdropInfo {
   thumbTitled: boolean | null;
   focal: Map<number, Focal>;
   tags: Map<number, string>;
+  /** Where this title's trailer starts when it plays by itself (ms); null = not known. */
+  trailerStartMs: number | null;
 }
 
 export interface Carousel {
@@ -186,6 +189,7 @@ const backdrops = cached<BackdropInfo>(async (id, job) => {
     thumbTitled?: boolean | null;
     logoStyle?: string | null;
     tech?: unknown;
+    trailerStartMs?: unknown;
   }>(`/v1/items/${id}/backdrops`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   if (raw.logoStyle) registerLogoStyles({ [id]: raw.logoStyle });
@@ -208,6 +212,7 @@ const backdrops = cached<BackdropInfo>(async (id, job) => {
     thumbTitled: raw.thumbTitled ?? raw.thumb?.titled ?? null,
     focal,
     tags,
+    trailerStartMs: trailerStartMs(raw.trailerStartMs),
   };
 }, (id) => `/v1/items/${id}/backdrops`);
 

@@ -2,25 +2,31 @@
 // session), and hands back a playable URL. Pure rules live in trailerPreview.ts.
 import { useEffect, useState } from "react";
 import { JF_BASE, jf, uid, type Item } from "../api/jellyfin";
+import { backdropInfo } from "../api/companion";
 import { prefsNow } from "../api/me";
 import { streamUrl, vodItem } from "../api/iptv";
 import { trailerStreamUrl } from "../api/playback";
 import { acquirePreview, previewGate, readEnv, settle, type PreviewTarget, type Trigger } from "./trailerPreview";
 import { createResolver } from "./trailerResolve";
+import { withTrailerStart } from "./trailerStart";
 import { libraryTrailerUrl, mayAutoplay, restRemainingMs, REST_MS } from "./heroRest";
 import { heroLastInputAt, heroRestTrailers, heroSubscribe, installHeroInput, noteRestTrailer } from "./heroTrailer";
 
 export const TRAILER_DELAY_MS = 2500;
+const START_WAIT_MS = 1500;
 
 const resolver = createResolver({
   // jf() throws on failure, so a 401 or a network blip is a transient miss, never "this title has no trailer"
   jf: async (id) => {
+    // The start past the rating card / studio logo comes with the companion's backdrop answer (usually cached by now);
+    // slow or down = the fixed skip, the preview never waits long for it
+    const start = Promise.race([backdropInfo(id, { priority: "high" }).then((b) => b?.trailerStartMs ?? null, () => null), new Promise<null>((r) => setTimeout(() => r(null), START_WAIT_MS))]);
     const t = (await jf<Item[]>(`/Users/${uid()}/Items/${id}/LocalTrailers`))[0];
-    return t ? trailerStreamUrl(t.Id) : null;
+    return t ? withTrailerStart(trailerStreamUrl(t.Id), await start) : null;
   },
   iptv: async (id) => {
     const a = await vodItem(id);
-    return { status: a.status, trailer: a.status === 200 ? a.data?.trailer : null };
+    return { status: a.status, trailer: a.status === 200 ? a.data?.trailer : null, startMs: a.status === 200 ? a.data?.trailerStartMs : null };
   },
   rel: streamUrl,
 });

@@ -1,0 +1,51 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { previewStart, trailerStartMs, trailerStartOf, withTrailerStart } from "../src/lib/trailerStart.ts";
+import { createResolver } from "../src/lib/trailerResolve.ts";
+import { libraryTrailerUrl } from "../src/lib/heroRest.ts";
+
+test("only a sane number is a start", () => {
+  assert.equal(trailerStartMs(7500), 7500);
+  assert.equal(trailerStartMs(0), 0);
+  for (const v of [null, undefined, "7500", NaN, -1, 60_001, {}]) assert.equal(trailerStartMs(v), null);
+});
+
+test("the start rides in the address and reads back; unknown leaves the address alone", () => {
+  assert.equal(withTrailerStart("/jf/Videos/a/stream?static=true", 7500), "/jf/Videos/a/stream?static=true#t=7.5");
+  assert.equal(trailerStartOf("/jf/v?x=1#t=7.5"), 7500);
+  assert.equal(withTrailerStart("/jf/v", null), "/jf/v");
+  assert.equal(trailerStartOf("/jf/v"), null);
+  assert.equal(withTrailerStart("/jf/v#t=3", 9000), "/jf/v#t=9");
+});
+
+test("known start: the browser opens there, no seek after the first picture", () => {
+  assert.deepEqual(previewStart("/v#t=13.5", 120_000), { offsetMs: 13_500, seek: false });
+  assert.deepEqual(previewStart("/v#t=0.5", NaN), { offsetMs: 500, seek: false });
+});
+
+test("a start in the last 10 s goes back to the top", () => {
+  assert.deepEqual(previewStart("/v#t=25", 30_000), { offsetMs: 0, seek: true });
+});
+
+test("no start known: the fixed skip as before, short clips from the top", () => {
+  assert.deepEqual(previewStart("/v", 120_000), { offsetMs: 6000, seek: true });
+  assert.deepEqual(previewStart("/v", 20_000), { offsetMs: 0, seek: false });
+  assert.deepEqual(previewStart("/v", NaN), { offsetMs: 0, seek: false });
+});
+
+test("an IPTV title's preview carries its start; the library-only hero rule still sees a library address", async () => {
+  const path = "v1/iptv/img/trailer/movie-603.abc.mp4";
+  const mk = (startMs: number | null | undefined) =>
+    createResolver({ jf: async () => null, iptv: async () => ({ status: 200, trailer: path, startMs }), rel: (p) => `https://c/${p}` }).resolve({ kind: "iptv", id: "p:m:1" });
+  assert.equal(await mk(8000), `https://c/${path}#t=8`);
+  assert.equal(await mk(undefined), `https://c/${path}`);
+  assert.equal(libraryTrailerUrl(withTrailerStart("/jf/Videos/a/stream", 8000), "/jf"), true);
+});
+
+test("the Trailer button's modal never gets the skipped address", () => {
+  for (const f of ["../src/screens/Details.tsx", "../src/screens/iptv/IptvDetails.tsx"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    for (const m of src.matchAll(/setTrailerUrl\(([^)]*)\)|<TrailerModal[^>]*>/g)) assert.doesNotMatch(m[0], /withTrailerStart|playable|preview/);
+  }
+});
