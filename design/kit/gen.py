@@ -482,7 +482,7 @@ def drawings(icon):
 def read_direction(text, icons):
     """direction.json: how parts look when an icon is on, and the timings. Marks the parts of `icons` in place."""
     d = json.loads(text)
-    if set(d) != {"name", "on", "spot", "dip", "press"}:
+    if set(d) - {"moves"} != {"name", "on", "spot", "dip", "press"}:
         raise KitError("direction.json: want name, on, spot, dip and press")
     used = set()
     for icon in icons:
@@ -505,7 +505,21 @@ def read_direction(text, icons):
     at, scale = d["press"]["at"], d["press"]["scale"]
     if len(at) != len(scale) or at != sorted(set(at)) or at[0] != 0 or at[-1] != 1 or scale[-1] != 1:
         raise KitError("direction.json: press: want one scale per time, times rising from 0 to 1, ending at scale 1")
+    for name, move in d.get("moves", {}).items():
+        at = move.get("at", [0, 1])
+        if at != sorted(set(at)) or at[0] != 0 or at[-1] != 1 or any(
+            isinstance(v, list) and len(v) != (4 if k.endswith("Easing") else len(at)) for k, v in move.items()
+        ):
+            raise KitError(f"direction.json: moves.{name}: want times rising from 0 to 1, a value for each, and 4 numbers per easing")
     return d
+
+
+def _wavelength(ops):
+    """From one crest of the wave to the next: shifted by this much it is the same picture."""
+    ends = [op[-2:] for op in ops if op[0] == "C"]
+    top = min((y for _, y in ends), default=0)
+    crests = [x for x, y in ends if y == top]
+    return round(crests[1] - crests[0], 3) if len(crests) > 1 else 0
 
 
 def read_dip(text, icons):
@@ -513,12 +527,15 @@ def read_dip(text, icons):
     d = json.loads(text)
     names = {i["name"] for i in icons if i["box"] == GRID}
     small = {i["name"] + ".sm" for i in icons if i["small"]}
-    forms, errors = {}, []
+    forms, spots, errors = {}, {}, []
     for name, f in d["forms"].items():
         if name not in names | small:
             if not any(i["name"] == name for i in icons):
                 errors.append(f"{name}: no such icon")
-            continue  # a spot drawing: its one arrival is not generated
+                continue
+            # A spot drawing: its own slab, solid above its edge, comes down to `dip` inside `d`
+            spots[name] = {"d": path_data(parse_path(f["d"])), "slab": path_data(parse_path(f["slab"])), "dip": float(f["dip"])}
+            continue
         try:
             ops = parse_path(f["d"])
             _inside(bounds(ops), GRID, PAD, "outside the 2-unit padding")
@@ -535,6 +552,8 @@ def read_dip(text, icons):
         "wave": path_data(parse_path(d["wave"])),
         "small": path_data(parse_path(d["wave_sm"])),
         "forms": dict(sorted(forms.items())),
+        "spots": spots,
+        "lengths": [_wavelength(parse_path(d[k])) for k in ("wave", "wave_sm")],
     }
 
 
@@ -590,10 +609,11 @@ def kotlin_icons(icons):
         "object JtIcons {",
     ]
     for icon in icons:
-        out += [f"    val {pascal(icon['name'])}: JtIconData =", *_kotlin_drawing(icon, icon["name"], "        "), ""]
-    out.append("    val All: List<JtIconData> = listOf(")
-    out += [f"        {pascal(i['name'])}," for i in icons]
-    return "\n".join(out + ["    )", "}"]) + "\n"
+        # lazy: all of them in one initialiser would pass the JVM's 64 KB limit for a method, and few screens use many
+        out += [f"    val {pascal(icon['name'])}: JtIconData by lazy {{", *_kotlin_drawing(icon, icon["name"], "        "), "    }", ""]
+    out += ["    val All: List<JtIconData> by lazy {", "        listOf("]
+    out += [f"            {pascal(i['name'])}," for i in icons]
+    return "\n".join(out + ["        )", "    }", "}"]) + "\n"
 
 
 def kotlin_tokens(t):
@@ -826,6 +846,67 @@ def ts_dip(direction, dip):
     return "\n".join(out) + "\n"
 
 
+def _const(key):
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", key).upper()
+
+
+def kotlin_moves(direction, dip):
+    out = [
+        f"// {HEADER}",
+        '@file:Suppress("ktlint")',
+        "",
+        f"package {KOTLIN_PACKAGE}",
+        "",
+        "import androidx.compose.animation.core.CubicBezierEasing",
+        "",
+        "/** The moves besides the plain dip: numbers from direction.json, spot drawings from dip.json. */",
+        "internal object JtMoves {",
+    ]
+    for name, move in direction["moves"].items():
+        out.append(f"    object {name[0].upper() + name[1:]} {{")
+        for k, v in move.items():
+            up = k[0].upper() + k[1:]
+            if k.endswith("Easing"):
+                out.append(f"        val {up}: CubicBezierEasing = CubicBezierEasing({_floats(v)})")
+            elif isinstance(v, list):
+                out.append(f"        val {up}: FloatArray = floatArrayOf({_floats(v)})")
+            else:
+                out.append(f"        const val {_const(k)} = {v if k == 'ms' or k.endswith('Ms') else num(v) + 'f'}")
+        out += ["    }", ""]
+    out += [f"    const val WAVE_LENGTH = {num(dip['lengths'][0])}f", f"    const val WAVE_LENGTH_SMALL = {num(dip['lengths'][1])}f", ""]
+    out.append("    val Spots: Map<String, JtSpotForm> = mapOf(")
+    out += [f'        "{n}" to JtSpotForm("{f["d"]}", "{f["slab"]}", {_floats([f["dip"]])}),' for n, f in dip["spots"].items()]
+    return "\n".join(out + ["    )", "}"]) + "\n"
+
+
+def ts_moves(direction, dip):
+    out = [
+        f"// {HEADER}",
+        "",
+        "/** The moves besides the plain dip: numbers from direction.json. */",
+        "export const JT_MOVES = {",
+    ]
+    for name, move in direction["moves"].items():
+        out.append(f"  {name}: {{")
+        for k, v in move.items():
+            if k.endswith("Easing"):
+                out.append(f'    {k}: "{css_ease(v)}",')
+            else:
+                out.append(f"    {k}: {'[' + ', '.join(num(n) for n in v) + ']' if isinstance(v, list) else num(v)},")
+        out.append("  },")
+    out += [
+        f"  waveLength: {num(dip['lengths'][0])},",
+        f"  waveLengthSmall: {num(dip['lengths'][1])},",
+        "} as const;",
+        "",
+        "/** Spot drawings: the slab (solid above its edge) comes down to `dip` inside the outline `d`. */",
+        "export const JT_SPOT_FORMS: Readonly<Record<string, { readonly d: string; readonly slab: string; readonly dip: number }>> = {",
+        *[f'  "{n}": {{ d: "{f["d"]}", slab: "{f["slab"]}", dip: {num(f["dip"])} }},' for n, f in dip["spots"].items()],
+        "};",
+    ]
+    return "\n".join(out) + "\n"
+
+
 def pick_targets(target, exists):
     """exists(path from the repo root) -> bool. The web branch holds a stale TV app, so web/src is asked first."""
     if target != "auto":
@@ -844,12 +925,16 @@ def render(targets, icons, tokens, direction, dip):
         out[f"{TV_OUT}/JtTokensGen.kt"] = kotlin_tokens(tokens)
         if dip:
             out[f"{TV_OUT}/JtDipGen.kt"] = kotlin_dip(direction, dip)
+            if "moves" in direction:
+                out[f"{TV_OUT}/JtMovesGen.kt"] = kotlin_moves(direction, dip)
     if "web" in targets:
         out[f"{WEB_OUT}/icons.gen.ts"] = ts_icons(icons)
         out[f"{WEB_OUT}/tokens.gen.ts"] = ts_tokens(tokens)
         out[f"{WEB_OUT}/tokens.gen.css"] = css_tokens(tokens)
         if dip:
             out[f"{WEB_OUT}/dip.gen.ts"] = ts_dip(direction, dip)
+            if "moves" in direction:
+                out[f"{WEB_OUT}/moves.gen.ts"] = ts_moves(direction, dip)
     return out
 
 

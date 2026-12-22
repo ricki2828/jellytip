@@ -20,5 +20,19 @@
     "ms": 240,
     "at": [0, 0.3, 0.7, 1],
     "scale": [1, 0.96, 1.02, 1]
+  },
+  "moves": {
+    "surge": { "fromOn": 5 },
+    "tick": { "ms": 400, "split": 0.5 },
+    "get": { "ms": 340, "at": [0, 0.4, 0.8, 1], "y": [0, 6, -1, 0] },
+    "listen": { "ms": 900, "at": [0, 0.28, 0.8, 1], "waves": [0, 0.28, 0.8, 1], "lastEasing": [0.3, 0.6, 0.4, 1] },
+    "fill": { "ms": 180, "at": [0, 0.6, 1], "x": [0.97, 1.01, 1], "y": [0.9, 1.03, 1] },
+    "spot": { "delayMs": 280, "ms": 520, "split": 0.75, "overshoot": 2.5, "fallEasing": [0.4, 0, 0.25, 1], "fadeDelayMs": 150, "fadeMs": 160 },
+    "play": {
+      "riseMs": 520, "holdMs": 90, "leaveMs": 480,
+      "waves": 3.5, "amplitude": 0.125, "handle": 0.3642,
+      "markSize": 96, "markDelayMs": 130, "markMs": 440, "markAt": 0.8, "markOver": 1.06,
+      "riseEasing": [0.5, 0.05, 0.25, 1], "leaveEasing": [0.45, 0, 0.3, 1]
+    }
   }
 }

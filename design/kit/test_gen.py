@@ -209,7 +209,7 @@ class Small(unittest.TestCase):
         self.assertIsNone(icons[1]["small"])
         kt, ts = g.kotlin_icons(icons), g.ts_icons(icons)
         self.assertIn('small = JtIconData(\n                name = "play.sm",', kt)
-        self.assertEqual(kt.count("val All: List<JtIconData> = listOf(\n        Play,\n        Stop,\n"), 1)
+        self.assertEqual(kt.count("val All: List<JtIconData> by lazy {\n        listOf(\n            Play,\n            Stop,\n"), 1)
         self.assertIn('small: {\n      viewBox: [0, 0, 24, 24],\n      parts: [\n        { part: "b"', ts)
 
     def test_small_drawing_needs_a_plain_icon(self):
@@ -256,6 +256,20 @@ class Direction(unittest.TestCase):
             with self.assertRaisesRegex(g.KitError, why):
                 g.read_direction(self.TEXT.replace(a, b), self.icons())
 
+    def test_moves(self):
+        text = self.TEXT[:-1] + ',"moves":{"play":{"holdMs":90,"over":1.06,"at":[0,0.4,1],"y":[0,6,0],"riseEasing":[0.5,0,0.2,1]}}}'
+        d = g.read_direction(text, self.icons())
+        dip = {"lengths": [5, 7.2], "spots": {"spot": {"d": "M0 0", "slab": "M1 1", "dip": 43.52}}}
+        kt, ts = g.kotlin_moves(d, dip), g.ts_moves(d, dip)
+        for line in ("object Play {", "const val HOLD_MS = 90\n", "const val OVER = 1.06f", "val Y: FloatArray = floatArrayOf(0f, 6f, 0f)",
+                     "val RiseEasing: CubicBezierEasing = CubicBezierEasing(0.5f, 0f, 0.2f, 1f)", '"spot" to JtSpotForm("M0 0", "M1 1", 43.52f)'):
+            self.assertIn(line, kt)
+        for line in ("holdMs: 90,", "y: [0, 6, 0],", 'riseEasing: "cubic-bezier(0.5, 0, 0.2, 1)"', '"spot": { d: "M0 0", slab: "M1 1", dip: 43.52 }'):
+            self.assertIn(line, ts)
+        for a, b in (("[0,0.4,1]", "[0,0.4,0.9]"), ("[0,6,0]", "[0,6]"), (",0.2,1]}", ",0.2]}")):
+            with self.assertRaisesRegex(g.KitError, "moves.play"):
+                g.read_direction(text.replace(a, b), self.icons())
+
 
 class Dip(unittest.TestCase):
     def test_rejects(self):
@@ -270,6 +284,15 @@ class Dip(unittest.TestCase):
         ):
             with self.assertRaisesRegex(g.KitError, why):
                 g.read_dip(good.replace(a, b), icons)
+
+    def test_wavelength(self):
+        """A shift by one length must give the same wave back."""
+        dip = committed()[2]
+        for key, length in zip(("wave", "small"), dip["lengths"]):
+            pts = [p for p in sample(g.parse_path(dip[key]), 40) if abs(p[1]) < 2 and -10 < p[0] < 20]
+            for x, y in (p for p in pts if p[0] < 5):
+                self.assertLess(min(math.dist((x + length, y), q) for q in pts), 0.05, key)
+        self.assertEqual(dip["lengths"], [5, 7.2])
 
     def test_the_wave_stops_exactly_where_the_static_coat_is_drawn(self):
         """At the end of a move the clipped wave is swapped for coat or coatrest. Every point of that coat's edge must
@@ -317,7 +340,7 @@ class Output(unittest.TestCase):
         for p in icons[0]["parts"]:
             self.assertIn(p["d"], kt)
             self.assertIn(p["d"], ts)
-        self.assertIn("val Skip10: JtIconData =", kt)
+        self.assertIn("val Skip10: JtIconData by lazy {", kt)
         self.assertIn('JtIconPart("coat", "M4 4L8 4L8 8Z", stroke = false, alpha = 0.5f, evenOdd = true)', kt)
         self.assertIn('{ part: "coat", d: "M4 4L8 4L8 8Z", stroke: false, alpha: 0.5, evenOdd: true }', ts)
         self.assertIn('"skip-10": {', ts)
