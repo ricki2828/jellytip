@@ -19,6 +19,13 @@ def icon(body, head=LINE, name="thing"):
     return g.read_icon(name, head + body + "</svg>")
 
 
+def committed():
+    folder = os.path.join(g.KIT, "icons")
+    icons = g.read_icons([(f, g._read(os.path.join(folder, f))) for f in os.listdir(folder) if f.endswith(".svg")])
+    direction = g.read_direction(g._read(os.path.join(g.KIT, "direction.json")), icons)
+    return icons, direction, g.read_dip(g._read(os.path.join(g.KIT, "dip.json")), icons)
+
+
 def data(body, head=LINE):
     return [p["d"] for p in icon(body, head)["parts"]]
 
@@ -189,6 +196,101 @@ class Bounds(unittest.TestCase):
             want = (min(x for x, _ in pts), min(y for _, y in pts), max(x for x, _ in pts), max(y for _, y in pts))
             for a, b in zip(got, want):
                 self.assertAlmostEqual(a, b, delta=0.01)
+
+
+class Small(unittest.TestCase):
+    A = LINE + '<path class="a" d="M4 4L8 8"/></svg>'
+    B = LINE + '<path class="b" d="M4 4L9 9"/></svg>'
+
+    def test_small_drawing_sits_inside_its_icon(self):
+        icons = g.read_icons([("play.sm.svg", self.B), ("play.svg", self.A), ("stop.svg", self.A)])
+        self.assertEqual([i["name"] for i in icons], ["play", "stop"])
+        self.assertEqual(icons[0]["small"]["parts"][0]["d"], "M4 4L9 9")
+        self.assertIsNone(icons[1]["small"])
+        kt, ts = g.kotlin_icons(icons), g.ts_icons(icons)
+        self.assertIn('small = JtIconData(\n                name = "play.sm",', kt)
+        self.assertEqual(kt.count("val All: List<JtIconData> = listOf(\n        Play,\n        Stop,\n"), 1)
+        self.assertIn('small: {\n      viewBox: [0, 0, 24, 24],\n      parts: [\n        { part: "b"', ts)
+
+    def test_small_drawing_needs_a_plain_icon(self):
+        with self.assertRaisesRegex(g.KitError, "play.sm.svg: a small drawing without its plain one"):
+            g.read_icons([("play.sm.svg", self.A), ("stop.svg", self.A)])
+        wide = self.A.replace("0 0 24 24", "0 0 60 40")
+        for a, b in ((wide, self.A), (self.A, wide)):
+            with self.assertRaisesRegex(g.KitError, "only a 24-unit icon"):
+                g.read_icons([("play.svg", a), ("play.sm.svg", b)])
+
+
+class Direction(unittest.TestCase):
+    TEXT = '{"name":"x","on":{"coat":{"opacity":1,"accent":true}},"spot":{"coat":{"accent":true}},"dip":{},"press":{"ms":9,"at":[0,1],"scale":[1,1]}}'
+
+    def icons(self):
+        coat = LINE + '<path class="coat" d="M4 4L8 8" opacity="0"/></svg>'
+        return g.read_icons([("a.svg", coat), ("a.sm.svg", coat), ("spot.svg", coat.replace("0 0 24 24", "0 0 60 40"))])
+
+    def test_marks_parts(self):
+        icons = self.icons()
+        g.read_direction(self.TEXT, icons)
+        kt, ts = g.kotlin_icons(icons), g.ts_icons(icons)
+        self.assertEqual(kt.count("alpha = 0f, onAlpha = 1f, accent = JtAccent.WhenOn"), 2)
+        self.assertEqual(kt.count("alpha = 0f, accent = JtAccent.Always"), 1)
+        self.assertEqual(ts.count('alpha: 0, onAlpha: 1, accent: "on"'), 2)
+        self.assertEqual(ts.count('alpha: 0, accent: "always"'), 1)
+
+    def test_rejects(self):
+        for a, b, why in (
+            ('"on":{"coat"', '"on":{"goat"', "on.goat: no drawing"),
+            ('"opacity":1', '"opacity":2', "opacity 0 to 1"),
+            ('"opacity":1', '"colour":1', "opacity 0 to 1"),
+            ('"at":[0,1]', '"at":[0,0.5]', "press"),
+            ('"press"', '"push"', "want name"),
+        ):
+            with self.assertRaisesRegex(g.KitError, why):
+                g.read_direction(self.TEXT.replace(a, b), self.icons())
+
+
+class Dip(unittest.TestCase):
+    def test_rejects(self):
+        icons = Direction().icons()
+        good = '{"wave":"M0 0H9V9Z","wave_sm":"M0 0H9V9Z","forms":{"a":{"d":"M4 4H8V8Z","rest":16,"dip":7,"phase":0}}}'
+        self.assertEqual(g.read_dip(good, icons)["forms"]["a"]["d"], "M4 4L8 4L8 8Z")
+        for a, b, why in (
+            ('"a":', '"b":', "b: no such icon\\ndip.json: a: no form"),
+            ('"rest":16', '"rest":6', "dip < rest"),
+            ("M4 4H8", "M1 4H8", "padding"),
+            ('"phase":0', '"faze":0', "phase"),
+        ):
+            with self.assertRaisesRegex(g.KitError, why):
+                g.read_dip(good.replace(a, b), icons)
+
+    def test_the_wave_stops_exactly_where_the_static_coat_is_drawn(self):
+        """At the end of a move the clipped wave is swapped for coat or coatrest. Every point of that coat's edge must
+        lie on the form's outline or on the wave, or the swap would show."""
+        icons, _, dip = committed()
+        waves = {k: sample(g.parse_path(dip[k]), 40) for k in ("wave", "small")}
+        for icon in (i for i in icons if i["box"] == g.GRID):
+            for drawing, key, wave in ((icon, icon["name"], "wave"), (icon["small"], icon["name"] + ".sm", "small")):
+                form = dip["forms"].get(key) or dip["forms"][icon["name"]]
+                edge = [q for c in g.contours(g.parse_path(form["d"])) for q in dense(outline(c))]
+                for part, y in (("coatrest", form["rest"]), ("coat", form["dip"])):
+                    line = [(a + form["phase"], b + y) for a, b in waves[wave] if -1 < a + form["phase"] < 25]
+                    for p in (p for p in drawing["parts"] if p["part"] == part):
+                        off = max(
+                            min(math.dist(q, r) for r in edge + line) for c in g.contours(g.parse_path(p["d"])) for q in outline(c)
+                        )
+                        self.assertLess(off, 0.12, f"{key} {part}")
+
+
+def outline(ops):
+    return sample(ops, 12) + ([sample(ops, 1)[0]] if ops[-1][0] == "Z" else [])
+
+
+def dense(pts):
+    out = []
+    for a, b in zip(pts, pts[1:]):
+        n = max(1, int(math.dist(a, b) / 0.1))
+        out += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
+    return out
 
 
 class Output(unittest.TestCase):

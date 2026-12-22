@@ -33,13 +33,23 @@ export function reducedFrames(frames: Frames): Keyframe[] | null {
 }
 
 /**
- * Play `frames` once over a duration token. Put the element in its settled state first (class, attribute, React state),
+ * Play `frames` once over a duration token (or, for a move with timings of its own, a number of ms). Put the element in its settled state first (class, attribute, React state),
  * then animate towards it: nothing is held afterwards, so an interrupted or skipped animation still lands right.
  * Reduced motion keeps only the opacity change, at 120 ms; with none, nothing plays and the result is null.
  */
-export function jtAnimate(el: Element, frames: Frames, duration: JtDuration, easing: JtEasing = "cinema"): Animation | null {
+export function jtAnimate(
+  el: Element,
+  frames: Frames,
+  duration: JtDuration | number,
+  easing: JtEasing | "linear" = "cinema",
+): Animation | null {
   if (typeof el.animate !== "function") return null;
-  if (!prefersReducedMotion()) return el.animate(frames, { duration: JT_DURATIONS[duration], easing: JT_EASINGS[easing] });
+  if (!prefersReducedMotion()) {
+    return el.animate(frames, {
+      duration: typeof duration === "number" ? duration : JT_DURATIONS[duration],
+      easing: easing === "linear" ? easing : JT_EASINGS[easing],
+    });
+  }
   const reduced = reducedFrames(frames);
   return reduced && el.animate(reduced, { duration: JT_REDUCED.opacity, easing: "linear" });
 }

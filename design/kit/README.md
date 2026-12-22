@@ -1,11 +1,13 @@
 # jtkit: one icon and motion library for the TV and web apps
 
 `design/kit/` holds the masters and is identical on the TV branch and the web branch. `gen.py` turns it into Kotlin and
-TypeScript. Nothing in either app uses the kit yet. The six icons here are placeholders (`icons/PROVISIONAL.md`).
+TypeScript. Nothing in either app uses the kit yet. The drawings and the dip motion are PROVISIONAL: the owner has not
+picked a direction (`icons/PROVISIONAL.md` says what another pick would replace).
 
 ## Add, change or swap icons
 
 1. Put `name.svg` in `design/kit/icons/` (lower-case words joined by `-`). Delete a file to drop an icon.
+   `name.sm.svg` beside it is the same icon drawn for 18 px/dp and under; `JtIcon` picks it by size. It is optional.
 2. `python3 design/kit/gen.py` checks every master, lists every fault, and writes this branch's generated files.
 3. Commit the masters and the generated files, then copy `design/kit/` to the other branch and run it there.
 
@@ -14,6 +16,18 @@ It writes for the web if `web/src` exists, otherwise for the TV (the web branch 
 checkout that really holds both, pass `--target both`.
 
 `skip-back` becomes `JtIcons.SkipBack` on TV and `"skip-back"` on web.
+
+## The files
+
+| File | What | Goes if another direction is picked |
+|---|---|---|
+| `icons/` | the masters | yes |
+| `tokens.json` | durations, easings, radii | no |
+| `direction.json` | which parts change when an icon is on, and the timings of the dip and the press | yes |
+| `dip.json` | the wave, and per icon the outline its coat lives in and the wave's height at rest and dipped | yes |
+
+`dip.json` is direction A's `motion.json` plus one entry, `pause.sm` (its longer wave needs a shift of 1.8, not 1.25). A
+test checks that every static coat ends exactly where the wave stops. Its `spot` entry is not used yet.
 
 ## What a master may contain
 
@@ -30,7 +44,7 @@ checkout that really holds both, pass `--target both`.
 
 ## Parts and motion
 
-A part name is what motion addresses, and a direction chooses its own (`line` and `coat`, or `body` and `notch`). Several
+A part name is what motion addresses, and a direction chooses its own (Dip: `coatrest`, `coat`, `body`, `line`, `detail`, `dot`). Several
 elements may share one. A part may rest at `opacity="0"` and be shown by motion.
 
 | Change to a part | TV, inside `JtIcon(icon) { part("coat") { ... } }` | Web, on `.jt-p-coat` |
@@ -38,6 +52,7 @@ elements may share one. A part may rest at `opacity="0"` and be shown by motion.
 | fade (replaces the master's opacity) | `alpha = 0.5f` | `opacity` |
 | move, in grid units | `translateY = 12f` | `transform: translateY(12px)` |
 | scale, about the middle by default | `scaleX`, `scaleY`, `pivotX`, `pivotY` | `transform: scale()`, `transform-origin` |
+| recolour | `tint = Color.Red` | `fill` or `stroke` |
 | draw a stroke on | `trim = 0.5f` | `jtTrim(0, 1)`, or `stroke-dasharray: 1 2` |
 
 - `trim` starts every contour of a part together and measures against their total length, so a part with two equal contours
@@ -47,6 +62,32 @@ elements may share one. A part may rest at `opacity="0"` and be shown by motion.
 - Web: import `kit.css` once. Set the settled state first, then call `jtAnimate(el, frames, "focus")` towards it.
 - A direction's motion is a set of small functions over these, kept beside the kit (`web/src/kit/`, `jellytip/kit/`).
   The generator and `JtIcon` do not change when the direction does.
+
+## On and off
+
+`JtIcon(JtIcons.Heart, on = inList)` / `<JtIcon name="heart" on={inList} />`. In the Dip set `coatrest` is hidden and
+`coat` appears in the accent (#e2264d); every other part stays in the content colour. A spot drawing's coat is always
+in the accent. Use an opaque colour: the coat runs under the outline, so see-through ink shows a seam. A dimmed tab is
+#a1a09e, not 64% ink.
+
+## The dip (provisional)
+
+`JtDipIcon` is `JtIcon` whose changes move: `JtDipIcon(JtIcons.Heart, on = inList)`, `<JtDipIcon name="heart" on={inList} />`.
+
+| Change | What plays |
+|---|---|
+| off to on | the wave rises, 240 ms, in the accent |
+| on to off | the wave falls, 240 ms, in ink |
+| on to off with `offAtOnce` (tabs, the rail: another item took over) | nothing, an instant swap |
+| the icon itself changes and is on (add to check) | the coat comes up from the bottom, 260 ms |
+| the icon itself changes and is off (play to pause) | the same to the resting line, 200 ms, in ink |
+| a change during a move | the running move is dropped; the new one starts from where the wave is |
+| reduced motion | off to on fades in over 120 ms; everything else is instant |
+
+Not built: the coat following TV focus, the 10-second tick, the "Get it" badge, listening, the spot's arrival.
+
+Press, on the pressed thing only (1, 0.96, 1.02, 1 over 240 ms): TV `val press = rememberJtPress()`, `Modifier.jtPress(press)`,
+`press.play()` in onClick; web `jtPress(element)`.
 
 ## Tokens (`tokens.json`)
 

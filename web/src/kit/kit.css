@@ -25,7 +25,7 @@
 }
 .jt-gallery ul {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
   gap: 16px;
   margin: 0 0 32px;
   padding: 0;
@@ -34,11 +34,15 @@
 .jt-gallery-pair {
   display: flex;
 }
-.jt-gallery-pair > span {
+.jt-gallery-pair > div {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+}
+.jt-gallery-pair span {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 10px;
+  gap: 8px;
 }
 .jt-gallery-pair > .cream {
   border-radius: var(--jt-radius-md);
