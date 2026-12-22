@@ -256,6 +256,20 @@ class Direction(unittest.TestCase):
             with self.assertRaisesRegex(g.KitError, why):
                 g.read_direction(self.TEXT.replace(a, b), self.icons())
 
+    def test_moves(self):
+        text = self.TEXT[:-1] + ',"moves":{"play":{"holdMs":90,"over":1.06,"at":[0,0.4,1],"y":[0,6,0],"riseEasing":[0.5,0,0.2,1]}}}'
+        d = g.read_direction(text, self.icons())
+        dip = {"spots": {"spot": {"d": "M0 0", "slab": "M1 1", "dip": 43.52}}}
+        kt, ts = g.kotlin_moves(d, dip), g.ts_moves(d, dip)
+        for line in ("object Play {", "const val HOLD_MS = 90\n", "const val OVER = 1.06f", "val Y: FloatArray = floatArrayOf(0f, 6f, 0f)",
+                     "val RiseEasing: CubicBezierEasing = CubicBezierEasing(0.5f, 0f, 0.2f, 1f)", '"spot" to JtSpotForm("M0 0", "M1 1", 43.52f)'):
+            self.assertIn(line, kt)
+        for line in ("holdMs: 90,", "y: [0, 6, 0],", 'riseEasing: "cubic-bezier(0.5, 0, 0.2, 1)"', '"spot": { d: "M0 0", slab: "M1 1", dip: 43.52 }'):
+            self.assertIn(line, ts)
+        for a, b in (("[0,0.4,1]", "[0,0.4,0.9]"), ("[0,6,0]", "[0,6]"), (",0.2,1]}", ",0.2]}")):
+            with self.assertRaisesRegex(g.KitError, "moves.play"):
+                g.read_direction(text.replace(a, b), self.icons())
+
 
 class Dip(unittest.TestCase):
     def test_rejects(self):
