@@ -16,9 +16,17 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.coroutines.CoroutineContext
 
-/** The plans behind the kit's moves, and the Play moment's promise: the swap happens once and the sheet leaves. No screen. */
+/**
+ * The plans behind the kit's moves, and the Play moment's promise: the swap happens once and the sheet leaves. Nothing is
+ * drawn; Robolectric is here only for the Android classes under Compose state.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class JtMovePlanTest {
     private val form = JtDipForm(clip = "M0 0", rest = 15.6f, dip = 8.4f, phase = 0f)
 
