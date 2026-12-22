@@ -35,6 +35,17 @@ object JellytipTrailerControl {
     var endMs: Long? = null
         private set
 
+    /**
+     * Somebody asked for this trailer (its Trailer button, an OK on the tile, the Sound button): it runs to its own end, end cards
+     * included. A preview already playing goes on from where it is, it does not jump back to the rating card.
+     */
+    var playWhole = false
+        private set
+
+    /** Counts starts: the player loads again even when the same address is started twice (an OK that lost the race to the autoplay). */
+    var run by mutableStateOf(0)
+        private set
+
     var sound by mutableStateOf(false)
 
     /** The hero buttons have focus: Back returns to the tile (MainActivity must not take it as "mute"). */
@@ -47,6 +58,7 @@ object JellytipTrailerControl {
     fun toggleHeroSound() {
         if (isHeroPlaying) {
             sound = !sound
+            if (sound) playWhole = true
             heroSoundChoice = sound
         } else {
             // No trailer yet: the choice applies to the next hero trailers (this run of the app), flipping what they'd do now
@@ -91,7 +103,10 @@ object JellytipTrailerControl {
     /** OK on [owner]'s trailer tile (Trailer Break): turns the sound on itself; the caller starts / opens for the others. */
     fun specialOk(owner: String): TrailerOk {
         val answer = trailerOk(isPlayingForOwner(owner), sound)
-        if (answer == TrailerOk.SOUND_ON) sound = true
+        if (answer == TrailerOk.SOUND_ON) {
+            sound = true
+            playWhole = true
+        }
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("special:$owner", "OK -> $answer")
         return answer
     }
@@ -135,9 +150,12 @@ object JellytipTrailerControl {
     fun heroTrailerOk(itemId: UUID): TrailerOk {
         val answer = trailerOk(isHeroPlaying && this.itemId == itemId, sound)
         when (answer) {
-            TrailerOk.SOUND_ON -> sound = true
+            TrailerOk.SOUND_ON -> {
+                sound = true
+                playWhole = true
+            }
             TrailerOk.START_WITH_SOUND -> heroTrailerRequest = itemId
-            TrailerOk.OPEN_DETAILS -> {}
+            TrailerOk.OPEN_DETAILS -> playWhole = true
         }
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("hero", "trailer OK $itemId -> $answer")
         return answer
@@ -213,6 +231,8 @@ object JellytipTrailerControl {
         this.autoplay = autoplay
         this.startMs = startMs
         this.endMs = endMs
+        this.playWhole = !autoplay
+        this.run++
         this.itemId = item.id
         this.url = url
         this.trailerItemId = trailerItemId
@@ -236,6 +256,8 @@ object JellytipTrailerControl {
         this.autoplay = autoplay
         this.startMs = startMs
         this.endMs = endMs
+        this.playWhole = !autoplay
+        this.run++
         this.itemId = itemId
         this.url = url
         this.trailerItemId = null

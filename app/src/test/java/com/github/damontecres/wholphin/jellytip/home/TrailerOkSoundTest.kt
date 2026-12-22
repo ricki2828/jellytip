@@ -61,8 +61,15 @@ class TrailerOkSoundTest {
         assertTrue(c.autoplay)
         assertEquals(7_500L, c.startMs)
         assertEquals(78_300L, c.endMs)
+        assertFalse(c.playWhole)
+        // OK = sound: the same trailer goes on, now to its own end
+        assertEquals(TrailerOk.SOUND_ON, c.specialOk(owner))
+        assertTrue(c.playWhole)
+        val before = c.run
         // Started by an OK, or a special's own clip: whole, and nothing left over from the trailer before
         c.startSpecial(owner, "https://x/t.mp4", sound = true, itemId = akira)
+        assertEquals(before + 1, c.run)
+        assertTrue(c.playWhole)
         assertFalse(c.autoplay)
         assertEquals(null, c.startMs)
         assertEquals(null, c.endMs)

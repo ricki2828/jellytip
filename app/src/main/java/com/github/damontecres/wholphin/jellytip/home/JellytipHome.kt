@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -291,6 +292,10 @@ fun JellytipHomeHero(
         if (!JellytipHeroRest.trailerUrlAllowed(found.first)) return@LaunchedEffect
         // Idle Home must not chain trailers all night: a few at rest, then nothing until the next key press
         if (!JellytipHeroRest.mayAutoplay(JellytipHeroRest.restTrailers, screensaverUp)) return@LaunchedEffect
+        val window = viewModel.trailerWindow(item)
+        // The lookup can wait a moment: a key press meanwhile restarts the rest, and the Trailer button may have started this trailer
+        awaitRest()
+        if (JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
         // The carousel is turning by itself (Home at rest on the top row): a MUTED preview, whatever the sound setting says (only
         // the Sound button's explicit choice turns it on). Otherwise as before: the ui.heroSound / trailer-sound settings.
         val sound =
@@ -299,10 +304,6 @@ fun JellytipHomeHero(
             } else {
                 JellytipTrailerControl.heroSoundChoice ?: JellytipTrailerControl.heroSoundSetting
             }
-        val window = viewModel.trailerWindow(item)
-        // The lookup can wait a moment: a key press meanwhile restarts the rest, and the Trailer button may have started this trailer
-        awaitRest()
-        if (JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
         JellytipHeroRest.noteRestTrailer()
         JellytipTrailerControl.start(item, found.first, found.second, sound = sound, autoplay = true, startMs = window?.first, endMs = window?.second)
     }
@@ -548,15 +549,27 @@ private fun HeroTrailer(
         }
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(url) {
+    // The end cards: a stop at that point of THIS trailer, dropped as soon as another one loads. Not a clip: asking for the sound lifts it
+    val endStop = remember { arrayOfNulls<androidx.media3.exoplayer.PlayerMessage>(1) }
+    LaunchedEffect(url, JellytipTrailerControl.run) {
         firstFrame = false
+        endStop[0]?.cancel()
+        endStop[0] = null
         if (url != null) {
             skippedState[0] = false
             // Opens AT the start, so the first picture is footage and never the rating card
             val end = JellytipHeroRest.endAtMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs, JellytipTrailerControl.endMs)
-            player.setMediaItem(com.github.damontecres.wholphin.jellytip.trailerMediaItem(url, end), JellytipHeroRest.openAtMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs))
+            player.setMediaItem(MediaItem.fromUri(url), JellytipHeroRest.openAtMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs))
             player.playWhenReady = true
             player.prepare()
+            if (end != null) {
+                endStop[0] =
+                    player
+                        .createMessage { _, _ -> if (!JellytipTrailerControl.playWhole) currentOnEnded() }
+                        .setLooper(android.os.Looper.getMainLooper())
+                        .setPosition(end)
+                        .send()
+            }
         } else {
             // Focus left the hero or the item changed: fade the sound out (250 ms) before stopping. Never behind another
             // screen: when Home isn't resumed (app hidden, Google home) it stops at once.
