@@ -1,7 +1,7 @@
 // Muted backdrop trailer for details pages. Holds the single preview slot, pauses in a background tab, drops itself
 // when it ends or fails (the still backdrop stays underneath).
 import { useEffect, useRef, useState } from "react";
-import { previewStart } from "../lib/trailerStart";
+import { atTrailerEnd, previewStart } from "../lib/trailerStart";
 import { usePreviewLifecycle } from "../lib/useTrailerPreview";
 
 export function PreviewVideo({ url }: { url: string | null }) {
@@ -24,5 +24,5 @@ export function PreviewVideo({ url }: { url: string | null }) {
     const s = previewStart(live, e.currentTarget.duration * 1000);
     if (s.seek) e.currentTarget.currentTime = s.offsetMs / 1000;
   };
-  return <video ref={ref} key={live} className="hero-trailer" src={live} autoPlay muted playsInline onLoadedMetadata={onMeta} onEnded={stop} onError={stop} aria-hidden />;
+  return <video ref={ref} key={live} className="hero-trailer" src={live} autoPlay muted playsInline onLoadedMetadata={onMeta} onTimeUpdate={(e) => atTrailerEnd(live, e.currentTarget.currentTime) && stop()} onEnded={stop} onError={stop} aria-hidden />;
 }

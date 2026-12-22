@@ -7,7 +7,7 @@ export interface Fetchers {
   /** The first local trailer's playable URL, or null when the item has none. THROWS on any failure (so it is not mistaken for "no trailer"). */
   jf(id: string): Promise<string | null>;
   /** The companion's detail answer: HTTP-ish status plus the trailer field of a 200. Throws on network failure. */
-  iptv(id: string): Promise<{ status: number; trailer?: string | null; startMs?: number | null }>;
+  iptv(id: string): Promise<{ status: number; trailer?: string | null; startMs?: number | null; endMs?: number | null }>;
   /** Companion-relative path to absolute URL. */
   rel(path: string): string;
 }
@@ -35,7 +35,7 @@ export function createResolver(f: Fetchers, cache = new TrailerCache(2), now: ()
       }
       const raw = a.trailer;
       const clip = iptvPlayable(raw, f.rel);
-      const url = clip && withTrailerStart(clip, a.startMs);
+      const url = clip && withTrailerStart(clip, a.startMs, a.endMs);
       // 200 without a trailer yet: counts as a miss (one re-check). A web link never plays inline: final.
       cache.record(key, url, !!raw && !url);
       return url;

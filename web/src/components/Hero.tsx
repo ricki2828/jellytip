@@ -11,7 +11,7 @@ import { useSoundBack } from "../lib/soundBack";
 import { jfTarget, type PreviewTarget } from "../lib/trailerPreview";
 import { usePreviewLifecycle, useTrailerPreview } from "../lib/useTrailerPreview";
 import { STALL_RELEASE_MS } from "../lib/heroRest";
-import { previewStart } from "../lib/trailerStart";
+import { atTrailerEnd, previewStart, trailerEndOf } from "../lib/trailerStart";
 import { setHeroPlaying, setHeroSound } from "../lib/heroTrailer";
 import { Backdrop } from "./Backdrop";
 import { ScoreLine } from "./ScoreLine";
@@ -88,6 +88,10 @@ function HeroVideo({ v, ev }: { v: ReturnType<typeof useHeroVideo>; ev?: HeroVid
     if (s.seek) el.currentTime = s.offsetMs / 1000;
   };
   const progress = () => window.clearTimeout(stall.current);
+  const tick = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    progress();
+    if (v.live && atTrailerEnd(v.live, e.currentTarget.currentTime)) v.stop();
+  };
   const waiting = () => {
     // No progress for STALL_RELEASE_MS: the carousel stops waiting for this trailer
     window.clearTimeout(stall.current);
@@ -95,10 +99,10 @@ function HeroVideo({ v, ev }: { v: ReturnType<typeof useHeroVideo>; ev?: HeroVid
   };
   const onPlaying = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     progress();
-    ev?.onPlaying(e.currentTarget.duration * 1000, offset.current);
+    ev?.onPlaying(Math.min(e.currentTarget.duration * 1000, trailerEndOf(v.live) ?? Infinity), offset.current);
   };
   return (
-    <video ref={v.videoRef} key={v.live} className="hero-trailer" src={v.live} autoPlay muted={!v.sound} playsInline onLoadedMetadata={onMeta} onPlaying={onPlaying} onTimeUpdate={progress} onWaiting={waiting} onStalled={waiting} onEnded={v.stop} onError={v.stop} />
+    <video ref={v.videoRef} key={v.live} className="hero-trailer" src={v.live} autoPlay muted={!v.sound} playsInline onLoadedMetadata={onMeta} onPlaying={onPlaying} onTimeUpdate={tick} onWaiting={waiting} onStalled={waiting} onEnded={v.stop} onError={v.stop} />
   );
 }
 

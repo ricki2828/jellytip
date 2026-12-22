@@ -20,13 +20,15 @@ const resolver = createResolver({
   jf: async (id) => {
     // The start past the rating card / studio logo comes with the companion's backdrop answer (usually cached by now);
     // slow or down = the fixed skip, the preview never waits long for it
-    const start = Promise.race([backdropInfo(id, { priority: "high" }).then((b) => b?.trailerStartMs ?? null, () => null), new Promise<null>((r) => setTimeout(() => r(null), START_WAIT_MS))]);
+    const trim = Promise.race([backdropInfo(id, { priority: "high" }).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), START_WAIT_MS))]);
     const t = (await jf<Item[]>(`/Users/${uid()}/Items/${id}/LocalTrailers`))[0];
-    return t ? withTrailerStart(trailerStreamUrl(t.Id), await start) : null;
+    if (!t) return null;
+    const w = await trim;
+    return withTrailerStart(trailerStreamUrl(t.Id), w?.trailerStartMs, w?.trailerEndMs);
   },
   iptv: async (id) => {
     const a = await vodItem(id);
-    return { status: a.status, trailer: a.status === 200 ? a.data?.trailer : null, startMs: a.status === 200 ? a.data?.trailerStartMs : null };
+    return { status: a.status, trailer: a.status === 200 ? a.data?.trailer : null, startMs: a.data?.trailerStartMs, endMs: a.data?.trailerEndMs };
   },
   rel: streamUrl,
 });

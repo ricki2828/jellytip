@@ -9,7 +9,7 @@ import { parseFeaturePairs } from "../lib/specialsIptv";
 import { parseCollection, parseRows, type Collection, type ServerRow } from "../lib/rows";
 import { registerLogoStyles } from "../lib/logoStyle";
 import { registerTechs } from "../lib/techBadges";
-import { trailerStartMs } from "../lib/trailerStart";
+import { trailerEndMs, trailerStartMs } from "../lib/trailerStart";
 import { parseGenres, parseTitles, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
 import { isNotFound } from "../lib/journeysV1";
 import { makeCached, type Job, type RequestOptions } from "../lib/cachedLookup";
@@ -155,6 +155,8 @@ export interface BackdropInfo {
   tags: Map<number, string>;
   /** Where this title's trailer starts when it plays by itself (ms); null = not known. */
   trailerStartMs: number | null;
+  /** Where its end cards begin (ms); null = plays to the end. */
+  trailerEndMs: number | null;
 }
 
 export interface Carousel {
@@ -190,6 +192,7 @@ const backdrops = cached<BackdropInfo>(async (id, job) => {
     logoStyle?: string | null;
     tech?: unknown;
     trailerStartMs?: unknown;
+    trailerEndMs?: unknown;
   }>(`/v1/items/${id}/backdrops`, job);
   if (raw === CANCELLED || !raw) return raw === CANCELLED ? CANCELLED : null;
   if (raw.logoStyle) registerLogoStyles({ [id]: raw.logoStyle });
@@ -213,6 +216,7 @@ const backdrops = cached<BackdropInfo>(async (id, job) => {
     focal,
     tags,
     trailerStartMs: trailerStartMs(raw.trailerStartMs),
+    trailerEndMs: trailerEndMs(raw.trailerEndMs),
   };
 }, (id) => `/v1/items/${id}/backdrops`);
 

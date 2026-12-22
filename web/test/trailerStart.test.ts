@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { previewStart, trailerStartMs, trailerStartOf, withTrailerStart } from "../src/lib/trailerStart.ts";
+import { atTrailerEnd, previewStart, trailerEndOf, trailerStartMs, trailerStartOf, withTrailerStart } from "../src/lib/trailerStart.ts";
 import { createResolver } from "../src/lib/trailerResolve.ts";
 import { libraryTrailerUrl } from "../src/lib/heroRest.ts";
 
@@ -48,4 +48,19 @@ test("the Trailer button's modal never gets the skipped address", () => {
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
     for (const m of src.matchAll(/setTrailerUrl\(([^)]*)\)|<TrailerModal[^>]*>/g)) assert.doesNotMatch(m[0], /withTrailerStart|playable|preview/);
   }
+});
+
+test("the end cards: carried beside the start, stopped at, never a stump", () => {
+  assert.equal(withTrailerStart("/jf/v?x=1", 7500, 78_300), "/jf/v?x=1#t=7.5&end=78.3");
+  assert.equal(withTrailerStart("/jf/v", null, 78_300), "/jf/v#end=78.3");
+  assert.equal(trailerStartOf("/jf/v#t=7.5&end=78.3"), 7500);
+  assert.equal(trailerStartOf("/jf/v#end=78.3"), null);
+  assert.equal(trailerEndOf("/jf/v#end=78.3"), 78_300);
+  assert.equal(trailerEndOf("/jf/v#t=7.5"), null);
+  assert.equal(withTrailerStart("/jf/v", 20_000, 29_000), "/jf/v#t=20");
+  assert.equal(withTrailerStart("/jf/v", 5000, null), "/jf/v#t=5");
+  assert.equal(atTrailerEnd("/jf/v#t=7.5&end=78.3", 78.2), false);
+  assert.equal(atTrailerEnd("/jf/v#t=7.5&end=78.3", 78.4), true);
+  assert.equal(atTrailerEnd("/jf/v", 9999), false);
+  assert.deepEqual(previewStart("/v#end=78.3", 120_000), { offsetMs: 6000, seek: true });
 });

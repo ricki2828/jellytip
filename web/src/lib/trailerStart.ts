@@ -7,15 +7,36 @@ import { startOffsetMs } from "./heroRest.ts";
 /** A usable companion answer: a whole number of ms, 0-60 s. Anything else = not known. */
 export const trailerStartMs = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 60_000 ? Math.round(v) : null);
 
-/** The preview address for `url` opening at `ms`; unchanged when the start is not known. */
-export function withTrailerStart(url: string, ms: number | null | undefined): string {
+/** Where the end cards begin ("Subscribe", date, logos), in ms; anything unusable = plays to its own end. */
+export const trailerEndMs = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
+
+/** Least footage a trimmed preview must still show. */
+const MIN_PLAY_MS = 10_000;
+
+/** The preview address for `url` opening at `ms` and ending at `endMs`; unchanged when neither is known. `end` is our own key
+ *  (browsers skip it): the player stops there through the same path as a normal end. */
+export function withTrailerStart(url: string, ms: number | null | undefined, endMs?: number | null): string {
   const at = trailerStartMs(ms);
-  return at === null ? url : `${url.split("#")[0]}#t=${at / 1000}`;
+  const end = trailerEndMs(endMs);
+  const parts = [at === null ? "" : `t=${at / 1000}`, end === null || end < (at ?? 0) + MIN_PLAY_MS ? "" : `end=${end / 1000}`].filter(Boolean);
+  return parts.length ? `${url.split("#")[0]}#${parts.join("&")}` : url;
+}
+
+/** The end carried by a preview address, in ms; null = its own end. */
+export function trailerEndOf(url: string | null | undefined): number | null {
+  const m = /[#&]end=(\d+(?:\.\d+)?)$/.exec(url ?? "");
+  return m ? trailerEndMs(Number(m[1]) * 1000) : null;
+}
+
+/** On timeupdate: the preview at `url` has reached its end cards. */
+export function atTrailerEnd(url: string, currentSec: number): boolean {
+  const end = trailerEndOf(url);
+  return end !== null && currentSec * 1000 >= end;
 }
 
 /** The start carried by a preview address, in ms; null when it has none. */
 export function trailerStartOf(url: string | null | undefined): number | null {
-  const m = /#t=(\d+(?:\.\d+)?)$/.exec(url ?? "");
+  const m = /#t=(\d+(?:\.\d+)?)(?:&|$)/.exec(url ?? "");
   return m ? trailerStartMs(Number(m[1]) * 1000) : null;
 }
 

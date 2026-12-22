@@ -131,7 +131,7 @@ export function IptvDetails({ id }: { id: string }) {
 
   // The companion's cached trailer plays muted in the backdrop after a rest; off while the Trailer modal is open
   const clip = d && !trailerUrl ? iptvPlayable(d.trailer, streamUrl) : null;
-  const playable = clip && withTrailerStart(clip, d?.trailerStartMs);
+  const playable = clip && withTrailerStart(clip, d?.trailerStartMs, d?.trailerEndMs);
   const preview = useTrailerPreview(playable ? { kind: "direct", key: `iptv:${d?.id}`, url: playable } : null, { trigger: "passive" });
 
   if (err)
