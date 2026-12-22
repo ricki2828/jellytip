@@ -50,6 +50,8 @@ export const JT_MOVES = {
     riseEasing: "cubic-bezier(0.5, 0.05, 0.25, 1)",
     leaveEasing: "cubic-bezier(0.45, 0, 0.3, 1)",
   },
+  waveLength: 5,
+  waveLengthSmall: 7.2,
 } as const;
 
 /** Spot drawings: the slab (solid above its edge) comes down to `dip` inside the outline `d`. */

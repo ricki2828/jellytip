@@ -514,6 +514,14 @@ def read_direction(text, icons):
     return d
 
 
+def _wavelength(ops):
+    """From one crest of the wave to the next: shifted by this much it is the same picture."""
+    ends = [op[-2:] for op in ops if op[0] == "C"]
+    top = min((y for _, y in ends), default=0)
+    crests = [x for x, y in ends if y == top]
+    return round(crests[1] - crests[0], 3) if len(crests) > 1 else 0
+
+
 def read_dip(text, icons):
     """dip.json: the wave, and for each icon the outline its coat lives in and the wave's height at rest and dipped."""
     d = json.loads(text)
@@ -545,6 +553,7 @@ def read_dip(text, icons):
         "small": path_data(parse_path(d["wave_sm"])),
         "forms": dict(sorted(forms.items())),
         "spots": spots,
+        "lengths": [_wavelength(parse_path(d[k])) for k in ("wave", "wave_sm")],
     }
 
 
@@ -600,10 +609,11 @@ def kotlin_icons(icons):
         "object JtIcons {",
     ]
     for icon in icons:
-        out += [f"    val {pascal(icon['name'])}: JtIconData =", *_kotlin_drawing(icon, icon["name"], "        "), ""]
-    out.append("    val All: List<JtIconData> = listOf(")
-    out += [f"        {pascal(i['name'])}," for i in icons]
-    return "\n".join(out + ["    )", "}"]) + "\n"
+        # lazy: all of them in one initialiser would pass the JVM's 64 KB limit for a method, and few screens use many
+        out += [f"    val {pascal(icon['name'])}: JtIconData by lazy {{", *_kotlin_drawing(icon, icon["name"], "        "), "    }", ""]
+    out += ["    val All: List<JtIconData> by lazy {", "        listOf("]
+    out += [f"            {pascal(i['name'])}," for i in icons]
+    return "\n".join(out + ["        )", "    }", "}"]) + "\n"
 
 
 def kotlin_tokens(t):
@@ -863,6 +873,7 @@ def kotlin_moves(direction, dip):
             else:
                 out.append(f"        const val {_const(k)} = {v if k == 'ms' or k.endswith('Ms') else num(v) + 'f'}")
         out += ["    }", ""]
+    out += [f"    const val WAVE_LENGTH = {num(dip['lengths'][0])}f", f"    const val WAVE_LENGTH_SMALL = {num(dip['lengths'][1])}f", ""]
     out.append("    val Spots: Map<String, JtSpotForm> = mapOf(")
     out += [f'        "{n}" to JtSpotForm("{f["d"]}", "{f["slab"]}", {_floats([f["dip"]])}),' for n, f in dip["spots"].items()]
     return "\n".join(out + ["    )", "}"]) + "\n"
@@ -884,6 +895,8 @@ def ts_moves(direction, dip):
                 out.append(f"    {k}: {'[' + ', '.join(num(n) for n in v) + ']' if isinstance(v, list) else num(v)},")
         out.append("  },")
     out += [
+        f"  waveLength: {num(dip['lengths'][0])},",
+        f"  waveLengthSmall: {num(dip['lengths'][1])},",
         "} as const;",
         "",
         "/** Spot drawings: the slab (solid above its edge) comes down to `dip` inside the outline `d`. */",
