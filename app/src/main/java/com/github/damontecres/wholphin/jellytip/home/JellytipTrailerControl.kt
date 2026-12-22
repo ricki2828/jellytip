@@ -228,10 +228,14 @@ object JellytipTrailerControl {
         url: String,
         sound: Boolean,
         itemId: UUID? = null,
+        /** true = a film trailer that started by itself (Trailer break on focus): trimmed like the hero's. */
+        autoplay: Boolean = false,
+        startMs: Long? = null,
+        endMs: Long? = null,
     ) {
-        this.autoplay = false
-        this.startMs = null
-        this.endMs = null
+        this.autoplay = autoplay
+        this.startMs = startMs
+        this.endMs = endMs
         this.itemId = itemId
         this.url = url
         this.trailerItemId = null

@@ -55,6 +55,20 @@ class TrailerOkSoundTest {
     }
 
     @Test
+    fun trailerBreakIsTrimmedOnlyWhenItStartsByItself() {
+        val c = JellytipTrailerControl
+        c.startSpecial(owner, "https://x/t.mp4", sound = false, itemId = akira, autoplay = true, startMs = 7_500L, endMs = 78_300L)
+        assertTrue(c.autoplay)
+        assertEquals(7_500L, c.startMs)
+        assertEquals(78_300L, c.endMs)
+        // Started by an OK, or a special's own clip: whole, and nothing left over from the trailer before
+        c.startSpecial(owner, "https://x/t.mp4", sound = true, itemId = akira)
+        assertFalse(c.autoplay)
+        assertEquals(null, c.startMs)
+        assertEquals(null, c.endMs)
+    }
+
+    @Test
     fun aSoundTrailerOutlivesOnlyTheCarouselHold() {
         val c = JellytipTrailerControl
         // Carousel hold (he went Down to the row): his trailer with sound stays

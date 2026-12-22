@@ -270,16 +270,19 @@ fun JellytipHomeHero(
         if (item == null) return@LaunchedEffect
         delay(JellytipHomeTokens.HOME_TRAILER_DELAY_MS)
         // At rest = no key press for that same delay: a press restarts the wait (a key never stops a trailer already playing)
-        while (true) {
-            val left =
-                JellytipHeroRest.restRemainingMs(
-                    android.os.SystemClock.uptimeMillis(),
-                    JellytipHeroRest.lastKeyAt,
-                    JellytipHomeTokens.HOME_TRAILER_DELAY_MS,
-                )
-            if (left <= 0L) break
-            delay(left)
+        suspend fun awaitRest() {
+            while (true) {
+                val left =
+                    JellytipHeroRest.restRemainingMs(
+                        android.os.SystemClock.uptimeMillis(),
+                        JellytipHeroRest.lastKeyAt,
+                        JellytipHomeTokens.HOME_TRAILER_DELAY_MS,
+                    )
+                if (left <= 0L) break
+                delay(left)
+            }
         }
+        awaitRest()
         // Looked up after the rest either way: the hero's Trailer button shows only when there is one
         val found = viewModel.localTrailer(item) ?: return@LaunchedEffect
         JellytipTrailerControl.noteHeroTrailer(item.id)
@@ -297,7 +300,8 @@ fun JellytipHomeHero(
                 JellytipTrailerControl.heroSoundChoice ?: JellytipTrailerControl.heroSoundSetting
             }
         val window = viewModel.trailerWindow(item)
-        // The lookup can wait a moment: the Trailer button may have started this trailer meanwhile
+        // The lookup can wait a moment: a key press meanwhile restarts the rest, and the Trailer button may have started this trailer
+        awaitRest()
         if (JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
         JellytipHeroRest.noteRestTrailer()
         JellytipTrailerControl.start(item, found.first, found.second, sound = sound, autoplay = true, startMs = window?.first, endMs = window?.second)
@@ -510,8 +514,8 @@ private fun HeroTrailer(
             object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     // No known start (or a wrong one): the fixed skip, once per trailer, when the duration is known. Never for a
-                    // special's clip or a trailer the Trailer button started
-                    if (playbackState == Player.STATE_READY && !skippedState[0] && JellytipTrailerControl.owner == null) {
+                    // special's clip or a trailer an OK started (autoplay = false)
+                    if (playbackState == Player.STATE_READY && !skippedState[0]) {
                         skippedState[0] = true
                         JellytipHeroRest
                             .correctionMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs, player.duration)

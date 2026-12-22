@@ -257,7 +257,8 @@ private fun TrailerBreakRow(
     val resolve: suspend () -> String? = {
         special.trailerItemId?.let { viewModel.specials.trailerStreamUrl(it) } ?: viewModel.localTrailer(item)?.first
     }
-    SpecialVideoDriver(owner, active, settings.trailerAutoplay, item.id, resolve)
+    // By itself (focus) it opens past the rating card and stops before the end cards; OK starts it whole, from 0:00
+    SpecialVideoDriver(owner, active, settings.trailerAutoplay, item.id, resolve, trailerWindow = { viewModel.trailerWindow(item) ?: (null to null) })
     val scope = rememberCoroutineScope()
     // Never the hero's image: the hero shows heroIndex for this film, so the panel takes the next-best still
     val pick = rememberDistinctStill(item)
@@ -1237,7 +1238,10 @@ private fun SpecialVideoDriver(
     itemId: UUID?,
     resolve: suspend () -> String?,
     autoSound: () -> Boolean = { false },
+    /** A film trailer's start / end when it plays by itself; null = the special's own clip, always whole. */
+    trailerWindow: (suspend () -> Pair<Long?, Long?>)? = null,
 ) {
+    val currentWindow by rememberUpdatedState(trailerWindow)
     val currentResolve by rememberUpdatedState(resolve)
     val currentAutoSound by rememberUpdatedState(autoSound)
     LaunchedEffect(owner, active) {
@@ -1250,9 +1254,10 @@ private fun SpecialVideoDriver(
         if (!autoplay || JellytipTrailerControl.isPlayingForOwner(owner)) return@LaunchedEffect
         delay(SpecialTokens.VIDEO_DELAY_MS)
         val url = currentResolve() ?: return@LaunchedEffect
+        val window = currentWindow?.invoke()
         // Focus may have moved on while the URL was resolved; an OK may have started it with sound meanwhile (keep that)
         if (JellytipTrailerControl.focusedSpecial == owner && !JellytipTrailerControl.isPlayingForOwner(owner)) {
-            JellytipTrailerControl.startSpecial(owner, url, sound = currentAutoSound(), itemId = itemId)
+            JellytipTrailerControl.startSpecial(owner, url, sound = currentAutoSound(), itemId = itemId, autoplay = window != null, startMs = window?.first, endMs = window?.second)
         }
     }
     DisposableEffect(owner) {
