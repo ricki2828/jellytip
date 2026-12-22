@@ -23,12 +23,12 @@ checkout that really holds both, pass `--target both`.
 |---|---|---|
 | `icons/` | the masters | yes |
 | `tokens.json` | durations, easings, radii | no |
-| `direction.json` | which parts change when an icon is on, and the timings of the dip and the press | yes |
+| `direction.json` | which parts change when an icon is on, and the timings of every move | yes |
 | `dip.json` | the wave, and per icon the outline its coat lives in and the wave's height at rest and dipped | yes |
 
 `dip.json` is direction A's `motion.json`, unchanged. Small drawings always move with `wave_sm`; those that need their own
 outline, heights or shift have a `name.sm` entry, the rest use their icon's. A test checks that every static coat ends
-exactly where the wave stops. The `spot` entry is not used yet.
+exactly where the wave stops. The `spot` entry drives its arrival.
 
 ## What a master may contain
 
@@ -71,24 +71,57 @@ elements may share one. A part may rest at `opacity="0"` and be shown by motion.
 in the accent. Use an opaque colour: the coat runs under the outline, so see-through ink shows a seam. A dimmed tab is
 #a1a09e, not 64% ink.
 
-## The dip (provisional)
+## Motion
+
+Nothing loops, nothing queues, every move ends exactly on the static drawing, and a change during a move starts from where
+the wave is. The timings live in `direction.json` (`dip`, `press`, `moves`); both platforms make the same plans from them
+(TV `JtMovePlan.kt`, `JtPlayPlan.kt`; web `dip.ts`, `press.ts`, `play.ts`). No screen uses any of this yet.
+
+### The coat of an icon
 
 `JtDipIcon` is `JtIcon` whose changes move: `JtDipIcon(JtIcons.Heart, on = inList)`, `<JtDipIcon name="heart" on={inList} />`.
 
-| Change | What plays |
-|---|---|
-| off to on | the wave rises, 240 ms, in the accent |
-| on to off | the wave falls, 240 ms, in ink |
-| on to off with `offAtOnce` (tabs, the rail: another item took over) | nothing, an instant swap |
-| the icon itself changes and is on (add to check) | the coat comes up from the bottom, 260 ms |
-| the icon itself changes and is off (play to pause) | the same to the resting line, 200 ms, in ink |
-| a change during a move | the running move is dropped; the new one starts from where the wave is |
-| reduced motion | off to on fades in over 120 ms; everything else is instant |
+| Change | What plays | Reduced motion |
+|---|---|---|
+| off to on | the wave rises, 240 ms, in the accent | the coat fades in, 120 ms |
+| the same with `turnOn` Get / `"get"` ("Get it") | the same in 340 ms | the same fade |
+| the same with `turnOn` Listen / `"listen"` | up in 252 ms, then one whole wave goes by, 900 ms in all | the same fade |
+| on to off | the wave falls, 240 ms, in ink | instant |
+| on to off with `offAtOnce` (tabs, the rail: another item took over) | nothing, an instant swap | instant |
+| the icon itself changes and is on (add to check) | the coat comes up from the bottom, 260 ms | instant |
+| the icon itself changes and is off (play to pause) | the same to the resting line, 200 ms, in ink | instant |
+| `focused` turns true (TV focus) | off: the coat comes up from the bottom, in ink; on: from 5 units below its line, in the accent; 200 ms | nothing |
+| `ticks` goes up by one (skip 10 seconds) | up to the dipped line and back, 400 ms, in the accent | the dipped coat for 200 ms |
 
-Not built: the coat following TV focus, the 10-second tick, the "Get it" badge, listening, the spot's arrival.
+Several at once: the change of icon or of on plays. Losing focus plays nothing, and a coat on its way up gets there.
 
-Press, on the pressed thing only (1, 0.96, 1.02, 1 over 240 ms): TV `val press = rememberJtPress()`, `Modifier.jtPress(press)`,
-`press.play()` in onClick; web `jtPress(element)`.
+### Around the icon
+
+| Move | TV | Web | Reduced motion |
+|---|---|---|---|
+| the pressed thing: 1, 0.96, 1.02, 1 over 240 ms | `val press = rememberJtPress()`, `Modifier.jtPress(press)`, `press.play()` | `jtPress(element)` | nothing |
+| "Get it" badge: down 6, up 1, back, 340 ms, with `turnOn` Get | `rememberJtBadgeDip()`, `Modifier.jtBadgeDip(badge)`, `badge.play()` | `jtBadgeDip(element)` | nothing |
+| a focused row's cream fill: whole on the first frame at .97 x .9, then 1.01 x 1.03, then 1, 180 ms | `Modifier.jtFocusFill(focused)` | `jtFocusFill(fill)`, as the fill appears | nothing |
+| an empty-state drawing arrives: it fades in, then the coat runs down it, 0.8 s, once | `JtSpot()` | `<JtSpot />` | it is simply there |
+
+The fill's easing runs over the whole 180 ms, as in the picked prototype, so it is at its largest after about 30 ms.
+
+### The Play moment
+
+A sheet of jelly rises over the whole surface with its wave edge leading while the play triangle grows from the button to the
+middle; behind full cover the content is swapped; the sheet leaves upwards. 520 + 90 + 480 = 1090 ms.
+
+- TV: `val play = rememberJtPlayMoment(plainCut)`, `JtPlayLayer(play)` over everything that changes, `play.play(iconBoundsInRoot) { swap }`.
+  Hide the button's own play icon while `play.running`.
+- Web: `const play = useJtPlayMoment(surfaceRef, { plainCut })`, `play.current?.play(iconElement, swap)`. It hides the icon itself.
+- Keep it above what is swapped. The surface must be the positioned element the sheet covers.
+- Each accepted play calls the swap exactly once and the sheet always goes: also when cancelled, when its screen goes away and
+  when the swap throws. A press while the sheet is still rising is refused (false); once it has covered, a new press takes over
+  from where the sheet is.
+- The wave keeps the logo's proportion on every screen: three and a half waves across, each eight times as long as it is high from
+  its middle line. On the 960 x 540 dp TV that is 274 dp long, 34 dp to each side.
+- The sheet is one flat-colour path moved by translation only. **What it costs on the Chromecast is not measured.** `plainCut`
+  swaps in one frame with no sheet, as reduced motion does.
 
 ## Tokens (`tokens.json`)
 
