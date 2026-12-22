@@ -14,6 +14,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -178,7 +179,11 @@ class JtKitShotsTest {
 
         fun shoot(step: String) = compose.onRoot().captureRoboImage(out("jtkit-$name-$step"))
         shoot("0-before")
-        compose.runOnIdle { changed = true }
+        compose.runOnIdle {
+            changed = true
+            // With the test clock stopped nothing tells Compose about the write until the next capture, a frame too late
+            if (!oldFirstFrame) Snapshot.sendApplyNotifications()
+        }
         compose.mainClock.advanceTimeByFrame()
         if (!oldFirstFrame) {
             var frames = 1

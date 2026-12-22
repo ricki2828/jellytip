@@ -15,6 +15,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -100,7 +101,11 @@ class JtMotionShotsTest {
         }
         compose.mainClock.advanceTimeBy(200)
         shoot("$name-0-before")
-        compose.runOnIdle { changed = true }
+        compose.runOnIdle {
+            changed = true
+            // With the test clock stopped nothing tells Compose about the write until the next capture, a frame too late
+            Snapshot.sendApplyNotifications()
+        }
         var frames = 0
         while (!composed && frames < 5) {
             compose.mainClock.advanceTimeByFrame()
@@ -292,10 +297,14 @@ class JtMotionShotsTest {
 
     private fun press() =
         compose.runOnIdle {
-            moment.play(icon) {
-                swaps++
-                page = "player"
-            }
+            val taken =
+                moment.play(icon) {
+                    swaps++
+                    page = "player"
+                }
+            // With the test clock stopped nothing tells Compose about the write until the next capture, a frame too late
+            Snapshot.sendApplyNotifications()
+            taken
         }
 
     @Test
