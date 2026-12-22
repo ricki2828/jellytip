@@ -286,9 +286,9 @@ object JtIcons {
             ),
         )
 
-    val Skipback: JtIconData =
+    val SkipBack: JtIconData =
         JtIconData(
-            name = "skipback",
+            name = "skip-back",
             left = 0f, top = 0f, width = 24f, height = 24f,
             parts = listOf(
                 JtIconPart("coatrest", "M5.98 18.47C7.48 20.09 9.62 21.1 12 21.1C14.38 21.1 16.52 20.09 18.02 18.47C17.7 18.16 17.37 17.9 17 17.9C16.09 17.9 15.41 19.5 14.5 19.5C13.59 19.5 12.91 17.9 12 17.9C11.09 17.9 10.41 19.5 9.5 19.5C8.59 19.5 7.91 17.9 7 17.9C6.63 17.9 6.3 18.16 5.98 18.47Z", stroke = false, onAlpha = 0f),
@@ -297,7 +297,7 @@ object JtIcons {
                 JtIconPart("detail", "M6.9 10.9L8.7 9.6L8.7 15.9M11.7 11.8C11.7 10.58 12.68 9.6 13.9 9.6L14.1 9.6C15.32 9.6 16.3 10.58 16.3 11.8L16.3 13.7C16.3 14.92 15.32 15.9 14.1 15.9L13.9 15.9C12.68 15.9 11.7 14.92 11.7 13.7L11.7 11.8Z", stroke = true, strokeWidth = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
             ),
             small = JtIconData(
-                name = "skipback.sm",
+                name = "skip-back.sm",
                 left = 0f, top = 0f, width = 24f, height = 24f,
                 parts = listOf(
                     JtIconPart("coatrest", "M8.27 21.19C9.4 21.71 10.67 22 12 22C13.33 22 14.6 21.71 15.73 21.19L15.6 21.2C14.29 21.2 13.31 18.8 12 18.8C10.69 18.8 9.71 21.2 8.4 21.2L8.27 21.19Z", stroke = false, onAlpha = 0f),
@@ -308,9 +308,9 @@ object JtIcons {
             ),
         )
 
-    val Skipfwd: JtIconData =
+    val SkipForward: JtIconData =
         JtIconData(
-            name = "skipfwd",
+            name = "skip-forward",
             left = 0f, top = 0f, width = 24f, height = 24f,
             parts = listOf(
                 JtIconPart("coatrest", "M18.02 18.47C16.52 20.09 14.38 21.1 12 21.1C9.62 21.1 7.48 20.09 5.98 18.47C6.3 18.16 6.63 17.9 7 17.9C7.91 17.9 8.59 19.5 9.5 19.5C10.41 19.5 11.09 17.9 12 17.9C12.91 17.9 13.59 19.5 14.5 19.5C15.41 19.5 16.09 17.9 17 17.9C17.37 17.9 17.7 18.16 18.02 18.47Z", stroke = false, onAlpha = 0f),
@@ -319,7 +319,7 @@ object JtIcons {
                 JtIconPart("detail", "M6.9 10.9L8.7 9.6L8.7 15.9M11.7 11.8C11.7 10.58 12.68 9.6 13.9 9.6L14.1 9.6C15.32 9.6 16.3 10.58 16.3 11.8L16.3 13.7C16.3 14.92 15.32 15.9 14.1 15.9L13.9 15.9C12.68 15.9 11.7 14.92 11.7 13.7L11.7 11.8Z", stroke = true, strokeWidth = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
             ),
             small = JtIconData(
-                name = "skipfwd.sm",
+                name = "skip-forward.sm",
                 left = 0f, top = 0f, width = 24f, height = 24f,
                 parts = listOf(
                     JtIconPart("coatrest", "M15.73 21.19C14.6 21.71 13.33 22 12 22C10.67 22 9.4 21.71 8.27 21.19L8.4 21.2C9.71 21.2 10.69 18.8 12 18.8C13.31 18.8 14.29 21.2 15.6 21.2L15.73 21.19Z", stroke = false, onAlpha = 0f),
@@ -352,9 +352,9 @@ object JtIcons {
             ),
         )
 
-    val Soundoff: JtIconData =
+    val SoundOff: JtIconData =
         JtIconData(
-            name = "soundoff",
+            name = "sound-off",
             left = 0f, top = 0f, width = 24f, height = 24f,
             parts = listOf(
                 JtIconPart("coatrest", "M13 15.75L13 16.58C13 18.22 11.07 19.09 9.84 18L7.24 15.7C7.02 15.51 6.74 15.4 6.45 15.4L6.42 15.4C6.61 15.28 6.8 15.2 7 15.2C7.91 15.2 8.59 16.8 9.5 16.8C10.41 16.8 11.09 15.2 12 15.2C12.36 15.2 12.68 15.45 13 15.75Z", stroke = false, onAlpha = 0f),
@@ -363,7 +363,7 @@ object JtIcons {
                 JtIconPart("line", "M16.6 9.5L21.3 14.5M21.3 9.5L16.6 14.5", stroke = true, strokeWidth = 1.75f, cap = StrokeCap.Round, join = StrokeJoin.Round),
             ),
             small = JtIconData(
-                name = "soundoff.sm",
+                name = "sound-off.sm",
                 left = 0f, top = 0f, width = 24f, height = 24f,
                 parts = listOf(
                     JtIconPart("coatrest", "M13 15.23L13 16.58C13 18.22 11.07 19.09 9.84 18L8.84 17.11C9.94 16.68 10.84 14.8 12 14.8C12.35 14.8 12.68 14.97 13 15.23Z", stroke = false, onAlpha = 0f),
@@ -486,10 +486,10 @@ object JtIcons {
         More,
         Pause,
         Play,
-        Skipback,
-        Skipfwd,
+        SkipBack,
+        SkipForward,
         Sound,
-        Soundoff,
+        SoundOff,
         Spot,
         Subtitles,
         Tonight,

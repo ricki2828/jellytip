@@ -140,7 +140,7 @@ class JtKitShotsTest {
         swapTo: JtIconData? = null,
         offAtOnce: Boolean = false,
     ) {
-        val row = listOf(JtIcons.Heart, JtIcons.Pause, JtIcons.Watch, JtIcons.Skipfwd, JtIcons.Add, JtIcons.Ask)
+        val row = listOf(JtIcons.Heart, JtIcons.Pause, JtIcons.Watch, JtIcons.SkipForward, JtIcons.Add, JtIcons.Ask)
         var changed by mutableStateOf(false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
