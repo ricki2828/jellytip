@@ -140,6 +140,7 @@ class JtKitShotsTest {
         swapTo: JtIconData? = null,
         offAtOnce: Boolean = false,
     ) {
+        val row = listOf(JtIcons.Heart, JtIcons.Pause, JtIcons.Watch, JtIcons.Skipfwd, JtIcons.Add, JtIcons.Ask)
         var changed by mutableStateOf(false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -147,7 +148,7 @@ class JtKitShotsTest {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     listOf(72.dp, 18.dp).forEach { size ->
                         Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                            listOf(JtIcons.Heart, JtIcons.Pause, JtIcons.Watch, JtIcons.Skipfwd, JtIcons.Add).forEach { icon ->
+                            row.forEach { icon ->
                                 JtDipIcon(
                                     icon = if (changed && swapTo != null) swapTo else icon,
                                     on = if (changed) toOn else fromOn,
