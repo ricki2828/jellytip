@@ -220,6 +220,14 @@ class Small(unittest.TestCase):
             with self.assertRaisesRegex(g.KitError, "only a 24-unit icon"):
                 g.read_icons([("play.svg", a), ("play.sm.svg", b)])
 
+    def test_small_drawing_may_reach_half_a_unit_further(self):
+        near, over = (self.A.replace("M4 4", f"M4 {y}") for y in (1.5, 1.4))
+        g.read_icons([("play.svg", self.A), ("play.sm.svg", near)])
+        with self.assertRaisesRegex(g.KitError, "play.sm.svg: .*1.5-unit padding"):
+            g.read_icons([("play.svg", self.A), ("play.sm.svg", over)])
+        with self.assertRaisesRegex(g.KitError, "play.svg: .*2-unit padding"):
+            g.read_icons([("play.svg", near)])
+
 
 class Direction(unittest.TestCase):
     TEXT = '{"name":"x","on":{"coat":{"opacity":1,"accent":true}},"spot":{"coat":{"accent":true}},"dip":{},"press":{"ms":9,"at":[0,1],"scale":[1,1]}}'

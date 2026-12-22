@@ -26,8 +26,9 @@ checkout that really holds both, pass `--target both`.
 | `direction.json` | which parts change when an icon is on, and the timings of the dip and the press | yes |
 | `dip.json` | the wave, and per icon the outline its coat lives in and the wave's height at rest and dipped | yes |
 
-`dip.json` is direction A's `motion.json` plus one entry, `pause.sm` (its longer wave needs a shift of 1.8, not 1.25). A
-test checks that every static coat ends exactly where the wave stops. Its `spot` entry is not used yet.
+`dip.json` is direction A's `motion.json`, unchanged. Small drawings always move with `wave_sm`; those that need their own
+outline, heights or shift have a `name.sm` entry, the rest use their icon's. A test checks that every static coat ends
+exactly where the wave stops. The `spot` entry is not used yet.
 
 ## What a master may contain
 
@@ -38,7 +39,7 @@ test checks that every static coat ends exactly where the wave stops. Its `spot`
   sit on `<svg>` or `<g>` instead. `fill` must be stated somewhere, because SVG's default is black.
 - Everything else is refused: masks, clips, filters, gradients, ids, transforms, style, text, other colours.
 - Bounds, 24-unit icons: the geometry (for a stroke, its centre line) stays 2 units inside the edge, measured at the true
-  extremes of curves and arcs, and the ink stays inside the viewBox. Spot drawings: the ink stays inside the viewBox. A
+  extremes of curves and arcs, and the ink stays inside the viewBox. A `.sm` drawing may come to 1.5 units. Spot drawings: the ink stays inside the viewBox. A
   mitre tip sharper than a right angle is not measured.
 - Strokes that cross belong in one `path`. Two elements that overlap show a darker patch in see-through ink.
 
