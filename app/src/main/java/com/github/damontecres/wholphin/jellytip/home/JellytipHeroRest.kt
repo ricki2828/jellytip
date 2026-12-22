@@ -17,6 +17,15 @@ object JellytipHeroRest {
     /** A trailer shorter than this is played from the start (the offset would eat most of it). */
     const val TRAILER_SKIP_MIN_DURATION_MS = 30_000L
 
+    /** Largest `trailerStartMs` accepted from the companion. */
+    const val TRAILER_START_MAX_MS = 60_000L
+
+    /** A preview never starts inside the clip's last 10 s. */
+    const val TRAILER_START_TAIL_MS = 10_000L
+
+    /** How long an autoplayed trailer waits for the companion's start before it uses the fixed skip. */
+    const val TRAILER_START_WAIT_MS = 1_500L
+
     /** After this many at-rest trailers in a row with no key press, autoplay stops until the next key press (idle Home all night). */
     const val MAX_REST_TRAILERS = 3
 
@@ -56,6 +65,30 @@ object JellytipHeroRest {
     /** Where to seek once the trailer's duration is known: [TRAILER_SKIP_START_MS], 0 for short or unknown durations. */
     fun startOffsetMs(durationMs: Long): Long =
         if (durationMs < TRAILER_SKIP_MIN_DURATION_MS) 0L else minOf(TRAILER_SKIP_START_MS, durationMs / 4)
+
+    /** A companion `trailerStartMs`: 0-60 s, anything else = not known. */
+    fun knownStartMs(value: Long?): Long? = value?.takeIf { it in 0L..TRAILER_START_MAX_MS }
+
+    /** Where to OPEN the clip (before the first picture): the known start of an autoplayed trailer; 0 for an explicit play or when not known. */
+    fun openAtMs(
+        autoplay: Boolean,
+        knownMs: Long?,
+    ): Long = if (autoplay) knownStartMs(knownMs) ?: 0L else 0L
+
+    /**
+     * Where to seek once the duration is known, or null to stay: an autoplayed trailer without a known start takes the fixed skip
+     * ([startOffsetMs]); a known start inside the last 10 s (another file than the one analysed) goes back to the top. An explicit
+     * play never moves.
+     */
+    fun correctionMs(
+        autoplay: Boolean,
+        knownMs: Long?,
+        durationMs: Long,
+    ): Long? {
+        if (!autoplay) return null
+        val known = knownStartMs(knownMs) ?: return startOffsetMs(durationMs).takeIf { it > 0L }
+        return if (durationMs > 0L && known > durationMs - TRAILER_START_TAIL_MS) 0L else null
+    }
 
     /** How much longer the carousel holds for a hero trailer that started at [startedAt]; 0 when none plays for this slide. */
     fun holdLeftMs(

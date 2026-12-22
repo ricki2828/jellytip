@@ -84,18 +84,26 @@ class JellytipHomeViewModel
 
         private val trailerCache = java.util.concurrent.ConcurrentHashMap<UUID, List<Pair<String, UUID>>>() // empty list = checked, none
 
+        /** Whose trailer plays for [item]: episodes and seasons (Continue Watching, Next Up, episode rows) play their series'. */
+        private fun trailerTarget(item: BaseItem): UUID? =
+            when (item.type) {
+                BaseItemKind.MOVIE, BaseItemKind.SERIES -> item.id
+                BaseItemKind.EPISODE, BaseItemKind.SEASON -> item.data.seriesId
+                else -> null
+            }
+
+        /** Where that trailer starts when it plays by itself (companion `trailerStartMs`); null = not known or too slow. */
+        suspend fun trailerStartMs(item: BaseItem): Long? =
+            trailerTarget(item)?.let { id ->
+                kotlinx.coroutines.withTimeoutOrNull(JellytipHeroRest.TRAILER_START_WAIT_MS) { jellytipApi.backdropInfo(id)?.trailerStartMs }
+            }
+
         /**
          * Stream URL + item id of the first local trailer, or null when there is none. Asks the server directly: list queries
          * never carry LocalTrailerCount, so gating on it (as before) meant the home hero never found a trailer.
          */
         suspend fun localTrailer(item: BaseItem): Pair<String, UUID>? {
-            // Episodes and seasons (Continue Watching, Next Up, episode rows) play their series' trailer
-            val target =
-                when (item.type) {
-                    BaseItemKind.MOVIE, BaseItemKind.SERIES -> item.id
-                    BaseItemKind.EPISODE, BaseItemKind.SEASON -> item.data.seriesId ?: return null
-                    else -> return null
-                }
+            val target = trailerTarget(item) ?: return null
             trailerCache[target]?.let { return it.firstOrNull() }
             return try {
                 val trailer =

@@ -297,8 +297,11 @@ fun JellytipHomeHero(
             } else {
                 JellytipTrailerControl.heroSoundChoice ?: JellytipTrailerControl.heroSoundSetting
             }
+        val startMs = viewModel.trailerStartMs(item)
+        // The lookup can wait a moment: the Trailer button may have started this trailer meanwhile
+        if (JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
         JellytipHeroRest.noteRestTrailer()
-        JellytipTrailerControl.start(item, found.first, found.second, sound = sound)
+        JellytipTrailerControl.start(item, found.first, found.second, sound = sound, autoplay = true, startMs = startMs)
     }
     // The Trailer button (an explicit OK): this item's trailer with sound, whatever the autoplay rule says
     val trailerRequest = JellytipTrailerControl.heroTrailerRequest
@@ -306,7 +309,7 @@ fun JellytipHomeHero(
         val wanted = trailerRequest ?: return@LaunchedEffect
         val target = item?.takeIf { it.id == wanted }
         val found = target?.let { viewModel.localTrailer(it) }
-        if (target != null && found != null) JellytipTrailerControl.start(target, found.first, found.second, sound = true)
+        if (target != null && found != null) JellytipTrailerControl.start(target, found.first, found.second, sound = true, autoplay = false)
         // Cleared last: clearing first would cancel this effect if the lookup suspended
         if (JellytipTrailerControl.heroTrailerRequest == wanted) JellytipTrailerControl.heroTrailerRequest = null
     }
@@ -507,11 +510,13 @@ private fun HeroTrailer(
         val listener =
             object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    // Past the studio logo: once per trailer, when the duration is known (hero trailers only, not a special's clip)
+                    // No known start (or a wrong one): the fixed skip, once per trailer, when the duration is known. Never for a
+                    // special's clip or a trailer the Trailer button started
                     if (playbackState == Player.STATE_READY && !skippedState[0] && JellytipTrailerControl.owner == null) {
                         skippedState[0] = true
-                        val off = JellytipHeroRest.startOffsetMs(player.duration)
-                        if (off > 0L) player.seekTo(off)
+                        JellytipHeroRest
+                            .correctionMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs, player.duration)
+                            ?.let { player.seekTo(it) }
                     }
                     com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player(
                         JellytipTrailerControl.owner?.let { "special:$it" } ?: "hero",
@@ -544,7 +549,8 @@ private fun HeroTrailer(
         firstFrame = false
         if (url != null) {
             skippedState[0] = false
-            player.setMediaItem(MediaItem.fromUri(url))
+            // Opens AT the start, so the first picture is footage and never the rating card
+            player.setMediaItem(MediaItem.fromUri(url), JellytipHeroRest.openAtMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs))
             player.playWhenReady = true
             player.prepare()
         } else {

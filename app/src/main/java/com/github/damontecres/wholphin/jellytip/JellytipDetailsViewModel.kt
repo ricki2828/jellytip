@@ -127,6 +127,11 @@ class JellytipDetailsViewModel
                 null
             }
 
+        override suspend fun trailerStartMs(item: BaseItem): Long? =
+            kotlinx.coroutines.withTimeoutOrNull(com.github.damontecres.wholphin.jellytip.home.JellytipHeroRest.TRAILER_START_WAIT_MS) {
+                jellytipApi.backdropInfo(item.data.seriesId ?: item.id)?.trailerStartMs
+            }
+
         companion object {
             private const val MAX_WIDTH = 1920
         }

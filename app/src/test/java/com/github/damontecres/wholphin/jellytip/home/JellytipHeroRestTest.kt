@@ -25,6 +25,39 @@ class JellytipHeroRestTest {
     }
 
     @Test
+    fun anAutoplayedTrailerOpensAtItsKnownStart() {
+        assertEquals(13_500L, JellytipHeroRest.openAtMs(autoplay = true, knownMs = 13_500L))
+        assertEquals(null, JellytipHeroRest.correctionMs(autoplay = true, knownMs = 13_500L, durationMs = 120_000L))
+        // Checked and clean from the top: stays there, the fixed skip must not kick in
+        assertEquals(0L, JellytipHeroRest.openAtMs(autoplay = true, knownMs = 0L))
+        assertEquals(null, JellytipHeroRest.correctionMs(autoplay = true, knownMs = 0L, durationMs = 120_000L))
+    }
+
+    @Test
+    fun anUnknownStartKeepsTheFixedSkip() {
+        for (unknown in listOf(null, -1L, 60_001L)) {
+            assertEquals(0L, JellytipHeroRest.openAtMs(autoplay = true, knownMs = unknown))
+            assertEquals(6_000L, JellytipHeroRest.correctionMs(autoplay = true, knownMs = unknown, durationMs = 120_000L))
+            assertEquals(null, JellytipHeroRest.correctionMs(autoplay = true, knownMs = unknown, durationMs = 20_000L))
+        }
+    }
+
+    @Test
+    fun aStartInTheLastTenSecondsGoesBackToTheTop() {
+        assertEquals(0L, JellytipHeroRest.correctionMs(autoplay = true, knownMs = 25_000L, durationMs = 30_000L))
+        assertEquals(null, JellytipHeroRest.correctionMs(autoplay = true, knownMs = 20_000L, durationMs = 30_000L))
+        // Unknown duration: stay at the start
+        assertEquals(null, JellytipHeroRest.correctionMs(autoplay = true, knownMs = 25_000L, durationMs = -9_223_372_036_854_775_807L))
+    }
+
+    @Test
+    fun anExplicitPlayIsNeverTrimmed() {
+        assertEquals(0L, JellytipHeroRest.openAtMs(autoplay = false, knownMs = 13_500L))
+        assertEquals(null, JellytipHeroRest.correctionMs(autoplay = false, knownMs = 13_500L, durationMs = 120_000L))
+        assertEquals(null, JellytipHeroRest.correctionMs(autoplay = false, knownMs = null, durationMs = 120_000L))
+    }
+
+    @Test
     fun rotationHoldsTwentySecondsFromTheTrailerStart() {
         assertEquals(15_000L, JellytipHeroRest.holdLeftMs(true, startedAt = 10_000L, now = 15_000L))
         assertEquals(0L, JellytipHeroRest.holdLeftMs(true, startedAt = 10_000L, now = 30_000L))

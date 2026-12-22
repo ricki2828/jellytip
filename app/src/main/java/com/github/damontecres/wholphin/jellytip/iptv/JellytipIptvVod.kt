@@ -134,6 +134,8 @@ data class IptvVodDetail(
     val genres: List<String> = emptyList(),
     /** Trailer: the companion's mp4 (resolved), or a YouTube URL as a fallback; null = none. */
     val trailer: String? = null,
+    /** Where [trailer] starts when it plays by itself (ms); null = not known. The Trailer button ignores it. */
+    val trailerStartMs: Long? = null,
     /** Every copy of the title the companion offers (own + shared providers), ranked best first; may be empty. */
     val copies: List<IptvCopy> = emptyList(),
 ) {
@@ -318,6 +320,7 @@ object IptvVodParse {
             people = people,
             genres = genres,
             trailer = trailer(base, o.str("trailer")),
+            trailerStartMs = if (o.isNull("trailerStartMs")) null else o.optLong("trailerStartMs", -1L).takeIf { it >= 0L },
             copies = copies(o.optJSONArray("copies")),
         )
     }

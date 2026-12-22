@@ -798,6 +798,8 @@ data class JellytipBackdropInfo(
     val logoStyle: String? = null,
     /** Premium formats (`tech`), null = not sent: see [com.github.damontecres.wholphin.jellytip.cards.JellytipTech]. */
     val tech: List<String>? = null,
+    /** Where this title's trailer starts when it plays by itself (`trailerStartMs`); null = not known. */
+    val trailerStartMs: Long? = null,
 ) {
     companion object {
         fun parse(json: String): JellytipBackdropInfo {
@@ -838,6 +840,7 @@ data class JellytipBackdropInfo(
                 thumbTitled,
                 root.optString("logoStyle").takeIf { it.isNotBlank() && !root.isNull("logoStyle") },
                 root.optJSONArray("tech")?.let { a -> (0 until a.length()).map { a.optString(it) } },
+                if (root.isNull("trailerStartMs")) null else root.optLong("trailerStartMs", -1L).takeIf { it >= 0L },
             )
         }
     }

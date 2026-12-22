@@ -72,6 +72,7 @@ import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.LocalTrailer
 import com.github.damontecres.wholphin.data.model.Trailer
+import com.github.damontecres.wholphin.jellytip.home.JellytipHeroRest
 import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
 import com.github.damontecres.wholphin.ui.components.HeaderUtils
 import kotlinx.coroutines.delay
@@ -147,6 +148,7 @@ fun JellytipDetailsBackground(
     }
 
     var trailerPlaying by remember { mutableStateOf(false) }
+    var trailerStartMs by remember(item.id) { mutableStateOf<Long?>(null) }
     var trailerDone by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(buttonRowFocused) {
         if (!buttonRowFocused) trailerDone = false
@@ -154,6 +156,7 @@ fun JellytipDetailsBackground(
     LaunchedEffect(buttonRowFocused, trailerUrl, settings.trailerAutoplay, trailerDone, resumed) {
         if (buttonRowFocused && resumed && trailerUrl != null && settings.trailerAutoplay && !trailerDone) {
             delay(JellytipHomeTokens.TRAILER_DELAY_MS)
+            trailerStartMs = viewModel.trailerStartMs(item)
             trailerPlaying = true
         } else {
             trailerPlaying = false
@@ -178,6 +181,8 @@ fun JellytipDetailsBackground(
                         trailerPlaying = false
                     },
                     playing = trailerPlaying,
+                    autoplay = true,
+                    startMs = trailerStartMs,
                 )
             }
         }
@@ -367,6 +372,10 @@ internal fun TrailerLayer(
     httpClient: okhttp3.OkHttpClient,
     onEnded: () -> Unit,
     playing: Boolean = true,
+    /** true = plays by itself behind the page: opens past the rating card / studio logo. false = asked for: from 0:00. */
+    autoplay: Boolean = false,
+    /** The companion's start for an autoplayed trailer (ms); null = not known: the fixed skip. */
+    startMs: Long? = null,
 ) {
     // Release ExoPlayer and its hardware MediaCodec decoder immediately when playback stops
     // instead of holding the decoder open during AnimatedVisibility's 800 ms exit fade.
@@ -384,7 +393,7 @@ internal fun TrailerLayer(
                 .apply {
                     volume = if (sound) 1f else 0f
                     repeatMode = Player.REPEAT_MODE_OFF
-                    setMediaItem(MediaItem.fromUri(url))
+                    setMediaItem(MediaItem.fromUri(url), JellytipHeroRest.openAtMs(autoplay, startMs))
                     playWhenReady = true
                     prepare()
                 }
@@ -392,7 +401,13 @@ internal fun TrailerLayer(
     DisposableEffect(player) {
         val listener =
             object : Player.Listener {
+                private var placed = false
+
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_READY && !placed) {
+                        placed = true
+                        JellytipHeroRest.correctionMs(autoplay, startMs, player.duration)?.let { player.seekTo(it) }
+                    }
                     if (playbackState == Player.STATE_ENDED) currentOnEnded()
                 }
 

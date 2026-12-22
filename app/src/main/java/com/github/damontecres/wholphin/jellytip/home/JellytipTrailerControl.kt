@@ -23,6 +23,14 @@ object JellytipTrailerControl {
         private set
     private var trailerItemId: UUID? = null
 
+    /** The hero trailer started by itself (opens past the rating card / studio logo); false = the Trailer button asked for it (0:00). */
+    var autoplay = false
+        private set
+
+    /** The companion's start for an autoplayed hero trailer (ms), null = not known: the fixed skip. */
+    var startMs: Long? = null
+        private set
+
     var sound by mutableStateOf(false)
 
     /** The hero buttons have focus: Back returns to the tile (MainActivity must not take it as "mute"). */
@@ -193,14 +201,19 @@ object JellytipTrailerControl {
         url: String,
         trailerItemId: UUID,
         sound: Boolean,
+        autoplay: Boolean,
+        startMs: Long? = null,
     ) {
+        // Before [url]: the player reads them when the url changes
+        this.autoplay = autoplay
+        this.startMs = startMs
         this.itemId = item.id
         this.url = url
         this.trailerItemId = trailerItemId
         this.sound = sound
         this.owner = null
         this.startedAt = android.os.SystemClock.uptimeMillis()
-        com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("hero", "start ${item.id} ${item.name} sound=$sound")
+        com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("hero", "start ${item.id} ${item.name} sound=$sound autoplay=$autoplay startMs=$startMs")
     }
 
     /** A special takes the home player over for [url] (its frame draws the surface; the hero shows its still). */
@@ -210,6 +223,8 @@ object JellytipTrailerControl {
         sound: Boolean,
         itemId: UUID? = null,
     ) {
+        this.autoplay = false
+        this.startMs = null
         this.itemId = itemId
         this.url = url
         this.trailerItemId = null
