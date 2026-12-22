@@ -563,9 +563,10 @@ private fun HeroTrailer(
             player.playWhenReady = true
             player.prepare()
             if (end != null) {
+                val mine = JellytipTrailerControl.run
                 endStop[0] =
                     player
-                        .createMessage { _, _ -> if (!JellytipTrailerControl.playWhole) currentOnEnded() }
+                        .createMessage { _, _ -> if (!JellytipTrailerControl.playWhole && JellytipTrailerControl.run == mine) currentOnEnded() }
                         .setLooper(android.os.Looper.getMainLooper())
                         .setPosition(end)
                         .send()
