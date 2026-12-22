@@ -1,0 +1,110 @@
+# jtkit: one icon and motion library for the TV and web apps
+
+`design/kit/` holds the masters and is identical on the TV branch and the web branch. `gen.py` turns it into Kotlin and
+TypeScript. Nothing in either app uses the kit yet. The six icons here are placeholders (`icons/PROVISIONAL.md`).
+
+## Add, change or swap icons
+
+1. Put `name.svg` in `design/kit/icons/` (lower-case words joined by `-`). Delete a file to drop an icon.
+2. `python3 design/kit/gen.py` checks every master, lists every fault, and writes this branch's generated files.
+3. Commit the masters and the generated files, then copy `design/kit/` to the other branch and run it there.
+
+`python3 design/kit/gen.py --check` exits 1 when a generated file is stale. Tests: `python3 -m unittest design/kit/test_gen.py`.
+It writes for the web if `web/src` exists, otherwise for the TV (the web branch also carries an old TV app). In a
+checkout that really holds both, pass `--target both`.
+
+`skip-back` becomes `JtIcons.SkipBack` on TV and `"skip-back"` on web.
+
+## What a master may contain
+
+- `<svg viewBox="0 0 24 24">`. Any other viewBox makes it a spot drawing.
+- `path` (all SVG path commands), `circle`, `rect`, `line`, and `g` for grouping only.
+- On each element: one `class` (its part name, `[a-z][a-z0-9]*`), and a fill or a stroke in `currentColor`, not both.
+  Optional: `opacity`, `stroke-width`, `stroke-linecap`, `stroke-linejoin`, `fill-rule`. Paint and stroke attributes may
+  sit on `<svg>` or `<g>` instead. `fill` must be stated somewhere, because SVG's default is black.
+- Everything else is refused: masks, clips, filters, gradients, ids, transforms, style, text, other colours.
+- Bounds, 24-unit icons: the geometry (for a stroke, its centre line) stays 2 units inside the edge, measured at the true
+  extremes of curves and arcs, and the ink stays inside the viewBox. Spot drawings: the ink stays inside the viewBox. A
+  mitre tip sharper than a right angle is not measured.
+- Strokes that cross belong in one `path`. Two elements that overlap show a darker patch in see-through ink.
+
+## Parts and motion
+
+A part name is what motion addresses, and a direction chooses its own (`line` and `coat`, or `body` and `notch`). Several
+elements may share one. A part may rest at `opacity="0"` and be shown by motion.
+
+| Change to a part | TV, inside `JtIcon(icon) { part("coat") { ... } }` | Web, on `.jt-p-coat` |
+|---|---|---|
+| fade (replaces the master's opacity) | `alpha = 0.5f` | `opacity` |
+| move, in grid units | `translateY = 12f` | `transform: translateY(12px)` |
+| scale, about the middle by default | `scaleX`, `scaleY`, `pivotX`, `pivotY` | `transform: scale()`, `transform-origin` |
+| draw a stroke on | `trim = 0.5f` | `jtTrim(0, 1)`, or `stroke-dasharray: 1 2` |
+
+- `trim` starts every contour of a part together. To draw them one after another, give them separate parts.
+- TV: read animated values inside the `parts` block. It runs while drawing, so the icon redraws without recomposing.
+  A part name the drawing does not have changes nothing and gives no warning.
+- Web: import `kit.css` once. Set the settled state first, then call `jtAnimate(el, frames, "focus")` towards it.
+- A direction's motion is a set of small functions over these, kept beside the kit (`web/src/kit/`, `jellytip/kit/`).
+  The generator and `JtIcon` do not change when the direction does.
+
+## Tokens (`tokens.json`)
+
+| Kind | Values | TV | Web |
+|---|---|---|---|
+| duration, ms | press 80, micro 120, focusDim 160, focus 220, sheet 340, crossfade 480, moment 1100 | `JtDuration.FOCUS_DIM` | `--jt-dur-focus-dim`, `JT_DURATIONS` |
+| easing | cinema (.22,1,.36,1), snappy (.2,0,0,1), exit (.4,0,1,1) | `JtEase.Cinema` | `--jt-ease-cinema`, `JT_EASINGS` |
+| radius | sm 6, md 10, lg 14, xl 20 | `JtRadius.Md` | `--jt-radius-md`, `JT_RADII` |
+
+`moment` is for the one big transition. Reduced motion: every duration becomes 0, except an opacity change, which takes
+120 ms. `jtTween` and `jtAnimate` do this for you. In CSS, time movement with `--jt-dur-*` and opacity with
+`--jt-fade-*`. On TV, Compose ends its own animations at once when the system animation scale is 0, so that fade is
+instant in practice.
+
+## Migration map (stub)
+
+The 40 subjects used most today, both apps added together. "Kit name" is a proposal until the real masters land. Forms
+are counts of places in source: FA is Font Awesome, XML is a drawable, text is a typed character. TV paths are under
+`app/src/main/java/com/github/damontecres/wholphin/`, web paths under `web/src/`.
+
+| Subject | Kit name | TV today | Web today |
+|---|---|---|---|
+| play | `play` | Material 18 + XML 6 + text 6 + FA 1 + FA raw 1 + FA kids 1, e.g. `jellytip/JellytipCinemaSheet.kt:138` | text 7 + SVG 3, e.g. `components/LiveMatchHero.tsx:195` |
+| chevron-right | `chevron-right` | text 11, e.g. `jellytip/iptv/JellytipLiveHero.kt:327` | text 18, e.g. `components/ChannelsRow.tsx:284` |
+| loading | none: a spinner, not a drawing | spinner 21, e.g. `jellytip/kids/KidsRulesLoading.kt:57` | CSS 8, e.g. `components/RecommendSheet.tsx:115` |
+| close | `close` | text 3 + Material 2, e.g. `jellytip/JellytipCinemaSheet.kt:523` | text 14 + SVG 1, e.g. `components/BackArrow.tsx:20` |
+| watched | `check` | text 5 + FA 4 + FA raw 1 + Material 1, e.g. `jellytip/JellytipCinemaSheet.kt:142` | text 9, e.g. `components/Card.tsx:163` |
+| rating-star | `rating-star` | text 7 + Material 4, e.g. `jellytip/JellytipDetailsUi.kt:549` | text 8, e.g. `components/Reviews.tsx:16` |
+| favourite | `heart` | FA 11 + FA kids 3 + text 2, e.g. `jellytip/cards/JellytipTile.kt:132` | not drawn |
+| check | `check` | text 8 + Material 5, e.g. `jellytip/iptv/JellytipIptvTracks.kt:260` | text 1, e.g. `components/TrackMenu.tsx:121` |
+| more | `more` | Material 5 + text 3 + FA 2, e.g. `jellytip/JellytipDetailsBlock.kt:471` | text 2 + SVG 2, e.g. `components/ContinueTile.tsx:116` |
+| delete | `delete` | Material 12 + FA raw 1, e.g. `jellytip/JellytipCinemaSheet.kt:166` | not drawn |
+| sport-favourite | `sport-favourite` | text 5, e.g. `jellytip/iptv/JellytipLiveHero.kt:415` | text 6, e.g. `components/OnNowStrip.tsx:120` |
+| add | `add` | Material 5 + text 1, e.g. `jellytip/askchat/AskChatPage.kt:1020` | text 4, e.g. `components/ChatAnswer.tsx:244` |
+| sort-direction | `sort-direction` | FA 8, e.g. `ui/components/SortByButton.kt:113` | text 2, e.g. `components/LibraryFilterBar.tsx:67` |
+| chevron-left | `chevron-left` | text 3 + FA 1 + Material 1, e.g. `jellytip/iptv/JellytipLiveHero.kt:327` | text 4, e.g. `components/LiveMatchHero.tsx:215` |
+| tune | `tune` | FA 7 + XML 2, e.g. `jellytip/iptv/JellytipIptvPlayOverlay.kt:284` | not drawn |
+| fantasy | `fantasy` | vector 3 + emoji 1, e.g. `jellytip/iptv/JellytipLivePanel.kt:1020` | emoji 2 + SVG 2, e.g. `components/BroadcastToast.tsx:21` |
+| go-to | `go-to` | Material 7 + FA raw 1, e.g. `jellytip/JellytipCinemaSheet.kt:167` | not drawn |
+| download | `download` | FA 3, e.g. `ui/main/settings/HomeSettingsRowList.kt:114` | text 4, e.g. `components/DownloadButton.tsx:29` |
+| follow | `follow` | FA 2 + text 2, e.g. `jellytip/iptv/JellytipSportSettingsPage.kt:194` | text 3, e.g. `components/FollowButton.tsx:37` |
+| liked | `liked` | text 4, e.g. `jellytip/JellytipDetailsUi.kt:550` | text 3, e.g. `components/Reviews.tsx:114` |
+| move-down | `move-down` | FA 5 + text 1, e.g. `jellytip/me/JellytipMePages.kt:527` | text 1, e.g. `components/HomeEdit.tsx:167` |
+| move-up | `move-up` | FA 5 + text 1, e.g. `jellytip/me/JellytipMePages.kt:520` | text 1, e.g. `components/HomeEdit.tsx:147` |
+| pause | `pause` | XML 6, e.g. `jellytip/iptv/JellytipIptvPlayOverlay.kt:269` | text 1, e.g. `screens/Player.tsx:960` |
+| shuffle | `shuffle` | FA 6 + FA raw 1, e.g. `jellytip/JellytipCinemaSheet.kt:150` | not drawn |
+| odds | `odds` | vector 3, e.g. `jellytip/iptv/JellytipLivePanel.kt:1020` | SVG 2 + emoji 1, e.g. `components/BroadcastToast.tsx:19` |
+| subtitles | `subtitles` | FA raw 3 + XML 2 + FA 1, e.g. `jellytip/JellytipCinemaSheet.kt:152` | not drawn |
+| chevron-down | `chevron-down` | Material 2 + FA 1 + Canvas 1, e.g. `jellytip/JellytipScrollHint.kt:83` | text 1, e.g. `components/TeamRemind.tsx:60` |
+| movies | `movies` | FA kids 3 + FA 2, e.g. `jellytip/kids/KidsUi.kt:554` | not drawn |
+| mylist-add | `add` | Material 2 + FA raw 1, e.g. `jellytip/JellytipCinemaSheet.kt:141` | text 1 + SVG 1, e.g. `screens/Details.tsx:519` |
+| record | `record` | text 3, e.g. `jellytip/iptv/JellytipLiveHero.kt:388` | text 2, e.g. `components/StopRecordingSheet.tsx:43` |
+| unread-dot | `unread-dot` | text 2, e.g. `jellytip/inbox/JellytipInboxPage.kt:290` | CSS 3, e.g. `components/Nav.tsx:165` |
+| back | `back` | not drawn | text 2 + SVG 2, e.g. `components/BackArrow.tsx:10` |
+| clear | `clear` | Material 4, e.g. `ui/components/FilterByButton.kt:118` | not drawn |
+| info | `info` | FA raw 2 + text 1, e.g. `jellytip/JellytipCinemaSheet.kt:140` | SVG 1, e.g. `components/MatchInfo.tsx:34` |
+| mic | `mic` | FA 3, e.g. `jellytip/askchat/AskChatPage.kt:1114` | SVG 1, e.g. `screens/Search.tsx:986` |
+| mylist-on | `check` | Material 2, e.g. `jellytip/JellytipDetailsBlock.kt:449` | text 1 + SVG 1, e.g. `screens/Details.tsx:517` |
+| reminder-set | `reminder-set` | text 2, e.g. `jellytip/iptv/JellytipTeamReminders.kt:107` | text 2, e.g. `components/TeamRemind.tsx:53` |
+| remove | `remove` | FA raw 3 + FA 1, e.g. `jellytip/JellytipCinemaSheet.kt:155` | not drawn |
+| reorder | `reorder` | text 2, e.g. `jellytip/journeys/JellytipJourneyMonograph.kt:827` | SVG 2, e.g. `screens/Journey.tsx:231` |
+| search | `search` | Material 3 + FA kids 1, e.g. `jellytip/kids/KidsUi.kt:660` | not drawn |
