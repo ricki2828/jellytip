@@ -58,6 +58,16 @@ class JellytipHeroRestTest {
     }
 
     @Test
+    fun anAutoplayedTrailerEndsBeforeItsEndCards() {
+        assertEquals(78_300L, JellytipHeroRest.endAtMs(autoplay = true, knownMs = 7_500L, endMs = 78_300L))
+        assertEquals(78_300L, JellytipHeroRest.endAtMs(autoplay = true, knownMs = null, endMs = 78_300L))
+        // Not known, asked for with the button, or nothing left to watch: its own end
+        assertEquals(null, JellytipHeroRest.endAtMs(autoplay = true, knownMs = 7_500L, endMs = null))
+        assertEquals(null, JellytipHeroRest.endAtMs(autoplay = false, knownMs = 7_500L, endMs = 78_300L))
+        assertEquals(null, JellytipHeroRest.endAtMs(autoplay = true, knownMs = 20_000L, endMs = 29_000L))
+    }
+
+    @Test
     fun rotationHoldsTwentySecondsFromTheTrailerStart() {
         assertEquals(15_000L, JellytipHeroRest.holdLeftMs(true, startedAt = 10_000L, now = 15_000L))
         assertEquals(0L, JellytipHeroRest.holdLeftMs(true, startedAt = 10_000L, now = 30_000L))

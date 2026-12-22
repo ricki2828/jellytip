@@ -148,7 +148,7 @@ fun JellytipDetailsBackground(
     }
 
     var trailerPlaying by remember { mutableStateOf(false) }
-    var trailerStartMs by remember(item.id) { mutableStateOf<Long?>(null) }
+    var trailerWindow by remember(item.id) { mutableStateOf<Pair<Long?, Long?>?>(null) }
     var trailerDone by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(buttonRowFocused) {
         if (!buttonRowFocused) trailerDone = false
@@ -156,7 +156,7 @@ fun JellytipDetailsBackground(
     LaunchedEffect(buttonRowFocused, trailerUrl, settings.trailerAutoplay, trailerDone, resumed) {
         if (buttonRowFocused && resumed && trailerUrl != null && settings.trailerAutoplay && !trailerDone) {
             delay(JellytipHomeTokens.TRAILER_DELAY_MS)
-            trailerStartMs = viewModel.trailerStartMs(item)
+            trailerWindow = viewModel.trailerWindow(item)
             trailerPlaying = true
         } else {
             trailerPlaying = false
@@ -182,7 +182,8 @@ fun JellytipDetailsBackground(
                     },
                     playing = trailerPlaying,
                     autoplay = true,
-                    startMs = trailerStartMs,
+                    startMs = trailerWindow?.first,
+                    endMs = trailerWindow?.second,
                 )
             }
         }
@@ -365,6 +366,25 @@ private fun KenBurnsImage(
     )
 }
 
+/** [url] as a clip that ends at [endMs] (null = at its own end): the player reports a normal end there. */
+internal fun trailerMediaItem(
+    url: String,
+    endMs: Long?,
+): MediaItem =
+    if (endMs == null) {
+        MediaItem.fromUri(url)
+    } else {
+        MediaItem
+            .Builder()
+            .setUri(url)
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration
+                    .Builder()
+                    .setEndPositionMs(endMs)
+                    .build(),
+            ).build()
+    }
+
 @Composable
 internal fun TrailerLayer(
     url: String,
@@ -376,6 +396,8 @@ internal fun TrailerLayer(
     autoplay: Boolean = false,
     /** The companion's start for an autoplayed trailer (ms); null = not known: the fixed skip. */
     startMs: Long? = null,
+    /** Where its end cards begin (ms); an autoplayed trailer ends there. null = plays to the end. */
+    endMs: Long? = null,
 ) {
     // Release ExoPlayer and its hardware MediaCodec decoder immediately when playback stops
     // instead of holding the decoder open during AnimatedVisibility's 800 ms exit fade.
@@ -393,7 +415,7 @@ internal fun TrailerLayer(
                 .apply {
                     volume = if (sound) 1f else 0f
                     repeatMode = Player.REPEAT_MODE_OFF
-                    setMediaItem(MediaItem.fromUri(url), JellytipHeroRest.openAtMs(autoplay, startMs))
+                    setMediaItem(trailerMediaItem(url, JellytipHeroRest.endAtMs(autoplay, startMs, endMs)), JellytipHeroRest.openAtMs(autoplay, startMs))
                     playWhenReady = true
                     prepare()
                 }

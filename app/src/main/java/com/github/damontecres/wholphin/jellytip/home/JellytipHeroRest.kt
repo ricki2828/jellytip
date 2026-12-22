@@ -76,6 +76,16 @@ object JellytipHeroRest {
     ): Long = if (autoplay) knownStartMs(knownMs) ?: 0L else 0L
 
     /**
+     * Where an autoplayed trailer ends, or null for its own end: the companion's [endMs], only when at least 10 s play before it.
+     * An explicit play always runs to the end.
+     */
+    fun endAtMs(
+        autoplay: Boolean,
+        knownMs: Long?,
+        endMs: Long?,
+    ): Long? = endMs?.takeIf { autoplay && it >= (knownStartMs(knownMs) ?: 0L) + TRAILER_START_TAIL_MS }
+
+    /**
      * Where to seek once the duration is known, or null to stay: an autoplayed trailer without a known start takes the fixed skip
      * ([startOffsetMs]); a known start inside the last 10 s (another file than the one analysed) goes back to the top. An explicit
      * play never moves.

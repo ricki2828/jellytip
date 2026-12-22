@@ -726,6 +726,7 @@ fun JellytipIptvDetailsContent(
                                     playing = autoTrailer && !trailerPlaying,
                                     autoplay = true,
                                     startMs = d?.trailerStartMs,
+                                    endMs = d?.trailerEndMs,
                                 )
                             }
                         }

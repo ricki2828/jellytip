@@ -31,6 +31,10 @@ object JellytipTrailerControl {
     var startMs: Long? = null
         private set
 
+    /** Where its end cards begin (ms); null = plays to the end. */
+    var endMs: Long? = null
+        private set
+
     var sound by mutableStateOf(false)
 
     /** The hero buttons have focus: Back returns to the tile (MainActivity must not take it as "mute"). */
@@ -203,17 +207,19 @@ object JellytipTrailerControl {
         sound: Boolean,
         autoplay: Boolean,
         startMs: Long? = null,
+        endMs: Long? = null,
     ) {
         // Before [url]: the player reads them when the url changes
         this.autoplay = autoplay
         this.startMs = startMs
+        this.endMs = endMs
         this.itemId = item.id
         this.url = url
         this.trailerItemId = trailerItemId
         this.sound = sound
         this.owner = null
         this.startedAt = android.os.SystemClock.uptimeMillis()
-        com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("hero", "start ${item.id} ${item.name} sound=$sound autoplay=$autoplay startMs=$startMs")
+        com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("hero", "start ${item.id} ${item.name} sound=$sound autoplay=$autoplay startMs=$startMs endMs=$endMs")
     }
 
     /** A special takes the home player over for [url] (its frame draws the surface; the hero shows its still). */
@@ -225,6 +231,7 @@ object JellytipTrailerControl {
     ) {
         this.autoplay = false
         this.startMs = null
+        this.endMs = null
         this.itemId = itemId
         this.url = url
         this.trailerItemId = null

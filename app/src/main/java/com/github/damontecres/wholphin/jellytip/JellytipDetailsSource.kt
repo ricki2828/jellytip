@@ -33,8 +33,8 @@ interface JellytipDetailsSource {
 
     fun trailerUrl(trailer: LocalTrailer): String?
 
-    /** Where [item]'s trailer starts when it plays by itself (ms); null = not known. */
-    suspend fun trailerStartMs(item: BaseItem): Long? = null
+    /** Where [item]'s trailer starts and ends when it plays by itself (ms); null = not known. */
+    suspend fun trailerWindow(item: BaseItem): Pair<Long?, Long?>? = null
 }
 
 /** Null in production (the composables fall back to the Hilt view model); tests provide a fake. */

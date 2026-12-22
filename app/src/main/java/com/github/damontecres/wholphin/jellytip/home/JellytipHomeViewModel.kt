@@ -92,10 +92,10 @@ class JellytipHomeViewModel
                 else -> null
             }
 
-        /** Where that trailer starts when it plays by itself (companion `trailerStartMs`); null = not known or too slow. */
-        suspend fun trailerStartMs(item: BaseItem): Long? =
+        /** Where that trailer starts and ends when it plays by itself (companion `trailerStartMs` / `trailerEndMs`); null = not known or too slow. */
+        suspend fun trailerWindow(item: BaseItem): Pair<Long?, Long?>? =
             trailerTarget(item)?.let { id ->
-                kotlinx.coroutines.withTimeoutOrNull(JellytipHeroRest.TRAILER_START_WAIT_MS) { jellytipApi.backdropInfo(id)?.trailerStartMs }
+                kotlinx.coroutines.withTimeoutOrNull(JellytipHeroRest.TRAILER_START_WAIT_MS) { jellytipApi.backdropInfo(id)?.let { it.trailerStartMs to it.trailerEndMs } }
             }
 
         /**

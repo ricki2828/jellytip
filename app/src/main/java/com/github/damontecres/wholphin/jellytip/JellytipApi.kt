@@ -800,6 +800,8 @@ data class JellytipBackdropInfo(
     val tech: List<String>? = null,
     /** Where this title's trailer starts when it plays by itself (`trailerStartMs`); null = not known. */
     val trailerStartMs: Long? = null,
+    /** Where that trailer's end cards begin (`trailerEndMs`); null = plays to the end. */
+    val trailerEndMs: Long? = null,
 ) {
     companion object {
         fun parse(json: String): JellytipBackdropInfo {
@@ -841,6 +843,7 @@ data class JellytipBackdropInfo(
                 root.optString("logoStyle").takeIf { it.isNotBlank() && !root.isNull("logoStyle") },
                 root.optJSONArray("tech")?.let { a -> (0 until a.length()).map { a.optString(it) } },
                 if (root.isNull("trailerStartMs")) null else root.optLong("trailerStartMs", -1L).takeIf { it >= 0L },
+                if (root.isNull("trailerEndMs")) null else root.optLong("trailerEndMs", -1L).takeIf { it > 0L },
             )
         }
     }

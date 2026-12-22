@@ -54,7 +54,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -297,11 +296,11 @@ fun JellytipHomeHero(
             } else {
                 JellytipTrailerControl.heroSoundChoice ?: JellytipTrailerControl.heroSoundSetting
             }
-        val startMs = viewModel.trailerStartMs(item)
+        val window = viewModel.trailerWindow(item)
         // The lookup can wait a moment: the Trailer button may have started this trailer meanwhile
         if (JellytipTrailerControl.isHeroPlaying) return@LaunchedEffect
         JellytipHeroRest.noteRestTrailer()
-        JellytipTrailerControl.start(item, found.first, found.second, sound = sound, autoplay = true, startMs = startMs)
+        JellytipTrailerControl.start(item, found.first, found.second, sound = sound, autoplay = true, startMs = window?.first, endMs = window?.second)
     }
     // The Trailer button (an explicit OK): this item's trailer with sound, whatever the autoplay rule says
     val trailerRequest = JellytipTrailerControl.heroTrailerRequest
@@ -550,7 +549,8 @@ private fun HeroTrailer(
         if (url != null) {
             skippedState[0] = false
             // Opens AT the start, so the first picture is footage and never the rating card
-            player.setMediaItem(MediaItem.fromUri(url), JellytipHeroRest.openAtMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs))
+            val end = JellytipHeroRest.endAtMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs, JellytipTrailerControl.endMs)
+            player.setMediaItem(com.github.damontecres.wholphin.jellytip.trailerMediaItem(url, end), JellytipHeroRest.openAtMs(JellytipTrailerControl.autoplay, JellytipTrailerControl.startMs))
             player.playWhenReady = true
             player.prepare()
         } else {

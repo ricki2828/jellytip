@@ -127,9 +127,9 @@ class JellytipDetailsViewModel
                 null
             }
 
-        override suspend fun trailerStartMs(item: BaseItem): Long? =
+        override suspend fun trailerWindow(item: BaseItem): Pair<Long?, Long?>? =
             kotlinx.coroutines.withTimeoutOrNull(com.github.damontecres.wholphin.jellytip.home.JellytipHeroRest.TRAILER_START_WAIT_MS) {
-                jellytipApi.backdropInfo(item.data.seriesId ?: item.id)?.trailerStartMs
+                jellytipApi.backdropInfo(item.data.seriesId ?: item.id)?.let { it.trailerStartMs to it.trailerEndMs }
             }
 
         companion object {
