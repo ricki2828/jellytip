@@ -1,10 +1,9 @@
 import type { ReactNode, Ref } from "react";
+import { JT_ACCENT } from "./dip.ts";
 import { JT_ICONS, type JtIconData, type JtIconName, type JtIconPart } from "./icons.gen.ts";
 
 /** At this height and below an icon uses its small drawing: fewer details, heavier line. */
 export const JT_SMALL_MAX = 18;
-
-export const JT_ACCENT = "var(--accent-jelly)";
 
 export interface JtIconProps {
   name: JtIconName;

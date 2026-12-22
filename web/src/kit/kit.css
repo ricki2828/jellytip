@@ -13,6 +13,28 @@
   transform-origin: 50% 50%;
 }
 
+/* The Play moment's own layer, over the whole of its host */
+.jt-play {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.jt-play > div,
+.jt-play svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.jt-play svg {
+  color: var(--ink-primary);
+  transform-origin: 50% 50%;
+}
+.jt-play .jt-play-ink {
+  color: var(--focus-ink);
+}
+
 .jt-gallery {
   padding: 24px;
   background: var(--bg-void);
