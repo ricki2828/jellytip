@@ -8,7 +8,6 @@ import { streamUrl, vodItem } from "../api/iptv";
 import { trailerStreamUrl } from "../api/playback";
 import { acquirePreview, previewGate, readEnv, settle, type PreviewTarget, type Trigger } from "./trailerPreview";
 import { createResolver } from "./trailerResolve";
-import { withTrailerStart } from "./trailerStart";
 import { libraryTrailerUrl, mayAutoplay, restRemainingMs, REST_MS } from "./heroRest";
 import { heroLastInputAt, heroRestTrailers, heroSubscribe, installHeroInput, noteRestTrailer } from "./heroTrailer";
 
