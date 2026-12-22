@@ -85,7 +85,7 @@ def sweep(a0, a1, r=9.1, w=2.9):
     return open_path(arc((12, 12), r, a0, a1))+f'M{P(p[0])}L{P(e)}L{P(p[1])}'
 icon('rotate-screen', [turn(rect(8.2, 3.7, 15.8, 20.3, 2.5), 45)], 15.6, 7.8, line=sweep(188, 252)+sweep(8, 72),
      sm=dict(loops=[turn(rect(8.1, 4, 15.9, 20, 2.4), 45)], line=sweep(186, 250, 9.6, 2.7)+sweep(6, 70, 9.6, 2.7)))
-icon('go-live', [poly([(A0, 3.6, 2.4), (15.6, 12, 2.4), (A0, 20.4, 2.4)])], 15.4, 8.2, dots=[(18.9, 12, 2.7)])
+icon('go-live', [rect(8.3, 8.7, A1, A1, 3.6)], 18.4, 11.2, line='M11.4 4.1L14.7 8.4L18 4.1', detail='M2.9 14.4H14.6M11.7 11.4L14.7 14.4L11.7 17.4')
 Z = 'M9.2 10.4L14.8 10.4L9.2 16.4L14.8 16.4'
 icon('sleep-timer', [circle(12, 13.4, 7.7)], 18.8, 9.1, line='M9.4 2.9L14.6 2.9', detail=Z)
 

@@ -1,8 +1,8 @@
 # jtkit: one icon and motion library for the TV and web apps
 
 `design/kit/` holds the masters and is identical on the TV branch and the web branch. `gen.py` turns it into Kotlin and
-TypeScript. Nothing in either app uses the kit yet. The drawings and the dip motion are PROVISIONAL: the owner has not
-picked a direction (`icons/PROVISIONAL.md` says what another pick would replace).
+TypeScript. Nothing in either app uses the kit yet. The drawings and the dip motion are the picked direction, Dip
+(22-Dec-2026). `draw/` holds the forms the masters are made from: change those, run `draw/build.py`, then `gen.py`.
 
 ## Add, change or swap icons
 
