@@ -1,0 +1,24 @@
+{
+  "name": "Dip (provisional, not picked)",
+  "on": {
+    "coatrest": { "opacity": 0 },
+    "coat": { "opacity": 1, "accent": true }
+  },
+  "spot": {
+    "coat": { "accent": true }
+  },
+  "dip": {
+    "dipMs": 240,
+    "arriveMs": 260,
+    "surgeMs": 200,
+    "split": 0.72,
+    "overshoot": 0.6,
+    "empty": 25,
+    "setEasing": [0.3, 0, 0.3, 1]
+  },
+  "press": {
+    "ms": 240,
+    "at": [0, 0.3, 0.7, 1],
+    "scale": [1, 0.96, 1.02, 1]
+  }
+}

@@ -1,7 +1,9 @@
-# Placeholder icons
+# The provisional Dip set (direction A)
 
-Every SVG in this folder is a PLACEHOLDER, awaiting the owner's pick of a visual direction. They are plain
-1.75-unit line drawings that exist so the pipeline, both galleries and the tests have something to render. They say
-nothing about how the final icons will look. Do not use them on a screen.
+These drawings are PROVISIONAL. Dip is a recommendation; the owner has not picked a direction yet. Do not put them on a
+screen before that pick.
 
-To replace them: put the chosen masters here, run `python3 design/kit/gen.py`, and delete this file.
+If another direction is picked, only these change: this folder, `direction.json`, `dip.json`, and the dip motion
+(`JtDip.kt` on TV, `dip.ts` and `JtDipIcon.tsx` on web). The generator, `JtIcon`, the tokens and the galleries' layout stay.
+
+If Dip is picked, delete this file and the word "provisional" in `direction.json`.

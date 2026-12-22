@@ -19,8 +19,12 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
+import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.kit.JT_GALLERY_PAGE
+import com.github.damontecres.wholphin.jellytip.kit.JtDipForm
+import com.github.damontecres.wholphin.jellytip.kit.JtDipIcon
+import com.github.damontecres.wholphin.jellytip.kit.JtDipMove
 import com.github.damontecres.wholphin.jellytip.kit.JtDuration
 import com.github.damontecres.wholphin.jellytip.kit.JtEase
 import com.github.damontecres.wholphin.jellytip.kit.JtIcon
@@ -28,9 +32,13 @@ import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.kit.JtKitGallery
 import com.github.damontecres.wholphin.jellytip.kit.JtPartOverride
+import com.github.damontecres.wholphin.jellytip.kit.isSpot
 import com.github.damontecres.wholphin.jellytip.kit.jtTweenSpec
+import com.github.damontecres.wholphin.jellytip.kit.planDip
+import com.github.damontecres.wholphin.jellytip.kit.pressScale
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -41,8 +49,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /*
- * Shots of the jtkit gallery (Roborazzi inside the CI Robolectric step): every icon, a page at a time, the tokens, and
- * what each part override does. Drawing an icon parses its path data, so a drawing Compose cannot read fails here.
+ * Shots of the jtkit gallery (Roborazzi inside the CI Robolectric step): every icon, a page at a time, the spots and
+ * tokens, what each part override does, and the dip motion frame by frame. Drawing an icon parses its path data, so a drawing Compose cannot read fails here.
  * Same harness as SweepUiShotsTest.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -68,7 +76,7 @@ class JtKitShotsTest {
 
     @Test
     fun icons() {
-        val pages = JtIcons.All.chunked(JT_GALLERY_PAGE)
+        val pages = JtIcons.All.filter { !it.isSpot }.chunked(JT_GALLERY_PAGE)
         var page by mutableStateOf(0)
         compose.setContent { Tv { JtKitGallery(icons = pages[page], showTokens = false) } }
         pages.indices.forEach { i ->
@@ -79,8 +87,8 @@ class JtKitShotsTest {
     }
 
     @Test
-    fun tokens() {
-        compose.setContent { Tv { JtKitGallery(icons = emptyList()) } }
+    fun spotsAndTokens() {
+        compose.setContent { Tv { JtKitGallery(icons = JtIcons.All.filter { it.isSpot }) } }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage(out("jtkit-tokens"))
     }
@@ -119,6 +127,113 @@ class JtKitShotsTest {
                 }
             }
         }
+    }
+
+    /**
+     * One change on a row of icons (72 dp, then the small drawing at 18 dp, then heart on cream), shot before it, on its
+     * first frame, at three steps on the way and settled. No frame may show the finished look early or a blank coat late.
+     */
+    private fun steps(
+        name: String,
+        fromOn: Boolean,
+        toOn: Boolean,
+        swapTo: JtIconData? = null,
+        offAtOnce: Boolean = false,
+    ) {
+        var changed by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    listOf(72.dp, 18.dp).forEach { size ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                            listOf(JtIcons.Heart, JtIcons.Pause, JtIcons.Watch, JtIcons.Skipfwd, JtIcons.Add).forEach { icon ->
+                                JtDipIcon(
+                                    icon = if (changed && swapTo != null) swapTo else icon,
+                                    on = if (changed) toOn else fromOn,
+                                    tint = JellytipPalette.Vanilla,
+                                    size = size,
+                                    offAtOnce = offAtOnce,
+                                )
+                            }
+                        }
+                    }
+                    Box(Modifier.background(JellytipFocus.Cream)) {
+                        JtDipIcon(JtIcons.Heart, on = if (changed) toOn else fromOn, tint = JellytipPalette.Night, size = 72.dp, offAtOnce = offAtOnce)
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(200)
+
+        fun shoot(step: String) = compose.onRoot().captureRoboImage(out("jtkit-$name-$step"))
+        shoot("0-before")
+        compose.runOnIdle { changed = true }
+        compose.mainClock.advanceTimeByFrame()
+        shoot("1-first-frame")
+        listOf("2" to 48L, "3" to 48L, "4" to 80L).forEach { (step, ms) ->
+            compose.mainClock.advanceTimeBy(ms)
+            shoot(step)
+        }
+        compose.mainClock.advanceTimeBy(400)
+        shoot("5-settled")
+    }
+
+    @Test
+    fun dipOn() = steps("dip-on", fromOn = false, toOn = true)
+
+    @Test
+    fun dipOff() = steps("dip-off", fromOn = true, toOn = false)
+
+    @Test
+    fun offAtOnce() = steps("dip-off-at-once", fromOn = true, toOn = false, offAtOnce = true)
+
+    @Test
+    fun arrivesOn() = steps("dip-arrives-on", fromOn = false, toOn = true, swapTo = JtIcons.Check)
+
+    @Test
+    fun dipPlan() {
+        val form = JtDipForm(clip = "M0 0", rest = 15.6f, dip = 8.4f, phase = 0f)
+
+        fun plan(
+            on: Boolean,
+            iconChanged: Boolean = false,
+            offAtOnce: Boolean = false,
+            reduced: Boolean = false,
+            y: Float = 11.3f,
+        ) = planDip(form, iconChanged, on, offAtOnce, reduced, y)
+
+        fun check(
+            move: JtDipMove?,
+            from: Float,
+            over: Float,
+            end: Float,
+            millis: Int,
+        ) {
+            requireNotNull(move)
+            assertEquals(from, move.y(0f), 0.01f)
+            assertEquals(over, move.y(0.72f), 0.01f)
+            assertEquals(end, move.y(1f), 0.01f)
+            assertEquals(millis, move.millis)
+        }
+        // from 11.3: an interrupted move carries on from where the wave is
+        check(plan(on = true), 11.3f, 7.8f, 8.4f, 240)
+        check(plan(on = false), 11.3f, 16.2f, 15.6f, 240)
+        check(plan(on = true, iconChanged = true), 25f, 7.8f, 8.4f, 260)
+        check(plan(on = false, iconChanged = true), 25f, 15f, 15.6f, 200)
+        assertNull(plan(on = false, offAtOnce = true))
+        assertNull(plan(on = false, reduced = true))
+        assertNull(plan(on = true, iconChanged = true, reduced = true))
+        val fade = requireNotNull(plan(on = true, reduced = true))
+        assertTrue(fade.fade)
+        assertEquals(120, fade.millis)
+    }
+
+    @Test
+    fun pressGoesInOutAndBack() {
+        val want = listOf(0f to 1f, 0.15f to 0.98f, 0.3f to 0.96f, 0.7f to 1.02f, 1f to 1f)
+        want.forEach { (t, scale) -> assertEquals(scale, pressScale(1f, t), 0.001f) }
+        assertEquals("a second press starts from the current size", 0.97f, pressScale(0.97f, 0f), 0.001f)
     }
 
     @Test

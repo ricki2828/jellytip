@@ -22,6 +22,13 @@ import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalContentColor
+import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+
+/** At this height and below an icon uses its small drawing: fewer details, heavier line. */
+val JtSmallMax: Dp = 18.dp
+
+/** When a part is painted in the accent instead of the content colour. */
+enum class JtAccent { Never, WhenOn, Always }
 
 /** One element of a drawing. [part] is what motion addresses; several elements may share it. Lengths are in grid units. */
 @Immutable
@@ -34,6 +41,9 @@ class JtIconPart(
     val join: StrokeJoin = StrokeJoin.Miter,
     val alpha: Float = 1f,
     val evenOdd: Boolean = false,
+    /** [alpha] while the icon is on. */
+    val onAlpha: Float = alpha,
+    val accent: JtAccent = JtAccent.Never,
 )
 
 /** A generated drawing: see JtIconsGen.kt. Icons are 24 x 24 units; a spot drawing has a box of its own. */
@@ -45,8 +55,12 @@ class JtIconData(
     val width: Float,
     val height: Float,
     val parts: List<JtIconPart>,
+    val small: JtIconData? = null,
 ) {
     val partNames: List<String> = parts.map { it.part }.distinct()
+
+    /** The drawing to use at height [size]. */
+    fun at(size: Dp): JtIconData = if (small != null && size <= JtSmallMax) small else this
 }
 
 /** How a part differs from its drawing in this frame. Lengths are in grid units, so one value works at every size. */
@@ -68,6 +82,9 @@ class JtPartOverride internal constructor(
     /** How much of a stroked part is drawn, 0 to 1 from its start. In a part with several contours all start together. */
     var trim: Float = 1f
 
+    /** Replaces the part's colour; unset keeps the icon's tint, or the accent where the drawing says so. */
+    var tint: Color = Color.Unspecified
+
     internal val moved: Boolean
         get() = translateX != 0f || translateY != 0f || scaleX != 1f || scaleY != 1f
 
@@ -80,6 +97,7 @@ class JtPartOverride internal constructor(
         pivotX = centreX
         pivotY = centreY
         trim = 1f
+        tint = Color.Unspecified
     }
 }
 
@@ -112,7 +130,7 @@ class JtPartScope internal constructor(
 }
 
 /** The parsed form of one icon on screen. Everything drawing needs is made here or on first trim, not per frame. */
-private class JtIconArt(
+internal class JtIconArt(
     val icon: JtIconData,
 ) {
     val scope = JtPartScope(icon)
@@ -148,11 +166,14 @@ private class JtIconArt(
             PathMeasure().apply { setPath(parse("M$contour"), false) }
         }
 
-    private fun parse(d: String): Path = PathParser().parsePathString(d).toPath()
+    private fun parse(d: String): Path = parseJtPath(d)
 }
 
+internal fun parseJtPath(d: String): Path = PathParser().parsePathString(d).toPath()
+
 /**
- * One kit drawing in [tint]. [size] is its height; a spot drawing's width follows from its own shape. It has no
+ * One kit drawing in [tint]. [on] gives it the "on" look (selected, in the list, watched), with its coat in [accent]; the
+ * change is instant, and JtDipIcon is the one that moves. [size] is its height; a spot drawing's width follows from its own shape. It has no
  * content description: the control around it carries the label. For motion, [parts] adjusts parts by name each frame:
  * `JtIcon(icon) { part("coat") { translateY = 12f * (1f - rise.value) } }`.
  */
@@ -162,46 +183,59 @@ fun JtIcon(
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
     size: Dp = 24.dp,
+    on: Boolean = false,
+    accent: Color = JellytipPalette.Jelly,
     parts: (JtPartScope.() -> Unit)? = null,
 ) {
-    val art = remember(icon) { JtIconArt(icon) }
+    val drawing = icon.at(size)
+    val art = remember(drawing) { JtIconArt(drawing) }
     Canvas(modifier.size(width = size * (icon.width / icon.height), height = size)) {
-        drawIcon(art, tint, parts)
+        art.scope.reset()
+        parts?.invoke(art.scope)
+        inIconGrid(drawing) { drawParts(art, tint, accent, on) }
     }
 }
 
-private fun DrawScope.drawIcon(
-    art: JtIconArt,
-    tint: Color,
-    parts: (JtPartScope.() -> Unit)?,
+/** Runs [block] with one unit equal to one grid unit of [icon], centred in this canvas. */
+internal inline fun DrawScope.inIconGrid(
+    icon: JtIconData,
+    block: DrawScope.() -> Unit,
 ) {
-    val icon = art.icon
     val unit = minOf(size.width / icon.width, size.height / icon.height)
     val dx = (size.width - icon.width * unit) / 2f - icon.left * unit
     val dy = (size.height - icon.height * unit) / 2f - icon.top * unit
-    art.scope.reset()
-    parts?.invoke(art.scope)
     withTransform({
         translate(dx, dy)
         scale(unit, unit, Offset.Zero)
-    }) {
-        for (i in icon.parts.indices) {
-            val part = icon.parts[i]
-            val o = art.overrides[i]
-            val alpha = if (o.alpha.isNaN()) part.alpha else o.alpha.coerceIn(0f, 1f)
-            val trim = if (part.stroke) o.trim else 1f
-            if (alpha <= 0f || trim <= 0f) continue
-            val path = if (trim < 1f) art.trimmed(i, trim) else art.paths[i]
-            if (o.moved) {
-                withTransform({
-                    translate(o.translateX, o.translateY)
-                    scale(o.scaleX, o.scaleY, Offset(o.pivotX, o.pivotY))
-                }) {
-                    drawPath(path, tint, alpha = alpha, style = art.styles[i])
-                }
-            } else {
-                drawPath(path, tint, alpha = alpha, style = art.styles[i])
+    }, block)
+}
+
+/** Draws every part with whatever is set on the art's scope. Call inside [inIconGrid]. */
+internal fun DrawScope.drawParts(
+    art: JtIconArt,
+    tint: Color,
+    accent: Color,
+    on: Boolean,
+) {
+    val parts = art.icon.parts
+    for (i in parts.indices) {
+        val part = parts[i]
+        val o = art.overrides[i]
+        val alpha = if (!o.alpha.isNaN()) o.alpha.coerceIn(0f, 1f) else if (on) part.onAlpha else part.alpha
+        val trim = if (part.stroke) o.trim else 1f
+        if (alpha <= 0f || trim <= 0f) continue
+        val accented = part.accent == JtAccent.Always || (on && part.accent == JtAccent.WhenOn)
+        val color = if (o.tint != Color.Unspecified) o.tint else if (accented) accent else tint
+        val path = if (trim < 1f) art.trimmed(i, trim) else art.paths[i]
+        if (o.moved) {
+            withTransform({
+                translate(o.translateX, o.translateY)
+                scale(o.scaleX, o.scaleY, Offset(o.pivotX, o.pivotY))
+            }) {
+                drawPath(path, color, alpha = alpha, style = art.styles[i])
             }
+        } else {
+            drawPath(path, color, alpha = alpha, style = art.styles[i])
         }
     }
 }

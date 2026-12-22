@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""jtkit codegen: icons/*.svg + tokens.json -> the Kotlin (TV) and TypeScript/CSS (web) kit data.
+"""jtkit codegen: icons/*.svg, tokens.json, direction.json and dip.json -> the Kotlin (TV) and TypeScript/CSS (web)
+kit data. dip.json is optional: without it no dip data is written.
 
   python3 design/kit/gen.py                 validate the masters, write this branch's generated files
   python3 design/kit/gen.py --check         write nothing; exit 1 if a generated file is stale
@@ -413,10 +414,22 @@ def pascal(name):
 
 
 def read_icons(files):
-    """[(file name, text)] -> icons sorted by name; every bad file is reported, not just the first."""
-    icons, errors, seen = [], [], {}
+    """[(file name, text)] -> icons sorted by name; every bad file is reported, not just the first.
+
+    NAME.sm.svg is the drawing of NAME for small sizes: it becomes icon["small"]."""
+    icons, errors, seen, small = [], [], {}, {}
+    plain = {file for file, _ in files}
     for file, text in sorted(files):
         try:
+            if file.endswith(".sm.svg"):
+                base = file.removesuffix(".sm.svg")
+                if base + ".svg" not in plain:
+                    raise KitError("a small drawing without its plain one")
+                icon = read_icon(base, text)
+                if icon["box"] != GRID:
+                    raise KitError("only a 24-unit icon has a small drawing")
+                small[base] = icon
+                continue
             icon = read_icon(file.removesuffix(".svg"), text)
             clash = seen.setdefault(pascal(icon["name"]), file)
             if clash != file:
@@ -428,6 +441,10 @@ def read_icons(files):
         raise KitError("\n".join(errors))
     if not icons:
         raise KitError("no .svg masters")
+    for icon in icons:
+        icon["small"] = small.get(icon["name"])
+        if icon["small"] and icon["box"] != GRID:
+            raise KitError(f"{icon['name']}.sm.svg: only a 24-unit icon has a small drawing")
     return sorted(icons, key=lambda i: i["name"])
 
 
@@ -454,11 +471,108 @@ def read_tokens(text):
     return t
 
 
+# --- direction -------------------------------------------------------------------------------------------------
+
+
+def drawings(icon):
+    return [icon, icon["small"]] if icon.get("small") else [icon]
+
+
+def read_direction(text, icons):
+    """direction.json: how parts look when an icon is on, and the timings. Marks the parts of `icons` in place."""
+    d = json.loads(text)
+    if set(d) != {"name", "on", "spot", "dip", "press"}:
+        raise KitError("direction.json: want name, on, spot, dip and press")
+    used = set()
+    for icon in icons:
+        rules = d["on"] if icon["box"] == GRID else d["spot"]
+        for p in (p for drawing in drawings(icon) for p in drawing["parts"]):
+            rule = rules.get(p["part"])
+            if rule is None:
+                continue
+            used.add((icon["box"] == GRID, p["part"]))
+            if "opacity" in rule:
+                p["onalpha"] = rule["opacity"]
+            if rule.get("accent"):
+                p["accent"] = "on" if icon["box"] == GRID else "always"
+    for on_grid, group in ((True, "on"), (False, "spot")):
+        for part, rule in d[group].items():
+            if not set(rule) <= ({"opacity", "accent"} if on_grid else {"accent"}) or not 0 <= rule.get("opacity", 1) <= 1:
+                raise KitError(f"direction.json: {group}.{part}: want opacity 0 to 1 and accent (spot: accent only)")
+            if (on_grid, part) not in used:
+                raise KitError(f"direction.json: {group}.{part}: no drawing has that part")
+    at, scale = d["press"]["at"], d["press"]["scale"]
+    if len(at) != len(scale) or at != sorted(set(at)) or at[0] != 0 or at[-1] != 1 or scale[-1] != 1:
+        raise KitError("direction.json: press: want one scale per time, times rising from 0 to 1, ending at scale 1")
+    return d
+
+
+def read_dip(text, icons):
+    """dip.json: the wave, and for each icon the outline its coat lives in and the wave's height at rest and dipped."""
+    d = json.loads(text)
+    names = {i["name"] for i in icons if i["box"] == GRID}
+    small = {i["name"] + ".sm" for i in icons if i["small"]}
+    forms, errors = {}, []
+    for name, f in d["forms"].items():
+        if name not in names | small:
+            if not any(i["name"] == name for i in icons):
+                errors.append(f"{name}: no such icon")
+            continue  # a spot drawing: its one arrival is not generated
+        try:
+            ops = parse_path(f["d"])
+            _inside(bounds(ops), GRID, PAD, "outside the 2-unit padding")
+            v = {k: float(f[k]) for k in ("rest", "dip", "phase")}
+            if not 0 < v["dip"] < v["rest"] < 24:
+                raise KitError("want 0 < dip < rest < 24")
+            forms[name] = {"d": path_data(ops), **v}
+        except (KitError, KeyError) as e:
+            errors.append(f"{name}: {e}")
+    errors += [f"{n}: no form" for n in sorted(names - set(forms))]
+    if errors:
+        raise KitError("\n".join("dip.json: " + e for e in errors))
+    return {
+        "wave": path_data(parse_path(d["wave"])),
+        "small": path_data(parse_path(d["wave_sm"])),
+        "forms": dict(sorted(forms.items())),
+    }
+
+
 def snake(name, sep):
     return re.sub(r"([A-Z])", lambda m: sep + m.group(1).lower(), name)
 
 
 # --- output ----------------------------------------------------------------------------------------------------
+
+
+def _kotlin_drawing(icon, name, pad, field=""):
+    x, y, w, h = (num(v) + "f" for v in icon["box"])
+    out = [
+        f"{pad}{field}JtIconData(",
+        f'{pad}    name = "{name}",',
+        f"{pad}    left = {x}, top = {y}, width = {w}, height = {h},",
+        f"{pad}    parts = listOf(",
+    ]
+    for p in icon["parts"]:
+        args = [f'"{p["part"]}"', f'"{p["d"]}"', f"stroke = {'true' if p['stroke'] else 'false'}"]
+        if p["stroke"]:
+            args += [
+                f"strokeWidth = {num(p['width'])}f",
+                f"cap = StrokeCap.{p['cap'].capitalize()}",
+                f"join = StrokeJoin.{p['join'].capitalize()}",
+            ]
+        if p["alpha"] != 1:
+            args.append(f"alpha = {num(p['alpha'])}f")
+        if p["evenodd"]:
+            args.append("evenOdd = true")
+        if "onalpha" in p:
+            args.append(f"onAlpha = {num(p['onalpha'])}f")
+        if "accent" in p:
+            args.append(f"accent = JtAccent.{ {'on': 'WhenOn', 'always': 'Always'}[p['accent']] }")
+        out.append(f"{pad}        JtIconPart({', '.join(args)}),")
+    out.append(f"{pad}    ),")
+    if icon.get("small"):
+        out += _kotlin_drawing(icon["small"], name + ".sm", pad + "    ", "small = ")
+    return out + [f"{pad})" + ("," if field else "")]
 
 
 def kotlin_icons(icons):
@@ -475,28 +589,7 @@ def kotlin_icons(icons):
         "object JtIcons {",
     ]
     for icon in icons:
-        x, y, w, h = (num(v) + "f" for v in icon["box"])
-        out += [
-            f"    val {pascal(icon['name'])}: JtIconData =",
-            "        JtIconData(",
-            f'            name = "{icon["name"]}",',
-            f"            left = {x}, top = {y}, width = {w}, height = {h},",
-            "            parts = listOf(",
-        ]
-        for p in icon["parts"]:
-            args = [f'"{p["part"]}"', f'"{p["d"]}"', f"stroke = {'true' if p['stroke'] else 'false'}"]
-            if p["stroke"]:
-                args += [
-                    f"strokeWidth = {num(p['width'])}f",
-                    f"cap = StrokeCap.{p['cap'].capitalize()}",
-                    f"join = StrokeJoin.{p['join'].capitalize()}",
-                ]
-            if p["alpha"] != 1:
-                args.append(f"alpha = {num(p['alpha'])}f")
-            if p["evenodd"]:
-                args.append("evenOdd = true")
-            out.append(f"                JtIconPart({', '.join(args)}),")
-        out += ["            ),", "        )", ""]
+        out += [f"    val {pascal(icon['name'])}: JtIconData =", *_kotlin_drawing(icon, icon["name"], "        "), ""]
     out.append("    val All: List<JtIconData> = listOf(")
     out += [f"        {pascal(i['name'])}," for i in icons]
     return "\n".join(out + ["    )", "}"]) + "\n"
@@ -550,6 +643,27 @@ def kotlin_tokens(t):
     return "\n".join(out) + "\n"
 
 
+def _ts_drawing(icon, field, pad):
+    out = [f"{pad}{field}: {{", f"{pad}  viewBox: [{', '.join(num(v) for v in icon['box'])}],", f"{pad}  parts: ["]
+    for p in icon["parts"]:
+        f = [f'part: "{p["part"]}"', f'd: "{p["d"]}"', f"stroke: {'true' if p['stroke'] else 'false'}"]
+        if p["stroke"]:
+            f += [f"width: {num(p['width'])}", f'cap: "{p["cap"]}"', f'join: "{p["join"]}"']
+        if p["alpha"] != 1:
+            f.append(f"alpha: {num(p['alpha'])}")
+        if p["evenodd"]:
+            f.append("evenOdd: true")
+        if "onalpha" in p:
+            f.append(f"onAlpha: {num(p['onalpha'])}")
+        if "accent" in p:
+            f.append(f'accent: "{p["accent"]}"')
+        out.append(f"{pad}    {{ {', '.join(f)} }},")
+    out.append(f"{pad}  ],")
+    if icon.get("small"):
+        out += _ts_drawing(icon["small"], "small", pad + "  ")
+    return out + [f"{pad}}},"]
+
+
 def ts_icons(icons):
     out = [
         f"// {HEADER}",
@@ -564,28 +678,24 @@ def ts_icons(icons):
         '  readonly join?: "miter" | "round" | "bevel";',
         "  readonly alpha?: number;",
         "  readonly evenOdd?: boolean;",
+        "  /** Opacity while the icon is on, when that differs. */",
+        "  readonly onAlpha?: number;",
+        "  /** Painted in the accent instead of the text colour: only while on, or always. */",
+        '  readonly accent?: "on" | "always";',
         "}",
         "",
         "export interface JtIconData {",
         "  readonly viewBox: readonly [left: number, top: number, width: number, height: number];",
         "  readonly parts: readonly JtIconPart[];",
+        "  /** The drawing for 18 px and under. */",
+        '  readonly small?: Omit<JtIconData, "small">;',
         "}",
         "",
         "/** The kit's drawings. The masters are design/kit/icons. */",
         "export const JT_ICONS = {",
     ]
     for icon in icons:
-        out += [f'  "{icon["name"]}": {{', f"    viewBox: [{', '.join(num(v) for v in icon['box'])}],", "    parts: ["]
-        for p in icon["parts"]:
-            f = [f'part: "{p["part"]}"', f'd: "{p["d"]}"', f"stroke: {'true' if p['stroke'] else 'false'}"]
-            if p["stroke"]:
-                f += [f"width: {num(p['width'])}", f'cap: "{p["cap"]}"', f'join: "{p["join"]}"']
-            if p["alpha"] != 1:
-                f.append(f"alpha: {num(p['alpha'])}")
-            if p["evenodd"]:
-                f.append("evenOdd: true")
-            out.append(f"      {{ {', '.join(f)} }},")
-        out += ["    ],", "  },"]
+        out += _ts_drawing(icon, f'"{icon["name"]}"', "  ")
     out += [
         "} as const satisfies Record<string, JtIconData>;",
         "",
@@ -637,6 +747,84 @@ def css_tokens(t):
     return "\n".join(out) + "\n"
 
 
+def _floats(v):
+    return ", ".join(num(n) + "f" for n in v)
+
+
+def kotlin_dip(direction, dip):
+    m, press = direction["dip"], direction["press"]
+    out = [
+        f"// {HEADER}",
+        '@file:Suppress("ktlint")',
+        "",
+        f"package {KOTLIN_PACKAGE}",
+        "",
+        "import androidx.compose.animation.core.CubicBezierEasing",
+        "",
+        f"/** Direction: {direction['name']}. Lengths are in grid units, times in milliseconds. */",
+        "internal object JtDipSpec {",
+        f"    const val DIP_MS = {m['dipMs']}",
+        f"    const val ARRIVE_MS = {m['arriveMs']}",
+        f"    const val SURGE_MS = {m['surgeMs']}",
+        f"    const val SPLIT = {num(m['split'])}f",
+        f"    const val OVERSHOOT = {num(m['overshoot'])}f",
+        f"    const val EMPTY = {num(m['empty'])}f",
+        f"    val SetEasing: CubicBezierEasing = CubicBezierEasing({_floats(m['setEasing'])})",
+        "",
+        f"    const val PRESS_MS = {press['ms']}",
+        f"    val PressAt: FloatArray = floatArrayOf({_floats(press['at'])})",
+        f"    val PressScale: FloatArray = floatArrayOf({_floats(press['scale'])})",
+        "",
+        f'    const val WAVE = "{dip["wave"]}"',
+        f'    const val WAVE_SMALL = "{dip["small"]}"',
+        "",
+        "    /** By drawing name; a small drawing without an entry of its own uses its icon's. */",
+        "    val Forms: Map<String, JtDipForm> = mapOf(",
+    ]
+    for n, f in dip["forms"].items():
+        out.append(f'        "{n}" to JtDipForm("{f["d"]}", {_floats((f["rest"], f["dip"], f["phase"]))}),')
+    return "\n".join(out + ["    )", "}"]) + "\n"
+
+
+def ts_dip(direction, dip):
+    m, press = direction["dip"], direction["press"]
+    out = [
+        f"// {HEADER}",
+        "",
+        f"/** Direction: {direction['name']}. Lengths are in grid units, times in milliseconds. */",
+        "export const JT_DIP = {",
+        *[f"  {k}: {num(v)}," for k, v in m.items() if k != "setEasing"],
+        f'  setEasing: "{css_ease(m["setEasing"])}",',
+        f'  wave: "{dip["wave"]}",',
+        f'  waveSmall: "{dip["small"]}",',
+        "} as const;",
+        "",
+        "export const JT_PRESS = {",
+        f"  ms: {press['ms']},",
+        f"  at: [{', '.join(num(v) for v in press['at'])}],",
+        f"  scale: [{', '.join(num(v) for v in press['scale'])}],",
+        "} as const;",
+        "",
+        "export interface JtDipForm {",
+        "  /** The outline the coat lives in. */",
+        "  readonly d: string;",
+        "  /** Height of the wave's middle line, at rest and dipped, and its shift sideways. */",
+        "  readonly rest: number;",
+        "  readonly dip: number;",
+        "  readonly phase: number;",
+        "}",
+        "",
+        "/** By icon name; name.sm is there only where the small drawing has a form of its own. */",
+        "export const JT_DIP_FORMS: Readonly<Record<string, JtDipForm>> = {",
+        *[
+            f'  "{n}": {{ d: "{f["d"]}", rest: {num(f["rest"])}, dip: {num(f["dip"])}, phase: {num(f["phase"])} }},'
+            for n, f in dip["forms"].items()
+        ],
+        "};",
+    ]
+    return "\n".join(out) + "\n"
+
+
 def pick_targets(target, exists):
     """exists(path from the repo root) -> bool. The web branch holds a stale TV app, so web/src is asked first."""
     if target != "auto":
@@ -648,15 +836,19 @@ def pick_targets(target, exists):
     raise KitError("neither web/src nor the TV package is here: run it in a Jellytip checkout")
 
 
-def render(targets, icons, tokens):
+def render(targets, icons, tokens, direction, dip):
     out = {}
     if "tv" in targets:
         out[f"{TV_OUT}/JtIconsGen.kt"] = kotlin_icons(icons)
         out[f"{TV_OUT}/JtTokensGen.kt"] = kotlin_tokens(tokens)
+        if dip:
+            out[f"{TV_OUT}/JtDipGen.kt"] = kotlin_dip(direction, dip)
     if "web" in targets:
         out[f"{WEB_OUT}/icons.gen.ts"] = ts_icons(icons)
         out[f"{WEB_OUT}/tokens.gen.ts"] = ts_tokens(tokens)
         out[f"{WEB_OUT}/tokens.gen.css"] = css_tokens(tokens)
+        if dip:
+            out[f"{WEB_OUT}/dip.gen.ts"] = ts_dip(direction, dip)
     return out
 
 
@@ -674,12 +866,15 @@ def main(argv=None):
         folder = os.path.join(KIT, "icons")
         icons = read_icons([(f, _read(os.path.join(folder, f))) for f in os.listdir(folder) if f.endswith(".svg")])
         tokens = read_tokens(_read(os.path.join(KIT, "tokens.json")))
+        direction = read_direction(_read(os.path.join(KIT, "direction.json")), icons)
+        dip_file = os.path.join(KIT, "dip.json")
+        dip = read_dip(_read(dip_file), icons) if os.path.exists(dip_file) else None
         targets = pick_targets(a.target, lambda p: os.path.isdir(os.path.join(ROOT, p)))
-    except (KitError, OSError, ValueError) as e:
+    except (KitError, OSError, ValueError, KeyError) as e:
         print(e, file=sys.stderr)
         return 1
     stale = []
-    for rel, text in render(targets, icons, tokens).items():
+    for rel, text in render(targets, icons, tokens, direction, dip).items():
         path = os.path.join(ROOT, rel)
         if a.check:
             if not os.path.exists(path) or _read(path) != text:

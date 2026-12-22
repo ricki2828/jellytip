@@ -18,13 +18,19 @@ import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 
-private const val COLUMNS = 5
+private const val COLUMNS = 4
+private val SIZES = listOf(16.dp, 24.dp, 48.dp)
 
-/** How many icons fit one 960 x 540 dp screen without the token list. */
-const val JT_GALLERY_PAGE = 30
+/** How many icons fit one 960 x 540 dp screen without the spots and tokens. */
+const val JT_GALLERY_PAGE = 12
+
+/** An empty-state drawing with a box of its own, not a 24-unit icon. */
+val JtIconData.isSpot: Boolean
+    get() = width != 24f
 
 /**
- * Every kit drawing at 24 and 48 dp on the void and on the cream focus fill, with its name, then the tokens.
+ * Every icon at 16 (its small drawing), 24 and 48 dp, off above on, on the void and on the cream focus fill, with its name;
+ * then the spot drawings and the tokens.
  * For looking at only (it does not scroll or take focus) and not in navigation.
  */
 @Composable
@@ -37,9 +43,17 @@ fun JtKitGallery(
         modifier.background(JellytipPalette.Night).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        icons.chunked(COLUMNS).forEach { row ->
+        icons.filter { !it.isSpot }.chunked(COLUMNS).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { GalleryCell(it) }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            icons.filter { it.isSpot }.forEach { spot ->
+                Column {
+                    JtIcon(spot, tint = JellytipPalette.Vanilla, size = 120.dp)
+                    Label(spot.name)
+                }
             }
         }
         if (showTokens) {
@@ -54,10 +68,10 @@ fun JtKitGallery(
 
 @Composable
 private fun GalleryCell(icon: JtIconData) {
-    Column(Modifier.width(174.dp)) {
+    Column(Modifier.width(222.dp)) {
         Row {
-            IconPair(icon, JellytipPalette.Vanilla, Modifier)
-            IconPair(
+            IconSet(icon, JellytipPalette.Vanilla, Modifier)
+            IconSet(
                 icon,
                 JellytipPalette.Night,
                 Modifier.background(JellytipFocus.Cream, RoundedCornerShape(JtRadius.Md)),
@@ -68,18 +82,17 @@ private fun GalleryCell(icon: JtIconData) {
 }
 
 @Composable
-private fun IconPair(
+private fun IconSet(
     icon: JtIconData,
     tint: Color,
     modifier: Modifier,
 ) {
-    Row(
-        modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        JtIcon(icon, tint = tint, size = 24.dp)
-        JtIcon(icon, tint = tint, size = 48.dp)
+    Column(modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        listOf(false, true).forEach { on ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                SIZES.forEach { JtIcon(icon, tint = tint, size = it, on = on) }
+            }
+        }
     }
 }
 
