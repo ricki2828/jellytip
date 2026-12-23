@@ -249,3 +249,18 @@ test("replays past the ones sent get one line; leagues with a line of their own 
   assert.equal(B.pageSlots(b, at(10, 42), 60)[3]!.keys.at(-1), "group:*");
   assert.equal(board({ replays: { total: 1, items: [it("b", null)], groups: [] } }).sections.replays.groups.length, 0);
 });
+
+test("a finished game in Replays plays from its start; without a channel there is nothing to press", () => {
+  const g = game({ state: "replay", note: "Full game", start: s(8), stop: s(10), slotStart: s(7, 55), slotStop: s(10, 5), fid: "f1", channels: [chan("p1:1"), chan("p1:2")] });
+  assert.equal(B.isOver(g, s(12), 60), false); // finished is what it is
+  assert.equal(B.isOn(g, s(12)), false);
+  assert.equal(B.actOf(g, s(12)), "watch");
+  assert.equal(B.tagOf(g, at(12)), "Full game");
+  const p = new URLSearchParams(B.fromStartPath(g, s(12))!.split("?")[1]);
+  assert.deepEqual([p.get("channel"), p.get("start"), p.get("stop"), p.get("nospoil"), p.get("mi")], ["p1:1", String(s(7, 55)), String(s(10, 5)), "1", "m1"]);
+  const none = { ...g, channels: [] };
+  assert.equal(B.actOf(none, s(12)), null);
+  assert.match(B.subLine(none, at(12)), /not available to watch/);
+  assert.match(B.subLine(g, at(12)), /result hidden/);
+  assert.equal(B.fromStartPath(game({ state: "replay", note: "Highlights", slotStart: s(8) }), s(12)), null); // an ordinary replay is on a channel
+});

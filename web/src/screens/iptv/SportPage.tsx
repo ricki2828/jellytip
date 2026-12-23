@@ -178,13 +178,13 @@ function SportPage({ waiting }: { waiting: boolean }) {
             </h2>
             {keys.length === 0 && <p className="sb-empty">{emptyText(k, b, nowMs)}</p>}
             <ul className="sb-list">
-              {keys.map((key) => {
+              {keys.map((key, i) => {
                 if (key.startsWith(GROUP)) {
                   const group = groupsSeen[k].find((g) => GROUP + g.key === key);
                   return group ? <GroupLines key={key} k={k} group={group} shown={b.sections[k].items.filter((g) => g.leagueKey === group.key).length} games={gamesOf(keysOf(`${k}|${group.key}`))} nowMs={nowMs} onOpen={setOpen} /> : null;
                 }
                 const g = gamesOf([key])[0];
-                return g ? <GameLine key={key} g={g} nowMs={nowMs} onOpen={() => setOpen(g)} /> : null;
+                return g ? <GameLine key={key} g={g} pos={i + 1} nowMs={nowMs} onOpen={() => setOpen(g)} /> : null;
               })}
             </ul>
           </section>
@@ -221,7 +221,7 @@ function GroupLines({ k, group, shown, games, nowMs, onOpen }: { k: SectionKey; 
           </button>
         )}
       </li>
-      {s && games.map((g) => <GameLine key={g.key} g={g} nowMs={nowMs} onOpen={() => onOpen(g)} />)}
+      {s && games.map((g, i) => <GameLine key={g.key} g={g} pos={shown + i + 1} nowMs={nowMs} onOpen={() => onOpen(g)} />)}
     </>
   );
 }

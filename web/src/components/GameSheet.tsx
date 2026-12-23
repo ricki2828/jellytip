@@ -14,7 +14,7 @@ import { liveExtrasQuery, livePath, targetPath } from "../lib/iptvPlay";
 import { recPause } from "../lib/recPause";
 import { go } from "../lib/router";
 import { focusFirst } from "../lib/spatial";
-import { canRemind, canWatch, fromStart, isOn, muteSport, playExtras, recordAsk, tagOf, dayTime, type BoardGame } from "../lib/sportBoard";
+import { canRemind, canWatch, fromStartPath, isFull, isOn, muteSport, playExtras, recordAsk, tagOf, dayTime, type BoardGame } from "../lib/sportBoard";
 import type { SportSurface } from "../lib/sportEvents";
 import { muteChoices } from "../lib/sportMute";
 import { fixtureSides, type TeamSide } from "../lib/teamReminders";
@@ -92,12 +92,12 @@ export function GameSheet({ g, surface, onClose }: { g: BoardGame; surface: Spor
   const best = g.channels[0];
   const over = nowS >= g.stop && !on;
 
+  const full = isFull(g);
+
   // From the start: the person's own recording, else catch-up as the fixture list knows it, else the board's own channel
-  const others = (via: string) => g.channels.filter((c) => c.id !== via).map((c) => ({ id: c.id, name: c.name }));
   const t = encodeURIComponent(g.title);
-  const s = fromStart(g, nowS);
   const recPath = rec && rec.playable !== false && (rec.state === "done" || rec.state === "recording") ? `${targetPath({ recording: String(rec.id) })}&t=${t}${liveExtrasQuery({ nospoil: true })}` : null;
-  const startPath = !on ? null : ((f ? waysForFixture(f, null, nowS).ways.find((w) => w.kind === "catchup")?.path : null) ?? (s ? `${targetPath({ channel: s.channel.id, start: s.start, stop: s.stop })}&t=${t}${liveExtrasQuery({ nospoil: true, matchId: g.matchId, alternates: others(s.channel.id) })}` : null));
+  const startPath = !on ? null : ((f ? waysForFixture(f, null, nowS).ways.find((w) => w.kind === "catchup")?.path : null) ?? fromStartPath(g, nowS));
   const play = (path: string) => {
     logGame("watch", g, surface);
     go(path);
@@ -120,7 +120,7 @@ export function GameSheet({ g, surface, onClose }: { g: BoardGame; surface: Spor
   };
 
   const showScores = spoilersOn(prefs);
-  const canScore = on && g.state !== "replay" && !!(g.matchId || f);
+  const canScore = (full || (on && g.state !== "replay")) && !!(g.matchId || f);
   const fetchScore = () => {
     setAsked(true);
     const own = f ? fxScoreText(f) : null;
@@ -163,7 +163,7 @@ export function GameSheet({ g, surface, onClose }: { g: BoardGame; surface: Spor
                   {c.name} <FailNote id={c.id} lastFail={c.lastFail} />
                 </span>
                 <SportBadges quality={c.quality} size="sm" />
-                {watch && (
+                {watch && !full && (
                   <button className="btn small" data-nav aria-label={`Watch on ${c.name}`} onClick={() => play(livePath(c.id, c.name, playExtras(g, c.id, nowS)))}>
                     Watch
                   </button>

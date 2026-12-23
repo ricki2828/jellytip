@@ -6,7 +6,7 @@ import { clock } from "./tonightTimeline.ts";
 import { partAt } from "./dayPart.ts";
 import { parseFailFor } from "./streamFail.ts";
 import { parseQuality } from "./sport.ts";
-import type { LiveExtras } from "./iptvPlay.ts";
+import { liveExtrasQuery, targetPath, type LiveExtras } from "./iptvPlay.ts";
 import type { UpChannel, UpEvent } from "./upcoming.ts";
 import { SPORTS } from "./sportMute.ts";
 
@@ -51,7 +51,7 @@ export interface BoardGame {
   reminderId: string | number | null;
   recordingId: string | number | null;
   recordable: boolean;
-  note: "Highlights" | "Replay" | null;
+  note: "Highlights" | "Replay" | "Full game" | null;
   /** The guide programme on channels[0]; null = the guide has none (a channel made for one event). */
   slotStart: number | null;
   slotStop: number | null;
@@ -128,7 +128,7 @@ export function parseGames(raw: unknown): BoardGame[] {
       channelsTotal: Math.max(channels.length, num(o.channelsTotal) ?? 0),
       fid: str(o.fid), matchId: str(o.matchId), eventKey: str(o.eventKey),
       reminderId: id(o.reminderId), recordingId: id(o.recordingId), recordable: o.recordable === true,
-      note: o.note === "Highlights" || o.note === "Replay" ? o.note : null,
+      note: o.note === "Highlights" || o.note === "Replay" || o.note === "Full game" ? o.note : null,
       slotStart: num(o.slotStart), slotStop: num(o.slotStop), startOver: o.startOver === true,
     });
   }
@@ -269,11 +269,13 @@ export const allGames = (b: Board): BoardGame[] => [...b.row, ...SECTION_KEYS.fl
 
 /** On now: the server says so, or its start has passed since the last answer. */
 export const isOn = (g: BoardGame, nowS: number): boolean => !g.gone && (g.state === "live" || (g.start <= nowS && nowS < g.stop));
+/** A finished game that can be played from its start (catch-up): it is not on any channel now. */
+export const isFull = (g: BoardGame): boolean => g.state === "replay" && g.note === "Full game";
 /** On, but only by our clock or an unconfirmed listing: "On now". */
 export const isSure = (g: BoardGame): boolean => g.state === "live" && g.sure;
 /** Finished as far as this device can tell. A live game is only dropped by our clock when the list is old: games run over. */
-export const isOver = (g: BoardGame, nowS: number, ageS: number): boolean => nowS >= g.stop && (g.state !== "live" || ageS > OLD_S);
-export const canWatch = (g: BoardGame, nowS: number): boolean => isOn(g, nowS) && g.channels.length > 0;
+export const isOver = (g: BoardGame, nowS: number, ageS: number): boolean => !isFull(g) && nowS >= g.stop && (g.state !== "live" || ageS > OLD_S);
+export const canWatch = (g: BoardGame, nowS: number): boolean => (isFull(g) ? !g.gone && !!fromStart(g, nowS) : isOn(g, nowS) && g.channels.length > 0);
 
 /** The same game from the newest answer, wherever it is on the board now. */
 export const findGame = (b: Board, key: string): BoardGame | null => allGames(b).find((g) => g.key === key) ?? null;
@@ -351,6 +353,7 @@ export function subLine(g: BoardGame, nowMs: number): string {
   const ch = channelLabel(g);
   let bits: (string | null)[];
   if (g.gone) bits = [what(g), "no longer listed"];
+  else if (isFull(g)) bits = [g.note, dayTime(g.start, nowMs), g.channels.length ? "result hidden" : "not available to watch"];
   else if (g.state === "replay") bits = g.start > nowMs / 1000 ? [g.note ?? "Replay", dayTime(g.start, nowMs), ch] : [g.note ?? "Replay", ch ?? "result hidden"];
   else if (isOn(g, nowMs / 1000)) bits = [what(g), nowMs / 1000 - g.start < 60 ? "just started" : isSure(g) ? `started ${at}` : `on now, since ${at}`];
   else {
@@ -465,13 +468,20 @@ export function slotStart(g: BoardGame): number {
 }
 /** What Record sends: the guide programme by its exact start, else (no guide row) the game's own times. */
 export const recordAsk = (g: BoardGame): { start: number; own: { stop: number; title: string } | null } => (g.slotStart != null ? { start: g.slotStart, own: null } : { start: g.start, own: { stop: g.stop, title: g.title } });
-/** Can the best channel play this from the start? Only when the server says so. */
+/** Can the best channel play this from the start? Only when the server says so: on now with `startOver`, or a finished "Full game". */
 export function fromStart(g: BoardGame, nowS: number): { channel: BoardChannel; start: number; stop: number } | null {
   const c = g.channels[0];
-  if (!c || g.state === "replay" || !isOn(g, nowS) || !g.startOver || g.slotStart == null) return null;
+  if (!c || g.slotStart == null || !(isFull(g) || (g.state !== "replay" && isOn(g, nowS) && g.startOver))) return null;
   const start = g.slotStart;
   const stop = g.slotStop ?? g.stop;
   return start < nowS && stop > start ? { channel: c, start, stop } : null;
+}
+/** The player's address for that, with no score shown on the way in. */
+export function fromStartPath(g: BoardGame, nowS: number): string | null {
+  const s = fromStart(g, nowS);
+  if (!s) return null;
+  const alternates = g.channels.filter((c) => c.id !== s.channel.id).map((c) => ({ id: c.id, name: c.name }));
+  return `${targetPath({ channel: s.channel.id, start: s.start, stop: s.stop })}&t=${encodeURIComponent(g.title)}${liveExtrasQuery({ nospoil: true, matchId: g.matchId ?? g.fid, alternates })}`;
 }
 /** The live player's extras: the same ones today's tiles send, with the match id and the other channels. */
 export function playExtras(g: BoardGame, via: string, nowS: number): LiveExtras {

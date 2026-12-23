@@ -4,11 +4,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { logoSrc } from "../api/iptv";
 import { addReminder, removeReminder, useReminders } from "../api/reminderStore";
 import { boardAge, refreshBoard, useBoardView, useNowMs } from "../api/sportBoard";
-import { logSportAt } from "../api/sportEvents";
+import { logSportAt, useSportShown, type SportPlace } from "../api/sportEvents";
 import { livePath } from "../lib/iptvPlay";
 import { findReminder } from "../lib/reminders";
 import { go } from "../lib/router";
-import { actOf, boardEmpty, canWatch, emptyText, freshness, initials, isOn, liveCount, muteSport, playExtras, resolve, rowKeys, sameSlots, shortTitle, shouldHold, sidesOf, subLine, tagOf, teamLabel, toUpEvent, type Board, type BoardGame, type BoardTeam, type Slot } from "../lib/sportBoard";
+import { actOf, boardEmpty, canWatch, emptyText, freshness, fromStartPath, initials, isFull, isOn, liveCount, muteSport, playExtras, resolve, rowKeys, sameSlots, shortTitle, shouldHold, sidesOf, subLine, tagOf, teamLabel, toUpEvent, type Board, type BoardGame, type BoardTeam, type Slot } from "../lib/sportBoard";
 import type { SportSurface } from "../lib/sportEvents";
 import { pickPlayable, skippedNote } from "../lib/streamFail";
 import { GameSheet } from "./GameSheet";
@@ -45,8 +45,10 @@ export function Crests({ g }: { g: BoardGame }) {
 
 // ---------- doing things ----------
 /** Sport events for the ranker, as Game Centre and the Home hero send them; only games with a fixture id count. */
+const placeOf = (g: BoardGame, surface: SportSurface, pos?: number): SportPlace | null => (g.fid && !g.gone ? { fid: g.fid, surface, section: isFull(g) ? "finished" : g.state === "live" ? "live" : g.yours ? "yours" : "big", pos } : null);
 export const logGame = (type: "watch" | "remind" | "record" | "opened", g: BoardGame, surface: SportSurface) => {
-  if (g.fid) logSportAt(type, { fid: g.fid, surface, section: g.state === "live" ? "live" : g.yours ? "yours" : "big" });
+  const p = placeOf(g, surface);
+  if (p) logSportAt(type, p);
 };
 
 /** Play the best channel, passing over one that failed earlier; the same link today's tiles make, with the match and the other channels. */
@@ -54,6 +56,12 @@ export function watchGame(g: BoardGame, surface: SportSurface): void {
   const nowS = Date.now() / 1000;
   const best = g.channels[0];
   if (!best) return;
+  if (isFull(g)) {
+    const path = fromStartPath(g, nowS);
+    if (!path) return;
+    logGame("watch", g, surface);
+    return go(path);
+  }
   const p = pickPlayable(best, g.channels, nowS);
   if (p.skipped) flashNote(skippedNote(p.skipped));
   logGame("watch", g, surface);
@@ -197,17 +205,19 @@ function useGlide(root: RefObject<HTMLElement | null>, order: string) {
 }
 
 // ---------- Home ----------
-function GameCard({ g, nowMs, onOpen }: { g: BoardGame; nowMs: number; onOpen: () => void }) {
+function GameCard({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number; nowMs: number; onOpen: () => void }) {
   const nowS = nowMs / 1000;
   const on = isOn(g, nowS);
   const watch = canWatch(g, nowS);
   const rem = useGameReminder(g, "home_row");
+  const li = useRef<HTMLLIElement>(null);
+  useSportShown(li, placeOf(g, "home_row", pos));
   const sides = sidesOf(g);
   const tag = tagOf(g, nowMs);
   const meta = [g.stage ?? g.league, on && !watch ? "no channel yet" : !on && rem?.on ? "Reminder on" : null].filter(Boolean).join(" · ");
   const p = Math.min(100, Math.max(3, ((nowS - g.start) / Math.max(1, g.stop - g.start)) * 100));
   return (
-    <li className="sb-slot" data-key={g.key}>
+    <li className="sb-slot" data-key={g.key} ref={li}>
       <MuteButton
         target={{ title: g.title, league: g.league, sportName: muteSport(g) }}
         className={`sb-card${on ? " live" : ""}${g.gone ? " gone" : ""}`}
@@ -266,8 +276,8 @@ export function SportRow() {
           <p className="sb-fresh">{freshness(liveCount(v.board, nowMs, age), age)}</p>
           {!keys.length && <p className="sb-empty">{emptyText("live", v.board, nowMs)}</p>}
           <ul className="row-scroll sb-cards" ref={root}>
-            {gamesOf(keys).map((g) => (
-              <GameCard key={g.key} g={g} nowMs={nowMs} onOpen={() => setOpen(g)} />
+            {gamesOf(keys).map((g, i) => (
+              <GameCard key={g.key} g={g} pos={i + 1} nowMs={nowMs} onOpen={() => setOpen(g)} />
             ))}
           </ul>
         </>
@@ -307,11 +317,13 @@ function ActButton({ g, nowMs }: { g: BoardGame; nowMs: number }) {
   );
 }
 
-export function GameLine({ g, nowMs, onOpen }: { g: BoardGame; nowMs: number; onOpen: () => void }) {
+export function GameLine({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number; nowMs: number; onOpen: () => void }) {
   const on = g.state !== "replay" && isOn(g, nowMs / 1000);
   const sub = subLine(g, nowMs);
+  const li = useRef<HTMLLIElement>(null);
+  useSportShown(li, placeOf(g, "gamecentre", pos));
   return (
-    <li className={`sb-line${on ? " live" : ""}${g.gone ? " gone" : ""}`} data-key={g.key} data-fid={g.fid ?? g.key}>
+    <li ref={li} className={`sb-line${on ? " live" : ""}${g.gone ? " gone" : ""}`} data-key={g.key} data-fid={g.fid ?? g.key}>
       <MuteButton
         target={{ title: g.title, league: g.league, sportName: muteSport(g) }}
         className="sb-main"

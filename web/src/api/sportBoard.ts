@@ -135,9 +135,9 @@ export const groupState = (section: SectionKey, group: string): Readonly<Opened>
 /** A game by its fixture id anywhere on the board, folded leagues included. "failed" = could not look everywhere. */
 export async function findByFid(fid: string): Promise<BoardGame | "missing" | "failed"> {
   const b = whole;
-  const here = b && [...b.sections.live.items, ...b.sections.later.items, ...b.sections.week.items, ...b.row].find((g) => g.fid === fid);
+  const here = b && [...b.sections.live.items, ...b.sections.later.items, ...b.sections.week.items, ...b.sections.replays.items, ...b.row].find((g) => g.fid === fid);
   if (here) return here;
-  const folded = (["live", "later", "week"] as const).filter((k) => b?.sections[k].groups.length);
+  const folded = (["live", "later", "week", "replays"] as const).filter((k) => b?.sections[k].groups.length);
   const all = await Promise.all(folded.map((k) => get(`&section=${k}`)));
   for (const a of all) {
     const g = a.status === 200 ? parseGames((a.data as { items?: unknown } | null)?.items).find((x) => x.fid === fid) : null;
