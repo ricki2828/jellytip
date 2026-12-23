@@ -74,6 +74,7 @@ class SearchRun(
     ) {
         val words = tidy(text)
         if (words == _state.value.words) return
+        job?.cancel()
         if (words.length < MIN_LETTERS) {
             _state.value = RunState(words = words)
             return
