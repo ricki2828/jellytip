@@ -302,8 +302,9 @@ export const epg = (channels: string[], from: number, to: number) =>
 export const setFavourite = (channel: string, on: boolean) => iptvPost<{ ok: boolean }>("v1/iptv/favourites", { channel, on });
 /** A hung /play must become a normal network fault (status 0) so recovery cannot wedge. */
 export const play = (query: string) => iptvGet<PlayAnswer & { connection?: Connection }>(query, 15_000);
-export const addRecording = (channel: string, programme: number) =>
-  iptvPost<{ recording: Recording; warning: string | null }>("v1/iptv/recordings", { channel, programme });
+/** `own`: no guide programme starts then (a channel made for one event), so record these times under this title. */
+export const addRecording = (channel: string, programme: number, own?: { stop: number; title: string } | null) =>
+  iptvPost<{ recording: Recording; warning: string | null }>("v1/iptv/recordings", own ? { channel, start: programme, ...own } : { channel, programme });
 /** `series`: the pid:s:sid id when `item` is an episode (so Next Up can find the show). */
 export function saveProgress(item: string, position: number, duration: number, series?: string, played?: boolean, leaving = false) {
   window.dispatchEvent(new Event("jellytip-watched")); // Home's Continue Watching memo is stale now

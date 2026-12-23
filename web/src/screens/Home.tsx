@@ -33,6 +33,8 @@ import { ContinueTile } from "../components/ContinueTile";
 import { flashNote } from "../components/TasteButtons";
 import { RemindersRow } from "../components/Reminders";
 import { UpcomingRow } from "../components/Upcoming";
+import { SportRow } from "../components/SportBoard";
+import { useBoardMode } from "../api/sportBoard";
 import { savePrefs, usePrefs } from "../api/me";
 import { RowsError } from "../components/RowsError";
 import { dropPersonalCaches } from "../api/companion";
@@ -640,6 +642,7 @@ export function Home() {
       </div>
     ) : null;
   };
+  const sport = useBoardMode(true); // the one Sport row, or today's sport rows on a server without the board
   const placement = useMemo(() => {
     const p: Record<string, Placement> = {};
     if (target) {
@@ -673,10 +676,10 @@ export function Home() {
       {/* His live game is one slide of the hero (Ricki 22-Nov), not a takeover */}
       <HomeHero focused={focused} focusedIptv={focusedIptv} slides={slides} engaged={engaged} journey={journey} />
       <div className="rows" ref={rowsEl} onFocusCapture={settle} onBlurCapture={rowBlur}>
-        <TonightTimeline variant="ribbon" />
+        <TonightTimeline variant="ribbon" filmsOnly={sport !== "legacy"} />
         {/* Continue watching, then My Channels (Ricki 23-Nov; first when there is no Continue row), then reminders, recordings,
             live sport and upcoming: order in lib/channelsRow.homeLeadRows */}
-        {homeLeadRows(!!entries && entries.length > 0).map((k) => {
+        {homeLeadRows(!!entries && entries.length > 0, sport).map((k) => {
           switch (k) {
             case "continue":
               return (
@@ -698,6 +701,8 @@ export function Home() {
               return <OnNowStrip key={k} title="Live sport on now" sportOnly min={2} checkProvider />;
             case "upcoming":
               return <UpcomingRow key={k} />;
+            case "sport":
+              return <SportRow key={k} />;
           }
         })}
         {rowsFailed && (

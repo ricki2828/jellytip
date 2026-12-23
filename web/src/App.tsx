@@ -53,6 +53,7 @@ const RemindersPage = lazy(() => import("./screens/iptv/RemindersPage").then((m)
 const IptvSettings = lazy(() => import("./screens/iptv/IptvSettings").then((m) => ({ default: m.IptvSettings })));
 const RecordingsPage = lazy(() => import("./screens/iptv/RecordingsPage").then((m) => ({ default: m.RecordingsPage })));
 const UpcomingPage = lazy(() => import("./screens/iptv/UpcomingPage").then((m) => ({ default: m.UpcomingPage })));
+const SportRoute = lazy(() => import("./screens/iptv/SportPage").then((m) => ({ default: m.SportRoute })));
 const GameCentre = lazy(() => import("./screens/iptv/GameCentre").then((m) => ({ default: m.GameCentre })));
 const LiveTv = lazy(() => import("./screens/iptv/LiveTv").then((m) => ({ default: m.LiveTv })));
 const IptvDetails = lazy(() => import("./screens/iptv/IptvDetails").then((m) => ({ default: m.IptvDetails })));
@@ -160,8 +161,9 @@ export function App() {
           {route.name === "iptv" && <IptvSettings />}
           {route.name === "livetv" && <LiveTv />}
           {route.name === "recordings" && <RecordingsPage />}
-          {route.name === "upcoming" && <UpcomingPage />}
-          {route.name === "games" && <GameCentre />}
+          {/* The Sport page; on a server without the board, today's two pages */}
+          {route.name === "upcoming" && <SportRoute key="sport"><UpcomingPage /></SportRoute>}
+          {route.name === "games" && <SportRoute key="sport"><GameCentre /></SportRoute>}
           {route.name === "reminders" && <RemindersPage />}
           {route.name === "iptvitem" && (VOD_ID_RE.test(route.query.get("id") ?? "") || vodIdKind(route.query.get("id")) === "episode") && <IptvDetails key={route.query.get("id")} id={route.query.get("id")!} />}
         </Suspense>
