@@ -62,7 +62,7 @@ class SearchHostTest {
     /** What today's server answers: no sections. */
     private val body =
         """{"q":"salt","parsed":{"text":"salt","filters":{}},"groups":[],"pending":[],
-          "results":[{"kind":"film","source":"library","id":"${SearchJson.uuid(1)}","title":"Salt","year":2010,"tmdbId":1},
+          "results":[{"kind":"film","source":"library","id":"${SearchJson.uuid(1)}","title":"Salt","year":1931,"tmdbId":1},
             {"kind":"film","source":"library","id":"${SearchJson.uuid(2)}","title":"Salt Nights","year":2012,"tmdbId":2},
             {"kind":"film","source":"discover","tmdbId":40,"title":"Salt Road","year":2020,"posterUrl":null,"requested":null}]}"""
 

@@ -586,9 +586,9 @@ private fun PosterTile(
                         modifier =
                             Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(6.dp)
+                                .padding(horizontal = 3.dp, vertical = 6.dp)
                                 .background(JellytipSurfaceFocus.Pastel, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
             }
