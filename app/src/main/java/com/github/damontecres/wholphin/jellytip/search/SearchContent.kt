@@ -104,8 +104,8 @@ private val POSTER_H = 156.dp
 private val WIDE_W = 236.dp
 
 /** With a button in it. */
-private val LIVE_W = 316.dp
-private val LIVE_BUTTON_W = 92.dp
+private val LIVE_W = 324.dp
+private val LIVE_BUTTON_W = 100.dp
 private val WIDE_H = 58.dp
 private val STATUS_H = 32.dp
 
