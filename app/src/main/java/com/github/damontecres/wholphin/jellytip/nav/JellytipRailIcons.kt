@@ -9,8 +9,9 @@ import org.jellyfin.sdk.model.api.CollectionType
 /** The kit drawing of a rail entry. Tonight, Ask, Inbox, Settings and Now playing are named where they are drawn. */
 internal fun railIcon(item: NavDrawerItem): JtIconData =
     when (item) {
+        // The page is My list, whose sign is the tick everywhere (the heart is a favourite team)
         NavDrawerItem.Favorites -> {
-            JtIcons.Heart
+            JtIcons.Check
         }
 
         NavDrawerItem.More -> {
