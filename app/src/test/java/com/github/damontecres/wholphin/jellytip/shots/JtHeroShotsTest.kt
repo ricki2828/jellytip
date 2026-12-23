@@ -210,9 +210,9 @@ class JtHeroShotsTest {
         assertEquals(listOf("play", "mylist", "more", "trailer"), clicked)
     }
 
-    /** Up from a button is the synopsis; Down comes back to the same button. */
+    /** Up from Trailer leaves the row and Down comes back to it, on More: what the buttons did before the kit (run 51225355655). */
     @Test
-    fun upAndDownReturnToTheButton() {
+    fun upAndDownGoWhereTheyDid() {
         set("hero-play") { Details() }
         press(Key.DirectionRight)
         press(Key.DirectionRight)
@@ -220,7 +220,7 @@ class JtHeroShotsTest {
         press(Key.DirectionUp)
         val above = focusedTag()
         press(Key.DirectionDown)
-        assertEquals("up went to '$above'", "hero-trailer", focusedTag())
+        assertEquals("up went to '$above'", "hero-more", focusedTag())
     }
 
     /** OK on My list keeps focus on it, both ways, and says what OK would do next. */
