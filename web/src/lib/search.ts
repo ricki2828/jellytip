@@ -226,6 +226,8 @@ export interface SearchResult {
   /** 18-Dec (additive): the server's normalised query, and its "no hits: ask the chat this" hint; null from an older server. */
   qFixed: string | null;
   escalate: Escalate | null;
+  /** 23-Dec (additive): `sections`, `best` and `canGet` as sent (read by lib/searchPage); null when the server doesn't group. */
+  grouped: unknown;
 }
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -251,6 +253,9 @@ const lib = (r: Record<string, unknown>): LibHit | null => {
 const HEX = /^[0-9a-f]{32}$/i;
 const IPTV_ID = /^[A-Za-z0-9_-]{1,40}:[ms]:[A-Za-z0-9_.-]{1,64}$/;
 
+/** The library index sends its TMDB ids as text. */
+const tmdbOf = (v: unknown) => num(v) ?? (typeof v === "string" && /^\d{1,9}$/.test(v) ? Number(v) : null);
+
 /** One ranked entry; null when it lacks what its kind and source need to open. */
 export function parseEntry(raw: unknown): SearchEntry | null {
   const x = obj(raw);
@@ -272,7 +277,7 @@ export function parseEntry(raw: unknown): SearchEntry | null {
     episodes: num(x.episodes),
     season: num(x.season),
     episode: num(x.episode),
-    tmdbId: num(x.tmdbId),
+    tmdbId: tmdbOf(x.tmdbId),
     poster: str(x.poster),
     backdrop: str(x.backdrop),
     posterUrl: str(x.posterUrl),
@@ -402,6 +407,7 @@ export function parseSearch(raw: unknown): SearchResult | null {
     pending: strs(r.pending),
     qFixed: parseQFixed(r.qFixed),
     escalate: parseEscalate(r.escalate),
+    grouped: Array.isArray(r.sections) ? { sections: r.sections, best: r.best, canGet: r.canGet } : null,
     ...parseResults(r.results, r.top),
     ...parseLiveGroups(r, g, filters),
   };
