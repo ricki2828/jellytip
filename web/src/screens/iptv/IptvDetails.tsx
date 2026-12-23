@@ -194,7 +194,7 @@ export function IptvDetails({ id }: { id: string }) {
       setFav(now);
       if (now) emitSignal({ type: "mylist", at: Date.now(), kind: d.kind, iptvId: d.id, ...(d.tmdbId ? { tmdbId: d.tmdbId } : {}) });
       dropPersonalCaches(); // Home's My list rows change
-    } else flashNote("Couldn't update My list. Try again.");
+    } else flashNote("Couldn't update Favorites. Try again.");
   };
   const trailer = trailerTarget(d.trailer);
   const formats = detailBadges(vodTech(d));
@@ -344,7 +344,7 @@ export function IptvDetails({ id }: { id: string }) {
             </button>
           )}
           {fav !== null && (
-            <button className={`btn icon-btn${fav ? " is-active" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav} aria-label={fav ? "In my list" : "Add to my list"} title={fav ? "In my list" : "Add to my list"}>
+            <button className={`btn icon-btn${fav ? " is-active" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav} aria-label={fav ? "In Favorites" : "Add to Favorites"} title={fav ? "In Favorites" : "Add to Favorites"}>
               <svg viewBox="0 0 24 24" aria-hidden><path d={fav ? "M5 12.5 9.5 17 19 7.5" : "M12 5v14M5 12h14"} /></svg>
             </button>
           )}
