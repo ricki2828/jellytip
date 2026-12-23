@@ -16,19 +16,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.NavigationDrawerScope
 import androidx.tv.material3.Text
-import com.github.damontecres.wholphin.R
-import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
-import com.github.damontecres.wholphin.ui.FontAwesome
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.ui.nav.NavigationDrawerItem
+import com.github.damontecres.wholphin.ui.nav.RailIcon
 import com.github.damontecres.wholphin.ui.nav.drawerTextOverflow
 import com.github.damontecres.wholphin.ui.nav.jellytipSelectedBar
 import com.github.damontecres.wholphin.ui.nav.navItemColor
@@ -42,7 +39,7 @@ fun inboxBadge(unread: Int): String? =
     }
 
 /**
- * Inbox in the nav rail (uses the same drawer item as every other row, so its leading inset, width and label x match; the stock tv item has other widths) (web Nav.tsx de17f4d4): a bell with the unread count, visible with the drawer shut too.
+ * Inbox in the nav rail (uses the same drawer item as every other row, so its leading inset, width and label x match; the stock tv item has other widths) (web Nav.tsx de17f4d4): the inbox tray with the unread count, visible with the drawer shut too.
  * The count follows [JellytipInboxService.store], so reading the Inbox (markRead) clears it straight away.
  */
 @Composable
@@ -70,23 +67,16 @@ fun NavigationDrawerScope.JellytipInboxNavItem(
     val badge = inboxBadge(unread)
     val focused by interactionSource.collectIsFocusedAsState()
     val color = navItemColor(selected, focused, drawerOpen)
-    val sizes = rememberJellytipSizes()
     NavigationDrawerItem(
         modifier =
             modifier
-                .jellytipSelectedBar(selected)
+                .jellytipSelectedBar(selected && !(focused && drawerOpen))
                 .semantics { contentDescription = if (unread > 0) "Inbox, $unread unread" else "Inbox" },
         selected = false,
         onClick = onClick,
         leadingContent = {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(R.string.fa_bell),
-                    textAlign = TextAlign.Center,
-                    fontSize = sizes.sp(28),
-                    fontFamily = FontAwesome,
-                    color = color,
-                )
+                RailIcon(JtIcons.Inbox, selected = selected, focused = focused, drawerOpen = drawerOpen)
                 if (badge != null) {
                     Box(
                         contentAlignment = Alignment.Center,

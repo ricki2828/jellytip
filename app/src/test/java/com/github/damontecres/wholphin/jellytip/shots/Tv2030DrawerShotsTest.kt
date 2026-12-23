@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -45,6 +41,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.rememberDrawerState
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.nav.JellytipRooms
 import com.github.damontecres.wholphin.ui.nav.CollapsedDrawerItemWidth
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -141,17 +138,17 @@ class Tv2030DrawerShotsTest {
                     verticalArrangement = Arrangement.spacedByWithFooter(4.dp),
                     modifier = Modifier.fillMaxHeight().testTag("rail"),
                 ) {
-                    item { IconNavItem(text = JellytipRooms.TONIGHT, icon = Icons.Default.Home, selected = selectedIndex == -1, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = JellytipRooms.TONIGHT, icon = JtIcons.Tonight, selected = selectedIndex == -1, drawerOpen = isOpen, onClick = {}) }
                     roomItems(drawerScope, rooms.watch, JellytipRooms.WATCH, selectedIndex, false, isOpen, selectedRequester) { _, _ -> }
                     roomItems(drawerScope, rooms.live, JellytipRooms.LIVE, selectedIndex, false, isOpen, selectedRequester) { _, _ -> }
                     rooms.journeys?.let { (index, j) ->
                         item { NavItem(library = j, selected = selectedIndex == index, moreExpanded = false, drawerOpen = isOpen, onClick = {}) }
                     }
-                    item { IconNavItem(text = JellytipRooms.ASK, icon = Icons.Default.Search, selected = selectedIndex == -2, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = JellytipRooms.ASK, icon = JtIcons.Ask, selected = selectedIndex == -2, drawerOpen = isOpen, onClick = {}) }
                     items(rooms.others) { (index, it) ->
                         NavItem(library = it, selected = selectedIndex == index, moreExpanded = false, drawerOpen = isOpen, onClick = {})
                     }
-                    item { IconNavItem(text = stringResource(R.string.settings), icon = Icons.Default.Settings, selected = false, drawerOpen = isOpen, onClick = {}, modifier = Modifier.testTag("settings")) }
+                    item { IconNavItem(text = stringResource(R.string.settings), icon = JtIcons.Settings, selected = false, drawerOpen = isOpen, onClick = {}, modifier = Modifier.testTag("settings")) }
                 }
             }
         }

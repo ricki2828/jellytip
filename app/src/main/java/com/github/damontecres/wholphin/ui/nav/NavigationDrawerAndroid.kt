@@ -29,6 +29,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -66,6 +67,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
+import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.kit.jtFocusFill
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -363,6 +366,14 @@ internal val JellytipDrawerNight = Color(0xFF0A0A0A)
 internal val JellytipDrawerFocus = Color(0xFF1C1C1C)
 internal val JellytipDrawerText = Color(0xFFF2F2F0)
 internal val JellytipDrawerAccent = Color(0xFFE2264D)
+
+/** Text and icon on the focused row's cream fill. */
+internal val JellytipDrawerFocusInk = JellytipPalette.Night
+
+/** [JellytipDrawerText] at 65% (open) and 60% (closed) over [JellytipDrawerNight], made opaque. */
+internal val JellytipDrawerQuiet = Color(0xFFA1A19F)
+internal val JellytipDrawerQuietClosed = Color(0xFF959594)
+private val DrawerItemShape = RoundedCornerShape(10.dp)
 internal val DrawerIconPadding = (ListItemDefaults.IconSize - DrawerIconSize) / 2
 internal val DrawerAnimationStiffness = Spring.StiffnessMedium
 
@@ -383,7 +394,7 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
     supportingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     tonalElevation: Dp = NavigationDrawerItemDefaults.NavigationDrawerItemElevation,
-    colors: NavigationDrawerItemColors = jellytipDrawerColors(),
+    colors: NavigationDrawerItemColors = jellytipDrawerColors(drawerOpen = hasFocus),
     interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
 ) {
@@ -404,6 +415,8 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
             NavigationDrawerItemDefaults.ContainerHeightTwoLine
         }
 
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
     // The same 16 dp at the end of the headline and the sub-line while the drawer is open
     val endPad = if (hasFocus) DrawerItemEndPadding else 0.dp
     ListItem(
@@ -421,6 +434,8 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
         supportingContent = supportingContent?.let { sc -> { Box(Modifier.padding(end = endPad)) { sc() } } },
         modifier =
             modifier
+                // Outside the list item, which would clip it. Only while open (hasFocus): on the closed rail focus is just passing
+                .jtFocusFill(focused && hasFocus, shape = DrawerItemShape)
                 .layout { measurable, constraints ->
                     val width = animatedWidth.roundToPx()
                     val height = navDrawerItemHeight.roundToPx()
@@ -440,9 +455,9 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
         tonalElevation = tonalElevation,
         colors = colors.toToggleableListItemColors(hasFocus),
         scale = ListItemDefaults.scale(1f, 1f),
-        shape = ListItemDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = ListItemDefaults.shape(DrawerItemShape),
         border = ListItemDefaults.border(border = Border.None, focusedBorder = Border.None),
-        interactionSource = interactionSource,
+        interactionSource = source,
     )
 }
 
@@ -470,24 +485,30 @@ private fun NavigationDrawerItemColors.toToggleableListItemColors(doesNavigation
         pressedSelectedContentColor = pressedSelectedContentColor,
     )
 
-/** Transparent at rest, white text on a #1C1C1C rounded rect when focused. */
+/**
+ * Transparent at rest. Focused in the open drawer: dark text, and no container of its own, because [jtFocusFill] draws the
+ * cream. Focused on the closed rail (passing through): a quiet #1C1C1C, as before.
+ */
 @Composable
-internal fun jellytipDrawerColors(): NavigationDrawerItemColors =
-    NavigationDrawerItemDefaults.colors(
+internal fun jellytipDrawerColors(drawerOpen: Boolean): NavigationDrawerItemColors {
+    val container = if (drawerOpen) Color.Transparent else JellytipDrawerFocus
+    val content = if (drawerOpen) JellytipDrawerFocusInk else Color.White
+    return NavigationDrawerItemDefaults.colors(
         containerColor = Color.Transparent,
         contentColor = JellytipDrawerText.copy(alpha = 0.7f),
         inactiveContentColor = JellytipDrawerText.copy(alpha = 0.6f),
-        focusedContainerColor = JellytipDrawerFocus,
-        focusedContentColor = Color.White,
-        pressedContainerColor = JellytipDrawerFocus,
-        pressedContentColor = Color.White,
+        focusedContainerColor = container,
+        focusedContentColor = content,
+        pressedContainerColor = container,
+        pressedContentColor = content,
         selectedContainerColor = Color.Transparent,
         selectedContentColor = JellytipDrawerText,
-        focusedSelectedContainerColor = JellytipDrawerFocus,
-        focusedSelectedContentColor = Color.White,
-        pressedSelectedContainerColor = JellytipDrawerFocus,
-        pressedSelectedContentColor = Color.White,
+        focusedSelectedContainerColor = container,
+        focusedSelectedContentColor = content,
+        pressedSelectedContainerColor = container,
+        pressedSelectedContentColor = content,
     )
+}
 
 /** 3 px jelly-red bar on the item's left edge marks the selected destination. */
 @Composable
