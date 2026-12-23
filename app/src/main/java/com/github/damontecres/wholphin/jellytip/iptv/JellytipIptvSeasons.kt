@@ -39,9 +39,12 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.NoIptvLatch
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.jellytipFocusRoom
+import com.github.damontecres.wholphin.ui.cards.ItemRowTitle
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import kotlinx.coroutines.CancellationException
@@ -372,15 +375,37 @@ fun JellytipLibraryWaysToWatch(
     viewModel: JellytipIptvVodViewModel = hiltViewModel(),
 ) {
     if (copies.isEmpty()) return
+    LibraryWaysRow(
+        libraryLine = if (item.type == org.jellyfin.sdk.model.api.BaseItemKind.SERIES) "Open the episodes above" else "Play",
+        copies = copies,
+        onPlayLibrary = onPlayLibrary,
+        onCopy = { c ->
+            JellytipTrace.log("iptv", "library ways to watch: ${c.id}")
+            viewModel.navigationManager.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipIptvDetails(c.id, c.title, pick = true), "library ways to watch IPTV")
+        },
+        modifier = modifier,
+    )
+}
+
+/** What [JellytipLibraryWaysToWatch] draws, without its view model. */
+@Composable
+internal fun LibraryWaysRow(
+    libraryLine: String,
+    copies: List<IptvVodItem>,
+    onPlayLibrary: () -> Unit,
+    onCopy: (IptvVodItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
-        Text("Ways to watch", color = JellytipPalette.Vanilla.copy(alpha = 0.8f), fontFamily = JellytipFontFamily, fontSize = 14.sp, modifier = Modifier.padding(start = 64.dp))
+        ItemRowTitle("Ways to watch")
+        // The shared left line, as WaysToWatchRow: the first tile starts on the title's line (focus room 12, pulled back 4)
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = 64.dp),
-            modifier = Modifier.focusGroup().focusRestorer(),
+            contentPadding = PaddingValues(horizontal = JellytipLayout.FocusRoomWide, vertical = JellytipLayout.FocusRoom),
+            modifier = Modifier.fillMaxWidth().jellytipFocusRoom(JellytipLayout.FocusRoomWide - JellytipLayout.RowInset).focusGroup().focusRestorer(),
         ) {
             item(key = "library") {
-                WayTile("In your library", if (item.type == org.jellyfin.sdk.model.api.BaseItemKind.SERIES) "Open the episodes above" else "Play", onPlayLibrary)
+                WayTile("In your library", libraryLine, onPlayLibrary)
             }
             items(copies, key = { it.id }) { c ->
                 val words =
@@ -389,10 +414,7 @@ fun JellytipLibraryWaysToWatch(
                         c.audioLabel,
                         "Language unknown".takeIf { c.langUnknown },
                     ).joinToString("  ·  ")
-                WayTile("IPTV · ${c.providerName ?: "copy"}", words.ifEmpty { "Watch via IPTV" }) {
-                    JellytipTrace.log("iptv", "library ways to watch: ${c.id}")
-                    viewModel.navigationManager.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipIptvDetails(c.id, c.title, pick = true), "library ways to watch IPTV")
-                }
+                WayTile("IPTV · ${c.providerName ?: "copy"}", words.ifEmpty { "Watch via IPTV" }) { onCopy(c) }
             }
         }
     }
