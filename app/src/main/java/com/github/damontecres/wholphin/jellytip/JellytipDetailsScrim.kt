@@ -26,7 +26,14 @@ import com.github.damontecres.wholphin.jellytip.home.jellytipBakedGradients
  * @param strength [JellytipScrim.strength] of the still; a new value draws the bitmap again, so never pass an animated one
  */
 internal fun Modifier.jellytipDetailsScrims(strength: () -> Float): Modifier =
-    jellytipBakedGradients(key = strength, scale = 0.5f) { size, key -> detailsScrimLayers(size, key as? Float ?: 0f) }
+    jellytipBakedGradients(key = strength, scale = 0.5f) { size, key ->
+        detailsScrimBakes++
+        detailsScrimLayers(size, key as? Float ?: 0f)
+    }
+
+/** How often the bitmap was drawn since the process started (for the test that it is not drawn again without a reason). */
+internal var detailsScrimBakes = 0
+    private set
 
 internal fun detailsScrimLayers(
     size: Size,
