@@ -39,6 +39,7 @@ import androidx.lifecycle.ViewModel
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
@@ -49,9 +50,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 
 /*
@@ -230,7 +228,7 @@ fun SportAmbientScreen(
                 }
             }
             Text(
-                Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("h:mm a")),
+                JellytipClock.ofMs(now),
                 color = Color(0xFFBDBDBD),
                 fontFamily = JellytipFontFamily,
                 fontSize = 26.sp,

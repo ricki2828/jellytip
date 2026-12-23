@@ -452,8 +452,17 @@ internal fun UpcomingTile(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
+                val pre = u.phase == "pre" && (u.startsAt == null || now < u.startsAt)
+                val label = if (countdown) countdownLabel(u.start, now) else whenLabel(u.start)
+                // The row is 300 dp less the logo: a day and time, the league and the picture chip. The sound chip goes first, beside a
+                // wide picture chip or after "Tomorrow" (it was cut to "A"); left in, it takes the league's room
+                val dayShown = !pre && !u.isLive(now) && !countdown
+                val wideChip = u.channel.quality?.let { it.slow || it.label == "1080 50fps" } == true
+                val tomorrow = dayShown && label.startsWith("Tomorrow ")
+                val noSound = tomorrow || (dayShown && wideChip)
+                // Both wide: no room at all for the league, it shrank to a stray dot. Its star goes to the title
+                val noLeague = tomorrow && wideChip
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val pre = u.phase == "pre" && (u.startsAt == null || now < u.startsAt)
                     if (pre) {
                         PreGamePill()
                     } else if (u.isLive(now)) {
@@ -462,26 +471,27 @@ internal fun UpcomingTile(
                         SoonPill()
                     } else {
                         Text(
-                            text = if (countdown) countdownLabel(u.start, now) else whenLabel(u.start),
+                            text = label,
                             color = Color.White.copy(alpha = 0.9f),
                             fontFamily = JellytipFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            letterSpacing = 0.6.sp,
                             maxLines = 1,
                             modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
                         )
                     }
                     if (u.recordingId != null) Text("●", color = JellytipPalette.Jelly, fontSize = 10.sp)
-                    Text(
-                        text = listOfNotNull(if (u.favourite) "★" else null, u.league).joinToString(" ").ifEmpty { u.channel.name },
-                        fontFamily = JellytipFontFamily,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    QualityChips(u.channel.quality)
+                    if (!noLeague) {
+                        Text(
+                            text = listOfNotNull(if (u.favourite) "★" else null, u.league).joinToString(" ").ifEmpty { u.channel.name },
+                            fontFamily = JellytipFontFamily,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    QualityChips(u.channel.quality?.let { if (noSound) it.copy(audio = null) else it })
                 }
                 // (audit 22-Nov) the 84 dp tile holds the pill row plus two more lines at the 12 sp floor: a two-line title only when
                 // nothing follows it, and one trailing line at most ("LA Clippers at Dallas / Mavericks" was cut at the tile's edge)
@@ -494,7 +504,7 @@ internal fun UpcomingTile(
                         else -> alsoOnText(u.alternateChannels.size)
                     }
                 Text(
-                    u.displayTitle,
+                    if (noLeague && u.favourite) "★ ${u.displayTitle}" else u.displayTitle,
                     fontFamily = JellytipFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,

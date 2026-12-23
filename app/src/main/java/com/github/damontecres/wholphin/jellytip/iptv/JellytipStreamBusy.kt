@@ -44,7 +44,7 @@ fun StreamBusyPopup(
     com.github.damontecres.wholphin.jellytip.JellytipDialog(showDialog = true, title = title, dialogItems = items, onDismissRequest = { dismissed = true })
 }
 
-/** REC sheet title: a running recording shows its padded end ("recording until 21:42"), anything else [default]. */
+/** REC sheet title: a running recording shows its padded end ("recording until 9:42 pm"), anything else [default]. */
 fun recordingSheetTitle(
     r: IptvRecording,
     default: String,

@@ -406,7 +406,7 @@ fun tonightMetaLine(
     if (minutes != null && minutes > 0) {
         parts += if (resume) "${tonightRuntimeText(minutes)} left" else tonightRuntimeText(minutes)
         val end = java.time.Instant.ofEpochMilli(nowMs + minutes * 60_000L).atZone(zone)
-        parts += "ends " + java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US).format(end).lowercase(java.util.Locale.US)
+        parts += "ends " + com.github.damontecres.wholphin.jellytip.JellytipClock.text(end.toLocalTime())
     }
     reason.takeIf { it.isNotBlank() }?.let { parts += it }
     return parts.joinToString("  ·  ")

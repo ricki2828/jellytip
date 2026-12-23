@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipDayPart
 import java.time.Instant
 import java.time.ZoneId
@@ -98,14 +99,13 @@ object SportBoardRules {
 
     // ---------- words ----------
 
-    private val clockFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
     private val dayFmt = DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)
     private val dateFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 
     fun clock(
         s: Long,
         zone: ZoneId,
-    ): String = clockFmt.format(Instant.ofEpochSecond(s).atZone(zone)).lowercase(Locale.ENGLISH)
+    ): String = JellytipClock.ofSec(s, zone)
 
     /** "Today 4:15 pm" / "Sat 6:30 am"; from a week away the date is said too. */
     fun dayTime(

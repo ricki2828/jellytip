@@ -42,12 +42,11 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackButton
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /*
  * IPTV films / episodes / recordings: one overlay like the library player (title, progress with elapsed / time left /
@@ -110,7 +109,7 @@ object IptvPlayControls {
         durationMs: Long,
     ): String? = if (durationMs > 0) "-" + clock((durationMs - positionMs).coerceAtLeast(0)) else null
 
-    /** "Ends 21:42" (local time), or null without a length. */
+    /** "Ends 9:42 pm" (local time), or null without a length. */
     fun endsAt(
         nowMs: Long,
         positionMs: Long,
@@ -118,8 +117,7 @@ object IptvPlayControls {
         zone: ZoneId = ZoneId.systemDefault(),
     ): String? {
         if (durationMs <= 0) return null
-        val end = Instant.ofEpochMilli(nowMs + (durationMs - positionMs).coerceAtLeast(0))
-        return "Ends " + DateTimeFormatter.ofPattern("H:mm").withZone(zone).format(end)
+        return "Ends " + JellytipClock.ofMs(nowMs + (durationMs - positionMs).coerceAtLeast(0), zone)
     }
 }
 

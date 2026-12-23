@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -381,9 +382,9 @@ object SportFixtures {
     private fun hm(
         t: Long,
         zone: ZoneId,
-    ) = Instant.ofEpochSecond(t).atZone(zone).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+    ) = JellytipClock.ofSec(t, zone)
 
-    /** "Starts 19:30" today, "Starts Sat 19:30" otherwise. */
+    /** "Starts 7:30 pm" today, "Starts Sat 7:30 pm" otherwise. */
     fun startsText(
         start: Long,
         now: Long,

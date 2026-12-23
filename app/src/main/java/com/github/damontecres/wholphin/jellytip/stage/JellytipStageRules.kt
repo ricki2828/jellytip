@@ -1,13 +1,12 @@
 package com.github.damontecres.wholphin.jellytip.stage
 
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.JellytipLetterboxd
 import com.github.damontecres.wholphin.jellytip.JellytipScore
 import com.github.damontecres.wholphin.jellytip.iptv.FxItem
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipDayPart
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipTonightTimelineRules
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
@@ -73,8 +72,6 @@ object JellytipStageRules {
             else -> String.format(Locale.ROOT, "%dh %02dm", minutes / 60, minutes % 60)
         }
 
-    private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
-
     /** "Ends at 11:58 pm" if started now; null without a length. */
     fun endsAt(
         nowMs: Long,
@@ -82,7 +79,7 @@ object JellytipStageRules {
         zone: ZoneId,
     ): String? {
         val ms = remainingMs?.takeIf { it > 0 } ?: return null
-        return "Ends at " + clock.format(Instant.ofEpochMilli(nowMs + ms).atZone(zone)).lowercase(Locale.ENGLISH)
+        return "Ends at " + JellytipClock.ofMs(nowMs + ms, zone)
     }
 
     /** The meta line: year · runtime · Ends at h:mm (missing parts left out). */
@@ -251,12 +248,10 @@ object JellytipStageRules {
         soonMs: Long,
     ): Boolean = f.status != "post" && (f.status == "in" || f.kickoff * 1000L <= nowMs + soonMs)
 
-    private val clockFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
-
     private fun clockOf(
         epochSec: Long,
         zone: ZoneId,
-    ): String = clockFmt.format(Instant.ofEpochSecond(epochSec).atZone(zone)).lowercase(Locale.ENGLISH)
+    ): String = JellytipClock.ofSec(epochSec, zone)
 
     /** A carousel live game as a LIVE NOW slot: "Home v Away", "Kick-off 7:40 pm", the league. */
     fun liveSlot(

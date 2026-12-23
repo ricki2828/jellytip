@@ -37,6 +37,6 @@ class RemindersPageTest {
         assertEquals("NRL · ${RemindersPageLogic.whenText(start, utc)}", RemindersPageLogic.subtitle(u("x", start), start - 3600, utc))
         assertEquals("NRL · On now", RemindersPageLogic.subtitle(u("x", start), start + 60, utc))
         assertEquals("On now · no stream yet", RemindersPageLogic.subtitle(u("x", start, league = null).copy(noStream = true), start + 60, utc))
-        assertEquals("Wed 18 Nov 11:06", RemindersPageLogic.whenText(start, utc))
+        assertEquals("Wed 18 Nov 11:06 am", RemindersPageLogic.whenText(start, utc))
     }
 }

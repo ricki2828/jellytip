@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -1189,7 +1190,7 @@ private fun ContextBlock(
 
 /** RedZone scoreboard row: two compact slabs (team colour, short name, score), the clock, red-zone flag, down & distance. */
 @Composable
-private fun GameRow(g: MultiGame) {
+internal fun GameRow(g: MultiGame) {
     val p = remember(g.home?.color, g.away?.color) { matchPalette(IptvMatch(g.matchId, null, "nfl", g.home, g.away, null, null, null, false, null)) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1304,15 +1305,18 @@ private fun SetGrid(
     }
 }
 
+/** Golf's last column: room for a tee time ("12:40 pm"). */
+private val THRU_W = 54.dp
+
 /** Golf: favourites pinned at the top (gold star), then the leaderboard: position, flag, player, to par, thru. */
 @Composable
-private fun Leaderboard(s: LiveSituation) {
+internal fun Leaderboard(s: LiveSituation) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row {
             Cond("Pos", 12.sp, Broadcast.Secondary, modifier = Modifier.width(26.dp), weight = FontWeight.SemiBold)
             Cond("Player", 12.sp, Broadcast.Secondary, modifier = Modifier.weight(1f), weight = FontWeight.SemiBold)
             Cond("To par", 12.sp, Broadcast.Secondary, modifier = Modifier.width(44.dp), weight = FontWeight.SemiBold, align = TextAlign.End)
-            Cond("Thru", 12.sp, Broadcast.Secondary, modifier = Modifier.width(40.dp), weight = FontWeight.SemiBold, align = TextAlign.End)
+            Cond("Thru", 12.sp, Broadcast.Secondary, modifier = Modifier.width(THRU_W), weight = FontWeight.SemiBold, align = TextAlign.End)
         }
         s.favourites.forEach { r -> key("fav:" + r.player) { GolfLine(r, pinned = true) } }
         if (s.favourites.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).background(Broadcast.Line))
@@ -1336,7 +1340,7 @@ private fun GolfLine(
         BodyText(r.player, 13.sp, Color.White, modifier = Modifier.weight(1f), weight = FontWeight.SemiBold, maxLines = 1)
         val under = r.toPar?.startsWith("-") == true
         Cond(r.toPar ?: "", 16.sp, if (under) Broadcast.Gold else Color.White, modifier = Modifier.width(44.dp), align = TextAlign.End)
-        Cond(teeOrThru(r.thru), 13.sp, Broadcast.Secondary, modifier = Modifier.width(40.dp), weight = FontWeight.SemiBold, align = TextAlign.End)
+        Cond(teeOrThru(r.thru), 13.sp, Broadcast.Secondary, modifier = Modifier.width(THRU_W), weight = FontWeight.SemiBold, align = TextAlign.End)
     }
 }
 
@@ -1346,7 +1350,7 @@ private fun teeOrThru(t: String?): String {
     val m = Regex("^(\\d{1,2}):(\\d{2})Z$").find(t) ?: return t
     val utc = java.time.LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
     val local = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).with(utc).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalTime()
-    return String.format(Locale.US, "%02d:%02d", local.hour, local.minute)
+    return JellytipClock.text(local)
 }
 
 /** The field: end zones in the team colours, 10-yard lines, the ball (white) and the line to gain (gold). */

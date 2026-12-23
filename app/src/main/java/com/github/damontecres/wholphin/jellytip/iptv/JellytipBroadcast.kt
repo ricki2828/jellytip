@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -227,7 +228,7 @@ fun Cond(
     caps: Boolean = true,
     align: TextAlign? = null,
 ) = Text(
-    if (caps) text.uppercase(Locale.ROOT) else text,
+    if (caps) JellytipClock.lowerSuffix(text.uppercase(Locale.ROOT)) else text,
     color = color,
     fontFamily = BarlowCondensed,
     fontWeight = weight,
