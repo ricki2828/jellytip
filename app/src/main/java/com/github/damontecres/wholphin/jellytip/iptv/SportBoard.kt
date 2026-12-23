@@ -62,7 +62,7 @@ data class BoardGame(
     val reminderId: String?,
     val recordingId: String?,
     val recordable: Boolean,
-    /** "Highlights" | "Replay", replays only. */
+    /** "Full game" | "Highlights" | "Replay", replays only. */
     val note: String?,
     /** The guide programme on the first channel (Record finds it by its exact start); null = none. */
     val slotStart: Long?,
@@ -73,6 +73,9 @@ data class BoardGame(
     val gone: Boolean = false,
 ) {
     val replay get() = state == "replay"
+
+    /** A finished game: played back from its start on the first channel. No channels = only its score can be shown. */
+    val full get() = replay && note == "Full game"
 }
 
 /** A league folded into one line; [count] is ALL its games in the section. */

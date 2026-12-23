@@ -68,7 +68,7 @@ object SportBoardRules {
     fun isOn(
         g: BoardGame,
         now: Long,
-    ): Boolean = !g.gone && (g.state == "live" || (g.start <= now && now < g.stop))
+    ): Boolean = !g.gone && !g.full && (g.state == "live" || (g.start <= now && now < g.stop))
 
     /** The server said live and is sure. */
     fun isSure(g: BoardGame): Boolean = g.state == "live" && g.sure
@@ -78,7 +78,7 @@ object SportBoardRules {
         g: BoardGame,
         now: Long,
         ageS: Long,
-    ): Boolean = now >= g.stop && (g.state != "live" || ageS > OLD_S)
+    ): Boolean = !g.full && now >= g.stop && (g.state != "live" || ageS > OLD_S)
 
     fun canRemind(g: BoardGame): Boolean = g.fid != null || g.matchId != null || (g.eventKey != null && g.channels.isNotEmpty())
 
@@ -89,6 +89,7 @@ object SportBoardRules {
     ): BoardAct =
         when {
             g.gone -> BoardAct.None
+            g.full -> if (fromStart(g, now)) BoardAct.Watch else BoardAct.None
             isOn(g, now) -> if (g.channels.isNotEmpty()) BoardAct.Watch else BoardAct.None
             g.replay || g.start <= now -> BoardAct.None
             canRemind(g) -> BoardAct.Remind
@@ -211,6 +212,7 @@ object SportBoardRules {
         val when_ = dayTime(g.start, now, zone)
         return when {
             g.gone -> listOf(what(g), "No longer listed")
+            g.full -> listOf(what(g), g.note, when_, if (g.channels.isEmpty()) "not available to watch" else "result hidden")
             g.replay -> if (g.start > now) listOf(g.note ?: "Replay", when_, channelLabel(g)) else listOf(g.note ?: "Replay", channelLabel(g) ?: "result hidden")
             isOn(g, now) ->
                 listOf(
@@ -339,7 +341,7 @@ object SportBoardRules {
         now: Long,
     ): Boolean {
         board ?: return false
-        if (now >= g.stop) return true
+        if (!g.full && now >= g.stop) return true
         if (board.sections == null) return board.row.size < ROW_MAX
         return board.sections.values.none { s -> s.groups.any { it.key == g.leagueKey } }
     }
@@ -390,11 +392,13 @@ object SportBoardRules {
 
     // ---------- to the pieces that already exist ----------
 
-    /** The programme behind a game on its first channel, playable from the start: only when the server said so. */
+    /** The programme behind a game on its first channel, playable from the start: on now when the server said so, or a finished "Full game". */
     fun fromStart(
         g: BoardGame,
         now: Long,
-    ): Boolean = !g.replay && isOn(g, now) && g.startOver && g.channels.isNotEmpty() && g.slotStart != null && g.slotStop != null && g.slotStop > g.slotStart
+    ): Boolean =
+        !g.gone && (g.full || (!g.replay && isOn(g, now) && g.startOver)) &&
+            g.channels.isNotEmpty() && g.slotStart != null && g.slotStop != null && g.slotStop > g.slotStart
 
     /**
      * The fixture [launchFixture] plays: the server's channel order kept (no quality, so nothing re-sorts it), and a match id
@@ -419,7 +423,7 @@ object SportBoardRules {
             homeLogo = g.home?.logo,
             awayLogo = g.away?.logo,
             kickoff = g.start,
-            status = if (real) "in" else "pre",
+            status = if (real) "in" else if (g.full) "post" else "pre",
             stage = g.stage,
             score = null,
             significance = 0.0,
@@ -427,7 +431,8 @@ object SportBoardRules {
             favourite = g.star,
             autoRecord = false,
             channels =
-                g.channels.mapIndexed { i, c ->
+                // A finished game: only the channel whose guide row it is. Another one would play what is on there now
+                g.channels.take(if (g.full) 1 else Int.MAX_VALUE).mapIndexed { i, c ->
                     FxChannel(
                         id = c.id,
                         name = cleanChannel(c.name),
@@ -502,7 +507,7 @@ object SportBoardRules {
             away = side(g.away),
             startsAt = g.start,
             venue = null,
-            status = if (isOn(g, now)) "in" else "pre",
+            status = if (isOn(g, now)) "in" else if (g.full) "post" else "pre",
             inferred = false,
             score = null,
         )

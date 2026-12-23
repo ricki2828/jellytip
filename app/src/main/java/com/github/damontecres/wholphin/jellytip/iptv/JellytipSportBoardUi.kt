@@ -78,7 +78,7 @@ class JellytipSportBoardViewModel
             g: BoardGame,
             surface: String,
             channelId: String? = null,
-            fromStart: Boolean = false,
+            fromStart: Boolean = g.full,
         ) {
             val now = nowSec()
             val f = SportBoardRules.toFixture(g, now)
@@ -219,8 +219,8 @@ internal fun gameSheetItems(
     matchInfo: Boolean,
     /** Null = no team reminders on this server. */
     teams: List<TeamReminder>?,
-    score: FxScore?,
-    revealed: Boolean,
+    /** The score's line: "Reveal score", then what it is; null = this game has none to show. */
+    score: String?,
     muteItems: List<DialogItem>,
     actions: GameSheetActions,
 ): List<DialogItem> =
@@ -229,6 +229,14 @@ internal fun gameSheetItems(
         if (hasRecording) add(DialogItem("Your recording, from the start", dismissOnClick = true) { actions.onRecording() })
         // On now: the channels first. Later: what can be done now first, then where it will be on (not playable yet)
         if (on) addAll(channelItems(g, now, on, actions))
+        if (g.full) {
+            val ch = g.channels.firstOrNull()
+            if (ch != null && SportBoardRules.fromStart(g, now)) {
+                add(DialogItem("Watch from the start on ${SportBoardRules.cleanChannel(ch.name)}", dismissOnClick = true) { actions.onWatch(ch.id, true) })
+            } else if (!hasRecording) {
+                add(DialogItem("Not available to watch", dismissOnClick = true) {})
+            }
+        }
         // Later: Remind me first (it is what most people want then, and a second OK by accident must not record)
         val remind = {
             // A game already on can still switch its reminder off
@@ -247,7 +255,7 @@ internal fun gameSheetItems(
                 }
         }
         if (on) remind()
-        if (!on) addAll(channelItems(g, now, on, actions))
+        if (!on && !g.full) addAll(channelItems(g, now, on, actions))
         if (matchInfo) add(DialogItem("ⓘ  Match info", dismissOnClick = false) { actions.onMatchInfo() })
         if (teams != null) {
             val sides = listOfNotNull(g.home, g.away).map { TeamSide(it.teamId, it.name, it.short, g.sportName ?: g.sport, g.league) }
@@ -258,7 +266,7 @@ internal fun gameSheetItems(
             }
         }
         if (score != null) {
-            add(DialogItem(if (revealed) "Score: ${score.home} to ${score.away}" + (score.clock?.let { " · $it" } ?: "") else "Reveal score", dismissOnClick = false) { actions.onReveal() })
+            add(DialogItem(score, dismissOnClick = false) { actions.onReveal() })
         }
         addAll(muteItems)
     }
@@ -269,6 +277,29 @@ internal fun gameSheetTitle(
 ): String {
     val zone = java.time.ZoneId.systemDefault()
     return listOfNotNull(g.title, SportBoardRules.tag(g, now, zone), g.stage ?: g.league).joinToString("  ·  ")
+}
+
+/** On now or finished, and something the server can look the score up by. */
+private fun BoardGame.hasScore(now: Long): Boolean = !gone && (full || (!replay && SportBoardRules.isOn(this, now))) && (fid != null || matchId != null)
+
+internal fun scoreText(
+    home: String,
+    homePoints: String,
+    away: String,
+    awayPoints: String,
+    clock: String?,
+): String = "$home $homePoints, $away $awayPoints" + (clock?.let { " · $it" } ?: "")
+
+/** The fixture's score when it carries one, else match info is asked for it; null = none yet. */
+private suspend fun fetchScoreLine(
+    g: BoardGame,
+    service: JellytipIptvService,
+): String? {
+    val f = service.fixtures(maxAgeMs = 60_000L)?.second?.items?.firstOrNull { (g.fid != null && it.fid == g.fid) || (g.matchId != null && it.matchId == g.matchId) }
+    f?.score?.let { return scoreText(f.home, it.home.toString(), f.away, it.away.toString(), it.clock) }
+    val m = fetchMatch(g.matchId ?: g.fid ?: return null, withScore = true)?.second?.match ?: return null
+    val sc = m.score ?: return null
+    return scoreText(m.home?.name ?: "Home", sc.home, m.away?.name ?: "Away", sc.away, sc.clock)
 }
 
 /** The sheet for [g], wired. [g] is the newest copy the caller has, so its words stay right while it is open. */
@@ -287,15 +318,18 @@ internal fun SportGameSheet(
     val teamsOn by viewModel.teamReminders.available.collectAsState()
     val teamItems by viewModel.teamReminders.items.collectAsState()
     var showMatch by remember(g.key) { mutableStateOf(false) }
-    var revealed by remember(g.key) { mutableStateOf(false) }
+    // The score is only asked for when the person says so, and says whose points are whose (the title may have the away team first)
+    var scoreLine by remember(g.key) { mutableStateOf("Reveal score") }
+    var revealing by remember(g.key) { mutableStateOf(false) }
+    LaunchedEffect(revealing) {
+        if (!revealing) return@LaunchedEffect
+        scoreLine = "Getting the score…"
+        scoreLine = fetchScoreLine(g, viewModel.service) ?: "No score yet"
+        revealing = false
+    }
     val recordings by produceState(viewModel.service.peekRecordings()) {
         if (viewModel.teamReminders.items.value == null) viewModel.teamReminders.refresh()
         viewModel.service.recordings()?.second?.let { value = it }
-    }
-    // The score lives on the fixture only, and only when the person's setting allows it
-    val score by produceState<FxScore?>(null, g.fid) {
-        val fid = g.fid ?: return@produceState
-        value = viewModel.service.fixtures(maxAgeMs = 60_000L)?.second?.items?.firstOrNull { it.fid == fid }?.score
     }
     val match = remember(g, now) { SportBoardRules.toMatch(g, now) }
     val muteItems = rememberSportMuteItems(g.league, g.sportName, onMuted = { JellytipSportEvents.logFid(SportEventRules.NOT_INTERESTED, g.fid, surface) })
@@ -343,8 +377,7 @@ internal fun SportGameSheet(
                 hasRecording = recording != null,
                 matchInfo = match != null && !MatchInfoRoute.missing && !MatchHidden.hides(match.id),
                 teams = teamItems.takeIf { teamsOn == true },
-                score = score,
-                revealed = revealed,
+                score = scoreLine.takeIf { g.hasScore(now) },
                 muteItems = if (g.gone) emptyList() else muteItems,
                 actions =
                     GameSheetActions(
@@ -359,7 +392,7 @@ internal fun SportGameSheet(
                         onRemind = { viewModel.remind(g, surface, say) },
                         onMatchInfo = { showMatch = true },
                         onTeam = { side, turnOn -> viewModel.teamReminders.toggle(side, turnOn = turnOn) { err -> err?.let(say) } },
-                        onReveal = { revealed = true },
+                        onReveal = { if (scoreLine == "Reveal score" || scoreLine == "No score yet") revealing = true },
                     ),
             ),
         onDismissRequest = onDismiss,

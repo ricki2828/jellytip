@@ -324,6 +324,7 @@ class SportBoardShotsTest {
         name: String,
         g: BoardGame,
         now: Long,
+        score: String? = null,
     ) {
         tv {
             Page(board)
@@ -339,8 +340,7 @@ class SportBoardShotsTest {
                         hasRecording = false,
                         matchInfo = true,
                         teams = emptyList(),
-                        score = null,
-                        revealed = false,
+                        score = score,
                         muteItems = emptyList(),
                         actions = GameSheetActions(),
                     ),
@@ -357,6 +357,26 @@ class SportBoardShotsTest {
 
     @Test
     fun sheetLater() = sheetShot("sport-sheet-later", board.row.first().copy(recordable = true), board.now)
+
+    @Test
+    fun pageFullGames() {
+        board = SportBoardFixtures.board("full-games")
+        tv { Page(board) }
+        press(Key.DirectionUp)
+        repeat(3) { press(Key.DirectionRight) }
+        press(Key.DirectionCenter)
+        val game = board.section(BoardSectionId.Replays).items.first()
+        focused("sport-line-${game.key}")
+        compose.onRoot().captureRoboImage(out("sport-page-full-games"))
+        press(Key.DirectionCenter)
+        assertEquals(game.key, opened?.key)
+    }
+
+    @Test
+    fun sheetFullGame() {
+        board = SportBoardFixtures.board("full-games")
+        sheetShot("sport-sheet-full-game", board.section(BoardSectionId.Replays).items.first().copy(matchId = "m1"), board.now, score = "Reveal score")
+    }
 
     // ---------- focus walks ----------
 

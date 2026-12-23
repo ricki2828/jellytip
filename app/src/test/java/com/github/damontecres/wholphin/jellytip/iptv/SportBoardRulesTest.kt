@@ -175,6 +175,39 @@ class SportBoardRulesTest {
         assertEquals(19, r.liveCount(merged, merged.now))
     }
 
+    // ---------- finished games ----------
+
+    private val full = SportBoardFixtures.board("full-games")
+    private val done = full.section(BoardSectionId.Replays).items.first { it.full }
+
+    @Test
+    fun aFinishedGameStaysAndPlaysFromItsStart() {
+        assertTrue(done.stop < full.now)
+        assertFalse(r.isOver(done, full.now, 0))
+        assertFalse(r.isOn(done, full.now))
+        assertEquals(BoardAct.Watch, r.act(done, full.now))
+        val lines = r.page(full, full.now, 0)[3].lines
+        assertEquals(done.key, lines.first().key)
+        assertEquals("Full game", r.tag(done, full.now, sg))
+        assertTrue(r.subLine(done, full.now, sg).endsWith("result hidden"))
+        // One channel, the one with its guide row: the next one would play what is on there now
+        val f = r.toFixture(done.copy(channels = done.channels + b1042.row[1].channels), full.now)
+        assertEquals(listOf(done.channels[0].id), f.channels.map { it.id })
+        assertEquals(done.slotStart to done.slotStop, f.channels[0].start to f.channels[0].stop)
+        assertNull(SportFixtures.liveMatchId(f, f.channels[0]))
+        // Held under the focus after it folded into its league
+        assertFalse(r.left(done, full, full.now))
+    }
+
+    @Test
+    fun aFinishedGameNothingCanPlayIsOnlyThereForItsScore() {
+        val g = done.copy(channels = emptyList(), slotStart = null, slotStop = null, matchId = "m")
+        assertEquals(BoardAct.None, r.act(g, full.now))
+        assertTrue(r.subLine(g, full.now, sg).endsWith("not available to watch"))
+        assertEquals("post", r.toMatch(g, full.now)?.status)
+        assertEquals("Lakers 101, Nuggets 99", scoreText("Lakers", "101", "Nuggets", "99", null))
+    }
+
     // ---------- when to ask ----------
 
     @Test
