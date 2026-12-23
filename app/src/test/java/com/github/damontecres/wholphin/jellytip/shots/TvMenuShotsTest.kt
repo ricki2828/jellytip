@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.DrawerValue
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -301,10 +302,13 @@ class TvMenuShotsTest {
         }
     }
 
+    private lateinit var stage: MenuStage
+
     private fun show(
-        stage: MenuStage,
+        with: MenuStage,
         page: @Composable () -> Unit,
     ) {
+        stage = with
         compose.setContent { stage.Content(page = page) }
         advance(1500)
     }
@@ -335,8 +339,11 @@ class TvMenuShotsTest {
         compose.waitForIdle()
     }
 
+    /** Left until the menu opens; then Down to the row (a card near the top opens it on the row beside it: profile or Now playing). */
     private fun openMenu(want: String) {
-        repeat(6) { if (compose.onWhat() != want) compose.key(Key.DirectionLeft, 600) }
+        repeat(6) { if (stage.drawer.currentValue == DrawerValue.Closed) compose.key(Key.DirectionLeft, 600) }
+        assertEquals(DrawerValue.Open, stage.drawer.currentValue)
+        repeat(6) { if (compose.onWhat() != want) compose.key(Key.DirectionDown, 300) }
         assertEquals(want, compose.onWhat())
     }
 
