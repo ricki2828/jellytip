@@ -324,6 +324,8 @@ fun JellytipIptvDetailsPage(
     modifier: Modifier = Modifier,
     /** Picked on purpose (library "Ways to watch"): stays on this IPTV copy even when the library has the title. */
     pick: Boolean = false,
+    /** The season the Episodes section opens on (an episode found in Search); null = the one the person is up to. */
+    startSeason: Int? = null,
     viewModel: JellytipIptvVodViewModel = hiltViewModel(),
 ) {
     // Ways to watch: the copy shown can change in place (a pick, or the copy picked last time); Back still leaves the page
@@ -381,6 +383,7 @@ fun JellytipIptvDetailsPage(
         onNavigate = { dest, why -> viewModel.navigationManager.navigateTo(dest, why) },
         setFavourite = { vodId, on -> viewModel.vod.setFavourite(vodId, on) },
         modifier = modifier,
+        startSeason = startSeason,
     )
 }
 
@@ -403,6 +406,7 @@ fun JellytipIptvDetailsContent(
     onNavigate: (Destination, String?) -> Unit,
     setFavourite: suspend (String, Boolean) -> Boolean?,
     modifier: Modifier = Modifier,
+    startSeason: Int? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val d = detail
@@ -465,7 +469,9 @@ fun JellytipIptvDetailsContent(
     }
     // Series: the one episode the primary button names and plays, and the season the Episodes section opens on
     val resolved = remember(d) { if (d != null && d.item.isSeries) resolveIptvSeriesPlay(d.seasons) else null }
-    var season by remember(item?.id) { mutableIntStateOf(resolved?.seasonIndex ?: 0) }
+    var season by remember(item?.id) { 
+        mutableIntStateOf(d?.seasons?.indexOfFirst { it.season == startSeason }?.takeIf { it >= 0 } ?: resolved?.seasonIndex ?: 0)
+    }
 
     // My list: flips at once, goes back with a short note under the buttons when the server can't change it
     val pageScope = androidx.compose.runtime.rememberCoroutineScope()

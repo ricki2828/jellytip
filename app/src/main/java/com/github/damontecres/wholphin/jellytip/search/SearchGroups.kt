@@ -339,6 +339,8 @@ object SearchWords {
                 r.seasons != null -> n(r.seasons, "season")
                 else -> "Series"
             },
+            // An IPTV copy in another language says so before it is played
+            r.lang?.takeIf { r.source == "iptv" && !it.equals("en", ignoreCase = true) }?.let { SearchRules.languageName(it) },
         ).joinToString(" · ")
 
     fun episodeLine(e: SearchEpisode): String = listOfNotNull(e.show, "S${e.season}" + (e.episode?.let { " E$it" } ?: "")).joinToString(" · ")

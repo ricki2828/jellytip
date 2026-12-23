@@ -1,29 +1,22 @@
 package com.github.damontecres.wholphin.jellytip.search
 
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicInteger
 
 /*
  * Search fixes 1-3 (contract ~/ai/plans/jellytip-searchfix-contract-20261218.md, TV section). Pure logic, unit tested:
- * typeahead debounce + stale-answer guard, the server's additive `qFixed` / `escalate` fields, the ask/chat `busy` answer and
+ * typeahead debounce, the server's additive `qFixed` / `escalate` fields, the ask/chat `busy` answer and
  * `relaxedYears`. Every field is optional: a server without them behaves exactly as before.
  */
 
-/** `"escalate": {"to":"ask","q":"..."}` on /v1/search and /v1/find: nothing found, so the client asks Chat with [q] by itself. */
+/** `"escalate": {"to":"ask","q":"..."}` on /v1/search: read, not acted on (the chat is only asked from the helper row). */
 data class SearchEscalate(
     val to: String,
     val q: String,
 )
 
 object SearchFix {
-    /** Typeahead: wait this long after the last keystroke before searching. A submit (OK / Enter / final voice) skips it. */
+    /** Typeahead: wait this long after the last keystroke before searching. */
     const val DEBOUNCE_MS = 250L
-
-    /** [DEBOUNCE_MS] for typing, 0 for a submit or an immediate query (chip removed, initial query, retype). */
-    fun debounceMs(
-        immediate: Boolean,
-        submit: Boolean,
-    ): Long = if (immediate || submit) 0L else DEBOUNCE_MS
 
     /** `qFixed` -> the normalised words, or null when absent / blank / the literal "null". */
     fun parseQFixed(root: JSONObject): String? {
@@ -45,43 +38,6 @@ object SearchFix {
         val q = o.optString("q").trim()
         if (q.isEmpty() || q == "null") return null
         return SearchEscalate("ask", q)
-    }
-
-    /**
-     * Escalate only for a SUBMITTED search that found nothing (typing never spends a Chat turn per keystroke) and only when the
-     * server said so. Returns the words to send to Chat, or null.
-     */
-    fun escalationFor(
-        answer: SearchAnswer?,
-        submit: Boolean,
-    ): String? {
-        if (answer == null || !submit) return null
-        val e = answer.escalate ?: return null
-        if (!answer.isEmpty) return null
-        return e.q
-    }
-
-    /** The status line over the results: the server's fixed words win over what was typed. */
-    fun statusLine(
-        typed: String,
-        qFixed: String?,
-    ): String = if (qFixed != null) "Showing results for \"$qFixed\"" else "Showing matches for \"${typed.trim()}\""
-}
-
-/**
- * Request-id guard for typeahead: every request takes an id; only the newest id may write its answer. Together with cancelling the
- * previous request's coroutine (which now cancels the HTTP call) a late response for old words is never shown.
- */
-class LatestRequest {
-    private val counter = AtomicInteger(0)
-
-    fun next(): Int = counter.incrementAndGet()
-
-    fun isCurrent(id: Int): Boolean = counter.get() == id
-
-    /** Drops everything in flight (query cleared). */
-    fun invalidate() {
-        counter.incrementAndGet()
     }
 }
 
