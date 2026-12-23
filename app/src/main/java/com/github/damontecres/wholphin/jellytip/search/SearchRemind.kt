@@ -112,7 +112,7 @@ fun reminderOf(
     sure.firstOrNull { it.key in keys }?.let { return it }
     val channels = (listOf(o.channel) + o.alternates).map { it.id }
     return sure
-        .filter { r -> !r.noStream && r.start in o.start until o.stop && r.channel.id in channels && namesAgree(o, r.title) }
+        .filter { r -> !r.noStream && r.start in o.start until o.stop && r.channel.id in channels }
         .singleOrNull()
 }
 

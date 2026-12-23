@@ -296,7 +296,7 @@ class JellytipSearchViewModel
                     _reminding.value = null
                     when {
                         ok == false -> say(RemindWords.REFUSED)
-                        reminderOf(reminders.items.value, item.o) == null || ok == null -> say(RemindWords.NOT_SURE)
+                        reminderOf(reminders.items.value, item.o) == null && ok == true -> say(RemindWords.NOT_SURE)
                     }
                 }
             }
@@ -390,7 +390,7 @@ class JellytipSearchViewModel
                 return t.itemId.toUUIDOrNull()?.let { Destination.Playback(it, t.resumeMs) }
             }
             val id = r.iptvId ?: return null
-            val d = vod.detail(id) ?: return null
+            val d = vod.detail(id) ?: return Destination.JellytipIptvPlay(title = r.title, vodId = id)
             if (r.kind == "film") {
                 // This copy failed lately: its page knows the other copies
                 if (IptvStreamFail.failedLately(IptvStreamFail.failOf(id, d.copies.firstOrNull { it.id == id }?.lastFail), nowSec())) return null
@@ -583,7 +583,7 @@ internal fun SearchHost(
     val reminders = reminderList.takeIf { canRemind == true && !limited && hasIptv }
     // A sheet or the microphone over the page: a Play still being looked up must not start under it
     val mic by viewModel.voiceInputManager.state.collectAsState()
-    LaunchedEffect(menu.open, mic) { if (menu.open || mic is VoiceInputState.Starting || mic is VoiceInputState.Listening) viewModel.left() }
+    LaunchedEffect(menu.open, mic) { if (mic is VoiceInputState.Starting || mic is VoiceInputState.Listening) viewModel.left() }
 
     // Closed, or other words: what was asked is dropped
     LaunchedEffect(help) { if (!help && chat.hasTurns()) chat.startOver() }
