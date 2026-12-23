@@ -506,13 +506,13 @@ export function Details({ id }: { id: string }) {
                   aria-busy={primary ? undefined : true}
                   onClick={(e) => primary && playSlot(primary.ep, e.currentTarget.querySelector(".jt-icon"))}
                 >
-                  <JtIcon name="play" size={20} />
+                  <JtIcon name="play" size={18} />
                   {primary ? `${primary.resume && primary.ep.inProgress ? "Resume" : "Play"} S${primary.ep.season} E${primary.ep.episode}` : "Play"}
                 </button>
               )
             ) : (
               <button className="btn primary" data-nav data-autofocus onClick={(e) => playFrom(e.currentTarget.querySelector(".jt-icon"), `/play/${item.Id}`)}>
-                <JtIcon name="play" size={20} />
+                <JtIcon name="play" size={18} />
                 {resumeTicks > 0 ? `Resume ${fmtClock(resumeTicks)}` : "Play"}
               </button>
             )}
