@@ -1513,10 +1513,7 @@ button.overview.open {
   .nav.has-back .nav-logo {
     display: none;
   }
-  /* 44px targets: Inbox bell, avatar; Search lives in the tab bar */
-  .nav-search {
-    display: none;
-  }
+  /* 44px targets: Inbox bell, avatar */
   .nav-icon,
   .avatar-btn {
     width: 44px;

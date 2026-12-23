@@ -54,7 +54,7 @@ test("route: #/homevideos/<lib>[/<folder>][?photo=]; bad ids go Home; a bad phot
   assert.equal(parseHash(`#/homevideos/${A}?photo=../x`).query.get("photo"), null);
   assert.equal(homeVideosPath(A, B, A), `/homevideos/${A}/${B}?photo=${A}`);
   assert.equal(homeVideosPath(A), `/homevideos/${A}`);
-  assert.equal(navActive("homevideos"), "homevideos");
+  assert.equal(navActive({ name: "homevideos" }), "homevideos");
 });
 
 const list = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);

@@ -190,7 +190,7 @@ export function IptvDetails({ id }: { id: string }) {
       setFav(now);
       if (now) emitSignal({ type: "mylist", at: Date.now(), kind: d.kind, iptvId: d.id, ...(d.tmdbId ? { tmdbId: d.tmdbId } : {}) });
       dropPersonalCaches(); // Home's My list rows change
-    } else flashNote("Couldn't update My list. Try again.");
+    } else flashNote("Couldn't update Favorites. Try again.");
   };
   const trailer = trailerTarget(d.trailer);
   const formats = detailBadges(vodTech(d));
@@ -350,7 +350,7 @@ export function IptvDetails({ id }: { id: string }) {
           </button>
           {fav !== null && (
             <button className={`btn${fav ? " on" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav}>
-              {fav ? "✓ In my list" : "+ My list"}
+              {fav ? "✓ In Favorites" : "+ Favorites"}
             </button>
           )}
           <IptvTasteButtons subject={taste} />

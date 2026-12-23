@@ -5,6 +5,7 @@ import { imageUrl } from "../api/jellyfin";
 import { hubNow, hubUnavailable, loadHub, onHubChange } from "../api/collections";
 import { logoSrc } from "../api/iptv";
 import { go } from "../lib/router";
+import { collectionPath, type Place } from "../lib/navModel";
 import { cardLine, filterHub, type CollectionCard } from "../lib/collections";
 import { CollTabs, useCollTab } from "../components/CollTabs";
 import { safeArt } from "../components/IptvTile";
@@ -19,11 +20,11 @@ function cardArt(c: CollectionCard): { src: string | null; portrait: boolean } {
   return { src: null, portrait: false };
 }
 
-function Card({ c }: { c: CollectionCard }) {
+function Card({ c, place }: { c: CollectionCard; place: Place }) {
   const { src: art, portrait } = cardArt(c);
   const [failed, setFailed] = useState(false);
   return (
-    <button className="coll-card" data-nav onClick={() => go(`/collections/${encodeURIComponent(c.id)}`)} aria-label={`${c.title}, ${cardLine(c)}`}>
+    <button className="coll-card" data-nav onClick={() => go(collectionPath(c.id, place))} aria-label={`${c.title}, ${cardLine(c)}`}>
       {art && !failed && <img className={portrait ? "portrait" : undefined} src={art} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />}
       <span className="coll-scrim" />
       <span className="coll-text">
@@ -51,7 +52,8 @@ function useProgressive(total: number, reset: string) {
   return { shown, end };
 }
 
-export function Collections() {
+/** `place`: opened from Movies or from Shows; the collections opened here stay in the same one. */
+export function Collections({ place }: { place: Place }) {
   const [, tick] = useState(0);
   const [key, setKey] = useState<string | null>(null);
   useEffect(() => {
@@ -88,7 +90,7 @@ export function Collections() {
               </button>
             ))}
           </div>
-          <div className="coll-grid">{current?.items.slice(0, shown).map((c) => <Card key={c.id} c={c} />)}</div>
+          <div className="coll-grid">{current?.items.slice(0, shown).map((c) => <Card key={c.id} c={c} place={place} />)}</div>
           <div ref={end} aria-hidden />
         </>
       )}

@@ -5,8 +5,8 @@ import { go, isRootRoute, systemBack } from "../lib/router";
 import { useInbox } from "../api/inboxStore";
 import { unreadCount } from "../lib/inbox";
 import { useRecUnread } from "../api/recommend";
-import { navActive, roomFor, type RoomKey } from "../lib/navModel";
-import { parseHash } from "../lib/routeParse";
+import { menuItems, menuTap, navActive } from "../lib/navModel";
+import type { Route } from "../lib/routeParse";
 import { AvatarMenu } from "./AvatarMenu";
 import { useLiveFlags } from "./navFlags";
 import { useHomeMovieEntries } from "../api/homeVideos";
@@ -31,21 +31,13 @@ export function Logo({ large = false }: { large?: boolean }) {
   );
 }
 
-/** System 2030 5-Room Spatial IA: Tonight · Watch · Live · Journeys · Ask. Each key is also the name of the room's kit icon. */
-const ROOMS: { key: RoomKey; href: string; label: string }[] = [
-  { key: "tonight", href: "home", label: "Tonight" },
-  { key: "watch", href: "movies", label: "Watch" },
-  { key: "live", href: "live", label: "Live" },
-  { key: "journeys", href: "journeys", label: "Journeys" },
-  { key: "ask", href: "search", label: "Ask" },
-];
-
-export function Nav({ current }: { current: string }) {
+/** The menu (lib/navModel menuItems): on top on wide screens, the tab bar on phones. */
+export function Nav({ route }: { route: Route }) {
+  const current = route.name;
   const { hasRecs, ready } = useLiveFlags();
-  const active = navActive(current);
-  const dayPart = useDayPart(); // the Home room is called Today, and Tonight from 5 pm
-  const rooms = ROOMS.map((r) => (r.key === "tonight" ? { ...r, label: dayPart } : r));
-  const activeRoom = roomFor(current);
+  const active = navActive(route);
+  const dayPart = useDayPart(); // Home is called Today, and Tonight from 5 pm
+  const items = menuItems(dayPart);
   const dot = hasRecs && ready > 0;
   const unreadN = unreadCount(useInbox({ soon: true, refresh: true })) + useRecUnread();
   const homeMovies = useHomeMovieEntries();
@@ -76,12 +68,15 @@ export function Nav({ current }: { current: string }) {
     };
   }, []);
 
-  // Global Cmd+K / Ctrl+K opens Ask
+  // Global Cmd+K / Ctrl+K opens Search with the box ready; on Search it goes to the box and keeps the words
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        go("/search");
+        const box = document.querySelector<HTMLInputElement>(".sr-box input");
+        if (!box) return go("/search");
+        box.focus();
+        box.select();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -89,7 +84,7 @@ export function Nav({ current }: { current: string }) {
   }, []);
 
   const root = isRootRoute(current);
-  const openLib = active === "homevideos" ? parseHash(location.hash).params.lib : null;
+  const openLib = active === "homevideos" ? route.params.lib : null;
   const [phone, setPhone] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(max-width: 767px)").matches);
   useEffect(() => {
     const m = matchMedia("(max-width: 767px)");
@@ -100,13 +95,12 @@ export function Nav({ current }: { current: string }) {
 
   const bar = useRef<HTMLDivElement>(null);
   const barPill = useRef<HTMLSpanElement>(null);
-  useSlidingPill(bar, barPill, activeRoom ?? "", 22);
+  useSlidingPill(bar, barPill, active ?? "", 22);
 
-  const again = (targetRoute: string, roomKey?: RoomKey) => (e: React.MouseEvent) => {
-    if (current === targetRoute || (roomKey && activeRoom === roomKey && current === targetRoute)) {
-      e.preventDefault();
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+  const again = (href: string) => (e: React.MouseEvent) => {
+    if (menuTap(current, href) === "open") return;
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   return (
@@ -120,16 +114,19 @@ export function Nav({ current }: { current: string }) {
         <Logo />
       </button>
       <div className="nav-links">
-        {rooms.map((r) => (
+        {items.map((r) => (
           <a
             key={r.key}
             href={`#/${r.href}`}
             aria-label={r.key === "live" && dot ? `Live, ${ready} recordings ready` : undefined}
+            aria-keyshortcuts={r.key === "search" ? "Meta+K Control+K" : undefined}
+            title={r.key === "search" ? "Search (⌘K or Ctrl+K)" : undefined}
             data-nav
-            onClick={again(r.href, r.key)}
-            className={activeRoom === r.key ? "active" : ""}
-            aria-current={activeRoom === r.key ? "page" : undefined}
+            onClick={again(r.href)}
+            className={active === r.key ? "active" : ""}
+            aria-current={active === r.key ? "page" : undefined}
           >
+            <JtDipIcon name={r.icon} size={20} on={active === r.key} offAtOnce />
             {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
             {r.label}
           </a>
@@ -144,32 +141,29 @@ export function Nav({ current }: { current: string }) {
         })}
       </div>
       <div className="nav-user">
-        <a href="#/search" className={`nav-icon nav-search${active === "search" ? " active" : ""}`} aria-label="Ask Jellytip (Cmd+K)" title="Ask (⌘K)" data-nav>
-          <JtDipIcon name="ask" on={active === "search"} offAtOnce />
-        </a>
         <a href="#/inbox" className={`nav-icon nav-inbox${active === "inbox" ? " active" : ""}`} aria-label={unreadN > 0 ? `Inbox, ${unreadN} unread` : "Inbox"} title="Inbox" data-nav>
           <JtDipIcon name="inbox" on={active === "inbox"} offAtOnce />
           {unreadN > 0 && <span className="nav-badge">{unreadN}</span>}
         </a>
         <AvatarMenu active={active === "you" || (active === "homevideos" && phone)} />
       </div>
-      {/* Phone: clean 5-Room bottom bar */}
+      {/* Phone: the same five items along the bottom */}
       <div className="tabbar" role="tablist" ref={bar}>
         <span className="tab-pill" ref={barPill} aria-hidden />
-        {rooms.map((r) => (
+        {items.map((r) => (
           <a
             key={r.key}
             href={`#/${r.href}`}
             role="tab"
             aria-label={r.key === "live" && dot ? `Live, ${ready} recordings ready` : undefined}
             onClick={(e) => {
-              if (activeRoom !== r.key) jtPress(e.currentTarget.querySelector(".jt-icon")!);
-              again(r.href, r.key)(e);
+              if (active !== r.key) jtPress(e.currentTarget.querySelector(".jt-icon")!);
+              again(r.href)(e);
             }}
-            aria-selected={activeRoom === r.key}
-            className={activeRoom === r.key ? "active" : ""}
+            aria-selected={active === r.key}
+            className={active === r.key ? "active" : ""}
           >
-            <JtDipIcon name={r.key} size={26} on={activeRoom === r.key} offAtOnce />
+            <JtDipIcon name={r.icon} size={26} on={active === r.key} offAtOnce />
             <span>{r.label}</span>
             {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
           </a>

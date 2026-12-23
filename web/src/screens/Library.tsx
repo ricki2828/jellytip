@@ -92,7 +92,7 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
       <div className="lib-title-row">
         <h1 className="page-title">{kind === "movie" ? "Movies" : "Shows"}</h1>
         <button data-nav className="btn browse-all my-list-btn" onClick={() => go(listPath)}>
-          My list
+          Favorites
         </button>
         <button data-nav className="btn browse-all" onClick={() => go(allPath)}>
           Browse all{total != null ? ` ${total.toLocaleString()}` : ""} ›
@@ -107,9 +107,9 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
         />
       )}
       {myList ? (
-        <div className="my-list-row">{serverRowElement({ ...myList, title: "My list" }, { autoFocusFirst: true })}</div>
+        <div className="my-list-row">{serverRowElement({ ...myList, title: "Favorites" }, { autoFocusFirst: true })}</div>
       ) : (
-        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "films" : "shows"} with + My list</p>
+        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "films" : "shows"} with + Favorites</p>
       )}
       {!rowsFailed && withSpecials(
         rows
