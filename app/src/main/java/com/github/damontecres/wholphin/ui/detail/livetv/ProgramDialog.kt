@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.ui.detail.livetv
 
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +33,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.ui.components.CircularProgress
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.TextButton
@@ -44,7 +43,6 @@ import com.github.damontecres.wholphin.ui.seasonEpisode
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import java.time.LocalDateTime
-import java.time.ZoneId
 
 @Composable
 fun ProgramDialog(
@@ -55,7 +53,6 @@ fun ProgramDialog(
     onRecord: (BaseItem, series: Boolean) -> Unit,
     onCancelRecord: (BaseItem, series: Boolean) -> Unit,
 ) {
-    val context = LocalContext.current
     Dialog(
         onDismissRequest = onDismissRequest,
     ) {
@@ -117,19 +114,7 @@ fun ProgramDialog(
                                     )
                                 }
                         }
-                        val time =
-                            DateUtils.formatDateRange(
-                                context,
-                                dto.startDate!!
-                                    .atZone(ZoneId.systemDefault())
-                                    .toInstant()
-                                    .epochSecond * 1000,
-                                dto.endDate!!
-                                    .atZone(ZoneId.systemDefault())
-                                    .toInstant()
-                                    .epochSecond * 1000,
-                                DateUtils.FORMAT_SHOW_TIME,
-                            )
+                        val time = JellytipClock.range(dto.startDate!!, dto.endDate!!)
                         Text(
                             text = time,
                             color = MaterialTheme.colorScheme.onSurface,

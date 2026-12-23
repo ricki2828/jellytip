@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
@@ -100,16 +101,13 @@ fun SearchPageCard(
                     val startDate = item?.data?.startDate
                     val endDate = item?.data?.endDate
                     if (startDate != null && endDate != null) {
-                        DateUtils.formatDateRange(
+                        DateUtils.formatDateTime(
                             context,
                             startDate
                                 .toInstant(OffsetDateTime.now().offset)
                                 .epochSecond * 1000,
-                            endDate
-                                .toInstant(OffsetDateTime.now().offset)
-                                .epochSecond * 1000,
-                            DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY,
-                        )
+                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY,
+                        ) + ", " + JellytipClock.range(startDate, endDate)
                     } else {
                         null
                     }

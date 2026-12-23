@@ -41,6 +41,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.preferences.LiveTvPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.components.CircularProgress
@@ -424,16 +425,20 @@ fun TvGuideGridContent(
                 ) {
                     val guideTime = guideTimes[index]
                     val differentDay = guideTime.toLocalDate() != guideStart.toLocalDate()
-                    val time =
-                        DateUtils.formatDateTime(
-                            context,
-                            guideTime
-                                .toInstant(OffsetDateTime.now().offset)
-                                .epochSecond * 1000,
-                            DateUtils.FORMAT_SHOW_TIME or if (differentDay) DateUtils.FORMAT_SHOW_WEEKDAY else 0,
-                        )
+                    val weekday =
+                        if (differentDay) {
+                            DateUtils.formatDateTime(
+                                context,
+                                guideTime
+                                    .toInstant(OffsetDateTime.now().offset)
+                                    .epochSecond * 1000,
+                                DateUtils.FORMAT_SHOW_WEEKDAY,
+                            ) + ", "
+                        } else {
+                            ""
+                        }
                     Text(
-                        text = time.toString(),
+                        text = weekday + JellytipClock.text(guideTime.toLocalTime()),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(2.dp),
                     )

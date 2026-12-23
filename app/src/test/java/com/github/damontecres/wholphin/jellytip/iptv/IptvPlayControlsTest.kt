@@ -46,7 +46,7 @@ class IptvPlayControlsTest {
         assertNull(IptvPlayControls.left(0, 0))
         // 20:00 UTC + 50 min left = 20:50
         val now = java.time.Instant.parse("2026-11-21T20:00:00Z").toEpochMilli()
-        assertEquals("Ends 20:50", IptvPlayControls.endsAt(now, 10 * 60_000L, 60 * 60_000L, ZoneId.of("UTC")))
+        assertEquals("Ends 8:50 pm", IptvPlayControls.endsAt(now, 10 * 60_000L, 60 * 60_000L, ZoneId.of("UTC")))
         assertNull(IptvPlayControls.endsAt(now, 0, 0, ZoneId.of("UTC")))
     }
 

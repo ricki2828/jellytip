@@ -280,7 +280,7 @@ private fun durationLabel(r: IptvRecording): String? {
     return if (min >= 60) "${min / 60}h ${min % 60}m".replace(" 0m", "") else "$min min"
 }
 
-/** "Today 12:14", "Tomorrow 08:00", or "Sat 19:30" within the week, else "12 Nov 19:30". */
+/** "Today 12:14 pm", "Tomorrow 8:00 am", or "Sat 7:30 pm" within the week, else "12 Nov 7:30 pm". */
 internal fun whenLabel(epoch: Long): String {
     val zone = java.time.ZoneId.systemDefault()
     val at = java.time.Instant.ofEpochSecond(epoch).atZone(zone)

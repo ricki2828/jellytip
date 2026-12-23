@@ -12,6 +12,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.ImageUrlService
@@ -615,20 +616,19 @@ data class TvProgram(
         val now = LocalDateTime.now()
         buildAnnotatedString {
             val differentDay = start.toLocalDate() != now.toLocalDate()
-            val time =
-                DateUtils.formatDateRange(
-                    WholphinApplication.instance,
-                    start
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .epochSecond * 1000,
-                    end
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .epochSecond * 1000,
-                    DateUtils.FORMAT_SHOW_TIME or if (differentDay) DateUtils.FORMAT_SHOW_WEEKDAY else 0,
+            if (differentDay) {
+                append(
+                    DateUtils.formatDateTime(
+                        WholphinApplication.instance,
+                        start
+                            .atZone(ZoneId.systemDefault())
+                            .toInstant()
+                            .toEpochMilli(),
+                        DateUtils.FORMAT_SHOW_WEEKDAY,
+                    ) + ", ",
                 )
-            append(time)
+            }
+            append(JellytipClock.range(start, end))
 
             if (!isFake) {
                 val resources = WholphinApplication.instance.resources

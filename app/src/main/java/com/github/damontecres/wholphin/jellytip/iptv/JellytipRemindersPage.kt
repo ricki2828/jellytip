@@ -27,6 +27,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.Button
 import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -56,12 +57,12 @@ object RemindersPageLogic {
         return out
     }
 
-    private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.UK)
+    private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK)
 
     fun whenText(
         start: Long,
         zone: ZoneId,
-    ): String = WHEN.format(Instant.ofEpochSecond(start).atZone(zone))
+    ): String = DAY.format(Instant.ofEpochSecond(start).atZone(zone)) + " " + JellytipClock.ofSec(start, zone)
 
     fun subtitle(
         u: IptvUpcoming,

@@ -45,6 +45,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
@@ -171,12 +172,7 @@ internal fun leftText(
     }
 }
 
-internal fun hm(ms: Long) =
-    java.time.Instant
-        .ofEpochMilli(ms)
-        .atZone(java.time.ZoneId.systemDefault())
-        .toLocalTime()
-        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+internal fun hm(ms: Long) = JellytipClock.ofMs(ms)
 
 @Composable
 fun JellytipMyChannelsPage(
