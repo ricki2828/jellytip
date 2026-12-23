@@ -86,11 +86,12 @@ fun heroPlayButtons(
     onTrailer: (() -> Unit)? = null,
 ): List<HeroAction> {
     val label = if (!item.type.playable) "Watch" else if (item.resumeMs > 0) "Resume" else "Play"
+    // Drawings only on Play and Sound: with one on every button the sport slide's row grows over the team names
     // Trailer last: it appears ~2.5 s into a slide, and must not take the place of the button that has focus
     return listOfNotNull(
         HeroAction(label, JtIcons.Play, onPlay),
-        HeroAction("More info", JtIcons.Info, onInfo),
-        onTrailer?.let { HeroAction("Trailer", JtIcons.Trailer, it) },
+        HeroAction("More info", run = onInfo),
+        onTrailer?.let { HeroAction("Trailer", run = it) },
     )
 }
 
@@ -219,7 +220,7 @@ private fun HeroButton(
         action.icon?.let {
             // Another slide's button in the same place is a new icon, standing still; only Sound's own change moves
             androidx.compose.runtime.key(if (isSound) null else it) {
-                JellytipActionIcon(it, source, press, Modifier.padding(end = 8.dp), on = on, size = 20.dp)
+                JellytipActionIcon(it, source, press, Modifier.padding(end = 6.dp), on = on, size = 18.dp)
             }
         }
         Text(action.label, fontFamily = JellytipFontFamily, fontSize = 15.sp, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)

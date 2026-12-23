@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ import org.jellyfin.sdk.model.api.PersonKind
  * @param myListOn null = no My list button; true draws ✓, false +
  * @param onTrailer the page's own trailer action (IPTV); null = the library [Trailer] list decides
  * @param onMore opens the page's CinemaSheet; null = no ⋯ button
+ * @param titleKey the title the buttons are for: when it changes, My list shows the new title's state without playing the dip
  */
 data class JellytipHeroActions(
     val playLabel: String?,
@@ -88,6 +90,7 @@ data class JellytipHeroActions(
     val onMyList: () -> Unit = {},
     val onTrailer: (() -> Unit)? = null,
     val onMore: (() -> Unit)? = null,
+    val titleKey: Any? = null,
 )
 
 /**
@@ -445,6 +448,7 @@ private fun HeroActionRow(
             RoundActionButton(
                 icon = if (myListOn) JtIcons.Check else JtIcons.Add,
                 on = myListOn,
+                titleKey = actions.titleKey,
                 contentDescription = if (myListOn) "Remove from My list" else "Add to My list",
                 onClick = actions.onMyList,
                 modifier = Modifier.focusRequester(myListReq).heroButton(HERO_MYLIST).testTag("hero-mylist"),
@@ -542,6 +546,7 @@ private fun RoundActionButton(
     modifier: Modifier = Modifier,
     /** The icon is dipped: the title is in My list. */
     on: Boolean = false,
+    titleKey: Any? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val press = rememberJtPress()
@@ -567,7 +572,7 @@ private fun RoundActionButton(
             ),
         modifier = modifier.size(HeroTokens.ROUND).semantics { this.contentDescription = contentDescription },
     ) {
-        JellytipActionIcon(icon, source, press, Modifier.align(Alignment.Center), on = on)
+        key(titleKey) { JellytipActionIcon(icon, source, press, Modifier.align(Alignment.Center), on = on) }
     }
 }
 

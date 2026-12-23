@@ -165,7 +165,7 @@ fun journeyHeroButtons(
 ): List<HeroAction> =
     listOf(
         HeroAction("Play ${s.nowTitle.orEmpty()}", JtIcons.Play) { playTonight(s, scope, navigationManager) },
-        HeroAction("See the path", JtIcons.Journeys) { navigationManager.navigateTo(Destination.JellytipJourney(s.id, v1 = true), "home hero journey path") },
+        HeroAction("See the path") { navigationManager.navigateTo(Destination.JellytipJourney(s.id, v1 = true), "home hero journey path") },
     )
 
 /** Home's Play: the journey's steps fresh (tonight's may have moved), then the same play as the journeys page. Failed: the journey page. */

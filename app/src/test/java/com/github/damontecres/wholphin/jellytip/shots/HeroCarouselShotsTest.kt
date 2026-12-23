@@ -193,7 +193,7 @@ class HeroCarouselShotsTest {
             Box(Modifier.padding(start = 48.dp)) {
                 if (slide !is Film) HeroMatchHeader(gameSlide, now)
                 JellytipHeroActionButtons(
-                    buttons = if (slide is Film) listOf(HeroAction("Play", JtIcons.Play) {}, HeroAction("More info", JtIcons.Info) {}) else listOf(HeroAction("Watch", JtIcons.Play) {}, HeroAction("From kick-off", JtIcons.Restart) {}, HeroAction("More", JtIcons.More) {}),
+                    buttons = if (slide is Film) listOf(HeroAction("Play", JtIcons.Play) {}, HeroAction("More info") {}) else listOf(HeroAction("Watch", JtIcons.Play) {}, HeroAction("From kick-off") {}, HeroAction("More") {}),
                     soundOn = false,
                     firstRequester = first,
                     onEdge = { right ->
@@ -248,9 +248,9 @@ class HeroCarouselShotsTest {
                     JellytipHeroActionButtons(
                         buttons =
                             if (game) {
-                                listOf(HeroAction("Watch", JtIcons.Play) {}, HeroAction("From kick-off", JtIcons.Restart) {}, HeroAction("More", JtIcons.More) {})
+                                listOf(HeroAction("Watch", JtIcons.Play) {}, HeroAction("From kick-off") {}, HeroAction("More") {})
                             } else {
-                                listOf(HeroAction("Play", JtIcons.Play) {}, HeroAction("More info", JtIcons.Info) {})
+                                listOf(HeroAction("Play", JtIcons.Play) {}, HeroAction("More info") {})
                             },
                         soundOn = false,
                         firstRequester = first,

@@ -460,13 +460,13 @@ class HomeMatchActions internal constructor(
             out.add(HeroAction("Watch", JtIcons.Play) { launchFixture(vm.playback, vm.navigationManager, f, ch, false, "home hero", surface = SportEventRules.HOME_HERO) })
         }
         fromStart?.let { ch ->
-            out.add(HeroAction("From kick-off", JtIcons.Restart) { launchFixture(vm.playback, vm.navigationManager, f, ch, true, "home hero", surface = SportEventRules.HOME_HERO) })
+            out.add(HeroAction("From kick-off") { launchFixture(vm.playback, vm.navigationManager, f, ch, true, "home hero", surface = SportEventRules.HOME_HERO) })
         }
         val more: () -> Unit = {
             com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl.stop()
             vm.navigationManager.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipUpcomingSport, "home hero More")
         }
-        out.add(HeroAction("More", JtIcons.More, more))
+        out.add(HeroAction("More", run = more))
         return out
     }
 }

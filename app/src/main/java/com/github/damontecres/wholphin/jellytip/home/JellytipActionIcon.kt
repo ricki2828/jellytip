@@ -12,7 +12,7 @@ import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtPress
 import com.github.damontecres.wholphin.jellytip.kit.jtPress
 
-/** A hero button: what it says, its kit drawing (null = words only) and what OK does. */
+/** A hero button: what it says, its kit drawing (null = words only, to keep the row narrow) and what OK does. */
 class HeroAction(
     val label: String,
     val icon: JtIconData? = null,

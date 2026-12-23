@@ -1320,6 +1320,7 @@ fun HomePageContent(
                             focusable = heroButtonsFocused || focusedEntry <= topEntry || stageActive,
                             lastButton = stageButton,
                             onButtonFocused = { stageButton = it },
+                            titleKey = pickItem?.id ?: pickIptv?.id,
                             modifier = heroButtonsModifier,
                         )
                     } else {

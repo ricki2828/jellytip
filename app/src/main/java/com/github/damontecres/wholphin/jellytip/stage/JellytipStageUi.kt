@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -296,6 +297,8 @@ internal fun JellytipStageActions(
     /** The button focus last sat on ([STAGE_PLAY] / [STAGE_MYLIST] / [STAGE_TRAILER] / [STAGE_MORE]): [firstRequester] is on it. */
     lastButton: String = STAGE_PLAY,
     onButtonFocused: (String) -> Unit = {},
+    /** The pick: when it changes, My list shows the new pick's state without playing the dip. */
+    titleKey: Any? = null,
 ) {
     val canFocus = Modifier.focusProperties { canFocus = focusable }
     // Back to Home lands on the button that was used (Ricki: Back returns to the same place); gone = Play
@@ -353,6 +356,7 @@ internal fun JellytipStageActions(
             RoundButton(
                 icon = if (myListOn) JtIcons.Check else JtIcons.Add,
                 on = myListOn,
+                titleKey = titleKey,
                 contentDescription = if (myListOn) "Remove from My list" else "Add to My list",
                 onClick = onMyList,
                 modifier = canFocus.stageButton(STAGE_MYLIST).testTag("stage-mylist"),
@@ -391,6 +395,7 @@ private fun RoundButton(
     enabled: Boolean = true,
     /** The icon is dipped: the pick is in My list. */
     on: Boolean = false,
+    titleKey: Any? = null,
 ) {
     val source = remember { MutableInteractionSource() }
     val press = rememberJtPress()
@@ -419,7 +424,7 @@ private fun RoundButton(
             ),
         modifier = modifier.size(StageTokens.ROUND).semantics { this.contentDescription = contentDescription },
     ) {
-        JellytipActionIcon(icon, source, press, Modifier.align(Alignment.Center), on = on)
+        key(titleKey) { JellytipActionIcon(icon, source, press, Modifier.align(Alignment.Center), on = on) }
     }
 }
 

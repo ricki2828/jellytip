@@ -432,7 +432,7 @@ class JourneysShotsTest {
                         Box {
                             JourneyHeroHeader(s)
                             JellytipHeroActionButtons(
-                                buttons = listOf(HeroAction("Play Thief", JtIcons.Play) {}, HeroAction("See the path", JtIcons.Journeys) {}),
+                                buttons = listOf(HeroAction("Play Thief", JtIcons.Play) {}, HeroAction("See the path") {}),
                                 soundOn = false,
                                 pager = "‹  2 / 6  ›",
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 6.dp),
