@@ -5,7 +5,7 @@ import { useRoute } from "./lib/router";
 import { MatchInfoHost } from "./components/MatchInfo";
 import { SportSetup } from "./components/SportSetup";
 import { SportMuteHost } from "./components/SportMute";
-import { ReminderNudge } from "./components/Reminders";
+import { ReminderNudge, ReminderToast } from "./components/Reminders";
 import { KickoffCard } from "./components/KickoffCard";
 import { Nav } from "./components/Nav";
 import { LiveTabs } from "./components/LiveTabs";
@@ -94,6 +94,7 @@ export function App() {
       <div data-fs-host>
         {/* the kick-off card also over a live channel (not for the channel already playing) */}
         <KickoffCard key={session.userId} />
+        {!isNative && <ReminderToast key={`r-${session.userId}`} />}
         <Suspense fallback={null}>
           <IptvPlayer key={route.query.toString()} target={target} title={route.query.get("t") ?? "Live TV"} resume={Number(route.query.get("resume")) || 0} extras={parseLiveExtras(route.query)} channelId={route.query.get("ch")} offSchedule={route.query.get("off") === "1"} />
         </Suspense>
@@ -104,6 +105,7 @@ export function App() {
     return (
       <>
         <KickoffCard key={session.userId} />
+        {!isNative && <ReminderToast key={`r-${session.userId}`} />}
         <Suspense fallback={null}>
           <Player key={route.query.get("ch") ? `${route.params.id}:${route.query.get("start")}` : route.params.id} id={route.params.id} startParam={route.query.get("start")} thenId={route.query.get("then")} chId={route.query.get("ch")} offSchedule={route.query.get("off") === "1"} />
         </Suspense>
@@ -119,7 +121,7 @@ export function App() {
       {session && <SportMuteHost />}
       {session && <SportSetup />}
       {session && <MatchInfoHost />}
-      {session && <ReminderNudge />}
+      {session && <ReminderNudge key={`r-${session.userId}`} />}
       {session && <KickoffCard key={session.userId} />}
       <main>
         {route.name === "live" && <LiveHome />}

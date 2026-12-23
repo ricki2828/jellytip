@@ -17,6 +17,7 @@ import { afterStartup } from "../lib/startup";
 import { NativePlayer, nativeIptvPlayer } from "../lib/native";
 import { kickoffNotice } from "../lib/nativePhone";
 import { logSportAt, useSportShown, type SportPlace } from "../api/sportEvents";
+import { OverFullscreen } from "./OverFullscreen";
 import "../screens/iptv/iptv.css";
 
 /** Per person: after an account switch in the same tab, the new person's cards are their own. */
@@ -108,34 +109,36 @@ export function KickoffCard() {
   const f = card.fixture;
   const c = pickChannel(f, Date.now() / 1000).channel;
   return (
-    <div className="remind-toast kickoff-toast" role="status" ref={toast}>
-      <span>
-        <strong className="kickoff-head">{kickoffHeadline(card, Date.now() / 1000)}</strong> {fxTitle(f)}
-      </span>
-      {c && (
+    <OverFullscreen>
+      <div className="remind-toast kickoff-toast" role="status" ref={toast}>
+        <span>
+          <strong className="kickoff-head">{kickoffHeadline(card, Date.now() / 1000)}</strong> {fxTitle(f)}
+        </span>
+        {c && (
+          <button
+            className="btn small primary"
+            data-nav
+            onClick={() => {
+              if (place) logSportAt("kickoff_ok", place);
+              setCard(null);
+              go(livePath(c.id, fxTitle(f), { matchId: f.matchId ?? f.fid, alternates: f.channels.filter((x) => x.id !== c.id).map((x) => ({ id: x.id, name: x.name })) }));
+            }}
+          >
+            Watch
+          </button>
+        )}
         <button
-          className="btn small primary"
+          className="btn small"
           data-nav
           onClick={() => {
-            if (place) logSportAt("kickoff_ok", place);
+            if (place) logSportAt("kickoff_back", place);
             setCard(null);
-            go(livePath(c.id, fxTitle(f), { matchId: f.matchId ?? f.fid, alternates: f.channels.filter((x) => x.id !== c.id).map((x) => ({ id: x.id, name: x.name })) }));
           }}
+          aria-label="Dismiss"
         >
-          Watch
+          ✕
         </button>
-      )}
-      <button
-        className="btn small"
-        data-nav
-        onClick={() => {
-          if (place) logSportAt("kickoff_back", place);
-          setCard(null);
-        }}
-        aria-label="Dismiss"
-      >
-        ✕
-      </button>
-    </div>
+      </div>
+    </OverFullscreen>
   );
 }

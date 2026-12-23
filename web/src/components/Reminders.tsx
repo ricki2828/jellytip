@@ -1,8 +1,8 @@
 // "Your reminders": the Home row, and the toast that nudges at "starting soon" and at kick-off while the app is open.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useReminders } from "../api/reminderStore";
 import { livePath } from "../lib/iptvPlay";
-import { go } from "../lib/router";
+import { go, useRoute } from "../lib/router";
 import { NO_STREAM, countdown, dueNudges, hasStream, nudgeText, stateOf, type Nudge } from "../lib/reminders";
 import { isNative, NativeReminders } from "../lib/native";
 import { COMPANION_BASE } from "../api/companion";
@@ -10,6 +10,7 @@ import { getSession } from "../api/jellyfin";
 import { UpcomingSheet, watchExtras } from "./Upcoming";
 import { SportBadges } from "./SportBadges";
 import { artClass, SportArt } from "./SportArt";
+import { OverFullscreen } from "./OverFullscreen";
 import type { UpEvent } from "../lib/upcoming";
 import "../screens/iptv/iptv.css";
 
@@ -94,40 +95,77 @@ function useNativeReminders() {
   }, []);
 }
 
-/** Mounted once in the app shell: also what keeps the reminders polled while the app is open. */
+/** What was announced already, per person and tab: opening or leaving a player must not announce it again. */
+const seenKey = () => `jellytip.remindSeen.${getSession()?.userId ?? ""}`;
+const readSeen = (): Set<string> => {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem(seenKey()) ?? "[]") as string[]);
+  } catch {
+    return new Set();
+  }
+};
+const saveSeen = (s: Set<string>) => {
+  try {
+    sessionStorage.setItem(seenKey(), JSON.stringify([...s].slice(-200)));
+  } catch {
+    /* fine: this screen only */
+  }
+};
+
+/** Mounted once in the app shell. */
 export function ReminderNudge() {
-  const { items } = useReminders();
   useNativeReminders();
+  return <ReminderToast />;
+}
+
+/** The message itself: in the shell, and over both web players (there the kick-off card leaves games with a reminder to this one).
+ * Not over the phone app's players: Android shows its own notification for the same reminder. Also keeps the list polled. */
+export function ReminderToast() {
+  const { items } = useReminders();
   const now = useNow();
-  const seen = useRef(new Set<string>());
+  const route = useRoute();
+  const playing = route.name === "iptvplay" ? route.query.get("channel") : null;
+  const [seen] = useState(readSeen);
   const [nudge, setNudge] = useState<Nudge | null>(null);
+  const next = () => setNudge(null);
+  // A hidden tab announces nothing: it would be gone again before anyone looks
+  const [hidden, setHidden] = useState(() => document.hidden);
   useEffect(() => {
-    if (!items?.length) return;
-    const due = dueNudges(items, seen.current, now);
-    if (due.length) setNudge(due[due.length - 1]);
-  }, [items, now]);
+    const on = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
   useEffect(() => {
-    if (!nudge) return;
-    const t = setTimeout(() => setNudge(null), SHOW_MS);
+    // One at a time: a second game due together follows when this one is gone, also if that is on another screen
+    if (!items?.length || hidden || nudge) return;
+    const due = dueNudges(items, seen, Math.floor(Date.now() / 1000), playing, 1);
+    saveSeen(seen);
+    if (due.length) setNudge(due[0]);
+  }, [items, now, hidden, playing, seen, nudge]);
+  useEffect(() => {
+    if (!nudge || hidden) return;
+    const t = setTimeout(next, SHOW_MS);
     return () => clearTimeout(t);
-  }, [nudge]);
+  }, [nudge, hidden]);
   if (!nudge) return null;
   return (
-    <div className="remind-toast" role="status">
-      <span>{nudgeText(nudge, Math.floor(Date.now() / 1000))}</span>
-      <button
-        className="btn small primary"
-        data-nav
-        onClick={() => {
-          setNudge(null);
-          go(hasStream(nudge.event) ? watchPath(nudge.event) : "/games");
-        }}
-      >
-        {hasStream(nudge.event) ? "Watch" : "Game Centre"}
-      </button>
-      <button className="btn small" data-nav onClick={() => setNudge(null)} aria-label="Dismiss">
-        ✕
-      </button>
-    </div>
+    <OverFullscreen>
+      <div className="remind-toast" role="status">
+        <span>{nudgeText(nudge, Math.floor(Date.now() / 1000))}</span>
+        <button
+          className="btn small primary"
+          data-nav
+          onClick={() => {
+            next();
+            go(hasStream(nudge.event) ? watchPath(nudge.event) : "/games");
+          }}
+        >
+          {hasStream(nudge.event) ? "Watch" : "Game Centre"}
+        </button>
+        <button className="btn small" data-nav onClick={next} aria-label="Dismiss">
+          ✕
+        </button>
+      </div>
+    </OverFullscreen>
   );
 }
