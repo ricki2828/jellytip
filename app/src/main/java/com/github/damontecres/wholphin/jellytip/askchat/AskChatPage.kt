@@ -181,13 +181,10 @@ class JellytipAskChatViewModel
         private var gridFocused: Boolean = false
         private var activeUserId: UUID? = serverRepository.currentUser?.id
         /**
-         * One box (FindFlow): the search page takes a final voice result while the chat is empty, so the words go through /v1/find
-         * first. True = taken (the text is cleared here); false or null = a chat turn as before.
+         * The search page takes every final voice result: the words go into its box, never to the chat by themselves. True = taken (the
+         * text is cleared here); false or null = a chat turn (the chat page).
          */
         var voiceRoute: ((String) -> Boolean)? = null
-
-        /** One box: a pick was opened (a confirmation of the find decision). */
-        var onPicked: (() -> Unit)? = null
 
         val chatVoice =
             ChatVoice(context, onText = { t -> _ui.update { it.copy(text = t) } }, onFinal = { t ->
@@ -476,14 +473,12 @@ class JellytipAskChatViewModel
             private set
 
         fun openLibrary(item: BaseItem) {
-            onPicked?.invoke()
             lastOpened = AskChat.normId(item.id.toString())
             JellytipTrailerControl.stop()
             navigationManager.navigateTo(item.destination(), "chat pick OK")
         }
 
         fun openTv(card: ChatTitle.Iptv) {
-            onPicked?.invoke()
             lastOpened = "iptv:${card.iptvId}"
             // A TV film that is also in the library opens the library page (one page per title); otherwise its own IPTV page
             navigationManager.navigateTo(JellytipTitleOpen.detailsFor(card.toVodItem()), "chat TV pick OK")
@@ -491,7 +486,6 @@ class JellytipAskChatViewModel
 
         /** Phase 1b (spec-1b §4.3): Discover card OK opens Destination.JellytipDiscover, never one-tap requests. */
         fun openDiscover(card: ChatTitle.Discover) {
-            onPicked?.invoke()
             lastOpened = AskChat.cardKey(card)
             JellytipTrailerControl.stop()
             navigationManager.navigateTo(Destination.JellytipDiscover(card.toDiscoverTitle()), "chat discover pick OK")
@@ -514,16 +508,6 @@ class JellytipAskChatViewModel
         }
     }
 
-/** One box: what the search page hosting the chat does instead of the chat page. */
-class ChatEmbed(
-    val startOver: () -> Unit,
-    val off: () -> Unit,
-    /** A typed submit: true = the one box took it (an empty chat: the words go through /v1/find first). */
-    val firstTurn: ((String) -> Boolean)? = null,
-    /** Switch back to plain search (shown beside Retry on Unreachable, spec-1b §4.2). */
-    val justSearch: (() -> Unit)? = null,
-)
-
 /** What the page calls (the view model's methods; no-ops in the screenshot harness). */
 internal class AskChatActions(
     val setText: (String) -> Unit,
@@ -541,7 +525,6 @@ internal class AskChatActions(
     val micUp: () -> Unit = {},
     val micTap: () -> Unit = {},
     val openDiscover: (ChatTitle.Discover) -> Unit = {},
-    val justSearch: (() -> Unit)? = null,
     val onGridFocusChanged: (Boolean) -> Unit = {},
 )
 
@@ -549,8 +532,6 @@ internal class AskChatActions(
 fun JellytipAskChatPage(
     modifier: Modifier = Modifier,
     viewModel: JellytipAskChatViewModel = hiltViewModel(),
-    /** One box: the search page hosts the chat; it owns the Search key / hold handling, Start over and the chat-off case. */
-    embedded: ChatEmbed? = null,
 ) {
     val ui by viewModel.ui.collectAsState()
     LaunchedEffect(viewModel) { viewModel.warmOnce() }
@@ -566,7 +547,7 @@ fun JellytipAskChatPage(
             listenAfterGrant = false
         }
     // A short press on the remote's Search key while Chat is up: listen with the chat's recognizer (JellytipSearchButton consumes the key)
-    if (embedded == null) androidx.compose.runtime.DisposableEffect(viewModel, micPermission) {
+    androidx.compose.runtime.DisposableEffect(viewModel, micPermission) {
         val voice: () -> Unit = {
             when {
                 !viewModel.chatVoice.isAvailable || viewModel.ui.value.chat.pending != null -> Unit
@@ -579,7 +560,7 @@ fun JellytipAskChatPage(
     }
     // Hold Search (sidebar item or remote key) = Chat, listening: on open, and again on every hold while the page is up
     val listenToken by com.github.damontecres.wholphin.jellytip.search.JellytipSearchButton.listen.collectAsState()
-    if (embedded == null) LaunchedEffect(listenToken) {
+    LaunchedEffect(listenToken) {
         if (!com.github.damontecres.wholphin.jellytip.search.JellytipSearchButton.takeListen(listenToken)) return@LaunchedEffect
         when {
             !viewModel.chatVoice.isAvailable -> JellytipTrace.log("askchat", "hold: no recognizer, not listening")
@@ -603,16 +584,14 @@ fun JellytipAskChatPage(
         }
     }
     if (ui.chat.error == ChatError.Off) {
-        // The server has chat switched off (404): back with a short notice (no destinations stacking up on repeated taps). In the one
-        // box the search results simply stay.
-        LaunchedEffect(Unit) { if (embedded != null) embedded.off() else viewModel.chatOff() }
+        // The server has chat switched off (404): back with a short notice (no destinations stacking up on repeated taps).
+        LaunchedEffect(Unit) { viewModel.chatOff() }
     } else {
         val actions =
-            remember(viewModel, micPermission, embedded) {
+            remember(viewModel, micPermission) {
                 AskChatActions(
                     setText = viewModel::setText,
-                    // One box: a typed first question (empty chat) goes through /v1/find like a spoken one
-                    submit = { t -> if (embedded?.firstTurn?.invoke(t) != true) viewModel.submit(t) },
+                    submit = viewModel::submit,
                     tap = viewModel::tap,
                     retry = viewModel::retry,
                     dismissNotice = viewModel::dismissNotice,
@@ -620,13 +599,12 @@ fun JellytipAskChatPage(
                     openTv = viewModel::openTv,
                     voice = viewModel.voiceInputManager,
                     lastOpened = { viewModel.lastOpened },
-                    startOver = embedded?.startOver ?: viewModel::startOver,
+                    startOver = viewModel::startOver,
                     micAvailable = viewModel.chatVoice.isAvailable,
                     micDown = { if (viewModel.chatVoice.hasPermission) viewModel.micDown() else micPermission.launch(Manifest.permission.RECORD_AUDIO) },
                     micUp = viewModel::micUp,
                     micTap = { if (viewModel.chatVoice.hasPermission) viewModel.micTap() else micPermission.launch(Manifest.permission.RECORD_AUDIO) },
                     openDiscover = viewModel::openDiscover,
-                    justSearch = embedded?.justSearch,
                     onGridFocusChanged = viewModel::setGridFocused,
                 )
             }
@@ -923,9 +901,6 @@ internal fun AskChatContent(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(if (chat.error == ChatError.Busy) ChatBusy.GIVE_UP_TEXT else "Couldn't reach chat.", color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body)
                     AskButton("Retry", primary = false, modifier = Modifier.chatDisabled(pending)) { actions.retry() }
-                    if (actions.justSearch != null) {
-                        AskButton("Just search", primary = false, modifier = Modifier.testTag("chat-just-search").chatDisabled(pending)) { actions.justSearch.invoke() }
-                    }
                 }
             }
             if (chat.error == ChatError.TooLong) Text(CHAT_TOO_LONG_TEXT, color = dim, fontFamily = JellytipFontFamily, fontSize = JellytipLayout.Body)

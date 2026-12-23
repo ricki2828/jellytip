@@ -22,23 +22,8 @@ class SearchFixTest {
     ) = SearchParse.answer("""{"q":"oscars contenders 2026","groups":$groups,"results":[]$extra}""")
 
     @Test
-    fun typingWaitsAtLeast250msAndSubmitDoesNot() {
+    fun typingWaitsAtLeast250ms() {
         assertTrue(SearchFix.DEBOUNCE_MS >= 250L)
-        assertEquals(SearchFix.DEBOUNCE_MS, SearchFix.debounceMs(immediate = false, submit = false))
-        assertEquals(0L, SearchFix.debounceMs(immediate = false, submit = true))
-        assertEquals(0L, SearchFix.debounceMs(immediate = true, submit = false))
-    }
-
-    @Test
-    fun onlyTheNewestRequestMayWrite() {
-        val g = LatestRequest()
-        val a = g.next()
-        assertTrue(g.isCurrent(a))
-        val b = g.next()
-        assertFalse(g.isCurrent(a)) // late answer for old words: dropped
-        assertTrue(g.isCurrent(b))
-        g.invalidate()
-        assertFalse(g.isCurrent(b))
     }
 
     @Test
@@ -65,62 +50,6 @@ class SearchFixTest {
         assertEquals("oscar contenders 2026", SearchFix.fixedFor("it's going to contenders 20-26", "oscar contenders 2026"))
         assertNull(SearchFix.fixedFor("Dune", "dune"))
         assertNull(SearchFix.fixedFor("dune", null))
-        assertEquals("Showing results for \"oscar contenders 2026\"", SearchFix.statusLine("x", "oscar contenders 2026"))
-        assertEquals("Showing matches for \"dune\"", SearchFix.statusLine(" dune ", null))
-    }
-
-    @Test
-    fun escalatesOnlyASubmittedEmptyAnswerTheServerFlagged() {
-        val flagged = answer(""","escalate":{"to":"ask","q":"oscars contenders 2026"}""")
-        assertEquals("oscars contenders 2026", SearchFix.escalationFor(flagged, submit = true))
-        assertNull(SearchFix.escalationFor(flagged, submit = false)) // typing never spends a chat turn
-        assertNull(SearchFix.escalationFor(answer(), submit = true)) // server did not ask for it
-        assertNull(SearchFix.escalationFor(null, submit = true))
-        val hit = answer(""","escalate":{"to":"ask","q":"x"}""", groups = """[{"type":"films","total":1,"items":[{"id":"11111111-1111-1111-1111-111111111111"}]}]""")
-        assertFalse(hit.isEmpty)
-        assertNull(SearchFix.escalationFor(hit, submit = true)) // hits: never escalate
-    }
-
-    @Test
-    fun escalateSendsOnceFromPlainResultsOnly() {
-        val s0 = FindUi()
-        val (s1, e1) = FindFlow.escalate(s0, " oscars contenders 2026 ")
-        assertEquals("oscars contenders 2026", e1.chat)
-        assertEquals(FindMode.BOTH, s1.view)
-        assertTrue(s1.chatSent)
-        // the same words again, a chat already on screen, or a decision in flight: nothing
-        assertNull(FindFlow.escalate(s1, "oscars contenders 2026").second.chat) // view is BOTH
-        assertNull(FindFlow.escalate(s1.copy(view = FindMode.SEARCH), "Oscars Contenders 2026").second.chat) // same words, back on results: once only
-        assertNull(FindFlow.escalate(s0.copy(view = FindMode.CHAT), "q").second.chat)
-        assertNull(FindFlow.escalate(s0.copy(deciding = true), "q").second.chat)
-        assertNull(FindFlow.escalate(s0, "  ").second.chat)
-    }
-
-    @Test
-    fun justSearchDoesNotReEscalateUntilANewSubmit() {
-        val (esc, _) = FindFlow.escalate(FindUi(), "oscars contenders 2026")
-        val (back, _) = FindFlow.searchChip(esc, "oscars contenders 2026")
-        assertEquals(FindMode.SEARCH, back.view)
-        // the server's escalate.q may differ from the words in the box: still nothing
-        assertNull(FindFlow.escalate(back, "oscar contenders 2026").second.chat)
-        // a new submit clears it
-        val (sub, _) = FindFlow.submit(back, "best of 2026", 0L)
-        assertFalse(sub.suppressEscalate)
-        assertNull(sub.escalatedQ)
-        // find failed (null decision) -> plain search path may escalate again
-        val (fallback, _) = FindFlow.decided(sub, sub.seq, "best of 2026", null, 0L)
-        assertEquals("best of 2026", FindFlow.escalate(fallback, "best of 2026").second.chat)
-    }
-
-    @Test
-    fun findBodyTopLevelQFixedAndEscalateAreParsed() {
-        val j = """{"v":1,"id":"f_1","mode":"search","p":0.9,"why":"x","qFixed":"oscar contenders 2026","escalate":{"to":"ask","q":"oscar contenders 2026"},"search":{"q":"a","groups":[],"results":[]}}"""
-        val d = FindParse.decision(j) { SearchParse.answer(it) }!!
-        assertEquals("oscar contenders 2026", d.qFixed)
-        assertEquals(SearchEscalate("ask", "oscar contenders 2026"), d.escalate)
-        val old = FindParse.decision("""{"id":"f","mode":"search","search":{"q":"a","groups":[]}}""") { SearchParse.answer(it) }!!
-        assertNull(old.qFixed)
-        assertNull(old.escalate)
     }
 
     @Test
@@ -133,8 +62,6 @@ class SearchFixTest {
         assertEquals(2_000L, ChatBusy.retryDelayMs(null))
         assertEquals(500L, ChatBusy.retryDelayMs(0))
         assertEquals(5_000L, ChatBusy.retryDelayMs(60_000))
-        assertEquals("Chat is busy, try again.  ›", FindText.bothChip(false, false, "x", 3, busy = true))
-        assertEquals("Asking Chat about this…", FindText.bothChip(false, true, null, 0, busy = true))
     }
 
     private fun chatJson(
