@@ -48,7 +48,7 @@ export function ConfirmDelete({ id, info, onClose, afterDelete }: { id: string; 
   };
   return (
     <div className="livetv-sheet-back" onClick={busy ? undefined : onClose}>
-      <div className="livetv-sheet" role="alertdialog" aria-label={`Delete ${info.title}`} onClick={(e) => e.stopPropagation()}>
+      <div className="livetv-sheet" role="alertdialog" data-modal aria-label={`Delete ${info.title}`} onClick={(e) => e.stopPropagation()}>
         <SheetClose onClose={onClose} />
         <p className="iptv-hint">Delete from server</p>
         <h2>{info.title}</h2>
