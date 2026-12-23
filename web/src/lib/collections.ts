@@ -76,6 +76,7 @@ export function cardLine(c: Pick<CollectionCard, "total" | "libCount" | "iptvCou
 export type CollTab = "all" | "movie" | "tv";
 export const COLL_TABS: readonly CollTab[] = ["movie", "tv", "all"];
 const TAB_KEY = "jellytip-coll-tab";
+const SHOWS_TAB_KEY = "jellytip-coll-tab-shows";
 
 /** Does a card belong on a tab? The hub card carries one mediaType (server default "movie"); unknown (null) shows on both. */
 export function inTab(c: Pick<CollectionCard, "mediaType">, tab: CollTab): boolean {
@@ -93,17 +94,24 @@ export function filterHub(sections: CollectionSection[], tab: CollTab): Collecti
   return out;
 }
 
-export function loadTab(): CollTab {
+/** The filter the person picked before; opened from Shows the hub keeps its own. Null: nothing picked yet. */
+export function loadTab(fromShows = false): CollTab | null {
   try {
-    const v = localStorage.getItem(TAB_KEY);
-    return v === "movie" || v === "tv" || v === "all" ? v : "movie";
+    const v = localStorage.getItem(fromShows ? SHOWS_TAB_KEY : TAB_KEY);
+    return v === "movie" || v === "tv" || v === "all" ? v : null;
   } catch {
-    return "movie";
+    return null;
   }
 }
-export function saveTab(t: CollTab) {
+
+/** The filter the hub opens on when nothing was picked: Movies; from Shows TV Shows, or All when that would be an empty page. */
+export function startTab(hub: CollectionSection[], fromShows: boolean): CollTab {
+  if (!fromShows) return "movie";
+  return filterHub(hub, "tv").length ? "tv" : "all";
+}
+export function saveTab(t: CollTab, fromShows = false) {
   try {
-    localStorage.setItem(TAB_KEY, t);
+    localStorage.setItem(fromShows ? SHOWS_TAB_KEY : TAB_KEY, t);
   } catch {
     /* private mode */
   }

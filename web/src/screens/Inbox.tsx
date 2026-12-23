@@ -1,5 +1,6 @@
 // #/inbox: when things the person cares about become watchable (requests that arrived, new episodes of followed
 // series, a requested title appearing on their IPTV). Newest first, 30 days. Derivation lives in lib/inbox.ts.
+import { LIST_WORDS } from "../lib/listWords";
 import { useEffect, useState } from "react";
 import { markRead, refreshInbox, useInbox } from "../api/inboxStore";
 import { ago, eventText, unreadCount } from "../lib/inbox";
@@ -46,7 +47,7 @@ export function Inbox() {
           ))}
         </ul>
       )}
-      <p className="inbox-note">Covers series in My list and up next, and titles you requested here. Items drop off after 30 days.</p>
+      <p className="inbox-note">Covers series in {LIST_WORDS.name} and up next, and titles you requested here. Items drop off after 30 days.</p>
     </div>
   );
 }

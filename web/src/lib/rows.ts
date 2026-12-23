@@ -1,5 +1,6 @@
 // Rows v1 manifest parsing (pure; tested in web/test/rows.test.ts). Contract: ~/ai/plans/jellytip-10x.md.
 import { parseVodItems, type VodItem } from "./iptvVod.ts";
+import { listRowTitle } from "./listWords.ts";
 
 export type RowLayout = "standard" | "poster" | "franchise";
 
@@ -150,7 +151,7 @@ export function parseRows(raw: unknown): ServerRow[] | null {
       id: r.id,
       source: r.source ?? "jellytip",
       family: r.family ?? "",
-      title: r.title,
+      title: r.family === "mylist" ? listRowTitle(r.title) : r.title,
       layout,
       mediaType: r.mediaType === "tv" ? "tv" : "movie",
       itemIds,

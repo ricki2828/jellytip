@@ -1,6 +1,7 @@
 // Movies / Shows: the companion carousels for this media type (Movies also gets the Letterboxd lists), then a sortable grid.
 import { useEffect, useState } from "react";
 import { getItems, uid } from "../api/jellyfin";
+import { LIST_WORDS } from "../lib/listWords";
 import { go } from "../lib/router";
 import { pickMyList } from "../lib/myList";
 import { useHubTick } from "../api/collections";
@@ -28,7 +29,6 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
       alive = false;
     };
   }, [kind, user]);
-  const listPath = kind === "movie" ? "/movies/mylist" : "/shows/mylist";
   const allPath = kind === "movie" ? "/movies/all" : "/shows/all";
 
   // My list (library favourites + IPTV favourites) as the first row, from the same server rows Home uses. undefined = not known yet.
@@ -91,9 +91,6 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
       {heroSpecials.length > 0 && withSpecials([], heroSpecials)}
       <div className="lib-title-row">
         <h1 className="page-title">{kind === "movie" ? "Movies" : "Shows"}</h1>
-        <button data-nav className="btn browse-all my-list-btn" onClick={() => go(listPath)}>
-          My list
-        </button>
         <button data-nav className="btn browse-all" onClick={() => go(allPath)}>
           Browse all{total != null ? ` ${total.toLocaleString()}` : ""} ›
         </button>
@@ -107,9 +104,9 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
         />
       )}
       {myList ? (
-        <div className="my-list-row">{serverRowElement({ ...myList, title: "My list" }, { autoFocusFirst: true })}</div>
+        <div className="my-list-row">{serverRowElement({ ...myList, title: LIST_WORDS.name }, { autoFocusFirst: true })}</div>
       ) : (
-        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "films" : "shows"} with + My list</p>
+        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "films" : "shows"} with {LIST_WORDS.add}</p>
       )}
       {!rowsFailed && withSpecials(
         rows

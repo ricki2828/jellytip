@@ -1,37 +1,50 @@
-import { WATCH_TAB_LABEL, watchTabFor, watchTabHref, type WatchTabKey } from "../lib/navModel";
+import { navActive, pageTabFor, pageTabs, type Place } from "../lib/navModel";
 import { hubNow, loadHub, onHubChange } from "../api/collections";
+import { fetchHome, onJourneysChange, peekHome } from "../api/journeysV1";
+import { uid } from "../api/jellyfin";
+import { createJourneysTab } from "../lib/journeysTab";
 import { afterStartup } from "../lib/startup";
 import { useEffect, useRef, useState } from "react";
 import { useSlidingPill } from "../lib/slidingPill";
 
-const BASE_TABS: WatchTabKey[] = ["movies", "shows", "collections", "mylist"];
+const journeysTab = createJourneysTab({ peek: peekHome, fetch: fetchHome, user: uid });
 
-/** Sub-tab strip shown above Watch room screens (Movies · Shows · Collections · My List). */
-export function WatchTabs({ current }: { current: string }) {
-  const active = watchTabFor(current);
+/** The Movies tabs (Movies · Collections · Favorites · Journeys) or the Shows tabs (Shows · Collections · Favorites). */
+export function WatchTabs({ place }: { place: Place }) {
+  const active = pageTabFor(place.name);
+  const page = navActive(place) === "shows" ? "Shows" : "Movies";
   const [, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
+    const bump = () => setTick((n) => n + 1);
     void afterStartup().then(() => {
-      if (alive) void loadHub();
+      if (!alive) return;
+      void loadHub();
+      if (page === "Movies" && place.name !== "journeys") void journeysTab.opened(); // the Journeys page asks by itself
     });
-    const off = onHubChange(() => setTick((n) => n + 1));
+    const offs = [onHubChange(bump), onJourneysChange(bump), journeysTab.onChange(bump)];
     return () => {
       alive = false;
-      off();
+      for (const off of offs) off();
     };
-  }, []);
-  const hasHub = (hubNow()?.length ?? 0) > 0;
-  const tabs = BASE_TABS.filter((k) => k !== "collections" || hasHub || current === "collections" || current === "collectionrow");
+  }, [page, place.name]);
+  const tabs = pageTabs(place, { collections: (hubNow()?.length ?? 0) > 0, journeys: journeysTab.shown() });
   const strip = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
-  useSlidingPill(strip, pill, `${active}|${tabs.join(",")}`);
+  const shown = `${active}|${tabs.map((t) => t.key).join(",")}`;
+  useSlidingPill(strip, pill, shown);
+  // Large text can make the strip wider than the screen: the current tab stays in view
+  useEffect(() => {
+    const el = strip.current;
+    const a = el?.querySelector<HTMLElement>("a.active");
+    if (el && a && el.scrollWidth > el.clientWidth) el.scrollLeft = a.offsetLeft - (el.clientWidth - a.offsetWidth) / 2;
+  }, [shown]);
   return (
-    <div className="sub-tabs watch-tabs" role="tablist" aria-label="Watch" ref={strip}>
+    <div className="sub-tabs watch-tabs" role="tablist" aria-label={page} ref={strip}>
       <span className="tab-pill" ref={pill} aria-hidden />
-      {tabs.map((k) => (
-        <a key={k} href={watchTabHref(k)} role="tab" aria-selected={active === k} data-nav className={active === k ? "active" : ""}>
-          {WATCH_TAB_LABEL[k]}
+      {tabs.map((t) => (
+        <a key={t.key} href={t.href} role="tab" aria-selected={active === t.key} data-nav className={active === t.key ? "active" : ""}>
+          {t.label}
         </a>
       ))}
     </div>

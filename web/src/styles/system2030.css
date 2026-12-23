@@ -161,8 +161,8 @@ body::before {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 36px;
+  gap: 8px;
+  height: 44px;
   padding: 0 13px;
   border-radius: var(--r-pill);
   font-size: 0.875rem;
@@ -188,6 +188,21 @@ body::before {
   height: 2px;
   border-radius: 2px;
   background: var(--accent-jelly);
+}
+/* Narrow windows and tablets: the words alone; with several Home Movies links the menu scrolls and the account button stays */
+@media (max-width: 1099px) {
+  .nav-links {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-links a,
+  .nav-user {
+    flex: none;
+  }
+  .nav-links .jt-icon {
+    display: none;
+  }
 }
 .nav-links .nav-dot {
   margin: 0;
@@ -251,8 +266,12 @@ body::before {
 /* Watch screens cleanly sit below WatchTabs with zero negative-margin overlap */
 .watch-tabs + .library,
 .watch-tabs + .browse,
-.watch-tabs + .collections {
+.watch-tabs + .collections,
+.watch-tabs + .jv-page {
   padding-top: 8px;
+}
+.watch-tabs a {
+  min-height: 44px;
 }
 .watch-tabs + .library .page-head,
 .watch-tabs + .library .lib-head {
@@ -284,11 +303,20 @@ body::before {
   .live-tabs a {
     min-height: 44px;
   }
+  /* Four tabs fit across 320 px; with larger text the strip scrolls */
+  .watch-tabs {
+    gap: 0;
+  }
+  .watch-tabs a {
+    min-width: 48px;
+    justify-content: center;
+    padding: 0 clamp(4px, calc((100vw - 290px) / 8), 14px);
+  }
   .tabbar {
     height: calc(var(--tabbar-h) + var(--safe-b, 0px));
     padding: 4px env(safe-area-inset-right, 0px) var(--safe-b, 0px) env(safe-area-inset-left, 0px);
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     background: rgba(8, 8, 10, 0.94);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -297,14 +325,11 @@ body::before {
   .tabbar a {
     font-size: 0.6875rem;
     font-weight: 500;
-    color: var(--ink-muted);
+    color: var(--jt-ink-quiet);
     border-top: 0;
   }
   .tabbar a.active {
     color: var(--ink-primary);
-  }
-  .tabbar a.active svg {
-    color: var(--accent-jelly);
   }
   .tabbar a.active::before {
     display: none;

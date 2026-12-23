@@ -72,7 +72,7 @@ img {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  color: var(--dim);
+  color: var(--jt-ink-quiet);
 }
 .nav-icon:hover,
 .nav-icon:focus-visible,
@@ -83,14 +83,9 @@ img {
 .nav-icon.active {
   box-shadow: inset 0 0 0 1.5px var(--jelly);
 }
-.nav-icon svg {
-  width: 19px;
-  height: 19px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.nav-icon .jt-icon {
+  width: 20px;
+  height: 20px;
 }
 /* Recordings ready: a dot on Live */
 .nav-dot {
@@ -279,14 +274,9 @@ img {
   color: var(--vanilla);
   cursor: pointer;
 }
-.nav-back svg {
+.nav-back .jt-icon {
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .nav-back:hover,
 .nav-back:focus-visible {
@@ -1570,26 +1560,23 @@ button.overview.open {
     -webkit-backdrop-filter: blur(6px);
     box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
   }
-  .nav-back svg {
+  .nav-back .jt-icon {
     width: 24px;
     height: 24px;
   }
   .nav.has-back .nav-logo {
     display: none;
   }
-  /* 44px targets: Inbox bell, avatar; Search lives in the tab bar */
-  .nav-search {
-    display: none;
-  }
+  /* 44px targets: Inbox bell, avatar */
   .nav-icon,
   .avatar-btn {
     width: 44px;
     height: 44px;
     margin: -6px 0;
   }
-  .nav-icon svg {
-    width: 22px;
-    height: 22px;
+  .nav-icon .jt-icon {
+    width: 24px;
+    height: 24px;
   }
   .avatar-menu {
     min-width: 240px;
@@ -1643,21 +1630,9 @@ button.overview.open {
   }
   .tabbar .nav-dot {
     position: absolute;
-    top: 8px;
-    left: calc(50% + 8px);
+    top: 7px;
+    left: calc(50% + 11px);
     margin: 0;
-  }
-  .tabbar svg {
-    width: 22px;
-    height: 22px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .tabbar a.active svg {
-    stroke: var(--jelly);
   }
 
   /* swipe rows */
@@ -2579,8 +2554,10 @@ button.overview.open {
   align-items: baseline;
   gap: 16px;
   flex-wrap: wrap;
+  padding: 0 var(--pad); /* here, not on the title: a button that wraps keeps the page's edge */
 }
 .lib-title-row .page-title {
+  margin-left: 0;
   margin-right: 0;
 }
 .btn.browse-all {
@@ -2639,16 +2616,8 @@ button.overview.open {
   }
   .lib-title-row {
     gap: 10px;
+    margin-bottom: 10px;
   }
-}
-.btn.browse-all.my-list-btn {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--vanilla);
-}
-.btn.browse-all.my-list-btn:focus,
-.btn.browse-all.my-list-btn:hover {
-  background: var(--vanilla);
-  color: var(--night);
 }
 .my-list-hint {
   margin: 0 var(--pad) 14px;

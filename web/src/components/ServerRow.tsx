@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { getItems, type Item } from "../api/jellyfin";
 import type { ServerRow } from "../api/companion";
+import { collectionPath } from "../lib/navModel";
+import { parseHash } from "../lib/routeParse";
 import { go } from "../lib/router";
 import { hubIds } from "../api/collections";
 import { TrendingRow } from "./TrendingRow";
@@ -141,7 +143,7 @@ export function serverRowElement(r: ServerRow, opts: { onFocusItem?: (item: Item
       load={load}
       layout={r.layout === "poster" ? "poster" : "standard"}
       untitled={untitled}
-      onTitle={person ? () => go(`/person/${person.id}?name=${encodeURIComponent(person.name)}`) : hubIds()?.has(r.id) ? () => go(`/collections/${encodeURIComponent(r.id)}`) : undefined}
+      onTitle={person ? () => go(`/person/${person.id}?name=${encodeURIComponent(person.name)}`) : hubIds()?.has(r.id) ? () => go(collectionPath(r.id, parseHash(location.hash))) : undefined}
       person={person ? { ...person, count: r.itemIds.length } : null}
       extra={extra}
       order={order}
