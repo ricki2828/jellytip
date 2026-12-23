@@ -94,15 +94,20 @@ export function filterHub(sections: CollectionSection[], tab: CollTab): Collecti
   return out;
 }
 
-/** The filter the hub opens on. Opened from Shows it is TV Shows, until something else is picked there; each keeps its own choice. */
-export function loadTab(fromShows = false): CollTab {
-  const first = fromShows ? "tv" : "movie";
+/** The filter the person picked before; opened from Shows the hub keeps its own. Null: nothing picked yet. */
+export function loadTab(fromShows = false): CollTab | null {
   try {
     const v = localStorage.getItem(fromShows ? SHOWS_TAB_KEY : TAB_KEY);
-    return v === "movie" || v === "tv" || v === "all" ? v : first;
+    return v === "movie" || v === "tv" || v === "all" ? v : null;
   } catch {
-    return first;
+    return null;
   }
+}
+
+/** The filter the hub opens on when nothing was picked: Movies; from Shows TV Shows, or All when that would be an empty page. */
+export function startTab(hub: CollectionSection[], fromShows: boolean): CollTab {
+  if (!fromShows) return "movie";
+  return filterHub(hub, "tv").length ? "tv" : "all";
 }
 export function saveTab(t: CollTab, fromShows = false) {
   try {

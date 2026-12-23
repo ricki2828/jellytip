@@ -60,12 +60,12 @@ export function Collections({ place }: { place: Place }) {
     void loadHub();
     return onHubChange(() => tick((n) => n + 1));
   }, []);
-  const [tab, setTabRaw] = useCollTab(navActive(place) === "shows");
+  const hub = hubNow();
+  const [tab, setTabRaw] = useCollTab(navActive(place) === "shows", hub);
   const setTab = (t: Parameters<typeof setTabRaw>[0]) => {
     setTabRaw(t);
     setKey(null);
   };
-  const hub = hubNow();
   const sections = useMemo(() => (hub ? filterHub(hub, tab) : null), [hub, tab]);
   const current = sections?.find((s) => s.key === key) ?? sections?.[0];
   const { shown, end } = useProgressive(current?.items.length ?? 0, `${tab}:${current?.key ?? ""}`);
