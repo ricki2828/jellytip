@@ -162,6 +162,33 @@ test("a second press on the way up is refused and nothing queues", () => {
   assert.deepEqual([s.swaps, s.host.children.length], [1, 0]);
 });
 
+test("the phone turns while the sheet leaves: it follows the new size to its end", () => {
+  const s = stage();
+  s.press();
+  s.sheet().plays[0].onfinish();
+  mock.timers.tick(90);
+  const [leave] = s.all().plays;
+  s.host.box = { left: 0, top: 0, width: 540, height: 960 };
+  resized.forEach((f) => f());
+  const shape = playShape(540, 960);
+  assert.equal(s.sheet().attributes.width, "540");
+  assert.equal(leave.frames[1].transform, `translateY(${shape.gone - shape.cover}px)`);
+  leave.onfinish();
+  assert.equal(s.host.children.length, 0);
+  assert.equal(s.swaps, 1);
+});
+
+test("a WebView without ResizeObserver still plays once and clears", () => {
+  g.ResizeObserver = undefined;
+  const s = stage();
+  assert.equal(s.press(), true);
+  s.sheet().plays[0].onfinish();
+  mock.timers.tick(90);
+  s.all().plays[0].onfinish();
+  assert.equal(s.host.children.length, 0);
+  assert.equal(s.swaps, 1);
+});
+
 test("a press while the sheet leaves takes over from where it is", () => {
   const s = stage();
   s.press();

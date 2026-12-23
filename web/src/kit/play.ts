@@ -128,7 +128,7 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
           a.cancel();
         }
         timers.forEach(clearTimeout);
-        resizes.disconnect();
+        resizes?.disconnect();
         cancelAnimationFrame(frame);
         layer.remove();
         if (hidden) hidden.style.opacity = "";
@@ -168,12 +168,16 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
       a.onfinish = go;
     };
 
-    let leaving = false;
+    let leaving: Animation | null = null;
+    const leaveFrames = () => [{ transform: y(0) }, { transform: y(shape.gone - shape.cover) }];
     const leave = () => {
-      leaving = true;
       all.style.transform = y(shape.gone - shape.cover);
-      const a = all.animate([{ transform: y(0) }, { transform: y(shape.gone - shape.cover) }], { duration: PLAY.leaveMs, easing: PLAY.leaveEasing });
-      then(a, PLAY.leaveMs, me.clear);
+      try {
+        leaving = all.animate(leaveFrames(), { duration: PLAY.leaveMs, easing: PLAY.leaveEasing });
+      } catch {
+        return me.clear();
+      }
+      then(leaving, PLAY.leaveMs, me.clear);
     };
     const covered = () => {
       fit();
@@ -203,7 +207,7 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
     /** The surface has another size: the sheet and what is left of its moves follow, at the same moment of their time. */
     const fit = () => {
       const now = host.getBoundingClientRect();
-      if (leaving || !now.width || !now.height || (now.width === box.width && now.height === box.height)) return;
+      if (!now.width || !now.height || (now.width === box.width && now.height === box.height)) return;
       box = now;
       shape = playShape(box.width, box.height);
       sheet.setAttribute("width", String(box.width));
@@ -211,14 +215,20 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
       sheet.setAttribute("viewBox", `0 0 ${box.width} ${shape.height}`);
       sheet.firstElementChild!.setAttribute("d", shape.d);
       place();
+      if (leaving) {
+        all.style.transform = y(shape.gone - shape.cover);
+        (leaving.effect as KeyframeEffect | null)?.setKeyframes(leaveFrames());
+        return;
+      }
       (rising?.effect as KeyframeEffect | null | undefined)?.setKeyframes(riseFrames());
       (growing?.effect as KeyframeEffect | null | undefined)?.setKeyframes(markFrames());
     };
-    const resizes = new ResizeObserver(fit); // called after layout and before that frame is drawn
+    // Called after layout and before that frame is drawn. An old WebView has none: the sheet then keeps the size it began with
+    const resizes = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
 
     place();
     host.append(layer);
-    resizes.observe(host);
+    resizes?.observe(host);
     run = me;
     const ms = riseMs(shape, from);
     if (old) {

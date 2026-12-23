@@ -40,6 +40,18 @@
   color: var(--focus-ink);
 }
 
+/* The surface of Play on a phone (lib/playMoment.ts): over every page, empty at rest. While the jelly rises it takes the taps. */
+.jt-play-surface {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+}
+.jt-play-surface.rising {
+  pointer-events: auto;
+  touch-action: none;
+}
+
 .jt-gallery {
   padding: 24px;
   background: var(--bg-void);

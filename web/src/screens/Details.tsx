@@ -23,6 +23,10 @@ import { emitSignal, useDetailDwell, useTrailerWatch } from "../api/signals";
 import { libraryTarget } from "../lib/signals";
 import { heroItemId, heroPick, type ImagePick } from "../lib/art";
 import { back, go } from "../lib/router";
+import { playFrom } from "../lib/playMoment";
+import { JtDipIcon } from "../kit/JtDipIcon.tsx";
+import { JtIcon } from "../kit/JtIcon.tsx";
+import { jtPress } from "../kit/press.ts";
 import { backoffMs } from "../lib/retry";
 import { failureMessage, statusOf } from "../lib/loadError";
 import { LoadError } from "../components/LoadError";
@@ -94,6 +98,12 @@ type LoadFail = { kind: "missing" } | { kind: "retry"; status: number; retryAt: 
 
 /** How long the series page's primary button waits for the episodes, the IPTV lookup and the server's next */
 const SPLIT_WAIT_MS = 6000;
+
+/** The pressed button's icon, and only it, dips in size once. */
+const pressIcon = (e: { currentTarget: Element }) => {
+  const icon = e.currentTarget.querySelector(".jt-icon");
+  if (icon) jtPress(icon);
+};
 
 export function Details({ id }: { id: string }) {
   const [item, setItem] = useState<Item | null>(null);
@@ -323,8 +333,8 @@ export function Details({ id }: { id: string }) {
   const tmdb = item?.ProviderIds?.Tmdb ? Number(item.ProviderIds.Tmdb) : 0;
   // The list of episodes can be 10 minutes old: the saved place is asked for at the press
   const playIptv = (episodeId: string) => iptvSeries && playIptvEpisode(iptvSeries.id, episodeId, iptvSeries.title);
-  const playSlot = (e: SplitEp) => {
-    if (e.lib) go(`/play/${e.lib.id}`);
+  const playSlot = (e: SplitEp, icon?: Element | null) => {
+    if (e.lib) icon ? playFrom(icon, `/play/${e.lib.id}`) : go(`/play/${e.lib.id}`);
     else if (e.iptv && iptvSeries) playIptvEpisode(iptvSeries.id, e.iptv.id, `${iptvSeries.title} · S${e.season} E${e.episode}`);
   };
   const ph = (r: NonNullable<typeof rows>[number]) => (
@@ -495,37 +505,33 @@ export function Details({ id }: { id: string }) {
                   data-autofocus
                   aria-disabled={primary ? undefined : true}
                   aria-busy={primary ? undefined : true}
-                  onClick={() => primary && playSlot(primary.ep)}
+                  onClick={(e) => primary && playSlot(primary.ep, e.currentTarget.querySelector(".jt-icon"))}
                 >
-                  <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden><path d="M6.5 4.8v14.4L19 12Z" /></svg>
+                  <JtIcon name="play" size={18} />
                   {primary ? `${primary.resume && primary.ep.inProgress ? "Resume" : "Play"} S${primary.ep.season} E${primary.ep.episode}` : "Play"}
                 </button>
               )
             ) : (
-              <button className="btn primary" data-nav data-autofocus onClick={() => go(`/play/${item.Id}`)}>
-                <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden><path d="M6.5 4.8v14.4L19 12Z" /></svg>
+              <button className="btn primary" data-nav data-autofocus onClick={(e) => playFrom(e.currentTarget.querySelector(".jt-icon"), `/play/${item.Id}`)}>
+                <JtIcon name="play" size={18} />
                 {resumeTicks > 0 ? `Resume ${fmtClock(resumeTicks)}` : "Play"}
               </button>
             )}
             <button
               className={`btn icon-btn${ud?.IsFavorite ? " is-active" : ""}`}
               data-nav
-              onClick={toggleFav}
+              onClick={(e) => {
+                pressIcon(e);
+                void toggleFav();
+              }}
               aria-label={ud?.IsFavorite ? LIST_WORDS.isIn : LIST_WORDS.addTo}
               title={ud?.IsFavorite ? LIST_WORDS.isIn : LIST_WORDS.addTo}
             >
-              {ud?.IsFavorite ? (
-                <svg viewBox="0 0 24 24" aria-hidden><path d="M5 12.5 9.5 17 19 7.5" /></svg>
-              ) : (
-                <svg viewBox="0 0 24 24" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
-              )}
+              <JtDipIcon name={ud?.IsFavorite ? "check" : "add"} on={!!ud?.IsFavorite} />
             </button>
             {trailerId && (
               <button className="btn icon-btn" data-nav onClick={() => setShowTrailer(true)} aria-label="Play trailer" title="Trailer">
-                <svg viewBox="0 0 24 24" aria-hidden>
-                  <rect x="3" y="5" width="18" height="14" rx="2.5" />
-                  <path d="m10 9.5 5 2.5-5 2.5Z" fill="currentColor" stroke="none" />
-                </svg>
+                <JtIcon name="trailer" />
               </button>
             )}
             <button
@@ -533,15 +539,14 @@ export function Details({ id }: { id: string }) {
               data-nav
               aria-haspopup="dialog"
               aria-expanded={actionsOpen}
-              onClick={() => setActionsOpen(true)}
+              onClick={(e) => {
+                pressIcon(e);
+                setActionsOpen(true);
+              }}
               aria-label="More actions"
               title="More actions"
             >
-              <svg viewBox="0 0 24 24" aria-hidden>
-                <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
-                <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
-              </svg>
+              <JtIcon name="more" />
             </button>
           </div>
           {phone && <DetailsQuote item={item} phone />}
