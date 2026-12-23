@@ -331,7 +331,7 @@ class JellytipSearchViewModel
             val d = vod.detail(id) ?: return null
             if (r.kind == "film") {
                 // This copy failed lately: its page knows the other copies
-                if (IptvStreamFail.failedLately(IptvStreamFail.failOf(id, d.item.lastFail), nowSec())) return null
+                if (IptvStreamFail.failedLately(IptvStreamFail.failOf(id, d.copies.firstOrNull { it.id == id }?.lastFail), nowSec())) return null
                 val at = d.item.progress?.takeIf { it.resumable }?.let { (it.positionSecs * 1000).toLong() } ?: 0L
                 return Destination.JellytipIptvPlay(title = d.item.title, vodId = id, resumeMs = at)
             }
