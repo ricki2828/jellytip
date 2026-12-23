@@ -192,7 +192,7 @@ class Tv2030DrawerShotsTest {
         advance(1500)
         if (open) {
             // All five rooms on the first screen (no scrolling): the lit room's pages must not push Journeys / Ask below the fold
-            for (room in listOf("Tonight", "Watch", "Live", "Journeys", "Ask")) {
+            for (room in listOf(if (hour in 5..16) "Today" else "Tonight", "Watch", "Live", "Journeys", "Ask")) {
                 assertTrue("$name: room $room", compose.onAllNodes(hasText(room), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             }
             // Only the lit room (Live) lists its pages: Game Centre shows, Watch's Collections does not
