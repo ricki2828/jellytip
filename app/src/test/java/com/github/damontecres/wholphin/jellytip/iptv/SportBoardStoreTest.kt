@@ -239,4 +239,28 @@ class SportBoardStoreTest {
         assertNull(store.state.value.open)
         store.pause(page)
     }
+
+    @Test
+    fun aLinkedGameIsFoundOnTheBoardOrInAFoldedLeague() {
+        val nba = BoardSection(9, emptyList(), listOf(BoardGroup("nba", "NBA", 9)))
+        val b = board("a").copy(row = listOf(game("a").copy(fid = "f-a")))
+        answer = 200 to b.copy(sections = b.sections!! + (BoardSectionId.Live to nba))
+        coEvery { service.boardGames(BoardSectionId.Live, null) } answers { listOf(game("n1").copy(fid = "f-n")) }
+        store.resume(page, full = true)
+        run()
+        assertEquals("a", kotlinx.coroutines.runBlocking { store.findFid("f-a") }?.key)
+        coVerify(exactly = 0) { service.boardGames(any(), any()) }
+        assertEquals("n1", kotlinx.coroutines.runBlocking { store.findFid("f-n") }?.key)
+        assertNull(kotlinx.coroutines.runBlocking { store.findFid("f-x") })
+        store.pause(page)
+    }
+
+    @Test
+    fun aLinkIsTakenOnce() {
+        SportBoardLink.set("f1")
+        assertEquals("f1", SportBoardLink.take())
+        assertNull(SportBoardLink.take())
+        SportBoardLink.set("")
+        assertNull(SportBoardLink.take())
+    }
 }

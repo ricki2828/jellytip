@@ -144,6 +144,7 @@ fun JellytipSportPage(
             onShow = { viewModel.store.open(it) },
             onReminders = { viewModel.navigationManager.navigateTo(Destination.JellytipRemindersPage, "sport page reminders") },
             onRetry = { viewModel.store.retry() },
+            onBack = { viewModel.store.closeOpen() },
             modifier = modifier,
         )
     }
@@ -184,6 +185,8 @@ internal fun SportPageContent(
     onShow: (BoardLine.Group) -> Unit,
     onReminders: () -> Unit,
     onRetry: () -> Unit,
+    /** Out of an opened league (its button when the league has no games left: something must hold the focus). */
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val requesters = remember { HashMap<String, FocusRequester>() }
@@ -355,7 +358,19 @@ internal fun SportPageContent(
                             }
                         }
                     }
-                    if (!chips && list.all { it.lines.isEmpty() }) item(key = "none") { BoardText("No games here now.", 15, color = BoardColours.Muted) }
+                    if (!chips && list.all { it.lines.isEmpty() }) {
+                        item(key = "none") {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                BoardText("No games here now.", 15, color = BoardColours.Muted)
+                                SportChip(
+                                    "All sport",
+                                    selected = false,
+                                    onClick = onBack,
+                                    modifier = Modifier.focusRequester(requester(CHIP + BoardSectionId.Live.key)).testTag("sport-back"),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

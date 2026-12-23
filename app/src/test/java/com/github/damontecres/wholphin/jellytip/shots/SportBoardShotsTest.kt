@@ -4,10 +4,13 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +26,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -43,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.jellytip.JellytipDialog
+import com.github.damontecres.wholphin.jellytip.JellytipLayout
+import com.github.damontecres.wholphin.jellytip.JellytipRowBleed
+import com.github.damontecres.wholphin.jellytip.LocalJellytipRowBleed
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.iptv.BoardGame
 import com.github.damontecres.wholphin.jellytip.iptv.BoardLine
@@ -118,7 +125,14 @@ class SportBoardShotsTest {
         advance()
     }
 
-    private fun focused(tag: String) = compose.onNodeWithTag(tag).assertIsFocused()
+    /** Focus is on [tag], and has never been in the menu since the last step. */
+    private fun focused(tag: String) {
+        compose.onNodeWithTag(tag).assertIsFocused()
+        assertEquals("focus went to the menu before $tag", 0, menuVisits)
+    }
+
+    /** Counts focus arriving in the menu's place at the left edge (where the real rail is). */
+    private var menuVisits = 0
 
     /** The change is really on screen (a walk over an answer that never arrived proves nothing). */
     private fun sees(text: String) = assertTrue(text, compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
@@ -131,12 +145,16 @@ class SportBoardShotsTest {
             CompositionLocalProvider(LocalInspectionMode provides true, LocalInputModeManager provides keyboardMode) {
                 MaterialTheme(colorScheme = PurpleThemeColors.darkScheme) {
                     Surface(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().background(JellytipPalette.Night).padding(start = CollapsedDrawerItemWidth + 8.dp)) { content() }
+                        Box(Modifier.fillMaxSize().background(JellytipPalette.Night)) {
+                            Box(Modifier.width(CollapsedDrawerItemWidth).fillMaxHeight().onFocusChanged { if (it.isFocused) menuVisits++ }.focusable().testTag("menu"))
+                            Box(Modifier.fillMaxSize().padding(start = CollapsedDrawerItemWidth + 8.dp)) { content() }
+                        }
                     }
                 }
             }
         }
         advance(1500)
+        menuVisits = 0
     }
 
     // ---------- what is on screen, changed by the tests as a poll would ----------
@@ -149,8 +167,15 @@ class SportBoardShotsTest {
     private var lastKey: String? = null
     private val reminded = mutableStateListOf<String>()
 
+    /** Framed as Home frames its rows (HomePage: 16 dp in, bleeding to both edges). */
     @Composable
-    private fun Row(modifier: Modifier = Modifier) {
+    private fun Row(modifier: Modifier = Modifier) =
+        CompositionLocalProvider(LocalJellytipRowBleed provides JellytipRowBleed(CollapsedDrawerItemWidth + 8.dp + JellytipLayout.RowPageStart, 16.dp)) {
+            Box(Modifier.padding(start = JellytipLayout.RowPageStart, end = 16.dp)) { RowContent(modifier) }
+        }
+
+    @Composable
+    private fun RowContent(modifier: Modifier) {
         val b = board
         SportBoardRowContent(
             next = remember(b) { SportBoardRules.row(b, b.now, 0) },
@@ -174,30 +199,34 @@ class SportBoardShotsTest {
         b: SportBoard?,
         failed: Boolean = false,
         league: List<BoardPageSection>? = null,
+        /** A league is open; [league] null = still loading. */
+        open: Boolean = league != null,
+        onBack: () -> Unit = {},
         onShow: (BoardLine.Group) -> Unit = {},
     ) {
         SportPageContent(
-            sections = league ?: remember(b) { b?.let { SportBoardRules.page(it, it.now, 0) } },
+            sections = if (open) league else remember(b) { b?.let { SportBoardRules.page(it, it.now, 0) } },
             anywhere = b?.byKey.orEmpty(),
             left = { SportBoardRules.left(it, b, b?.now ?: 0) },
             now = b?.now ?: 0,
             zone = sg,
-            title = if (league != null) "NBA: live now" else "Sport",
+            title = if (open) "NBA: live now" else "Sport",
             freshness = b?.let { SportBoardRules.freshness(SportBoardRules.liveCount(it, it.now), it.now - it.updatedAt) },
             partial = b?.partial == true,
-            emptyLive = b?.takeIf { league == null }?.let { SportBoardRules.emptyText(BoardSectionId.Live, it, it.now, sg) },
+            emptyLive = b?.takeIf { !open }?.let { SportBoardRules.emptyText(BoardSectionId.Live, it, it.now, sg) },
             failed = failed,
-            chips = league == null,
+            chips = !open,
             release = release,
-            startKey = lastKey.takeIf { league == null },
+            startKey = lastKey.takeIf { !open },
             reminderOn = { it.key in reminded },
-            onLine = { if (league == null) lastKey = it },
+            onLine = { if (!open) lastKey = it },
             onGame = { opened = it },
             onSheet = { menu = it },
             onRemind = { reminded += it.key },
             onShow = onShow,
             onReminders = {},
             onRetry = {},
+            onBack = onBack,
         )
     }
 
@@ -415,14 +444,10 @@ class SportBoardShotsTest {
     @Test
     fun onThePageAPollKeepsTheFocusAndShowComesBackToItsLine() {
         var league by mutableStateOf<List<BoardPageSection>?>(null)
+        var open by mutableStateOf(false)
         tv {
-            androidx.compose.runtime.key(league != null) {
-                Page(board, league = league, onShow = { g ->
-                    val games = board.byKey.values.filter { it.leagueKey == g.group.key && it.state == "live" }
-                    league = listOf(BoardPageSection(g.section, games.map { BoardLine.Game(it) }, games.size))
-                })
-            }
-            BackHandler(enabled = league != null) { league = null }
+            androidx.compose.runtime.key(open) { Page(board, league = league, open = open, onBack = { open = false }, onShow = { open = true }) }
+            BackHandler(enabled = open) { open = false }
         }
         val lines = SportBoardRules.page(board, board.now, 0)[0].lines
         val at = lines.indexOfFirst { it is BoardLine.Group }
@@ -433,12 +458,40 @@ class SportBoardShotsTest {
         sees("19 games on now")
         focused("sport-line-${lines[at].key}")
         press(Key.DirectionCenter)
+        focused("sport-loading")
+        val games = board.byKey.values.filter { it.leagueKey == "nba" && it.state == "live" }
+        league = listOf(BoardPageSection(BoardSectionId.Live, games.map { BoardLine.Game(it) }, games.size))
         advance(1500)
-        focused("sport-line-${league!![0].lines[0].key}")
+        focused("sport-line-${games[0].key}")
         compose.onRoot().captureRoboImage(out("sport-page-league"))
         compose.runOnUiThread { back.onBackPressed() }
         advance(1500)
         focused("sport-line-${lines[at].key}")
+    }
+
+    @Test
+    fun loadingThenTheListAndFailedThenTheList() {
+        var b by mutableStateOf<SportBoard?>(null)
+        var failed by mutableStateOf(false)
+        tv { Page(b, failed = failed) }
+        focused("sport-loading")
+        failed = true
+        advance()
+        focused("sport-retry")
+        b = board
+        failed = false
+        advance(1500)
+        focused("sport-line-${firstLine().key}")
+    }
+
+    @Test
+    fun aLeagueWithNoGamesLeftStillHoldsTheFocus() {
+        var open by mutableStateOf(true)
+        tv { androidx.compose.runtime.key(open) { Page(board, league = listOf(BoardPageSection(BoardSectionId.Live, emptyList(), 0)), open = open, onBack = { open = false }) } }
+        focused("sport-back")
+        press(Key.DirectionCenter)
+        advance(1500)
+        focused("sport-line-${firstLine().key}")
     }
 
     @Test

@@ -71,6 +71,18 @@ class JellytipStageRulesTest {
         assertEquals(listOf("UP NEXT", "LATER TODAY", "LATER TONIGHT"), out.map { it.label })
     }
 
+    /** Home has the Sport row: the games are there, films and the journey stay as they were. */
+    @Test
+    fun withoutGamesOnlyTheyLeave() {
+        val t = Timeline(false, listOf(filmA, liveGame, filmB, laterGame))
+        val live = listOf(JellytipStageRules.LiveGame("fx1", "Penrith", "Warriors", kickoffSec = now / 1000 - 600))
+        val journey = JellytipStageRules.ActiveJourney("j", "Noir", "Laura", 2, 5)
+        val out = JellytipStageRules.slots(t, nz, now, live, journey, withGames = false)
+        assertTrue(out.none { it.target is Target.Game || it.kind == SlotKind.LIVE_NOW || it.kind == SlotKind.LATER })
+        assertEquals(JellytipStageRules.slots(Timeline(false, listOf(filmA, filmB)), nz, now, emptyList(), journey), out)
+        assertEquals(emptyList<JellytipStageRules.Slot>(), JellytipStageRules.slots(Timeline(false, listOf(liveGame)), nz, now, live, null, withGames = false))
+    }
+
     @Test
     fun oneSlotAndEmpty() {
         assertEquals(1, slots(filmA).size)
