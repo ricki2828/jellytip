@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -37,6 +41,7 @@ import com.github.damontecres.wholphin.jellytip.JellytipBackdropCover
 import com.github.damontecres.wholphin.preferences.BackdropStyle
 import com.github.damontecres.wholphin.services.BackdropResult
 import com.github.damontecres.wholphin.ui.CrossFadeFactory
+import kotlinx.coroutines.delay
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -151,8 +156,18 @@ fun Backdrop(
         )
     }
     if (backdropStyle != BackdropStyle.BACKDROP_NONE) {
+        // The picture's cross-fade runs only while it is drawn: under a cover it is left out once that fade is over, so it is
+        // already solid when the page above goes
+        var loaded by remember(backdrop.imageUrl) { mutableStateOf(false) }
+        var settled by remember(backdrop.imageUrl) { mutableStateOf(backdrop.imageUrl == null) }
+        LaunchedEffect(backdrop.imageUrl, loaded) {
+            if (loaded) {
+                delay(crossfadeDuration + 200.milliseconds)
+                settled = true
+            }
+        }
         Box(
-            modifier = modifier.fillMaxSize().drawWithContent { if (!JellytipBackdropCover.hidden || com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("oldbackdrop")) drawContent() },
+            modifier = modifier.fillMaxSize().drawWithContent { if (!JellytipBackdropCover.hidden || !settled || com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("oldbackdrop")) drawContent() },
         ) {
             AsyncImage(
                 model =
@@ -163,6 +178,8 @@ fun Backdrop(
                         .transitionFactory(CrossFadeFactory(crossfadeDuration))
                         .build(),
                 contentDescription = null,
+                onSuccess = { loaded = true },
+                onError = { settled = true },
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.TopEnd,
                 modifier =

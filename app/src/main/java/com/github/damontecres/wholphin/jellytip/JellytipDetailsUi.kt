@@ -223,10 +223,12 @@ fun JellytipDetailsStill(
         // sit in it), denser on bright or busy art; nothing over the top half of the still. The strength steps to the still's
         // own value while the still is only just fading in: animated, it would redraw the bitmap on every frame.
         val scrimStrength = rememberUpdatedState(JellytipScrim.strength(url))
+        // Remembered: a new modifier on each recomposition (Down and Up change [dimmed]) would draw the bitmap again
+        val scrims = remember(scrimStrength) { Modifier.fillMaxSize().jellytipDetailsScrims { scrimStrength.value } }
         when {
             com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("noscrims") -> Unit
             com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("oldscrims") -> LabLiveScrims(url, reducedMotion)
-            else -> Box(Modifier.fillMaxSize().jellytipDetailsScrims { scrimStrength.value })
+            else -> Box(scrims)
         }
         // Focus is down in the rows below the header: calm the picture right down (draw-phase read, zero recompositions)
         val dimState =

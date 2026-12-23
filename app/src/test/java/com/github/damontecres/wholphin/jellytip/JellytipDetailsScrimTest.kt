@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,10 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.damontecres.wholphin.preferences.BackdropStyle
 import com.github.damontecres.wholphin.services.BackdropResult
 import com.github.damontecres.wholphin.ui.nav.Backdrop
@@ -146,6 +151,52 @@ class JellytipDetailsScrimTest {
         show = false
         compose.waitForIdle()
         assertFalse("the page is gone", JellytipBackdropCover.hidden)
+    }
+
+    @Test
+    fun goingDownAndUpDoesNotDrawTheScrimsAgain() {
+        var dimmed by mutableStateOf(false)
+        compose.setContent {
+            Box(Modifier.fillMaxSize().padding(start = 72.dp, end = 16.dp)) {
+                JellytipDetailsStill(url = null, focal = null, dimmed = dimmed)
+            }
+        }
+        // Drawn for real, or nothing is baked at all
+        shot("details-scrim-rest")
+        val once = detailsScrimBakes
+        assertTrue("the scrims were drawn", once > 0)
+        for (down in listOf(true, false, true)) {
+            dimmed = down
+            shot("details-scrim-dim-$down")
+        }
+        assertEquals(once, detailsScrimBakes)
+    }
+
+    @Test
+    fun aPageThatIsNotResumedIsNoCover() {
+        // As while a page moves in or out, or a player lies over it
+        val owner =
+            object : LifecycleOwner {
+                override val lifecycle = LifecycleRegistry.createUnsafe(this)
+            }
+        owner.lifecycle.currentState = Lifecycle.State.STARTED
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                Box(Modifier.fillMaxSize().padding(start = 72.dp, end = 16.dp)) {
+                    JellytipDetailsStill(url = null, focal = null, dimmed = false)
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertFalse("still moving in", JellytipBackdropCover.hidden)
+        for (round in 1..2) {
+            compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+            compose.waitForIdle()
+            assertTrue("settled", JellytipBackdropCover.hidden)
+            compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            compose.waitForIdle()
+            assertFalse("moving out", JellytipBackdropCover.hidden)
+        }
     }
 
     /** The two gradients as the page drew them on every frame until 23-Dec-2026. */
