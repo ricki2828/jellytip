@@ -15,7 +15,7 @@ interface Target {
 
 const EVENT = "jellytip-sport-menu";
 const LONG_PRESS_MS = 550;
-const open = (t: Target) => window.dispatchEvent(new CustomEvent<Target>(EVENT, { detail: t }));
+export const openSportMenu = (t: Target) => window.dispatchEvent(new CustomEvent<Target>(EVENT, { detail: t }));
 
 /** Handlers for a tile; nothing when personalisation is off or the tile names neither league nor sport. */
 export function useSportMute(t: Target) {
@@ -38,12 +38,12 @@ export function useSportMute(t: Target) {
     props: {
       onContextMenu: (e: React.MouseEvent) => {
         e.preventDefault();
-        open(t);
+        openSportMenu(t);
       },
       onKeyDown: (e: React.KeyboardEvent) => {
         if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey) || (e.key === "m" && !e.ctrlKey && !e.metaKey && !e.altKey)) {
           e.preventDefault();
-          open(t);
+          openSportMenu(t);
         }
       },
       onPointerDown: (e: React.PointerEvent) => {
@@ -53,7 +53,7 @@ export function useSportMute(t: Target) {
         timer.current = window.setTimeout(() => {
           fired.current = true;
           start.current = null;
-          open(t);
+          openSportMenu(t);
         }, LONG_PRESS_MS);
       },
       onPointerMove: (e: React.PointerEvent) => {

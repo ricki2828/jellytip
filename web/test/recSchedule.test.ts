@@ -304,3 +304,12 @@ test("a person switch during the fresh look: no POST under the old key", async (
   await sch.schedule("p1:5", START);
   assert.equal(d.posts(), 1);
 });
+
+test("a game with no guide programme passes its own times on; a guide programme passes none", async () => {
+  const got: unknown[] = [];
+  const d = deps({ post: async (...a: unknown[]) => (got.push(a), { status: 201, data: { recording: { id: "r1" } } }) });
+  const s = createScheduler(d).schedule;
+  await s("p1:5", 100, { stop: 200, title: "Cal Poly v UNLV" });
+  await s("p1:6", 100);
+  assert.deepEqual(got, [["p1:5", 100, { stop: 200, title: "Cal Poly v UNLV" }], ["p1:6", 100, undefined]]);
+});
