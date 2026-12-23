@@ -30,7 +30,10 @@ registerHooks({
   },
 });
 const store = await import("../src/api/sportBoard.ts");
-const settle = () => new Promise((r) => setTimeout(r, 5));
+/** Lets every short timer and promise already under way finish. Rounds, not one fixed wait: on a busy machine 5 ms can pass before a chain's first step. */
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 2));
+};
 const now = Math.floor(Date.now() / 1000);
 const sec = { total: 0, items: [], groups: [] };
 const short = { now, updatedAt: now, row: [], live: { total: 3 } };
