@@ -187,8 +187,13 @@ internal fun SportBoardRowContent(
         // Own scope: this effect restarts when the focus moves
         if (to != null) {
             scope.launch {
-                withFrameNanos { }
-                requester(to).tryRequestFocus()
+                // Two frames: the new order is composed in the first and laid out by the second
+                repeat(2) { withFrameNanos { } }
+                repeat(3) {
+                    if (at >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.key == to }) listState.scrollToItem((at - 1).coerceAtLeast(0))
+                    if (requester(to).tryRequestFocus()) return@launch
+                    withFrameNanos { }
+                }
             }
         }
     }

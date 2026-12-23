@@ -249,7 +249,8 @@ internal fun SportPageContent(
         shown = next
         // Own scope: this effect restarts when the focus moves
         scope.launch {
-            withFrameNanos { }
+            // Two frames: the new order is composed in the first and laid out by the second
+            repeat(2) { withFrameNanos { } }
             if (side && to != null && requester(SIDE + to).tryRequestFocus()) return@launch
             if (to == null || !focusLine(to)) requester(CHIP + BoardSectionId.Live.key).tryRequestFocus()
         }

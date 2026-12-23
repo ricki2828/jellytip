@@ -458,6 +458,22 @@ class SportBoardShotsTest {
     }
 
     @Test
+    fun comingBackToThePageTakesTheNewOrderAndKeepsTheLine() {
+        tv { Page(board) }
+        val lines = SportBoardRules.page(board, board.now, 0)[0].lines
+        val next = SportBoardFixtures.board("thu-1100")
+        val stays = lines.last { l -> SportBoardRules.page(next, next.now, 0).any { s -> s.lines.any { it.key == l.key } } }
+        repeat(lines.indexOf(stays)) { press(Key.DirectionDown) }
+        focused("sport-line-${stays.key}")
+        board = next
+        release++
+        advance(1500)
+        sees("19 games on now")
+        focused("sport-line-${stays.key}")
+        assertEquals(0, compose.onAllNodes(hasText("No longer listed"), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun comingBackTakesTheNewOrderAndKeepsTheGame() {
         tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
         val old = board.row
