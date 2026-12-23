@@ -60,7 +60,7 @@ import { WaysToWatch, useDownloaded } from "../components/WaysToWatch";
 import { availabilityOf, type IptvCopy, type Way } from "../lib/availability";
 import { iptvMovieFor, type MovieIptv } from "../api/movieIptv";
 import { vodPath } from "../lib/iptvVod";
-import { askedSeason, DetailsHero, EpisodeList, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry } from "../components/DetailsScaffold";
+import { askedSeason, DetailsHero, DetailsLoading, EpisodeList, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry } from "../components/DetailsScaffold";
 
 function fmtClock(ticks: number) {
   const s = Math.floor(ticks / TICKS_PER_SECOND);
@@ -389,7 +389,7 @@ export function Details({ id }: { id: string }) {
         )}
       </div>
     );
-  if (!item) return <div className="details loading" />;
+  if (!item) return <DetailsLoading />;
 
   const ud = item.UserData;
   const resumeTicks = ud?.Played ? 0 : ud?.PlaybackPositionTicks ?? 0;
