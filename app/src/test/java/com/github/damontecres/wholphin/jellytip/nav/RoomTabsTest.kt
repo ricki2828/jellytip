@@ -222,7 +222,7 @@ class RoomTabsTest {
             compose.onNodeWithTag(card).requestFocus()
             compose.waitForIdle()
             compose.key(Key.DirectionLeft, 600)
-            assertEquals("the menu opened", DrawerValue.Open, stage.drawer.currentValue)
+            assertEquals("the menu opened from $card: on ${compose.onWhat()} " + org.robolectric.shadows.ShadowLog.getLogs().map { it.msg }.filter { "[focus]" in it }.takeLast(8).joinToString(" / "), DrawerValue.Open, stage.drawer.currentValue)
             // (A card near the top opens the menu on the row beside it, as before)
             assertTrue(compose.onWhat(), compose.onWhat() in listOf("Movies", "Now playing", "Robin"))
             compose.key(Key.DirectionDown)

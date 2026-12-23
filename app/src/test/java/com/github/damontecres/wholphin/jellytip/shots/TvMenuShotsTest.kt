@@ -368,6 +368,8 @@ class TvMenuShotsTest {
         fun thereAndBack(page: String) {
             advance(800)
             val card = where()
+            compose.key(Key.DirectionLeft, 600)
+            assertEquals("$page: one Left opens the menu; on ${where()}", DrawerValue.Open, stage.drawer.currentValue)
             openMenu("Movies")
             compose.key(Key.DirectionDown)
             compose.key(Key.DirectionRight, 1_000)
