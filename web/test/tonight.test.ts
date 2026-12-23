@@ -82,7 +82,9 @@ test("IPTV films only when the rest is thin, owned providers' items only", () =>
   const i = thin.filter((x) => x.source === "iptv");
   assert.equal(i.length, 1);
   assert.equal(i[0].reason, "Rated 7.2 on Prov");
-  assert.equal(i[0].play, "/iptv/play?vod=p%3Am%3A1&t=p%3Am%3A1");
+  // Never a player link: the list does not know the saved place, so Play asks for it first
+  assert.equal(i[0].play, "/iptv/item?id=p%3Am%3A1");
+  assert.equal(i[0].iptvFilm, "p:m:1");
 });
 
 test("constraints map to askParse chips", () => {

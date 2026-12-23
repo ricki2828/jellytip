@@ -13,6 +13,7 @@ import type { VodItem } from "../lib/iptvVod";
 import { buildQuery } from "../lib/askParse";
 import { CONSTRAINTS, HIGH_RATING, candidates, chipsFor, nextThree, shownFor, type Cand, type ConstraintId, type Pool } from "../lib/tonight";
 import { go } from "../lib/router";
+import { playIptvFilm } from "./filmPlay";
 import { logoSrc } from "../api/iptv";
 import "./Tonight.css";
 
@@ -191,7 +192,7 @@ export function Tonight() {
                 <h2>{c.title}</h2>
                 {c.sub && <p className="tonight-sub">{c.sub}</p>}
                 <p className="tonight-reason">{c.reason}</p>
-                <button className="btn primary" data-nav data-autofocus={i === 0 ? true : undefined} onClick={() => go(c.play)}>
+                <button className="btn primary" data-nav data-autofocus={i === 0 ? true : undefined} onClick={() => (c.iptvFilm ? playIptvFilm(c.iptvFilm, c.title) : go(c.play))}>
                   {c.playLabel}
                 </button>
               </div>
