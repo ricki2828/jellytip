@@ -1,6 +1,7 @@
 // An IPTV film must start at its saved place: the player saves over it, so a start at 0:00 on a guess loses it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { filmPath, savedPlace, type AskPlace } from "../src/lib/filmPlace.ts";
 import { findEpisodeCopy } from "../src/lib/streamCopies.ts";
 
@@ -33,4 +34,21 @@ test("a saved place of 0 is not the same as one that can't be read", async () =>
 test("an episode found on another copy brings that copy's own place", () => {
   const seasons = [{ season: 1, episodes: [{ id: "b:e:2", episode: 2, progress: { position: 900, duration: 2800, played: false } }] }];
   assert.deepEqual(findEpisodeCopy({ season: 1, episode: 2 }, seasons)?.progress, { position: 900, duration: 2800, played: false });
+});
+
+// Every place in the app that makes a player link for an IPTV film. A new one fails here until it is added with its reason.
+const MAY_LINK: Record<string, string> = {
+  "lib/filmPlace.ts": "asks for the saved place first",
+  "lib/journeysV1.ts": "tells whether a step can play; journeyPlay asks for the place before it plays",
+  "lib/channels.ts": "a personal channel follows its clock, and the player saves nothing there",
+  "screens/searchPlay.ts": "the new Search (its own branch) asks for the place first",
+  "screens/iptv/IptvDetails.tsx": "the page has the film's own answer, and asks for another copy's place",
+};
+test("nothing else starts an IPTV film", () => {
+  const src = new URL("../src/", import.meta.url);
+  const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f));
+  const code = (f: string) => readFileSync(new URL(f, src), "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
+  const found = files.filter((f) => /[pP]ath\(\{\s*vod\b|iptv\/play\?vod=/.test(code(f))).sort();
+  assert.ok(found.includes("lib/filmPlace.ts"), "the search itself still finds links");
+  assert.deepEqual(found.filter((f) => !(f in MAY_LINK)), []);
 });
