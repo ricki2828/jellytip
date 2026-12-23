@@ -102,6 +102,15 @@
   color: var(--sr-dim);
   font-size: 15px;
 }
+.sr-partial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.sr-partial p {
+  margin: 0;
+}
 .sr .rows-error {
   margin: 12px var(--pad);
   flex-wrap: wrap;

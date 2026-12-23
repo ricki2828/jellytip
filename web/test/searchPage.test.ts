@@ -1,9 +1,10 @@
 // The Search page's groups: the server's own, the same ones built from an older answer, and merging a later answer. Invented titles.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { parseSearch } from "../src/lib/search.ts";
 import { parseIntent } from "../src/lib/searchIntent.ts";
-import { announcement, episodeLine, isEmptyPage, liveWhen, mergePage, pageFromItems, positionOf, titleLine, toPage, type Page } from "../src/lib/searchPage.ts";
+import { announcement, episodeLine, isEmptyPage, liveWhen, mergePage, pageFromItems, positionOf, titleLine, toPage, withoutGone, type Page } from "../src/lib/searchPage.ts";
 
 const H = (i: number) => i.toString(16).padStart(32, "0");
 const lib = (i: number, title: string, x: object = {}) => ({ kind: "film", source: "library", id: H(i), title, year: 2000 + i, tmdbId: 100 + i, score: 0.5, ...x });
@@ -101,11 +102,11 @@ test("a best match that comes late does not push the page down", () => {
 
 test("one entry per title: a copy found later takes the Get it place, never a second one", () => {
   const a = grouped(null, [["ready", [lib(2, "Storm Watch")]], ["get", [get(3, "Paper Storm"), get(4, "Storm Season")]]]);
-  const m = mergePage(a, grouped(null, [["ready", [tv(3, "Paper Storm"), tv(2, "Storm Watch")]], ["get", [get(2, "Storm Watch"), get(4, "Storm Season", { requested: "requested" })]]]));
+  const m = mergePage(a, grouped(null, [["ready", [tv(3, "Paper Storm"), tv(2, "Storm Watch")]], ["get", [get(2, "Storm Watch"), get(4, "Storm Season", { requested: { state: "downloading", progress: 40 } })]]]));
   assert.deepEqual(names(m), ["ready: Storm Watch", "get: Paper Storm, Storm Season"]);
   const [paper, season] = m.groups[1].items;
   assert.ok(paper.t === "title" && paper.e.source === "iptv" && paper.key === "d:film:103", "playable now, same place, same key");
-  assert.ok(season.t === "title" && season.e.requested === "requested", "its state is refreshed");
+  assert.ok(season.t === "title" && season.e.requested === "downloading" && season.e.progress === 40, "its state is refreshed");
   assert.ok(m.groups[0].items[0].t === "title" && m.groups[0].items[0].e.source === "library", "the library copy stays");
 });
 
@@ -189,4 +190,60 @@ test("the time column: live, replay, today's time, tomorrow, coverage before the
   assert.deepEqual(w(at(24, 9)), { label: "Tomorrow", time: "09:30", on: false });
   assert.deepEqual(w(at(26, 9)), { label: "Sat", time: "09:30", on: false });
   assert.deepEqual(w(at(23, 18), { startsAt: at(23, 19), phase: "pre" }), { label: "19:30", time: "Coverage is on", on: true });
+});
+
+// ---------- the review's findings (23-Dec) ----------
+
+test("a request's state comes as an object, in a group and in the old discover list", () => {
+  const state = (p: Page) => p.groups.flatMap((g) => g.items).map((i) => i.t === "title" && [i.e.requested, i.e.progress]);
+  const req = { requested: { state: "downloading", progress: 40 } };
+  assert.deepEqual(state(grouped(null, [["get", [get(3, "Paper Storm", req), get(4, "Storm Season", { requested: { state: "requested" } }), get(5, "Storm Front")]]])), [["downloading", 40], ["requested", null], [null, null]]);
+  assert.deepEqual(state(page({ ...base("storm"), groups: [{ type: "discover", items: [{ tmdbId: 9, title: "Paper Storm", mediaType: "movie", ...req }] }] }, "storm", true)), [["downloading", 40]]);
+});
+
+test("without groups, the server's own word on live first wins over the guess", () => {
+  const live = [{ title: "Harbour v Rovers", start: 1000, stop: 9000, channel: ch }];
+  const raw = (x: object) => ({ ...base("the football storm"), parsed: { text: "the football storm", filters: { sport: "football" } }, results: [lib(1, "The Football Storm")], live, ...x });
+  const lead = (x: object) => {
+    const p = page(raw(x), "the football storm");
+    return [p.best?.e.title ?? null, p.groups[0].type];
+  };
+  assert.deepEqual(lead({ liveFirst: false }), ["The Football Storm", "live"], "the film leads, live is a group under it");
+  assert.deepEqual(lead({ liveFirst: true }), [null, "live"]);
+  assert.deepEqual(names(page(raw({ liveFirst: true }), "the football storm")), ["live: Harbour v Rovers", "ready: The Football Storm"]);
+  assert.deepEqual(names(page(raw({}), "the football storm")), ["live: Harbour v Rovers", "ready: The Football Storm"], "no word from the server: the guess");
+});
+
+test("without groups, the original of a foreign dub is still offered, once", () => {
+  const old = (dub: object, more: unknown[] = []) => page({ ...base("storm"), results: [tv(3, "Paper Storm Rising", dub), ...more], groups: [{ type: "discover", items: [{ tmdbId: 103, title: "Paper Storm", mediaType: "movie", year: 2003 }] }] }, "storm", true);
+  const gets = (p: Page) => p.groups.filter((g) => g.type === "get").flatMap((g) => g.items).map((i) => i.t === "title" && !!i.e.original);
+  assert.deepEqual(gets(old({ lang: "de", originalLang: false })), [true]);
+  assert.deepEqual(gets(old({ lang: "de" })), [true]);
+  assert.deepEqual(gets(old({ lang: "ko", originalLang: true })), [], "its own language is the original");
+  assert.deepEqual(gets(old({ lang: "en" })), []);
+  assert.deepEqual(gets(old({})), []);
+  assert.deepEqual(gets(old({ lang: "de" }, [lib(3, "Paper Storm")])), [], "a proper copy is here too");
+  // the two halves in separate answers, either way round
+  const dub = page({ ...base("storm"), results: [tv(3, "Paper Storm Rising", { lang: "de" })] }, "storm", true);
+  const offer = page({ ...base("storm"), groups: [{ type: "discover", items: [{ tmdbId: 103, title: "Paper Storm", mediaType: "movie", year: 2003 }] }] }, "storm", true);
+  assert.equal(gets(mergePage(dub, offer)).length, 1);
+  assert.equal(gets(mergePage(offer, dub)).length, 1);
+});
+
+test("a title that is gone from the library has no tile, no heading and is not counted", () => {
+  const p = grouped(lib(1, "Storm"), [["ready", [lib(2, "Storm Watch")]], ["live", [prog("Storm v Harbour", 1000)]], ["get", [get(3, "Paper Storm")]]]);
+  const without = (...ids: number[]) => withoutGone(p, (id) => ids.map(H).includes(id));
+  assert.equal(without(7), p, "nothing gone: the same page");
+  assert.deepEqual(names(without(2)), ["live: Storm v Harbour", "get: Paper Storm"]);
+  assert.equal(announcement(without(2), "storm"), "Best match: Storm, 1 live or upcoming, 1 to get");
+  assert.equal(without(1).best, null);
+  assert.equal(announcement(withoutGone(grouped(null, [["ready", [lib(2, "Storm Watch")]]]), () => true), "storm"), "Nothing found for storm");
+});
+
+test("Search's screen: what was added here is kept for Back, and an empty list page keeps its spacing", () => {
+  const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const screen = read("screens/Search.tsx");
+  assert.match(screen, /useState<ReadonlySet<string>>\(restored\?\.requested \?\?/);
+  assert.match(screen, /snapshot = \{[^}]*requested: requestedRef\.current/);
+  assert.match(read("styles.css"), /\n\.search \.empty \{\n {2}padding-top: 20px;/);
 });

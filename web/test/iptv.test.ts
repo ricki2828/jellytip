@@ -293,7 +293,7 @@ test("continue: library and IPTV by recency, next up only for shows not above", 
 });
 
 import { liveExtrasQuery, livePath, parseLiveExtras } from "../src/lib/iptvPlay.ts";
-import { livePill, parseLiveHits } from "../src/lib/search.ts";
+import { parseLiveHits } from "../src/lib/search.ts";
 
 test("live extras: kick-off and alternates round-trip through the play link", () => {
   const x = { kickoff: { start: 1000, stop: 2000 }, alternates: [{ id: "3:77", name: "Sky Sport 2" }, { id: "3:78", name: "Fox & Co ~ HD" }] };
@@ -918,7 +918,7 @@ test("replays: matchInfo.replay and inferredBy parse, live chips are replaced, t
   assert.equal(parseFixture(FIX)!.replay, false);
   assert.equal(parseFixture(FIX)!.inferredBy, null);
   const hit = parseLiveHits([{ title: "College Football", start: 1000, stop: 9000, matchInfo: { ...FIX, replay: true }, channel: { id: "3:77", name: "ESPN" } }])[0];
-  assert.equal(livePill(hit, 5000).text, "REPLAY");
+  assert.equal(hit.fixture?.replay, true);
   const q = new URLSearchParams(liveExtrasQuery({ replay: true, matchId: "m" }).slice(1));
   assert.equal(parseLiveExtras(q).replay, true);
   assert.equal(parseLiveExtras(new URLSearchParams("mi=m")).replay, false);

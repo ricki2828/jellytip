@@ -4,8 +4,6 @@
 import { parseFixture, type Fixture } from "./matchInfo.ts";
 import { parseEscalate, parseQFixed, type Escalate } from "./searchFix.ts";
 import { parsePhase, parseStartsAt, type Phase } from "./preGame.ts";
-import { isPre, startsLine } from "./preGame.ts";
-import { timeChip } from "./upcoming.ts";
 import { parseQuality, type Quality } from "./sport.ts";
 
 export interface SearchFilters {
@@ -18,9 +16,11 @@ export interface SearchFilters {
   runtimeMax?: number | null;
   runtimeMin?: number | null;
   unwatched?: boolean | null;
-  /** "movie" | "series". */
+  /** "Movie" | "Series" (older servers: lower case). */
   kind?: string | null;
   person?: string | null;
+  /** What the person does in the words: "director" ("directed by ..."), else they act in it. */
+  personRole?: string | null;
   /** Recognised sport / league words ("cricket", "nba"): the live results lead for these. */
   sport?: string | null;
   league?: string | null;
@@ -77,6 +77,7 @@ export interface DiscoverHit {
   year?: number | null;
   posterUrl?: string | null;
   requested?: string | null;
+  progress?: number | null;
 }
 
 /** A programme airing now or soon on one of the caller's channels (`live` group; plan "E. Search covers live channels and events"). */
@@ -188,7 +189,11 @@ export interface SearchEntry {
   original?: boolean;
   quality: string[];
   tech: string[];
+  /** IPTV: plays here only in another language than English and than its own. */
+  dub?: boolean;
+  /** Get it: "requested", "downloading" (with `progress`, percent) or "in_library". */
   requested?: string | null;
+  progress?: number | null;
   hubId?: string;
   personId?: string;
   /** Collection entries: "tv" when the server says so; otherwise a film collection. */
@@ -220,6 +225,8 @@ export interface SearchResult {
   channels: ChannelHit[] | null;
   /** A pure sport or league query: the live row goes first. */
   sportQuery: boolean;
+  /** The server's own word on that; null when it doesn't say (then the page guesses). */
+  liveFirst: boolean | null;
   /** The ranked mixed list and its best hit; null when the server doesn't send `results` (then the groups are shown). */
   results: SearchEntry[] | null;
   top: SearchEntry | null;
@@ -258,6 +265,12 @@ const IPTV_ID = /^[A-Za-z0-9_-]{1,40}:[ms]:[A-Za-z0-9_.-]{1,64}$/;
 /** The library index sends its TMDB ids as text. */
 const tmdbOf = (v: unknown) => num(v) ?? (typeof v === "string" && /^\d{1,9}$/.test(v) ? Number(v) : null);
 
+/** How far a request is: `{state, progress?}`, plain text from older servers, or nothing. */
+export function requestState(v: unknown): { requested: string | null; progress: number | null } {
+  const o = obj(v);
+  return o ? { requested: str(o.state), progress: num(o.progress) } : { requested: str(v), progress: null };
+}
+
 /** One ranked entry; null when it lacks what its kind and source need to open. */
 export function parseEntry(raw: unknown): SearchEntry | null {
   const x = obj(raw);
@@ -285,7 +298,8 @@ export function parseEntry(raw: unknown): SearchEntry | null {
     posterUrl: str(x.posterUrl),
     quality: strs(x.quality),
     tech: strs(x.tech),
-    requested: str(x.requested),
+    ...requestState(x.requested),
+    ...(source === "iptv" && str(x.lang) && x.lang !== "en" && x.originalLang !== true ? { dub: true } : {}),
     ...(x.original === true && source === "discover" ? { original: true } : {}),
   };
   if (kind === "person") {
@@ -359,7 +373,8 @@ export function parseSearch(raw: unknown): SearchResult | null {
     runtimeMin: num(f.runtimeMin),
     unwatched: f.unwatched === true ? true : null,
     kind: str(f.kind),
-    person: str(f.person),
+    person: str(f.person) ?? str(obj(f.person)?.name),
+    personRole: str(obj(f.person)?.role),
     sport: str(f.sport),
     league: str(f.league),
     tech: Array.isArray(f.tech) ? strs(f.tech) : str(f.tech) ? [str(f.tech)!] : null,
@@ -402,11 +417,12 @@ export function parseSearch(raw: unknown): SearchResult | null {
     discover: items(g, "discover", (x) => {
       const id = num(x.tmdbId);
       const title = str(x.title);
-      return id && title ? { tmdbId: id, mediaType: x.mediaType === "tv" ? "tv" : "movie", title, year: num(x.year), posterUrl: str(x.posterUrl), requested: str(x.requested) } : null;
+      return id && title ? { tmdbId: id, mediaType: x.mediaType === "tv" ? "tv" : "movie", title, year: num(x.year), posterUrl: str(x.posterUrl), ...requestState(x.requested) } : null;
     }),
     techs: r.techs,
     logoStyles: r.logoStyles,
     untitled: strs(r.untitled),
+    liveFirst: typeof r.liveFirst === "boolean" ? r.liveFirst : null,
     pending: strs(r.pending),
     qFixed: parseQFixed(r.qFixed),
     escalate: parseEscalate(r.escalate),
@@ -464,9 +480,15 @@ export function filterChips(f: SearchFilters): Chip[] {
   if (f.genre) add("genre", f.genre, f.genre.toLowerCase());
   if (f.runtimeMax) add("runtimeMax", `under ${runtime(f.runtimeMax)}`, `under ${runtime(f.runtimeMax)}`);
   if (f.runtimeMin) add("runtimeMin", `over ${runtime(f.runtimeMin)}`, null);
-  if (f.kind) add("kind", f.kind === "series" || f.kind === "tv" ? "Shows" : "Films", f.kind === "series" || f.kind === "tv" ? "shows" : "films");
+  if (f.kind) {
+    const shows = ["series", "tv"].includes(f.kind.toLowerCase());
+    add("kind", shows ? "Shows" : "Films", shows ? "shows" : "films");
+  }
   if (f.unwatched) add("unwatched", "Unwatched", "unwatched");
-  if (f.person) add("person", `with ${f.person}`, `with ${f.person}`);
+  if (f.person) {
+    const by = f.personRole?.toLowerCase() === "director" ? `directed by ${f.person}` : `with ${f.person}`;
+    add("person", by, by);
+  }
   for (const v of f.tech ?? []) {
     const t = TECH[v.toUpperCase()] ?? v;
     add("tech", t, t.toLowerCase(), ["tech"], `tech:${v.toUpperCase()}`);
@@ -483,41 +505,9 @@ export function withoutFilter(text: string, f: SearchFilters, drop: string): str
   // `drop` is a chip id ("tech:ATMOS" drops just that format) or a filter key (drops everything it covers)
   const target = chips.find((c) => c.id === drop);
   const keep = chips.filter((c) => (target ? c !== target && !(target.key !== "tech" && c.keys.some((k) => target.keys.includes(k))) : !c.keys.includes(drop as FilterKey)) && c.phrase);
-  // Genre reads best before the text ("crime heist"), the rest after
+  // Genre reads best before the text ("crime heist"), the rest after; a name goes last: the server reads it up to the end of the words
   const genre = keep.find((c) => c.key === "genre");
-  const rest = keep.filter((c) => c.key !== "genre").map((c) => c.phrase);
-  return [genre?.phrase, text, ...rest].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const person = keep.find((c) => c.key === "person");
+  const rest = keep.filter((c) => c !== genre && c !== person).map((c) => c.phrase);
+  return [genre?.phrase, text, ...rest, person?.phrase].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 }
-
-/** "LIVE" / "REPLAY" / "PRE-GAME · Starts 18:00 · in 35 min" / "Today 19:30". */
-export function livePill(h: LiveHit, now: number): { text: string; tone: "rec" | "pre" | "time" | "dim" } {
-  if (h.replay || h.fixture?.replay) return { text: "REPLAY", tone: "dim" };
-  if (isPre(h.startsAt, now, h.phase)) return { text: `PRE-GAME · ${startsLine(h.startsAt!, now)}`, tone: "pre" };
-  if (h.start <= now && now < h.stop) return { text: "LIVE", tone: "rec" };
-  return { text: timeChip({ start: h.start, stop: h.stop }, new Date(now * 1000)), tone: "time" };
-}
-
-
-/** An IPTV group hit as a ranked-list entry (for a late answer that only carries the `iptv` group). */
-const iptvEntry = (h: IptvHit): SearchEntry => ({ key: `i:${h.iptvId}`, kind: h.kind === "series" ? "series" : "film", source: "iptv", title: h.name, score: 0, iptvId: h.iptvId, year: h.year, rating: h.rating, poster: h.poster, backdrop: h.backdrop, quality: h.quality, tech: h.tech });
-
-/**
- * A late answer for part of a search (`pending` named "iptv" or "discover"; the client re-asks with `types=` that group):
- * merge it into the answer already on screen. The IPTV copies replace the IPTV entries of the ranked list (and the group);
- * nothing else on screen changes, so no row jumps.
- */
-export function mergeLate(r: SearchResult, late: SearchResult, what: "iptv" | "discover"): SearchResult {
-  const pending = r.pending.filter((p) => p !== what);
-  if (what === "discover") return { ...r, discover: late.discover, pending };
-  let results = r.results;
-  if (results) {
-    const fromLate = (late.results ?? late.iptv.map(iptvEntry)).filter((e) => e.source === "iptv");
-    const have = new Set(results.filter((e) => e.source !== "iptv").map((e) => e.key));
-    results = [...results.filter((e) => e.source !== "iptv"), ...fromLate.filter((e) => !have.has(e.key))];
-  }
-  return { ...r, iptv: late.iptv, results, pending };
-}
-
-/** Nothing at all came back (every group empty): the case where the server's `escalate` applies. */
-export const searchHasHits = (r: SearchResult): boolean =>
-  r.films.length + r.shows.length + r.people.length + r.collections.length + r.lists.length + r.iptv.length + r.discover.length + (r.live?.length ?? 0) + (r.channels?.length ?? 0) + (r.results?.length ?? 0) > 0;

@@ -1040,6 +1040,9 @@ button.overview.open {
   padding: 120px var(--pad) 40px;
   color: var(--dim);
 }
+.search .empty {
+  padding-top: 20px;
+}
 
 /* ---------- login ---------- */
 .login {

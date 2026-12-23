@@ -3,11 +3,13 @@
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { imageUrl, uid, type Item } from "../api/jellyfin";
 import { useIsPhone } from "../lib/device";
+import { ItemStore } from "../lib/itemStore";
 import { vodTech } from "../lib/iptvVod";
+import { OpenLater } from "../lib/openLater";
 import { go } from "../lib/router";
 import type { ListHit, SearchEntry } from "../lib/search";
 import { episodeLine, playWord, plural, titleLine, type EpisodeHit } from "../lib/searchPage";
-import { episodePath, playPathOf, showAtSeason, titlePath } from "../screens/searchPlay";
+import { episodePath, playPathOf, quickPathOf, showAtSeason, showPath, titlePath } from "../screens/searchPlay";
 import { Backdrop } from "./Backdrop";
 import { stateText } from "./GetItSheet";
 import { menuSubject, safeArt } from "./IptvTile";
@@ -16,19 +18,9 @@ import { itemsByIds } from "./ServerRow";
 
 // ---------- the library's own items (pictures, watched marks), kept for the session per person ----------
 
-const norm = (id: string) => id.toLowerCase().replace(/-/g, "");
-let who = "";
-let items = new Map<string, Item>();
-let gone = new Set<string>();
-function store(): Map<string, Item> {
-  if (who !== uid()) {
-    who = uid();
-    items = new Map();
-    gone = new Set();
-  }
-  return items;
-}
-export const keepItems = (list: Item[]) => list.forEach((i) => store().set(norm(i.Id), i));
+const store = new ItemStore<Item>(uid);
+/** `asker`: the person when these were asked for. */
+export const keepItems = (list: Item[], asker: string) => store.keep(list, asker);
 
 export interface LibItems {
   get: (id: string) => Item | undefined;
@@ -36,25 +28,27 @@ export interface LibItems {
   gone: (id: string) => boolean;
 }
 export function useLibItems(ids: string[]): LibItems {
-  const [, bump] = useReducer((x: number) => x + 1, 0);
+  const [version, bump] = useReducer((x: number) => x + 1, 0);
   const key = ids.join(",");
   useEffect(() => {
     let alive = true;
-    const s = store();
-    const missing = key ? key.split(",").filter((id) => !s.has(id) && !gone.has(id)) : [];
-    if (!missing.length) return;
-    itemsByIds(missing)
-      .then((list) => {
-        keepItems(list);
-        for (const id of missing) if (!s.has(id)) gone.add(id);
-        if (alive) bump();
-      })
-      .catch(() => undefined); // the tiles keep their titles
+    if (key) void store.load(key.split(","), itemsByIds).then((changed) => alive && changed && bump());
     return () => {
       alive = false;
     };
   }, [key]);
-  return useMemo(() => ({ get: (id) => store().get(id), gone: (id) => gone.has(id) }), []);
+  // a new object when something came in: what is worked out from it is worked out again
+  return useMemo(() => ({ get: (id) => store.get(id), gone: (id) => store.gone(id) }), [version]);
+}
+
+/** Everything here that opens after a lookup goes through this; Search drops it when the words change or the page is left. */
+export const opener = new OpenLater(go);
+
+/** A title's page; a library show at the season the words named. */
+function openTitle(e: SearchEntry): void {
+  if (e.source === "library" && e.kind === "series" && e.season != null) return opener.open(showAtSeason("library", e.id!, e.season), titlePath(e));
+  opener.cancel();
+  go(titlePath(e));
 }
 
 // ---------- posters ----------
@@ -95,13 +89,18 @@ export function TitleTile({ e, itemKey, lib, untitled, note, onOpened, onGetIt, 
   const label = `${e.title}, ${line}${note ? `, ${note}` : ""}`;
   if (e.source === "discover") {
     const word = e.original ? "Get the original" : "Get it";
-    const state = stateText(e.requested) ?? (requested ? "Requested" : null);
+    const now = e.requested ?? (requested ? "requested" : null);
+    const state = stateText(now, e.progress);
+    // a film on its way is done; a show can still get more seasons, so its button keeps opening the sheet
+    const done = !!state && e.kind !== "series";
     const open = () => {
-      if (!state) onGetIt?.(e);
+      if (done) return;
+      opener.cancel(); // the sheet is what they want now
+      onGetIt?.({ ...e, requested: now });
     };
     return (
       <Tile title={e.title} line={line} onClick={open} poster={<div aria-hidden onClick={open}><PosterCard width={width} src={e.posterUrl} name={e.title} /></div>}>
-        <button className="btn sr-get" data-nav data-key={itemKey} data-fkey={itemKey} aria-disabled={!!state || undefined} aria-label={state ? `${label}, ${state}` : `${word}: ${label}`} onClick={open}>
+        <button className="btn sr-get" data-nav data-key={itemKey} data-fkey={itemKey} aria-disabled={done || undefined} aria-label={!state ? `${word}: ${label}` : `${label}, ${state}${done ? "" : ". Get more seasons"}`} onClick={open}>
           {state ?? word}
         </button>
       </Tile>
@@ -109,8 +108,7 @@ export function TitleTile({ e, itemKey, lib, untitled, note, onOpened, onGetIt, 
   }
   const open = () => {
     onOpened?.();
-    if (e.kind === "series" && e.season != null) void showAtSeason(e.source as "library" | "iptv", (e.source === "iptv" ? e.iptvId : e.id)!, e.season).then(go);
-    else go(titlePath(e));
+    openTitle(e);
   };
   const it = e.source === "library" ? lib.get(e.id!) : undefined;
   if (e.source === "library" && lib.gone(e.id!)) return null;
@@ -137,7 +135,7 @@ export function EpisodeTile({ ep, lib, onOpened }: { ep: EpisodeHit; lib: LibIte
   const line = episodeLine(ep);
   const open = () => {
     onOpened();
-    void episodePath(ep).then(go);
+    opener.open(episodePath(ep), showPath(ep));
   };
   const label = `${ep.title}, episode, ${line}`;
   return (
@@ -166,18 +164,13 @@ export function BestMatch({ e, itemKey, lib, onOpened }: { e: SearchEntry; itemK
   const word = playWord(e.source);
   const details = () => {
     onOpened();
-    go(titlePath(e));
+    openTitle(e);
   };
   const play = () => {
     if (starting) return;
     onOpened();
     setStarting(true);
-    playPathOf(e)
-      .catch(() => titlePath(e))
-      .then((p) => {
-        setStarting(false);
-        go(p);
-      });
+    opener.open(playPathOf(e), quickPathOf(e), () => setStarting(false));
   };
   return (
     <section className="sr-best" aria-label="Best match">

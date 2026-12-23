@@ -101,11 +101,11 @@ test("season hint: the named season, else the counts", () => {
   assert.equal(seasonHint({ kind: "film", seasons: 3 }), null);
 });
 
-import { livePill, parseChannelHits, parseLiveHits } from "../src/lib/search.ts";
+import { parseChannelHits, parseLiveHits } from "../src/lib/search.ts";
 
 const LH = (o: Record<string, unknown>) => ({ title: "Black Caps v India", start: 1000, stop: 9000, channel: { id: "3:77", name: "Sky Sport 1", num: 5, logo: "v1/iptv/img/x", quality: { bucket: "fhd" } }, ...o });
 
-test("live search rows: parse hits and channels, sport query, pills", () => {
+test("live search rows: parse hits and channels, sport query", () => {
   const hits = parseLiveHits([LH({}), LH({}), LH({ title: "", start: 5 }), LH({ channel: { id: "bad" } }), LH({ replay: true, start: 2000, alternateChannels: [{ id: "3:78", name: "Sky 2" }, { id: "x" }] })]);
   assert.equal(hits.length, 2);
   assert.equal(hits[1].replay, true);
@@ -127,35 +127,6 @@ test("live search rows: parse hits and channels, sport query, pills", () => {
   assert.equal(isEmpty(r), false);
   // top-level lists work too
   assert.equal(parseSearch({ groups: [], live: [LH({})] })!.live?.length, 1);
-  const now = 5000;
-  assert.deepEqual(livePill(hits[0], now), { text: "LIVE", tone: "rec" });
-  assert.equal(livePill(hits[1], now).text, "REPLAY");
-  assert.equal(livePill(parseLiveHits([LH({ start: 4000 + 3000 * 1, stop: 20000, startsAt: new Date((now + 600) * 1000).toISOString(), phase: "pre" })])[0], now).tone, "pre");
-  assert.equal(livePill(parseLiveHits([LH({ start: now + 90_000, stop: now + 100_000 })])[0], now).tone, "time");
-});
-
-import { mergeLate } from "../src/lib/search.ts";
-
-test("late IPTV answer merges into the ranked list without moving other rows", () => {
-  const first = parseSearch({
-    q: "dune",
-    groups: [],
-    pending: ["iptv", "discover"],
-    results: [{ kind: "film", source: "library", id: HEXID, title: "Dune", score: 9 }, { kind: "film", source: "iptv", iptvId: "3:m:1", title: "Dune (old copy)", score: 5 }],
-  })!;
-  const late = parseSearch({ q: "dune", groups: [{ type: "iptv", items: [{ iptvId: "3:m:2", name: "Dune Part Two", kind: "movie", year: 2024 }] }] })!;
-  const m = mergeLate(first, late, "iptv");
-  assert.deepEqual(m.pending, ["discover"]);
-  assert.deepEqual(m.results!.map((e) => e.key), [`l:${HEXID}`, "i:3:m:2"]);
-  assert.equal(m.results![1].title, "Dune Part Two");
-  assert.equal(m.iptv.length, 1);
-  // when the late answer has a ranked list too, its IPTV entries win
-  const late2 = parseSearch({ q: "dune", groups: [], results: [{ kind: "film", source: "iptv", iptvId: "3:m:3", title: "X", score: 4 }, { kind: "film", source: "library", id: HEXID, title: "Dune", score: 9 }] })!;
-  assert.deepEqual(mergeLate(first, late2, "iptv").results!.map((e) => e.key), [`l:${HEXID}`, "i:3:m:3"]);
-  // discover merges its own group and clears its pending flag
-  const d = mergeLate(first, parseSearch({ q: "dune", groups: [{ type: "discover", items: [{ tmdbId: 5, title: "Gone", mediaType: "movie" }] }] })!, "discover");
-  assert.equal(d.discover.length, 1);
-  assert.deepEqual(d.pending, ["iptv"]);
 });
 
 test("parse: TV collection hits carry hubId + mediaType, film ones stay TMDB", () => {
@@ -165,4 +136,12 @@ test("parse: TV collection hits carry hubId + mediaType, film ones stay TMDB", (
   });
   assert.equal(s?.collections.length, 2);
   assert.deepEqual([s?.collections[0].hubId, s?.collections[0].mediaType, s?.collections[1].mediaType], ["tv-format:crime", "tv", undefined]);
+});
+
+test("filters as the server sends them: Series is shows, a person is an object, and both survive another chip's removal", () => {
+  const f = parseSearch({ q: "x", groups: [], parsed: { text: "storm", filters: { kind: "Series", decade: 1990, genre: "Comedy", person: { personId: "a".repeat(32), name: "Ana Storm", role: "director" }, tech: ["4K"] } } })!.filters;
+  assert.deepEqual(filterChips(f).map((c) => c.label), ["90s", "Comedy", "Shows", "directed by Ana Storm", "4K"]);
+  assert.equal(withoutFilter("storm", f, "decade"), "comedy storm shows 4k directed by Ana Storm");
+  assert.equal(withoutFilter("storm", { ...f, personRole: "actor" }, "person"), "comedy storm 1990s shows 4k");
+  assert.deepEqual(filterChips({ kind: "Movie" }).map((c) => c.label), ["Films"]);
 });

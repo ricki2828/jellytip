@@ -2,23 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BUSY_TEXT, busyDelayMs, fixedLine, MAX_BUSY_RETRIES, parseEscalate, parseRelaxedYears, relaxedYearsText, TYPEAHEAD_DEBOUNCE_MS } from "../src/lib/searchFix.ts";
 import { applyBusy, applyResponse, emptyState, parseResponse, retry, submitText } from "../src/lib/askChat.ts";
-import { parseSearch, searchHasHits } from "../src/lib/search.ts";
-import { latestGuard } from "../src/lib/searchRank.ts";
+import { parseSearch } from "../src/lib/search.ts";
 
 const empty = (o: Record<string, unknown> = {}) => ({ q: "oscars contenders 2026", groups: [], parsed: { text: "oscars contenders 2026", filters: {} }, ...o });
 const ESC = { to: "ask", q: "oscars contenders 2026" };
 
 test("typeahead debounce is at least 250 ms", () => assert.ok(TYPEAHEAD_DEBOUNCE_MS >= 250));
-
-test("request-id guard: a stale answer never lands", () => {
-  const g = latestGuard();
-  const a = g.next();
-  const b = g.next();
-  let landed = "";
-  g.apply(b, () => (landed = "b"));
-  g.apply(a, () => (landed = "a")); // the late answer for the older request
-  assert.equal(landed, "b");
-});
 
 test("parseSearch: qFixed + escalate read; absent from an older server = null", () => {
   const r = parseSearch(empty({ qFixed: "oscar contenders 2026", escalate: ESC }))!;
@@ -28,12 +17,6 @@ test("parseSearch: qFixed + escalate read; absent from an older server = null", 
   assert.deepEqual([old.qFixed, old.escalate], [null, null]);
   assert.equal(parseSearch(empty({ escalate: { to: "x", q: "a" } }))!.escalate, null);
   assert.equal(parseSearch(empty({ escalate: null, qFixed: null }))!.escalate, null);
-});
-
-test("searchHasHits: empty groups = no hits", () => {
-  assert.equal(searchHasHits(parseSearch(empty())!), false);
-  const withFilm = parseSearch(empty({ groups: [{ type: "films", items: [{ id: "a".repeat(32), name: "Heat", year: 1995, kind: "film" }] }] }))!;
-  assert.equal(searchHasHits(withFilm), true);
 });
 
 const busyBody = { v: 1, rev: 1, busy: true, retryAfterMs: 2000, cards: [], note_codes: ["llm_busy"] };

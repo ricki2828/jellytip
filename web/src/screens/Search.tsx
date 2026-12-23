@@ -12,7 +12,7 @@ import { isRestoring, go } from "../lib/router";
 import { withoutFilter, type SearchEntry } from "../lib/search";
 import { emptyHelper, SearchHelper, type HelperState } from "../lib/searchHelper";
 import { parseIntent } from "../lib/searchIntent";
-import { announcement, HEADING, pageFromItems, positionOf, toPage, type Group, type Page, type PageItem } from "../lib/searchPage";
+import { announcement, HEADING, pageFromItems, positionOf, toPage, withoutGone, type Group, type Page, type PageItem } from "../lib/searchPage";
 import { iptvLanguageNote } from "../lib/searchRank";
 import { addRecent, clearRecent as clearLocalRecent, loadRecent } from "../lib/searchRecent";
 import { emptyRun, nothingFound, SearchRun, tidy, type RunState } from "../lib/searchRun";
@@ -20,11 +20,12 @@ import { useVoice, type Voice } from "../lib/useVoice";
 import { ChatAnswer } from "../components/ChatAnswer";
 import { GetItSheet } from "../components/GetItSheet";
 import { ChannelLine, OnNowLines, ProgrammeLine, useOnNow } from "../components/SearchLive";
-import { BestMatch, CollectionLine, EpisodeTile, keepItems, ListLine, PersonLine, TitleTile, useLibItems } from "../components/SearchTiles";
+import { BestMatch, CollectionLine, EpisodeTile, keepItems, ListLine, opener, PersonLine, TitleTile, useLibItems, type LibItems } from "../components/SearchTiles";
 import "./Search.css";
 
 const PLACEHOLDER = "Movies, shows, sport";
 const FAILED = "Search isn't answering.";
+const PARTIAL = "Some results may be missing.";
 /** A list group shows this many rows; the rest open in place. */
 const ROWS = 5;
 
@@ -36,6 +37,8 @@ interface Snapshot {
   q: string;
   run: RunState;
   helper: HelperState;
+  /** Added from this page: the answer on screen is from before that. */
+  requested: ReadonlySet<string>;
 }
 let snapshot: Snapshot | null = null;
 if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => (snapshot = null));
@@ -60,8 +63,9 @@ export function Search({ initial }: { initial: string }) {
           toPage: (r, words) => toPage(r, words, parseIntent(words), !!getSession()?.isAdmin),
           fallback: async (words) => {
             const intent = parseIntent(words);
+            const asker = uid();
             const items = await searchJellyfin(intent, words);
-            keepItems(items);
+            keepItems(items, asker);
             return pageFromItems(items, intent);
           },
           onChange: setFound,
@@ -84,7 +88,9 @@ export function Search({ initial }: { initial: string }) {
   );
   const [recent, setRecent] = useState<string[]>(() => loadRecent(localStorage, userId));
   const [getIt, setGetIt] = useState<SearchEntry | null>(null);
-  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
+  const [requested, setRequested] = useState<ReadonlySet<string>>(restored?.requested ?? new Set());
+  const requestedRef = useRef(requested);
+  requestedRef.current = requested;
   const input = useRef<HTMLInputElement>(null);
   const qRef = useRef(q);
   qRef.current = q;
@@ -103,11 +109,15 @@ export function Search({ initial }: { initial: string }) {
     if (!voice.listening) run.setWords(words); // while speech is coming in the words are not finished
   }, [words, voice.listening, run]);
 
-  const wasFailed = useRef(false);
+  // What a tap was still looking up was for the page as it was
+  useEffect(() => () => opener.cancel(), [words]);
+
+  const lacking = found.failed || found.partial;
+  const wasLacking = useRef(false);
   useEffect(() => {
-    if (wasFailed.current && !found.failed) keepFocus();
-    wasFailed.current = found.failed;
-  }, [found.failed]);
+    if (wasLacking.current && !lacking) keepFocus();
+    wasLacking.current = lacking;
+  }, [lacking]);
 
   // Recent searches from the person's other devices join this one's
   useEffect(() => {
@@ -129,7 +139,7 @@ export function Search({ initial }: { initial: string }) {
       run.stop();
       helper.stop();
       const text = qRef.current;
-      snapshot = { user: userId, urlQ: tidy(text), q: text, run: run.state, helper: helper.snapshot() };
+      snapshot = { user: userId, urlQ: tidy(text), q: text, run: run.state, helper: helper.snapshot(), requested: requestedRef.current };
     },
     [run, helper, userId],
   );
@@ -143,9 +153,11 @@ export function Search({ initial }: { initial: string }) {
     if (it.t === "title" || it.t === "person" || it.t === "collection") recordClick(shown, it.e, positionOf(page, it.key));
   };
 
-  const page = idle ? null : found.page;
+  const all = idle ? null : found.page;
+  const lib = useLibItems(useMemo(() => (all ? libraryIds(all) : []), [all]));
+  const page = useMemo(() => all && withoutGone(all, lib.gone), [all, lib]);
   // Once per search, when it is complete: an answer that only adds to the page says nothing twice
-  const spoken = !idle && page && !found.busy && !found.failed && found.shown === words ? announcement(page, words) : "";
+  const spoken = !idle && page && !found.busy && !found.failed && found.shown === words ? `${announcement(page, words)}${found.partial ? `. ${PARTIAL}` : ""}` : "";
 
   return (
     <div className="search sr">
@@ -190,15 +202,23 @@ export function Search({ initial }: { initial: string }) {
         ) : (
           <>
             {found.busy && (!page || (page.groups.length === 0 && !page.best)) && <p className="sr-quiet">Searching…</p>}
-            {nothingFound(found) && <p className="sr-quiet">Nothing found for “{words}”.</p>}
-            {page && <Results page={page} key={found.shown} onOpened={opened} onPick={setWords} onGetIt={setGetIt} requested={requested} />}
+            {nothingFound({ ...found, page }) && <p className="sr-quiet">Nothing found for “{words}”.</p>}
+            {page && <Results page={page} lib={lib} key={found.shown} onOpened={opened} onPick={setWords} onGetIt={setGetIt} requested={requested} />}
+            {page && found.partial && (
+              <div className="sr-quiet sr-partial">
+                <p>{PARTIAL}</p>
+                <button className="btn" data-nav onClick={() => run.retry()}>
+                  Try again
+                </button>
+              </div>
+            )}
           </>
         )}
         <Helper s={help} helper={helper} words={words} />
       </div>
       {getIt && (
         <GetItSheet
-          pick={{ title: getIt.title, year: getIt.year, tmdbId: getIt.tmdbId, mediaType: getIt.kind === "series" ? "tv" : "movie", posterUrl: getIt.posterUrl }}
+          pick={{ title: getIt.title, year: getIt.year, tmdbId: getIt.tmdbId, mediaType: getIt.kind === "series" ? "tv" : "movie", posterUrl: getIt.posterUrl, state: getIt.requested, progress: getIt.progress }}
           onClose={() => setGetIt(null)}
           onRequested={() => setRequested((s) => new Set(s).add(getIt.key))}
         />
@@ -362,12 +382,10 @@ function Lines({ items, row }: { items: PageItem[]; row: (it: PageItem) => React
   );
 }
 
-function Results({ page, onOpened, onPick, onGetIt, requested }: { page: Page; onOpened: (it: PageItem) => void; onPick: (q: string) => void; onGetIt: (e: SearchEntry) => void; requested: ReadonlySet<string> }) {
-  const libIds = useMemo(
-    () => [page.best as PageItem | null, ...page.groups.flatMap((g) => g.items)].flatMap((i) => (i?.t === "title" && i.e.source === "library" ? [i.e.id!] : i?.t === "episode" && i.ep.source === "library" ? [i.ep.showId] : [])),
-    [page],
-  );
-  const lib = useLibItems(libIds);
+const libraryIds = (page: Page): string[] =>
+  [page.best as PageItem | null, ...page.groups.flatMap((g) => g.items)].flatMap((i) => (i?.t === "title" && i.e.source === "library" ? [i.e.id!] : i?.t === "episode" && i.ep.source === "library" ? [i.ep.showId] : []));
+
+function Results({ page, lib, onOpened, onPick, onGetIt, requested }: { page: Page; lib: LibItems; onOpened: (it: PageItem) => void; onPick: (q: string) => void; onGetIt: (e: SearchEntry) => void; requested: ReadonlySet<string> }) {
   const untitled = useMemo(() => new Set(page.untitled), [page.untitled]);
   const draw = (it: PageItem): ReactNode => {
     const open = () => onOpened(it);
@@ -424,10 +442,11 @@ const fromItem = (i: Item): SearchEntry => {
 };
 /** Home's "New to the library" row (picked for this person) when the server has one, else the newest unwatched titles. */
 async function newToWatch(): Promise<SearchEntry[]> {
+  const asker = uid();
   const row = (await serverRows("home").catch(() => null))?.find((r) => r.family === "new" && r.itemIds.length > 0);
   const params = row ? { Ids: row.itemIds.slice(0, NEW_COUNT).join(",") } : { IncludeItemTypes: "Movie,Series", Recursive: true, Filters: "IsUnplayed", SortBy: "DateCreated,SortName", SortOrder: "Descending,Ascending", Limit: NEW_COUNT };
   const { Items } = await getItems(params);
-  keepItems(Items);
+  keepItems(Items, asker);
   const at = row ? new Map(row.itemIds.map((id, i) => [id.toLowerCase().replace(/-/g, ""), i])) : null;
   const list = Items.filter((i) => i.Type === "Movie" || i.Type === "Series").map(fromItem);
   return at ? list.sort((a, b) => (at.get(a.id!) ?? 99) - (at.get(b.id!) ?? 99)) : list;

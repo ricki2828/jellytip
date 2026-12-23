@@ -143,12 +143,66 @@ test("a search that never answers has failed after 10 seconds", async (t) => {
   assert.equal(run.state.failed, true);
 });
 
-test("the wider search failing keeps the quick answer on screen", async (t) => {
-  const { run, tick, titles } = setup(t, (p) => (p.includes("submit") ? { status: 500, data: null } : answer("storm", [[1, "Storm Watch"]])));
+const DOWN: Reply = { status: 500, data: null };
+const isSubmit = (p: string) => p.includes("submit=1");
+
+test("the full search failing never puts the failure over the quick answer, whichever comes first", async (t) => {
+  let quick: ((r: Reply) => void) | null = null;
+  let slow = false;
+  const { run, tick, titles } = setup(t, (p) => (isSubmit(p) ? DOWN : slow ? new Promise<Reply>((ok) => (quick = ok)) : answer("storm", [[1, "Storm Watch"]])));
   run.setWords("storm");
   await tick(600);
-  assert.deepEqual([run.state.failed, titles()], [true, ["Storm Watch"]]);
+  assert.deepEqual([run.state.failed, run.state.partial, run.state.busy, titles()], [false, true, false, ["Storm Watch"]]);
+  slow = true;
+  run.setWords("storm watch");
+  await tick(600);
+  assert.deepEqual([run.state.failed, run.state.partial, run.state.busy], [false, false, true], "the quick answer may still come");
+  quick!(answer("storm watch", [[2, "Storm Riders"]]));
+  await flush();
+  assert.deepEqual([run.state.failed, run.state.partial, run.state.busy, titles()], [false, true, false, ["Storm Riders"]]);
 });
+
+test("the full search failing after a quick answer with nothing in it is a failure, not nothing found", async (t) => {
+  const { run, tick } = setup(t, (p) => (isSubmit(p) ? DOWN : answer("storm", [])));
+  run.setWords("storm");
+  await tick(600);
+  assert.deepEqual([run.state.failed, run.state.partial, nothingFound(run.state)], [true, false, false]);
+});
+
+test("pending live: asked for once more with its channels, and nothing found is not said before", async (t) => {
+  const prog = { kind: "programme", title: "Harbour v Rovers", start: 1000, stop: 9000, channel: { id: "p1:11", name: "Sport One" } };
+  const { run, calls, tick } = setup(t, (p) => (p.includes("types=live,channels") ? answer("rovers", [], { sections: [{ type: "live", items: [prog] }] }) : answer("rovers", [], { pending: ["live"] })));
+  run.setWords("rovers");
+  await tick(250);
+  await tick(350);
+  assert.deepEqual([calls.length, run.state.busy, nothingFound(run.state)], [2, true, false]);
+  await tick(1499);
+  assert.equal(calls.length, 2);
+  await tick(1);
+  assert.equal(calls.length, 3);
+  assert.equal(run.state.page?.groups[0]?.type, "live");
+  assert.equal(run.state.busy, false);
+  await tick(60_000);
+  assert.equal(calls.length, 3);
+});
+
+for (const [name, first, extra] of [["named only by a quick answer that lands after the full one", answer("storm", [[1, "Storm Watch"]], { pending: ["iptv"] }), ["Late Storm"]], ["never named because the quick call failed", DOWN, ["Late Storm"]]] as [string, Reply, string[]][])
+  test(`the IPTV part ${name}: asked for once`, async (t) => {
+    let quick!: (r: Reply) => void;
+    const { run, calls, tick, titles } = setup(t, (p) => (p.includes("types=iptv") && !p.includes("types=films") ? answer("storm", [[7, "Late Storm"]]) : isSubmit(p) ? answer("storm", [[1, "Storm Watch"]]) : new Promise<Reply>((ok) => (quick = ok))));
+    run.setWords("storm");
+    await tick(250);
+    await tick(350);
+    assert.equal(run.state.busy, true, "the quick answer is still out");
+    quick(first);
+    await flush();
+    assert.equal(run.state.busy, true);
+    await tick(1000);
+    assert.deepEqual(titles(), ["Storm Watch", ...extra]);
+    assert.equal(run.state.busy, false);
+    await tick(60_000);
+    assert.equal(calls.length, 3);
+  });
 
 test("a part the server is still fetching is asked for once more, alone, and joins the end", async (t) => {
   const { run, calls, tick, titles } = setup(t, (p) => (p.includes("types=iptv&") || p.endsWith("types=iptv") ? answer("storm", [[7, "Late Storm"]], { pending: ["iptv"] }) : answer("storm", [[1, "Storm Watch"]], { pending: ["iptv"] })));

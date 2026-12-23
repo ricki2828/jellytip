@@ -142,8 +142,3 @@ export function jellyfinParams(i: SearchIntent): Record<string, string | number 
 export function serverQuery(i: SearchIntent): string {
   return clean(i.raw);
 }
-
-/** The intent with the layout-changing parts switched off (used when a result title matches the whole query literally). */
-export function neutralIntent(i: SearchIntent): SearchIntent {
-  return { ...i, play: false, live: false, season: null, episode: null, person: null, kind: null, xForm: null };
-}

@@ -116,6 +116,7 @@ export function sameTitle(a: SearchEntry, b: SearchEntry): boolean {
   if (a.key === b.key) return true;
   if (a.kind !== b.kind || (a.kind !== "film" && a.kind !== "series")) return false;
   if ((a.original && isPlayable(b)) || (b.original && isPlayable(a))) return false; // what plays is a foreign dub: the original stands beside it
+  if ((a.dub && b.source === "discover") || (b.dub && a.source === "discover")) return false;
   if (a.tmdbId != null && b.tmdbId != null) return a.tmdbId === b.tmdbId;
   return a.year != null && a.year === b.year && norm(a.title) !== "" && norm(a.title) === norm(b.title);
 }
@@ -152,6 +153,13 @@ function place(p: Page, item: PageItem, type: GroupType): void {
 export const isEmptyPage = (p: Page): boolean => !p.best && p.groups.every((g) => g.items.length === 0);
 const finish = (p: Page): Page => ({ ...p, groups: p.groups.filter((g) => g.items.length > 0 && (g.type !== "get" || p.canGet)) });
 
+/** The page without the titles this person's library turned out not to have: no tile, no heading over nothing, not counted. */
+export function withoutGone(p: Page, gone: (id: string) => boolean): Page {
+  const lost = (it: PageItem) => (it.t === "title" && it.e.source === "library" && gone(it.e.id!)) || (it.t === "episode" && it.ep.source === "library" && gone(it.ep.showId));
+  if (!(p.best && lost(p.best)) && !p.groups.some((g) => g.items.some(lost))) return p;
+  return finish({ ...p, best: p.best && lost(p.best) ? null : p.best, groups: p.groups.map((g) => ({ ...g, items: g.items.filter((it) => !lost(it)) })) });
+}
+
 /** A later answer for the SAME words. What is on screen keeps its place; new items join the end of their own group; a group that
  *  appears late goes below the others; a best match that turns up late is only one more thing to watch. */
 export function mergePage(cur: Page, next: Page): Page {
@@ -168,11 +176,22 @@ const bare = { score: 0, quality: [], tech: [] };
 const libEntry = (h: LibHit, kind: "film" | "series"): SearchEntry => ({ ...bare, key: `l:${h.id}`, kind, source: "library", title: h.name, id: h.id, year: h.year });
 const discoverEntry = (d: DiscoverHit): SearchEntry => {
   const kind = d.mediaType === "tv" ? "series" : "film";
-  return { ...bare, key: `d:${kind}:${d.tmdbId}`, kind, source: "discover", title: d.title, tmdbId: d.tmdbId, year: d.year, posterUrl: d.posterUrl, requested: d.requested };
+  return { ...bare, key: `d:${kind}:${d.tmdbId}`, kind, source: "discover", title: d.title, tmdbId: d.tmdbId, year: d.year, posterUrl: d.posterUrl, requested: d.requested, progress: d.progress };
 };
 
+/** What the server marks `original` in its groups, worked out: everything that plays of this title is a foreign dub. */
+function markOriginals(list: SearchEntry[]): SearchEntry[] {
+  const copies = (e: SearchEntry) => list.filter((x) => isPlayable(x) && x.kind === e.kind && x.tmdbId != null && x.tmdbId === e.tmdbId);
+  return list.map((e) => {
+    if (e.source !== "discover" || e.original) return e;
+    const here = copies(e);
+    return here.length && here.every((x) => x.dub) ? { ...e, original: true, key: `${e.key}:original` } : e;
+  });
+}
+
 /** Everything an older server found, as one list. Before `results` there were only separate groups. */
-function entriesOf(r: SearchResult): SearchEntry[] {
+const entriesOf = (r: SearchResult): SearchEntry[] => markOriginals(foundIn(r));
+function foundIn(r: SearchResult): SearchEntry[] {
   const more = r.discover.map(discoverEntry);
   if (r.results) return [...r.results, ...more];
   return [
@@ -213,7 +232,7 @@ export function toPage(r: SearchResult, words: string, intent: SearchIntent, isA
   else {
     const live: PageItem[] = [...(r.live ?? []).map((h): PageItem => ({ t: "programme", key: `g:${h.key}`, h })), ...(r.channels ?? []).map((c): PageItem => ({ t: "channel", key: `n:${c.id}`, c }))];
     const lists = r.lists.map((l): PageItem => ({ t: "list", key: `s:${l.slug}`, l }));
-    from = { ...build(entriesOf(r), intent, { live, lists }, live.length > 0 && (r.sportQuery || intent.live), isAdmin), canGet: isAdmin };
+    from = { ...build(entriesOf(r), intent, { live, lists }, live.length > 0 && (r.liveFirst ?? (r.sportQuery || intent.live)), isAdmin), canGet: isAdmin };
   }
   return assemble(from, { fixed: fixedLine(words, r.qFixed), chips: filterChips(r.filters), text: r.text, filters: r.filters, untitled: r.untitled });
 }

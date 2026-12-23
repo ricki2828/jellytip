@@ -10,8 +10,9 @@ export const REST_MS = 600;
 /** A search that takes longer than this has failed (never a hang). */
 export const SEARCH_TIMEOUT_MS = 10_000;
 /** `pending`: how long to wait before asking once more for just that part. */
-export const LATE_MS = { discover: 300, iptv: 1000 } as const;
+export const LATE_MS = { discover: 300, iptv: 1000, live: 1500 } as const;
 type Late = keyof typeof LATE_MS;
+const LATE_TYPES: Record<Late, string> = { discover: "discover", iptv: "iptv", live: "live,channels" };
 /** `pending: wider` on a submit answer: the same submit call once more after this. */
 export const WIDER_MS = 1500;
 const MIN_LETTERS = 2;
@@ -73,9 +74,12 @@ export interface RunState {
   page: Page | null;
   /** Something is still being asked for these words (the wider lookup included). */
   busy: boolean;
+  /** Nothing could be found out about these words. */
   failed: boolean;
+  /** The full search failed, but the quick one did find something: that stands, and more may be missing. */
+  partial: boolean;
 }
-export const emptyRun = (): RunState => ({ words: "", shown: "", page: null, busy: false, failed: false });
+export const emptyRun = (): RunState => ({ words: "", shown: "", page: null, busy: false, failed: false, partial: false });
 
 export interface RunDeps {
   ask: Ask;
@@ -108,7 +112,7 @@ export class SearchRun {
     }
     this.stop();
     if (words.length < MIN_LETTERS) return this.set({ ...emptyRun(), words });
-    this.set({ words, busy: true, failed: false });
+    this.set({ words, busy: true, failed: false, partial: false });
     this.start(words, TYPEAHEAD_DEBOUNCE_MS);
   }
 
@@ -145,39 +149,62 @@ export class SearchRun {
   private start(words: string, typedMs: number | null): void {
     const ctl = (this.ctl = new AbortController());
     const live = () => !ctl.signal.aborted;
+    let out = typedMs == null ? 1 : 2; // requests still to be answered
+    let full: "out" | "ok" | "failed" = "out";
+    let quickLost = typedMs == null; // the server names a slow IPTV part once per words: that answer may be the one that was lost
     const pending = new Set<string>();
+    const asked = new Set<Late>();
+
     let old: Promise<void> | null = null; // one Jellyfin search per words, whichever request finds the route missing
     const jellyfin = () =>
       (old ??= this.deps.fallback(words).then(
-        (page) => void (live() && (this.show(words, page), this.set({ busy: false, failed: false }))),
-        () => void (live() && this.set({ busy: false, failed: true })),
+        (page) => void (live() && (this.show(words, page), this.set({ busy: false, failed: false, partial: false }))),
+        () => void (live() && this.set({ busy: false, failed: true, partial: false })),
       ));
-    const take = (a: Asked & { kind: "ok" }) => {
-      for (const p of a.r.pending) pending.add(p);
-      this.show(words, this.deps.toPage(a.r, words));
+    const again = (what: AskOptions, ms: number) => {
+      out++;
+      void this.late(words, what, ms, ctl.signal).then(settle);
     };
-    const quick = async () => {
-      const a = await this.deps.ask(words, {}, ctl.signal);
-      if (!live()) return;
-      if (a.kind === "ok") take(a);
-      else if (a.kind === "missing") void jellyfin();
-      // failed: the full search is on its way and decides
+    /** Each part an answer named is asked for once more: after the full search, which often brings it itself. */
+    const followUp = () => {
+      if (full === "out") return;
+      if (quickLost && full === "ok") pending.add("iptv");
+      for (const x of Object.keys(LATE_MS) as Late[])
+        if (pending.has(x) && !asked.has(x)) {
+          asked.add(x);
+          again({ types: LATE_TYPES[x] }, LATE_MS[x]);
+        }
     };
-    const full = async () => {
-      const a = await this.deps.ask(words, { submit: true }, ctl.signal);
+    /** One request is done. With the last one it is known whether anything is missing. */
+    const settle = () => {
+      if (!live() || --out > 0) return;
+      const { page, shown } = this.state;
+      const some = shown === words && !!page && !isEmptyPage(page);
+      this.set({ busy: false, failed: full === "failed" && !some, partial: full === "failed" && some });
+    };
+    const take = (r: SearchResult) => {
+      for (const p of r.pending) pending.add(p);
+      this.show(words, this.deps.toPage(r, words));
+    };
+    const ask = async (submit: boolean) => {
+      const a = await this.deps.ask(words, submit ? { submit } : {}, ctl.signal);
       if (!live()) return;
       if (a.kind === "missing") return void jellyfin();
-      if (a.kind === "failed") return this.set({ busy: false, failed: true });
-      take(a);
-      this.set({ failed: false });
-      const again = (Object.keys(LATE_MS) as Late[]).filter((x) => pending.has(x)).map((x) => this.late(words, { types: x }, LATE_MS[x], ctl.signal));
-      if (a.r.pending.includes("wider")) again.push(this.late(words, { submit: true }, WIDER_MS, ctl.signal));
-      await Promise.all(again);
-      if (live()) this.set({ busy: false });
+      if (submit) full = a.kind;
+      else if (a.kind === "failed") quickLost = true;
+      if (a.kind === "ok") {
+        take(a.r);
+        if (submit) {
+          this.set({ failed: false, partial: false });
+          if (a.r.pending.includes("wider")) again({ submit: true }, WIDER_MS);
+        }
+      }
+      followUp();
+      settle();
     };
-    if (typedMs == null) return void full();
-    this.after(typedMs, () => void quick());
-    this.after(typedMs + REST_MS - TYPEAHEAD_DEBOUNCE_MS, () => void full());
+    if (typedMs == null) return void ask(true);
+    this.after(typedMs, () => void ask(false));
+    this.after(typedMs + REST_MS - TYPEAHEAD_DEBOUNCE_MS, () => void ask(true));
   }
 
   /** The server is still at work on this: asked for once more. A failure here changes nothing. */
