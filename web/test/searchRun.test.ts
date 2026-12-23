@@ -162,6 +162,43 @@ test("a part the server is still fetching is asked for once more, alone, and joi
   assert.equal(calls.length, 3);
 });
 
+test("pending wider: the same submit=1 call once more after 1.5 s, and never a third time", async (t) => {
+  let submits_ = 0;
+  const { run, calls, tick, titles } = setup(t, (p) => (p.includes("submit=1") && ++submits_ > 1 ? answer("storm", [[7, "Late Storm"], [1, "Storm Watch"]], { pending: ["wider"] }) : answer("storm", [[1, "Storm Watch"]], { pending: p.includes("submit=1") ? ["wider"] : [] })));
+  run.setWords("storm");
+  await tick(250);
+  await tick(350);
+  assert.equal(calls.length, 2);
+  assert.equal(run.state.busy, true, "not finished: nothing found must not be said yet");
+  await tick(1499);
+  assert.equal(calls.length, 2);
+  await tick(1);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2], calls[1]);
+  assert.deepEqual(titles(), ["Storm Watch", "Late Storm"]);
+  assert.equal(run.state.busy, false);
+  await tick(60_000);
+  assert.equal(calls.length, 3);
+});
+
+test("pending wider: other words end it, and its failure changes nothing", async (t) => {
+  let n = 0;
+  const { run, calls, tick, titles } = setup(t, (p) => (p.includes("q=storm&") && p.includes("submit=1") ? (++n > 1 ? { status: 500, data: null } : answer("storm", [[1, "Storm Watch"]], { pending: ["wider"] })) : p.includes("q=storm&") ? answer("storm", [[1, "Storm Watch"]]) : answer("harbour", [[2, "Harbour"]])));
+  run.setWords("storm");
+  await tick(600);
+  await tick(1500);
+  assert.deepEqual([n, titles(), run.state.failed, run.state.busy], [2, ["Storm Watch"], false, false]);
+  run.setWords("harbour");
+  await tick(600);
+  n = 0;
+  run.setWords("storm");
+  await tick(600);
+  run.setWords("harbour");
+  await tick(5000);
+  assert.equal(submits(calls).filter((c) => c.includes("q=storm&")).length, 3);
+  assert.deepEqual(titles(), ["Harbour"]);
+});
+
 test("a server without the route: Jellyfin's own search, once, and the miss is remembered", async (t) => {
   const { run, calls, tick, titles, jellyfin } = setup(t, () => ({ status: 404, data: null }));
   run.setWords("storm");

@@ -12,6 +12,8 @@ export const SEARCH_TIMEOUT_MS = 10_000;
 /** `pending`: how long to wait before asking once more for just that part. */
 export const LATE_MS = { discover: 300, iptv: 1000 } as const;
 type Late = keyof typeof LATE_MS;
+/** `pending: wider` on a submit answer: the same submit call once more after this. */
+export const WIDER_MS = 1500;
 const MIN_LETTERS = 2;
 export const ALL_TYPES = "films,shows,people,collections,lists,iptv,discover,live,channels";
 
@@ -168,7 +170,9 @@ export class SearchRun {
       if (a.kind === "failed") return this.set({ busy: false, failed: true });
       take(a);
       this.set({ failed: false });
-      await Promise.all((Object.keys(LATE_MS) as Late[]).filter((x) => pending.has(x)).map((x) => this.late(words, x, ctl.signal)));
+      const again = (Object.keys(LATE_MS) as Late[]).filter((x) => pending.has(x)).map((x) => this.late(words, { types: x }, LATE_MS[x], ctl.signal));
+      if (a.r.pending.includes("wider")) again.push(this.late(words, { submit: true }, WIDER_MS, ctl.signal));
+      await Promise.all(again);
       if (live()) this.set({ busy: false });
     };
     if (typedMs == null) return void full();
@@ -176,12 +180,12 @@ export class SearchRun {
     this.after(typedMs + REST_MS - TYPEAHEAD_DEBOUNCE_MS, () => void full());
   }
 
-  /** The server is still fetching this part: asked for once more, alone. A failure here changes nothing. */
-  private late(words: string, what: Late, signal: AbortSignal): Promise<void> {
+  /** The server is still at work on this: asked for once more. A failure here changes nothing. */
+  private late(words: string, what: AskOptions, ms: number, signal: AbortSignal): Promise<void> {
     return new Promise((done) => {
       signal.addEventListener("abort", () => done());
-      this.after(LATE_MS[what], () => {
-        void this.deps.ask(words, { types: what }, signal).then((a) => {
+      this.after(ms, () => {
+        void this.deps.ask(words, what, signal).then((a) => {
           if (!signal.aborted && a.kind === "ok") this.show(words, this.deps.toPage(a.r, words));
           done();
         });

@@ -94,14 +94,15 @@ export function TitleTile({ e, itemKey, lib, untitled, note, onOpened, onGetIt, 
   const line = titleLine(e);
   const label = `${e.title}, ${line}${note ? `, ${note}` : ""}`;
   if (e.source === "discover") {
+    const word = e.original ? "Get the original" : "Get it";
     const state = stateText(e.requested) ?? (requested ? "Requested" : null);
     const open = () => {
       if (!state) onGetIt?.(e);
     };
     return (
       <Tile title={e.title} line={line} onClick={open} poster={<div aria-hidden onClick={open}><PosterCard width={width} src={e.posterUrl} name={e.title} /></div>}>
-        <button className="btn sr-get" data-nav data-key={itemKey} data-fkey={itemKey} aria-disabled={!!state || undefined} aria-label={state ? `${label}, ${state}` : `Get it: ${label}`} onClick={open}>
-          {state ?? "Get it"}
+        <button className="btn sr-get" data-nav data-key={itemKey} data-fkey={itemKey} aria-disabled={!!state || undefined} aria-label={state ? `${label}, ${state}` : `${word}: ${label}`} onClick={open}>
+          {state ?? word}
         </button>
       </Tile>
     );

@@ -63,6 +63,34 @@ test("a part asked for alone that says nothing about Get it doesn't take the gro
   assert.deepEqual(names(mergePage(a, grouped(null, [["ready", [tv(7, "Late Storm")]]], { canGet: undefined }))), ["ready: Storm Watch, Late Storm", "get: Paper Storm"]);
 });
 
+test("the original of a foreign dub stands beside it; any other title that plays here is not offered again", () => {
+  const a = grouped(lib(1, "Storm"), [["ready", [tv(3, "Paper Storm")]], ["get", [get(3, "Paper Storm", { original: true }), get(1, "Storm"), get(4, "Storm Season")]]]);
+  assert.deepEqual(names(a), ["ready: Paper Storm", "get: Paper Storm, Storm Season"]);
+  const flags = (p: Page) => p.groups[1].items.map((i) => i.t === "title" && i.e.source === "discover" && !!i.e.original);
+  assert.deepEqual(flags(a), [true, false]);
+  // the discover part asked for alone repeats them, without the flag
+  const m = mergePage(a, grouped(null, [["get", [get(3, "Paper Storm"), get(1, "Storm"), get(4, "Storm Season")]]]));
+  assert.deepEqual(names(m), names(a));
+  assert.deepEqual(flags(m), [true, false]);
+  // the same number is another title when it is a show
+  assert.deepEqual(names(grouped(null, [["ready", [tv(3, "Paper Storm")]], ["get", [get(3, "Paper Storm", { kind: "series" })]]])), ["ready: Paper Storm", "get: Paper Storm"]);
+});
+
+test("a dub that turns up later takes the Get it place, and its original joins with a key of its own", () => {
+  const a = grouped(null, [["ready", [lib(2, "Storm Watch")]], ["get", [get(3, "Paper Storm"), get(4, "Storm Season")]]]);
+  const m = mergePage(a, grouped(null, [["ready", [tv(3, "Paper Storm")]], ["get", [get(3, "Paper Storm", { original: true })]]]));
+  assert.deepEqual(names(m), ["ready: Storm Watch", "get: Paper Storm, Storm Season, Paper Storm"]);
+  const keys = m.groups[1].items.map((i) => i.key);
+  assert.equal(new Set(keys).size, 3, keys.join());
+});
+
+test("the original is on screen first: the dub that comes later does not take its place", () => {
+  const m = mergePage(grouped(null, [["get", [get(3, "Paper Storm", { original: true })]]]), grouped(null, [["ready", [tv(3, "Paper Storm")]]]));
+  assert.deepEqual(names(m), ["get: Paper Storm", "ready: Paper Storm"]);
+  const it = m.groups[0].items[0];
+  assert.ok(it.t === "title" && it.e.source === "discover");
+});
+
 test("a best match that comes late does not push the page down", () => {
   const m = mergePage(grouped(null, [["ready", [lib(2, "Storm Watch")]]]), grouped(lib(1, "Storm"), []));
   assert.equal(m.best, null);

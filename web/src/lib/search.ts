@@ -184,6 +184,8 @@ export interface SearchEntry {
   poster?: string | null;
   backdrop?: string | null;
   posterUrl?: string | null;
+  /** Get it: the original of a title that plays here only as a foreign dub. */
+  original?: boolean;
   quality: string[];
   tech: string[];
   requested?: string | null;
@@ -284,6 +286,7 @@ export function parseEntry(raw: unknown): SearchEntry | null {
     quality: strs(x.quality),
     tech: strs(x.tech),
     requested: str(x.requested),
+    ...(x.original === true && source === "discover" ? { original: true } : {}),
   };
   if (kind === "person") {
     const id = str(x.personId);
@@ -302,7 +305,7 @@ export function parseEntry(raw: unknown): SearchEntry | null {
     const id = str(x.iptvId);
     return id && IPTV_ID.test(id) ? { ...base, key: `i:${id}`, iptvId: id } : null;
   }
-  return base.tmdbId != null ? { ...base, key: `d:${kind}:${base.tmdbId}` } : null;
+  return base.tmdbId != null ? { ...base, key: `d:${kind}:${base.tmdbId}${base.original ? ":original" : ""}` } : null;
 }
 
 /** `results` (best first, deduplicated by key) and `top`; null results when the field is absent (older server). */

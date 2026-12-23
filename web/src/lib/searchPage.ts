@@ -52,7 +52,6 @@ export interface Page {
 }
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-const HEX = /^[0-9a-f]{32}$/i;
 const IPTV_SHOW = /^[A-Za-z0-9_-]{1,40}:s:[A-Za-z0-9_.-]{1,64}$/;
 
 export const isPlayable = (e: Pick<SearchEntry, "kind" | "source">): boolean => (e.kind === "film" || e.kind === "series") && (e.source === "library" || e.source === "iptv");
@@ -76,15 +75,14 @@ export function parseItem(raw: unknown): PageItem | null {
         ? { t: "list", key: `s:${x.slug}`, l: { slug: x.slug, name: x.name, count: typeof x.count === "number" ? x.count : undefined, source: typeof x.source === "string" ? x.source : undefined } }
         : null;
     case "episode": {
-      const source = x.source === "library" || x.source === "iptv" ? x.source : null;
-      const showId = source === "library" ? x.id : x.iptvId;
-      if (!source || typeof showId !== "string" || !(source === "library" ? HEX : IPTV_SHOW).test(showId)) return null;
+      const showId = x.iptvId; // the server finds episodes on IPTV only
+      if (x.source !== "iptv" || typeof showId !== "string" || !IPTV_SHOW.test(showId)) return null;
       if (typeof x.title !== "string" || !x.title || typeof x.season !== "number") return null;
       const episode = typeof x.episode === "number" ? x.episode : null;
       return {
         t: "episode",
         key: `e:${showId}:${x.season}:${episode ?? x.title}`,
-        ep: { source, showId: source === "library" ? showId.toLowerCase() : showId, title: x.title, show: typeof x.show === "string" && x.show ? x.show : null, season: x.season, episode, poster: typeof x.poster === "string" && x.poster ? x.poster : null },
+        ep: { source: "iptv", showId, title: x.title, show: typeof x.show === "string" && x.show ? x.show : null, season: x.season, episode, poster: typeof x.poster === "string" && x.poster ? x.poster : null },
       };
     }
     default: {
@@ -117,6 +115,7 @@ export function parseSections(raw: unknown): Sections | null {
 export function sameTitle(a: SearchEntry, b: SearchEntry): boolean {
   if (a.key === b.key) return true;
   if (a.kind !== b.kind || (a.kind !== "film" && a.kind !== "series")) return false;
+  if ((a.original && isPlayable(b)) || (b.original && isPlayable(a))) return false; // what plays is a foreign dub: the original stands beside it
   if (a.tmdbId != null && b.tmdbId != null) return a.tmdbId === b.tmdbId;
   return a.year != null && a.year === b.year && norm(a.title) !== "" && norm(a.title) === norm(b.title);
 }
@@ -125,6 +124,7 @@ const same = (a: PageItem, b: PageItem) => a.key === b.key || (a.t === "title" &
 /** What stands where `old` stands once `now` is known. A title offered under Get it that turns out to be here becomes playable in place. */
 function refreshed<T extends PageItem>(old: T, now: PageItem): T {
   if (old.t === "title" && now.t === "title") {
+    if (old.e.source === "discover" && now.e.source === "discover") return { ...old, e: { ...now.e, key: old.e.key, original: old.e.original || now.e.original } };
     const better = old.e.key === now.e.key || (!isPlayable(old.e) && isPlayable(now.e));
     return better ? { ...old, e: now.e } : old;
   }
