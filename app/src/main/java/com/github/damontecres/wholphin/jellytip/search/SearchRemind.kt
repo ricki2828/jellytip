@@ -104,12 +104,13 @@ fun reminderOf(
     val game = gameOf(o)
 
     fun IptvUpcoming.game() = matchId ?: matchInfo?.id
-    val keys = setOfNotNull(o.eventKey, game, "${o.channel.id}:${o.start}", "${o.channel.id}@${o.start}")
+    // Only a place in the guide: the programme there may have changed since, so the names must agree as well
+    val slots = setOf("${o.channel.id}:${o.start}", "${o.channel.id}@${o.start}")
     list
-        .firstOrNull { r -> (o.eventKey != null && r.key == o.eventKey) || (o.fid != null && r.fid == o.fid) || (game != null && r.game() == game) }
+        .firstOrNull { r -> (o.eventKey != null && o.eventKey !in slots && r.key == o.eventKey) || (o.fid != null && r.fid == o.fid) || (game != null && r.game() == game) }
         ?.let { return it }
     val sure = list.filter { r -> !differ(game, r.game()) && !differ(o.fid, r.fid) }
-    sure.firstOrNull { it.key in keys }?.let { return it }
+    sure.firstOrNull { (game != null && it.key == game) || (it.key in slots && namesAgree(o, it.title)) }?.let { return it }
     val channels = (listOf(o.channel) + o.alternates).map { it.id }
     return sure
         .filter { r -> !r.noStream && r.start in o.start until o.stop && r.channel.id in channels && namesAgree(o, r.title) }

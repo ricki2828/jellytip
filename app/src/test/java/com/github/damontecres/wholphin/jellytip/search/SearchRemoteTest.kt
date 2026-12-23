@@ -164,6 +164,34 @@ class SearchRemoteTest {
         assertEquals(box, compose.focusedTag())
     }
 
+    /** Along the first row to its last card, Up to the box, Down: the first card, on screen, every time. */
+    private fun farAlongUpAndDown(row: String) {
+        val keys = SearchRows.of(view).first().keys
+        assertEquals(row, SearchRows.of(view).first().key)
+        repeat(2) {
+            assertEquals(keys.first(), compose.press(Key.DirectionDown))
+            repeat(keys.size - 1) { compose.press(Key.DirectionRight) }
+            assertEquals(keys.last(), compose.focusedTag())
+            assertEquals(box, compose.press(Key.DirectionUp))
+        }
+        assertEquals(keys.first(), compose.press(Key.DirectionDown))
+        compose.onNodeWithTag(keys.first()).assertIsDisplayed()
+        assertEquals(keys[1], compose.press(Key.DirectionRight))
+    }
+
+    @Test
+    fun `Down from the box after leaving a far card - On now`() {
+        val on = page(grouped("x", section("live", *Array(8) { programme(20 + it, "Salt Cup $it", -30) }))).groups.single().items
+        open(SearchView(idle = SearchIdle(on, emptyList(), listOf("harbour"))))
+        farAlongUpAndDown("idle|now")
+    }
+
+    @Test
+    fun `Down from the box after leaving a far card - results`() {
+        open(results(page(grouped("salt", ready, people))))
+        farAlongUpAndDown("salt|ready")
+    }
+
     @Test
     fun `Back from a title lands on the same card, however far along`() {
         val far = SearchRows.of(full).first { it.key == "salt|ready" }.keys[11]

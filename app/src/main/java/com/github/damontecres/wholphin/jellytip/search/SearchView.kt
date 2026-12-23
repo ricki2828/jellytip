@@ -262,7 +262,8 @@ internal class SearchFocus {
         if (r >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == r }) list.scrollToItem(r)
         val i = if (r >= 0) page[r].keys.indexOf(key) else 0
         repeat(TRIES) {
-            if (r >= 0 && i > 0) {
+            // The first card too: a row he left from a far card is still scrolled along
+            if (r >= 0 && i >= 0) {
                 val state = rows[page[r].key]
                 val seen = state?.layoutInfo?.visibleItemsInfo.orEmpty()
                 if (state != null && seen.isNotEmpty() && seen.none { it.index == i }) state.scrollToItem(i)

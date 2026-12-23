@@ -93,6 +93,16 @@ class SearchRemindTest {
         assertNull(reminderOf(null, hit()))
     }
 
+    /** The guide changed after the reminder was set: another programme is at that time on that channel now. */
+    @Test
+    fun theSamePlaceInTheGuideIsNotEnough() {
+        val at = "p1:11:$t"
+        assertNull(found(hit(), rem("a", "key" to at, "channel" to one, "title" to "Rivers at Peaks")))
+        assertNull(found(hit(), rem("a", "key" to "p1:11@$t", "channel" to one, "title" to "Evening News")))
+        assertEquals("a", found(hit(), rem("a", "key" to at, "channel" to one, "title" to "Harbour at Storm")))
+        assertEquals("the match's own id is enough", "a", found(hit(match("m1")), rem("a", "key" to "m1", "title" to "Coastal League")))
+    }
+
     /** Five hours of "Storm v Harbour", and a reminder for another game three hours in: never this card's, whatever id is missing. */
     @Test
     fun aLongAiringThatCoversTwoGames() {
