@@ -7,16 +7,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.askchat.JellytipAskChatViewModel
 import com.github.damontecres.wholphin.jellytip.discover.JellytipDiscoverService
 import com.github.damontecres.wholphin.jellytip.iptv.IptvChannel
+import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
 import com.github.damontecres.wholphin.jellytip.iptv.IptvOnNow
 import com.github.damontecres.wholphin.jellytip.iptv.IptvPlayState
 import com.github.damontecres.wholphin.jellytip.iptv.IptvUpcoming
@@ -38,6 +46,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jellyfin.sdk.model.api.UserPolicy
@@ -429,6 +438,66 @@ class SearchHostTest {
         compose.runOnIdle { menus.title = vm.run.state.value.page!!.best!!.r }
         later(3_000)
         verify(exactly = 0) { nav.navigateTo(any(), any()) }
+    }
+
+    // ---- hold OK on an IPTV film, then Play: the app's own tile menu ----
+
+    private val realRead = IptvFilmStart.read
+
+    @After
+    fun realPlace() {
+        IptvFilmStart.read = realRead
+    }
+
+    /** Search, hold OK on the film's card, OK on Play; [read] is the server's saved place. Returns where the app went. */
+    private fun holdThenPlay(read: suspend () -> IptvFilmStart.Place?): List<Destination> {
+        val asked = mutableListOf<String>()
+        IptvFilmStart.read = { id, _ ->
+            asked += id
+            read()
+        }
+        val app = NavigationManager()
+        app.backStack = mutableListOf(Destination.Search())
+        val film = SearchJson.iptv(9, "Salt Nights")
+        body = """{"q":"salt","canGet":false,"groups":[],"pending":[],"results":[],"best":null,"sections":[{"type":"ready","items":[$film]}]}"""
+        // The page's real menus, not a stand-in
+        compose.setContent { SearchStage { SearchHost(vm, chat) } }
+        compose.runOnIdle { vm.shown("") }
+        later(300)
+        type("salt")
+        val card = compose.press(Key.DirectionDown)
+        assertTrue(card, card.startsWith("salt|ready/"))
+        compose.onNodeWithTag(card).performKeyInput { pressKey(Key.Enter, pressDurationMillis = 1_200) }
+        later(300)
+        assertEquals("holding only opens the menu", listOf<Destination>(Destination.Search()), app.backStack.toList())
+        // The menu's lines are off for the first second
+        compose.mainClock.advanceTimeBy(1_500)
+        later(100)
+        val play = hasClickAction() and (hasText("Play") or hasAnyDescendant(hasText("Play")))
+        compose.onAllNodes(play).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        // Longer than the wait for an answer
+        later(IptvFilmStart.WAIT_MS + 1_500)
+        assertEquals("the saved place is asked for once", listOf("p1:m:9"), asked)
+        return app.backStack.drop(1)
+    }
+
+    @Test
+    fun `hold OK, Play - the server's saved place reaches the player`() {
+        val to = holdThenPlay { IptvFilmStart.Place(3_120_000L) }.single() as Destination.JellytipIptvPlay
+        assertEquals("p1:m:9", to.vodId)
+        assertEquals(3_120_000L, to.resumeMs)
+    }
+
+    @Test
+    fun `hold OK, Play - no answer never starts the film, its page opens`() {
+        val to = holdThenPlay { awaitCancellation() }.single() as Destination.JellytipIptvDetails
+        assertEquals("p1:m:9", to.id)
+    }
+
+    @Test
+    fun `hold OK, Play - an answer without the place never starts the film either`() {
+        val to = holdThenPlay { null }.single() as Destination.JellytipIptvDetails
+        assertEquals("p1:m:9", to.id)
     }
 
     // ---- Remind me ----
