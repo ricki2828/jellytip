@@ -2,10 +2,9 @@
 import { uid } from "../api/jellyfin";
 import { vodItem } from "../api/iptv";
 import { episodePath, filmPath } from "../lib/filmPlace";
-import { oneAtATime } from "../lib/journeysV1";
+import { vodPath } from "../lib/iptvVod";
 import { go } from "../lib/router";
-
-const gate = oneAtATime();
+import { flashNote } from "../components/TasteButtons";
 
 /** True while the same person is still on the page they pressed Play on: a late answer must not pull them into a film. */
 export function stillHere(): () => boolean {
@@ -14,12 +13,18 @@ export function stillHere(): () => boolean {
   return () => location.hash === from && uid() === who;
 }
 
-const playAt = (find: () => Promise<string>): void => {
-  gate.run(async () => {
-    const here = stillHere();
-    const path = await find();
-    if (here()) go(path);
-  });
+/** The page opened instead of the player: say why. */
+export const PLACE_NOTE = "Couldn't check where you stopped, so it didn't start.";
+
+// The newest press wins: an older one still waiting for its answer does nothing
+let press = 0;
+const playAt = async (page: string, find: () => Promise<string>): Promise<void> => {
+  const mine = ++press;
+  const here = stillHere();
+  const path = await find();
+  if (mine !== press || !here()) return;
+  go(path);
+  if (path === page) flashNote(PLACE_NOTE);
 };
-export const playIptvFilm = (copyId: string, title: string): void => playAt(() => filmPath(copyId, title, vodItem));
-export const playIptvEpisode = (seriesId: string, episodeId: string, title: string): void => playAt(() => episodePath(seriesId, episodeId, title, vodItem));
+export const playIptvFilm = (copyId: string, title: string): void => void playAt(vodPath(copyId), () => filmPath(copyId, title, vodItem));
+export const playIptvEpisode = (seriesId: string, episodeId: string, title: string): void => void playAt(vodPath(seriesId), () => episodePath(seriesId, episodeId, title, vodItem));

@@ -206,6 +206,7 @@ export function IptvDetails({ id }: { id: string }) {
     const title = `${d.title} · S${s} E${e.episode}`;
     const nowS = Date.now() / 1000;
     if (!manual && failedLately(failOf(e.id, e.lastFail), nowS)) {
+      const here = stillHere();
       const alt = await alternateEpisode(
         { season: s, episode: e.episode },
         d.id,
@@ -213,6 +214,7 @@ export function IptvDetails({ id }: { id: string }) {
         async (id) => (await vodItem(id)).data,
         (id, lf) => failedLately(failOf(id, lf), nowS),
       );
+      if (!here()) return; // left meanwhile: a late answer must not pull them into the player
       if (alt) {
         flashNote(skippedNote(d.providerName ?? d.title));
         // The other copy has a saved place of its own: the further of the two, so neither is moved back

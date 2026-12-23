@@ -13,7 +13,7 @@ import { fetchJourney, freshJourney, journeyAction, journeyEvent, peekJourney, s
 import { vodItem } from "../api/iptv";
 import { filmPath } from "../lib/filmPlace";
 import { vodPath } from "../lib/iptvVod";
-import { stillHere } from "./filmPlay";
+import { PLACE_NOTE, stillHere } from "./filmPlay";
 
 const gate = oneAtATime();
 /** Home / hero Play has its own: its (short) fetch must not swallow a step's Play on the path page. */
@@ -143,6 +143,7 @@ async function playNow(j: JvJourney, index: number): Promise<boolean> {
     if (!here()) return true;
     if (path === vodPath(st.iptv.id)) {
       go(path); // the place could not be read: its page, and nothing is playing, so no start / play
+      flashNote(PLACE_NOTE);
       return true;
     }
   }
@@ -165,8 +166,7 @@ export function playStep(j: JvJourney, index: number): boolean {
   const st = j.steps[index];
   if (!st || !isPlayable(st.source) || !stepPlayPath(st)) return false;
   return gate.run(async () => {
-    const from = location.hash;
-    if ((await playNow(j, index)) && location.hash === from) return routeChangeOr(HOLD_MS);
+    if (await playNow(j, index)) return routeChangeOr(HOLD_MS);
   });
 }
 
