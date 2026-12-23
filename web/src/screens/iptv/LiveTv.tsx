@@ -3,6 +3,7 @@
 // their guide data is fetched. The programme on now plays; others open a small sheet (catch-up, record). The same sheet is the
 // row's menu (menu key / M, long-press, the "⋯" on a mouse, right-click on a programme): Hide this channel for the provider's
 // owner (TV 7a58289c), with an 8 s Undo.
+import { plainName } from "../../lib/channelName";
 import { loginNow, useLoginHealth } from "../../api/loginHealth";
 import { cardText, isBlocking } from "../../lib/loginHealth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -35,8 +36,6 @@ const clock = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { 
 const short = (t: number) => clock(t).replace(/\s?[ap]\.?m\.?$/i, "");
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-/** The name without the "UK: " / "NZ | " in front, which would fill the narrow phone column. */
-const plainName = (name: string) => name.replace(/^[A-Z]{2,3}\s*[|:-]\s*/, "") || name;
 
 /** Companion-proxied logo; initials when there is none or it fails (404 = no image at the panel). */
 function ChannelLogo({ ch }: { ch: Channel }) {

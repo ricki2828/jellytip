@@ -2576,6 +2576,20 @@ button.overview.open {
     flex: 0 0 100%;
   }
 }
+/* Narrow phone (360 px is common): Back does not fit beside the two buttons either. Back and the title share the first
+   line, the buttons go under them */
+@media (max-width: 380px) {
+  .player:has(> .player-track-trigger) .player-top {
+    flex-wrap: nowrap;
+  }
+  .player:has(> .player-track-trigger) .player-title {
+    order: 0;
+    flex: 1 1 auto;
+  }
+  .player > .player-track-trigger {
+    top: calc(60px + env(safe-area-inset-top, 0px));
+  }
+}
 @media (hover: none) {
   /* A 44 px target around the 34 px circle */
   .continue-more::after {

@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { plainName } from "../src/lib/channelName.ts";
 
 const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
@@ -19,4 +20,12 @@ test("the phone guide names each channel and draws no quality badge in its narro
 
 test("the count on the selected guide group takes the chip's own dark text", () => {
   assert.match(src("screens/iptv/iptv.css"), /\.chip\.on \.livetv-count \{\s*color: inherit/);
+});
+
+test("only a country in front is taken off a channel's name", () => {
+  for (const [a, b] of [["UK: Channel One", "Channel One"], ["NZ | Channel Two", "Channel Two"], ["ABC - One", "ABC - One"], ["TV-3", "TV-3"], ["ABC", "ABC"], ["UK:", "UK:"], ["Channel One", "Channel One"]]) assert.equal(plainName(a), b, a);
+});
+
+test("on a narrow phone the player's two buttons go under Back", () => {
+  assert.match(src("styles.css"), /max-width: 380px\) \{[\s\S]{0,420}\.player > \.player-track-trigger \{\s*top: calc\(60px/);
 });
