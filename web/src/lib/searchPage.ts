@@ -3,6 +3,7 @@
 // `channels`. A later answer for the same words is merged in without moving anything that is already on screen.
 import type { Item } from "../api/jellyfin";
 import { filterChips, parseChannelHits, parseEntry, parseLiveHits, seasonHint, type Chip, type ChannelHit, type DiscoverHit, type LibHit, type ListHit, type LiveHit, type SearchEntry, type SearchResult } from "./search.ts";
+import { isPre } from "./preGame.ts";
 import { fixedLine } from "./searchFix.ts";
 import type { SearchIntent } from "./searchIntent.ts";
 import { matchTier, norm, rankEntries } from "./searchRank.ts";
@@ -274,3 +275,22 @@ export function positionOf(p: Page, key: string): number {
   const all = [...(p.best ? [p.best as PageItem] : []), ...p.groups.flatMap((g) => g.items)];
   return all.findIndex((x) => x.key === key) + 1;
 }
+
+const hm = (at: number) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const dayOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+/** The column in front of a programme: LIVE, REPLAY, the time today, else the day (then `time` goes with the channel). `now` in seconds. */
+export function liveWhen(h: Pick<LiveHit, "start" | "stop" | "startsAt" | "phase" | "replay" | "fixture">, now: number): { label: string; time: string | null; on: boolean } {
+  const on = h.start <= now && now < h.stop;
+  if (h.replay || h.fixture?.replay) return { label: "REPLAY", time: on ? null : dayAndTime(h.start, now), on };
+  if (isPre(h.startsAt, now, h.phase)) return { label: hm(h.startsAt!), time: "Coverage is on", on };
+  if (on) return { label: "LIVE", time: null, on };
+  const s = new Date(h.start * 1000);
+  if (dayOf(s) === dayOf(new Date(now * 1000))) return { label: hm(h.start), time: null, on };
+  return { label: dayName(s, now), time: hm(h.start), on };
+}
+function dayName(s: Date, now: number): string {
+  const t = new Date(now * 1000);
+  t.setDate(t.getDate() + 1);
+  return dayOf(s) === dayOf(t) ? "Tomorrow" : s.toLocaleDateString("en-GB", { weekday: "short" });
+}
+const dayAndTime = (at: number, now: number) => (dayOf(new Date(at * 1000)) === dayOf(new Date(now * 1000)) ? hm(at) : `${dayName(new Date(at * 1000), now)} ${hm(at)}`);

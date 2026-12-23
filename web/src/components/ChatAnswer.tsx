@@ -1,51 +1,13 @@
-// The one box's chat (screens/Search.tsx): the conversation, the server's chips, notes and picks. Rendering only; the turn-state
-// machine is lib/askChat.ts and the box (typing, voice, Start over) belongs to the page. While a turn is pending the picks are hidden
-// (skeleton) and the chips are the local reading, dimmed: nothing unfiltered ever shows under a text that may tighten safety (kids).
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { getItems, type Item } from "../api/jellyfin";
-import { itemsByIds } from "./ServerRow";
-import { Card } from "./Card";
-import { IptvCard } from "./IptvTile";
+// What the helper answered (screens/Search.tsx): its reading, the chips it used, notes and the suggestions as posters. Rendering only;
+// the turn rules are lib/askChat.ts. While a turn is out the suggestions are hidden (skeleton) and the chips are the local reading,
+// dimmed: nothing unfiltered ever shows under a text that may tighten safety (kids).
 import { BUSY_TEXT, hasRelaxedNote, relaxedYearsText } from "../lib/searchFix";
-import { alignCards, cardKeyOf, displayChips, isIptvCard, libraryIds, refineChat, scopeHint, TOO_LONG_TEXT, type ChatState, type Op } from "../lib/askChat";
+import { cardKeyOf, displayChips, isIptvCard, libraryIds, normId, TOO_LONG_TEXT, type ChatCard, type ChatState, type Op } from "../lib/askChat";
+import type { SearchEntry } from "../lib/search";
 import { useThinkingVerb } from "../lib/aiReveal";
+import { TitleTile, useLibItems, usePosterWidth } from "./SearchTiles";
 import "./ChatAnswer.css";
 
-export type ChatFetched = { key: string; items: Item[]; people: Item[] };
-
-/** The server's picks as library Items (its ids, its order; TV picks are drawn from their own fields). `initial`: kept from before Back. */
-export function useChatCards(state: ChatState, userId: string, initial: ChatFetched | null): ChatFetched | null {
-  const ids = useMemo(() => libraryIds(state.cards), [state.cards]);
-  const cardKey = ids.join(",");
-  const [fetched, setFetched] = useState<ChatFetched | null>(initial);
-  const have = useRef(fetched);
-  have.current = fetched;
-  useEffect(() => {
-    if (!cardKey) {
-      setFetched({ key: "", items: [], people: [] });
-      return;
-    }
-    if (have.current?.key === cardKey) return; // already fetched (Back): nothing is asked again
-    let alive = true;
-    itemsByIds(ids)
-      .then((items) => {
-        if (!alive) return;
-        setFetched({ key: cardKey, items, people: [] });
-        if (ids.length > 1)
-          getItems({ Ids: ids.join(","), Fields: "People", Limit: ids.length })
-            .then((pr) => alive && setFetched((f) => (f && f.key === cardKey ? { ...f, people: pr.Items as Item[] } : f)))
-            .catch(() => {}); // no people = no people chips
-      })
-      .catch(() => alive && setFetched({ key: cardKey, items: [], people: [] }));
-    return () => {
-      alive = false;
-    };
-    // cardKey stands for the ids; userId so another signed-in user never sees these tiles
-  }, [cardKey, userId]); // eslint-disable-line react-hooks/exhaustive-deps
-  return fetched;
-}
-
-/** "Reading…" as a calm status verb with a dotted scan band (transform only, no blur; static under reduced motion). */
 function ThinkingStatus() {
   const verb = useThinkingVerb(true);
   return (
@@ -58,99 +20,54 @@ function ThinkingStatus() {
   );
 }
 
-export function ChatAnswer({
-  state, fetched, onTap, onRetry, compact = false, footer,
-}: {
-  state: ChatState;
-  fetched: ChatFetched | null;
-  onTap: (op: Op) => void;
-  onRetry: () => void;
-  /** Under search results (both): the latest reply and the picks, no transcript. */
-  compact?: boolean;
-  footer?: ReactNode;
-}) {
-  const ids = libraryIds(state.cards);
-  const cardKey = ids.join(",");
-  const resultKey = state.cards.map(cardKeyOf).join(",");
-  const pending = state.pending != null;
-  const ready = fetched?.key === cardKey;
-  const shown = useMemo(() => (ready && fetched ? alignCards(state.cards, fetched.items) : []), [ready, fetched, state.cards]);
-  const refine = useMemo(() => (ready && !pending && fetched ? refineChat(fetched.items, fetched.people, state.chips) : []), [ready, pending, fetched, state.chips]);
-  const chips = displayChips(state);
-  const hasProvisional = chips.some((c) => (c as { provisional?: boolean }).provisional);
-  const lastTurn = state.turns.length - 1;
-  const basic = state.basic && !pending ? <span className="ac-tag" data-testid="basic-mode" title="The AI wasn't available for this turn: a simpler reading was applied.">basic mode</span> : null;
-  const turns = compact ? state.turns.slice(-1) : state.turns;
-  // The newest turn (or "Reading…") scrolls into view as it comes, as the chat page did. Not on the first paint (Back puts the page
-  // where it was) and not under search results (both): a late answer there never moves the page.
-  const end = useRef<HTMLDivElement>(null);
-  const painted = useRef(false);
-  useEffect(() => {
-    if (!painted.current) {
-      painted.current = true;
-      return;
-    }
-    if (!compact) end.current?.scrollIntoView?.({ block: "nearest" });
-  }, [state.turns.length, pending, compact]);
+const entryOf = (c: ChatCard): SearchEntry => {
+  const base = { key: cardKeyOf(c), kind: c.kind, title: c.title ?? "", year: c.year ?? null, score: 0, quality: [], tech: [] };
+  return isIptvCard(c)
+    ? { ...base, source: "iptv", iptvId: c.iptvId, tmdbId: c.tmdbId ?? null, poster: c.poster ?? null, backdrop: c.backdrop ?? null, quality: c.quality ?? [], tech: c.tech ?? [] }
+    : { ...base, source: "library", id: normId(c.id) };
+};
 
+export function ChatAnswer({ state, onTap, onRetry }: { state: ChatState; onTap: (op: Op) => void; onRetry: () => void }) {
+  const lib = useLibItems(libraryIds(state.cards).map(normId));
+  const width = usePosterWidth();
+  const pending = state.pending != null;
+  const chips = displayChips(state);
+  const last = state.turns[state.turns.length - 1];
+  const failure =
+    state.error === "unreachable" ? "Suggestions aren't answering." : state.error === "busy" ? BUSY_TEXT.replace("Chat is", "Suggestions are") : state.error === "tooLong" ? TOO_LONG_TEXT : state.error === "signedOut" ? "You're signed out. Sign in again to get suggestions." : null;
   return (
-    <div className={`chat-answer${compact ? " compact" : ""}`}>
+    <div className="chat-answer">
       <div className="ac-turns" aria-live="polite">
-        {turns.map((t, i) => (
-          <div className="ac-turn" key={i}>
-            {!compact && <p className="ac-user">{t.user}</p>}
+        {pending ? (
+          state.busyTry > 0 ? (
+            <p className="ac-reply ac-dim">Busy, trying again…</p>
+          ) : state.pending!.body.text ? (
+            <ThinkingStatus />
+          ) : (
+            <p className="ac-reply ac-dim">Updating…</p>
+          )
+        ) : (
+          last?.reply &&
+          !failure && (
             <p className="ac-reply">
-              {t.reply}
-              {(compact || i === lastTurn) && basic}
+              {last.reply}
+              {state.basic && (
+                <span className="ac-tag" title="The AI wasn't available for this turn: a simpler reading was applied.">
+                  basic mode
+                </span>
+              )}
             </p>
-          </div>
-        ))}
-        {state.pending?.body.text && (
-          <div className="ac-turn">
-            {!compact && <p className="ac-user">{state.pending.body.text}</p>}
-            {state.busyTry === 0 && (
-              <ThinkingStatus />
-            )}
-          </div>
+          )
         )}
-        {state.pending && state.busyTry > 0 && (
-          <div className="ac-turn" data-testid="chat-busy-retry">
-            <p className="ac-reply ac-dim" role="status">
-              Chat is busy, trying again…
-            </p>
-          </div>
-        )}
-        {state.pending && !state.pending.body.text && state.busyTry === 0 && (
-          <p className="ac-reply ac-dim" role="status">
-            Updating…
-          </p>
-        )}
-        <div ref={end} />
       </div>
-      {state.error === "unreachable" && (
+      {failure && (
         <div className="rows-error" role="alert">
-          <p>Couldn't reach chat.</p>
-          <button className="btn" data-nav onClick={onRetry}>
-            Retry
-          </button>
-        </div>
-      )}
-      {state.error === "busy" && (
-        <div className="rows-error" role="alert" data-testid="chat-busy">
-          <p>{BUSY_TEXT}</p>
-          <button className="btn" data-nav onClick={onRetry}>
-            Retry
-          </button>
-        </div>
-      )}
-      {state.error === "tooLong" && (
-        <div className="rows-error" role="alert">
-          <p>{TOO_LONG_TEXT}</p>
-        </div>
-      )}
-      {state.error === "signedOut" && (
-        <div className="rows-error" role="alert">
-          <p>You're signed out. Sign in again to use chat.</p>
+          <p>{failure}</p>
+          {state.failed && (
+            <button className="btn" data-nav onClick={onRetry}>
+              Try again
+            </button>
+          )}
         </div>
       )}
       {chips.length > 0 && (
@@ -171,14 +88,9 @@ export function ChatAnswer({
               </span>
             );
           })}
-          {hasProvisional && <span className="ac-hint">reading…</span>}
         </div>
       )}
-      {state.relaxedYears && !pending && !hasRelaxedNote(state.notes) && (
-        <p className="ac-note-text" data-testid="relaxed-years">
-          {relaxedYearsText(state.relaxedYears)}
-        </p>
-      )}
+      {state.relaxedYears && !pending && !hasRelaxedNote(state.notes) && <p className="ac-note-text">{relaxedYearsText(state.relaxedYears)}</p>}
       {state.notes.length > 0 && !pending && (
         <div className="ac-notes">
           {state.notes.map((n) => (
@@ -187,7 +99,7 @@ export function ChatAnswer({
               {n.actions && (
                 <div className="chips">
                   {n.actions.map((a) => (
-                    <button key={a.label} className="btn small" data-nav disabled={pending} onClick={() => onTap(a.op)}>
+                    <button key={a.label} className="btn small" data-nav onClick={() => onTap(a.op)}>
                       {a.label}
                     </button>
                   ))}
@@ -197,56 +109,21 @@ export function ChatAnswer({
           ))}
         </div>
       )}
-      {state.sources.length > 0 && !pending && state.turns.length > 0 && (
-        <p className="ac-scope" aria-label="Searched">
-          {scopeHint(state.sources)}
-          {state.matched > 0 ? ` · ${state.matched} fit` : ""}
-        </p>
-      )}
-      {pending || (cardKey !== "" && !ready) ? (
-        <div className="grid ac-grid" aria-busy="true">
-          {Array.from({ length: compact ? 4 : 8 }, (_, i) => (
-            <div key={i} className="card fluid card-skeleton" />
+      {pending ? (
+        <div className="row-scroll" data-row-id="search-helper-wait" aria-hidden>
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="poster card-skeleton" style={{ width }} />
           ))}
         </div>
       ) : (
-        shown.length > 0 && (
-          <div className="grid ac-grid" data-result={resultKey}>
-            {shown.map(({ card, item }) =>
-              item ? (
-                <Card key={item.Id} item={item} width={0} />
-              ) : isIptvCard(card) ? (
-                <IptvCard
-                  key={cardKeyOf(card)}
-                  width={0}
-                  item={{
-                    id: card.iptvId,
-                    title: card.title ?? "",
-                    year: card.year ?? null,
-                    quality: card.quality ?? [],
-                    poster: card.poster ?? null,
-                    backdrop: card.backdrop ?? null,
-                    tech: card.tech ?? [],
-                    kind: card.kind === "film" ? "movie" : "series",
-                    tmdbId: card.tmdbId ?? null,
-                  }}
-                />
-              ) : null,
-            )}
+        state.cards.length > 0 && (
+          <div className="row-scroll" data-row-id="search-helper">
+            {state.cards.map((c) => (
+              <TitleTile key={cardKeyOf(c)} e={entryOf(c)} lib={lib} />
+            ))}
           </div>
         )
       )}
-      {!compact && !pending && refine.length > 0 && (
-        <div className="chips ac-refine" aria-label="Narrow it down">
-          <span className="ac-refine-label">Narrow it down</span>
-          {refine.map((c) => (
-            <button key={c.id} className="chip" data-nav disabled={pending} onClick={() => onTap({ add: c.data })}>
-              + {c.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {footer}
     </div>
   );
 }

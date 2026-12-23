@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseSearch } from "../src/lib/search.ts";
 import { parseIntent } from "../src/lib/searchIntent.ts";
-import { announcement, episodeLine, isEmptyPage, mergePage, pageFromItems, positionOf, titleLine, toPage, type Page } from "../src/lib/searchPage.ts";
+import { announcement, episodeLine, isEmptyPage, liveWhen, mergePage, pageFromItems, positionOf, titleLine, toPage, type Page } from "../src/lib/searchPage.ts";
 
 const H = (i: number) => i.toString(16).padStart(32, "0");
 const lib = (i: number, title: string, x: object = {}) => ({ kind: "film", source: "library", id: H(i), title, year: 2000 + i, tmdbId: 100 + i, score: 0.5, ...x });
@@ -144,4 +144,16 @@ test("lines, the spoken summary and positions", () => {
   assert.equal(announcement(p, "storm"), "Best match: Storm, 1 ready to watch, 1 person");
   assert.equal(announcement(grouped(null, []), "zzqx"), "Nothing found for zzqx");
   assert.deepEqual([positionOf(p, p.best!.key), positionOf(p, show.key), positionOf(p, "no")], [1, 2, 0]);
+});
+
+test("the time column: live, replay, today's time, tomorrow, coverage before the start", () => {
+  const at = (d: number, hh: number) => new Date(2026, 11, d, hh, 30).getTime() / 1000;
+  const now = at(23, 18);
+  const w = (start: number, x: object = {}) => liveWhen({ start, stop: start + 7200, startsAt: null, phase: null, replay: false, fixture: null, ...x }, now);
+  assert.deepEqual(w(at(23, 17)), { label: "LIVE", time: null, on: true });
+  assert.deepEqual(w(at(23, 17), { replay: true }), { label: "REPLAY", time: null, on: true });
+  assert.deepEqual(w(at(23, 21)), { label: "21:30", time: null, on: false });
+  assert.deepEqual(w(at(24, 9)), { label: "Tomorrow", time: "09:30", on: false });
+  assert.deepEqual(w(at(26, 9)), { label: "Sat", time: "09:30", on: false });
+  assert.deepEqual(w(at(23, 18), { startsAt: at(23, 19), phase: "pre" }), { label: "19:30", time: "Coverage is on", on: true });
 });

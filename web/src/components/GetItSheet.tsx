@@ -1,10 +1,11 @@
-// Admin "Get it" for a title not in the library (closet picks, collection parts, Discover): a dry run first shows what
+// "Get it" for a title not in the library (closet picks, collection parts, Discover): a dry run first shows what
 // would happen (size estimate, free space, or why it's refused), then POST /v1/request. Series choose which seasons.
 // With an overview / poster it doubles as the Discover details sheet.
 import { useEffect, useRef, useState } from "react";
 import { requestTitle, type RequestResult, type SeasonChoice } from "../api/companion";
 import { go } from "../lib/router";
 import { recordRequest } from "../api/inboxStore";
+import { refusalText } from "../lib/getItText";
 import "./GetItSheet.css";
 
 export interface GetItPick {
@@ -33,7 +34,7 @@ type Answer = { code: number; body: RequestResult };
 
 const gb = (n: number) => (n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
 
-/** "≈ 34 GB · 512 GB free after", or the server's reason when it won't. */
+/** "≈ 34 GB · 512 GB free after", or in plain words why not. */
 export function dryRunText(a: Answer | null): string {
   if (!a) return "Checking…";
   const b = a.body;
@@ -41,8 +42,8 @@ export function dryRunText(a: Answer | null): string {
     const parts = [b.label ?? null, b.extends ? "adds to the series already here" : null, b.estimateGb != null ? `≈ ${gb(b.estimateGb)} GB` : "Size unknown", b.freeGbAfter != null ? `${gb(b.freeGbAfter)} GB free after` : null];
     return parts.filter(Boolean).join(" · ");
   }
-  if (b.status === "exists") return b.reason ?? "Already in the library or requested.";
-  return b.reason ?? b.error ?? (a.code ? `Server said ${a.code}` : "Server unreachable");
+  if (b.status === "exists" && !b.reason) return "Already in the library or on its way.";
+  return refusalText(a.code, b);
 }
 
 export function stateText(state?: string | null, progress?: number | null): string | null {
@@ -142,7 +143,7 @@ export function GetItSheet({ pick, onClose, onRequested }: { pick: GetItPick; on
                   ))}
                 </div>
               )}
-              <span className={`getit-note${check && !can ? " warn" : ""}`}>{dryRunText(check)}</span>
+              <span className={`getit-note${check && !can ? " warn" : ""}`} role="status">{dryRunText(check)}</span>
               <div className="buttons">
                 {pick.itemId && (
                   <button className="btn" data-nav onClick={() => go(`/item/${pick.itemId}`)}>

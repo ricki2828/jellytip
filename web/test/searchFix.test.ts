@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUSY_TEXT, busyDelayMs, escalationFor, fixedLine, MAX_BUSY_RETRIES, parseEscalate, parseRelaxedYears, relaxedYearsText, TYPEAHEAD_DEBOUNCE_MS } from "../src/lib/searchFix.ts";
+import { BUSY_TEXT, busyDelayMs, fixedLine, MAX_BUSY_RETRIES, parseEscalate, parseRelaxedYears, relaxedYearsText, TYPEAHEAD_DEBOUNCE_MS } from "../src/lib/searchFix.ts";
 import { applyBusy, applyResponse, emptyState, parseResponse, retry, submitText } from "../src/lib/askChat.ts";
-import { autoEscalate, decided, emptyFind, findOutcome, parseFind, submit } from "../src/lib/oneBox.ts";
 import { parseSearch, searchHasHits } from "../src/lib/search.ts";
 import { latestGuard } from "../src/lib/searchRank.ts";
 
@@ -31,38 +30,10 @@ test("parseSearch: qFixed + escalate read; absent from an older server = null", 
   assert.equal(parseSearch(empty({ escalate: null, qFixed: null }))!.escalate, null);
 });
 
-test("parseFind: top-level escalate read, absent = null", () => {
-  const ps = (raw: unknown) => parseSearch(raw);
-  const d = parseFind({ v: 1, id: "f", mode: "search", p: 0.1, why: "x", search: empty(), ask: null, escalate: ESC }, ps)!;
-  assert.deepEqual(d.escalate, ESC);
-  assert.equal(parseFind({ v: 1, id: "f", mode: "search", search: empty(), ask: null }, ps)!.escalate, null);
-});
-
-test("escalationFor: only with an escalate and no hits, once per text", () => {
-  const e = parseEscalate(ESC);
-  assert.equal(escalationFor(e, false, null), "oscars contenders 2026");
-  assert.equal(escalationFor(e, true, null), null);
-  assert.equal(escalationFor(null, false, null), null);
-  assert.equal(escalationFor(e, false, "oscars contenders 2026"), null);
-  assert.equal(parseEscalate({ to: "ask", q: "  " }), null);
-});
-
 test("searchHasHits: empty groups = no hits", () => {
   assert.equal(searchHasHits(parseSearch(empty())!), false);
   const withFilm = parseSearch(empty({ groups: [{ type: "films", items: [{ id: "a".repeat(32), name: "Heat", year: 1995, kind: "film" }] }] }))!;
   assert.equal(searchHasHits(withFilm), true);
-});
-
-test("autoEscalate: chat view, asks the escalate text, no router feedback", () => {
-  const a = submit(emptyFind(), "oscars contenders 2026", 1_000);
-  const out = findOutcome(200, { v: 1, id: "f_1", mode: "search", search: empty(), ask: null, escalate: ESC }, parseSearch);
-  const d = decided(a.state, a.state.seq, out, 1_000);
-  const e = autoEscalate(d.state, "oscars contenders 2026");
-  assert.equal(e.state.view, "chat");
-  assert.equal(e.fx.chat, "oscars contenders 2026");
-  assert.equal(e.fx.feedback, undefined);
-  assert.equal(e.fx.resetChat, true);
-  assert.deepEqual(autoEscalate(d.state, "   ").fx, {});
 });
 
 const busyBody = { v: 1, rev: 1, busy: true, retryAfterMs: 2000, cards: [], note_codes: ["llm_busy"] };
@@ -147,45 +118,7 @@ test("a new turn / chip tap / error clears busyTry and relaxedYears (no leak acr
   assert.equal(applyBusy(next, parseResponse({ v: 1, rev: next.rev, busy: true })!).retryMs, 2000);
 });
 
-test("escalation while typing keeps the box; submit path empties it; same text only once", () => {
-  const s = emptyFind();
-  assert.equal(autoEscalate(s, "oscars contenders 2026", true).fx.keepBox, true);
-  assert.equal(autoEscalate(s, "oscars contenders 2026").fx.keepBox, undefined);
-  const e = parseEscalate(ESC);
-  assert.equal(escalationFor(e, false, null), "oscars contenders 2026");
-  assert.equal(escalationFor(e, false, "oscars contenders 2026"), null);
-});
-
-test("/find top-level qFixed is read; absent = null", () => {
-  const d = parseFind({ v: 1, id: "f", mode: "search", search: empty(), ask: null, qFixed: "oscar contenders 2026" }, parseSearch)!;
-  assert.equal(d.qFixed, "oscar contenders 2026");
-  assert.equal(parseFind({ v: 1, id: "f", mode: "search", search: empty(), ask: null }, parseSearch)!.qFixed, null);
-});
-
-// ---- review 2: explicit submit only ----
-import { escalateGate, hasRelaxedNote } from "../src/lib/searchFix.ts";
-const gate = (o: Partial<Parameters<typeof escalateGate>[0]> = {}) =>
-  escalateGate({ escalate: parseEscalate(ESC), hasHits: false, explicit: true, already: null, chatOff: false, view: "search", chatPending: false, ...o });
-
-test("escalateGate: explicit submit escalates; a typeahead pause never does", () => {
-  assert.equal(gate(), "oscars contenders 2026");
-  assert.equal(gate({ explicit: false }), null); // debounced typing: no LLM turn
-});
-
-test("escalateGate: 'Just search for this' (already = declined text) suppresses it; hits / chat off / chat view / pending also do", () => {
-  assert.equal(gate({ already: "oscars contenders 2026" }), null);
-  assert.equal(gate({ already: "something else" }), "oscars contenders 2026");
-  assert.equal(gate({ hasHits: true }), null);
-  assert.equal(gate({ chatOff: true }), null);
-  assert.equal(gate({ view: "chat" }), null);
-  assert.equal(gate({ chatPending: true }), null);
-  assert.equal(gate({ escalate: null }), null);
-});
-
-test("autoEscalate empties the box (no stale follow-up text): keepBox is never set by the explicit path", () => {
-  assert.equal(autoEscalate(emptyFind(), "oscars contenders 2026").fx.keepBox, undefined);
-});
-
+import { hasRelaxedNote } from "../src/lib/searchFix.ts";
 test("hasRelaxedNote matches code relaxed_years exactly and needs text", () => {
   assert.equal(hasRelaxedNote([{ code: "relaxed_years", text: "Widened" }]), true);
   assert.equal(hasRelaxedNote([{ code: "relaxed_years", text: " " }]), false);

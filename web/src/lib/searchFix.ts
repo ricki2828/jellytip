@@ -1,7 +1,7 @@
 // Search fixes 1-3 (contract ~/ai/plans/jellytip-searchfix-contract-20261218.md), client side. Pure and tested (web/test/searchFix.test.ts).
 // Every field is additive: a server without it gives null / absent and the screen behaves as before.
 
-/** Typeahead waits this long after the last keystroke before asking the server (Enter bypasses it). */
+/** Typeahead waits this long after the last keystroke before asking the server. */
 export const TYPEAHEAD_DEBOUNCE_MS = 250;
 /** ask/chat answered `busy`: this many automatic re-sends, then "Chat is busy, try again". */
 export const MAX_BUSY_RETRIES = 3;
@@ -10,7 +10,7 @@ export const BUSY_DEFAULT_MS = 2000;
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 
-/** `escalate` on /v1/search and /v1/find: the server says "no hits, ask the chat this instead". */
+/** `escalate` on /v1/search: the server says "no hits, ask the chat this instead". Read, never acted on: only a tap starts the helper. */
 export interface Escalate {
   to: "ask";
   q: string;
@@ -22,12 +22,6 @@ export function parseEscalate(raw: unknown): Escalate | null {
 }
 /** `qFixed`: the server's normalised query (null = nothing was changed). */
 export const parseQFixed = (raw: unknown): string | null => (typeof raw === "string" && raw.trim() ? raw.trim() : null);
-
-/** The auto-escalation text, or null: only when the server asked for it and nothing was found, once per text. */
-export function escalationFor(escalate: Escalate | null, hasHits: boolean, already: string | null): string | null {
-  if (!escalate || hasHits) return null;
-  return already != null && already === escalate.q ? null : escalate.q;
-}
 
 /** `relaxedYears` on an ask/chat answer: the year range the server widened. */
 export interface RelaxedYears {
@@ -49,16 +43,6 @@ export const relaxedYearsText = (r: RelaxedYears): string => `Showing ${span(r.t
 /** Delay before re-sending a busy turn: the server's hint, kept in a sane range. */
 export const busyDelayMs = (retryAfterMs: unknown): number =>
   typeof retryAfterMs === "number" && Number.isFinite(retryAfterMs) ? Math.min(10_000, Math.max(500, Math.round(retryAfterMs))) : BUSY_DEFAULT_MS;
-
-/**
- * The text to auto-ask the chat, or null. Only for an EXPLICIT submit of these words (Enter, deep link, recent/try chip, suggestion
- * pick), never for a typeahead pause (`explicit` is the last explicitly submitted text, `term` what was searched), only when the plain
- * results are showing and chat is on, and never for a text already asked or declined ("Just search for this" sets `already`).
- */
-export function escalateGate(o: { escalate: Escalate | null; hasHits: boolean; explicit: boolean; already: string | null; chatOff: boolean; view: string; chatPending: boolean }): string | null {
-  if (!o.explicit || o.chatOff || o.view !== "search" || o.chatPending) return null;
-  return escalationFor(o.escalate, o.hasHits, o.already);
-}
 
 /** The server's own "years relaxed" note is on screen (then our relaxedYears line would repeat it). Exact code match. */
 export const hasRelaxedNote = (notes: { code: string; text: string }[]): boolean => notes.some((n) => n.code === "relaxed_years" && n.text.trim() !== "");
