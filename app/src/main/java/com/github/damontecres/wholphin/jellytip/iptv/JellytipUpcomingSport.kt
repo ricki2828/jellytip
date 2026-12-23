@@ -452,8 +452,13 @@ internal fun UpcomingTile(
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
+                val pre = u.phase == "pre" && (u.startsAt == null || now < u.startsAt)
+                val label = if (countdown) countdownLabel(u.start, now) else whenLabel(u.start)
+                // Only "Tomorrow 10:40 pm" is too wide for both chips (the sound chip was already cut to "A"); every shorter day keeps them
+                val tomorrow = !pre && !u.isLive(now) && !countdown && label.startsWith("Tomorrow ")
+                // No room at all for the league beside a wide chip: it shrank to a stray dot. Its star goes to the title
+                val noLeague = tomorrow && u.channel.quality?.let { it.slow || it.label == "1080 50fps" } == true
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val pre = u.phase == "pre" && (u.startsAt == null || now < u.startsAt)
                     if (pre) {
                         PreGamePill()
                     } else if (u.isLive(now)) {
@@ -462,7 +467,7 @@ internal fun UpcomingTile(
                         SoonPill()
                     } else {
                         Text(
-                            text = if (countdown) countdownLabel(u.start, now) else whenLabel(u.start),
+                            text = label,
                             color = Color.White.copy(alpha = 0.9f),
                             fontFamily = JellytipFontFamily,
                             fontWeight = FontWeight.SemiBold,
@@ -472,11 +477,6 @@ internal fun UpcomingTile(
                         )
                     }
                     if (u.recordingId != null) Text("●", color = JellytipPalette.Jelly, fontSize = 10.sp)
-                    // "Tomorrow 10:40 pm" leaves room for the picture chip only (the sound chip was already cut to "A");
-                    // "Sat 10:40 pm" keeps both
-                    val longDay = !pre && !u.isLive(now) && !countdown && whenLabel(u.start).length > "Sat 10:40 pm".length
-                    // No room at all for the league beside a wide chip: it shrank to a stray dot
-                    val noLeague = longDay && u.channel.quality?.let { it.slow || it.label == "1080 50fps" } == true
                     if (!noLeague) {
                         Text(
                             text = listOfNotNull(if (u.favourite) "★" else null, u.league).joinToString(" ").ifEmpty { u.channel.name },
@@ -487,7 +487,7 @@ internal fun UpcomingTile(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    QualityChips(u.channel.quality?.let { if (longDay) it.copy(audio = null) else it })
+                    QualityChips(u.channel.quality?.let { if (tomorrow) it.copy(audio = null) else it })
                 }
                 // (audit 22-Nov) the 84 dp tile holds the pill row plus two more lines at the 12 sp floor: a two-line title only when
                 // nothing follows it, and one trailing line at most ("LA Clippers at Dallas / Mavericks" was cut at the tile's edge)
@@ -500,7 +500,7 @@ internal fun UpcomingTile(
                         else -> alsoOnText(u.alternateChannels.size)
                     }
                 Text(
-                    u.displayTitle,
+                    if (noLeague && u.favourite) "★ ${u.displayTitle}" else u.displayTitle,
                     fontFamily = JellytipFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,

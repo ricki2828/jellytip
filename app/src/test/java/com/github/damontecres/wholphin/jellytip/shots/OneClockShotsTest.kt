@@ -195,6 +195,20 @@ class OneClockShotsTest {
         }
     }
 
+    /** "Tomorrow" beside the wide chip has no room for the league: its star moves to the title. "Today" keeps league and star. */
+    @Test
+    fun upcomingTilesKeepTheStar() {
+        val today = LocalDate.now(zone).atTime(LocalTime.of(19, 40)).atZone(zone).toEpochSecond()
+        val tomorrow = LocalDate.now(zone).plusDays(1).atTime(LocalTime.of(22, 40)).atZone(zone).toEpochSecond()
+        val wide = channel.copy(quality = IptvQuality("fhd50", 1080, 50.0, "atmos"))
+        shot("oneclock-upcoming-star", listOf("Today 7:40 pm", "★ NRL", "Tomorrow 10:40 pm", "★ Northside v Southside")) {
+            Column(Modifier.padding(48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                UpcomingTile(game("1", "Harbour v Quayside", today).copy(league = "NRL", favourite = true, channel = wide), today - 3600, {})
+                UpcomingTile(game("2", "Northside v Southside", tomorrow).copy(league = "NRL", favourite = true, channel = wide), tomorrow - 20 * 3600, {})
+            }
+        }
+    }
+
     private fun side(
         name: String,
         short: String,
