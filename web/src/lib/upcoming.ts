@@ -5,6 +5,7 @@ import { parseFailFor, type LastFail } from "./streamFail.ts";
 import { parseFixture, type Fixture } from "./matchInfo.ts";
 import { parsePhase, parseStartsAt, type Phase } from "./preGame.ts";
 import { parseArt, parseQuality, type Kind, type Quality, type SportArt } from "./sport.ts";
+import { clock } from "./clock.ts";
 
 export interface UpChannel {
   id: string;
@@ -95,7 +96,7 @@ export function parseUpcoming(raw: unknown): UpEvent[] {
 }
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const hm = (d: Date) => clock(d.getTime());
 
 /** "Today"/"Tomorrow"/"Sat 1 Nov" for a day heading. */
 export function dayLabel(d: Date, now: Date = new Date()): string {

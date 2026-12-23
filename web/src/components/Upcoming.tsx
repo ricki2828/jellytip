@@ -22,6 +22,7 @@ import { MuteButton } from "./SportMute";
 import { SportBadges } from "./SportBadges";
 import { artClass, SportArt } from "./SportArt";
 import "../screens/iptv/iptv.css";
+import { clockS } from "../lib/clock";
 
 export function UpTile({ e, onOpen }: { e: UpEvent; onOpen: () => void }) {
   const live = isLive(e);
@@ -95,7 +96,7 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
     void refreshUpcoming(true);
   };
   useEscapeClose(onClose);
-  const when = `${timeChip(e)} · ${new Date(e.start * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}–${new Date(e.stop * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  const when = `${timeChip(e)} · ${clockS(e.start)}–${clockS(e.stop)}`;
   const [recBusy, setRecBusy] = useState(false);
   const record = async () => {
     if (recBusy) return;

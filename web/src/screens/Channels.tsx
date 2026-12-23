@@ -8,10 +8,10 @@ import { personalDefs, personalItems } from "../lib/personalChannels";
 import { CHANNELS, channelViable, fromStartTarget, itemLabel, poolOf, schedule, toggleHidden, tuneTarget, tunePath, type ChanItem, type ChannelDef } from "../lib/channels";
 import { go } from "../lib/router";
 import "./Channels.css";
+import { clock } from "../lib/clock";
 
 type Load = { state: "loading" } | { state: "error" } | { state: "ok"; items: ChanItem[] };
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 function Card({ def, items, now, onHide, hidden, number }: { def: ChannelDef; items: ChanItem[]; now: number; onHide: () => void; hidden: boolean; number: number | null }) {
   const pool = useMemo(() => poolOf(items, def), [items, def]);

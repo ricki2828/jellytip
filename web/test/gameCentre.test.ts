@@ -149,7 +149,7 @@ test("ways: upcoming says when, finished with nothing says so, and a game in pro
   const up = buildGames(events(ev("a", "Warriors v Panthers", at(21))), null, ["Warriors"], NOW)[0];
   const w = waysFor(up, NOW);
   assert.equal(w.phase, "upcoming");
-  assert.equal(w.note, "Starts 21:00");
+  assert.equal(w.note, "Starts 9:00 pm");
   assert.equal(w.ways.length, 0);
   const none = buildGames(events(ev("a", "Warriors v Panthers", at(14))), null, ["Warriors"], NOW)[0];
   assert.equal(waysFor(none, NOW).note, "Finished — no replay available");

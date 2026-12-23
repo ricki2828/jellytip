@@ -3,6 +3,7 @@
 // broadcasts and the caller's channels. Everything is optional. Pure; tested in web/test/iptv.test.ts.
 import { parseMarket, type Market } from "./liveStats.ts";
 import { parseStartsAt } from "./preGame.ts";
+import { clock } from "./clock.ts";
 
 export interface Side {
   name: string;
@@ -208,7 +209,7 @@ export function statusLabel(f: Fixture, now: number): string {
   if (!f.startsAt) return "";
   const d = new Date(f.startsAt * 1000);
   const same = new Date(now * 1000).toDateString() === d.toDateString();
-  const t = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const t = clock(d.getTime());
   return same ? `Today ${t}` : `${d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} ${t}`;
 }
 
