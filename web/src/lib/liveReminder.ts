@@ -58,7 +58,7 @@ export interface ReminderCalls {
   add: (o: ReturnType<typeof reminderAsk>) => Promise<string | null>;
   remove: (id: Reminder["id"]) => Promise<string | null>;
 }
-export const NOT_SET = "Couldn't set a reminder for this one.";
+export const NOT_SET = "Not sure that reminder was saved. Look under Reminders.";
 /** Sets the reminder, or removes the one there is. Null: done; else what to tell the person. `now`: the list as it is after the call.
  *  The server may answer "you have one" for another game near this one, so it counts as set only when the list has it for this row. */
 export async function switchReminder(h: LiveHit, title: string, now: () => Reminder[] | null, calls: ReminderCalls): Promise<string | null> {
