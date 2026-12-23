@@ -20,7 +20,7 @@ function getSurface() {
  * Open the player at `path`. `icon` is the play icon on the pressed button. On anything but a phone, and under reduced motion, this
  * is `go(path)`. The app's Back (Escape, see systemBack) while the jelly rises takes it away and stays on the page, as Back from a
  * player that has just opened did. If the page changes under it, the jelly goes too and the player does not open. A second press while
- * it rises does nothing.
+ * it rises does nothing, and neither do other keys.
  */
 export function playFrom(icon: Element | null, path: string) {
   if (!isPhone()) return go(path);
@@ -40,10 +40,10 @@ export function playFrom(icon: Element | null, path: string) {
     settle();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" && e.key !== "Backspace") return;
-    e.preventDefault();
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own
+    e.preventDefault(); // like the taps: the page under the jelly is on its way out
     e.stopImmediatePropagation();
-    leave();
+    if (e.key === "Escape" || e.key === "Backspace") leave();
   };
   try {
     const { el, moment } = getSurface();
@@ -53,6 +53,13 @@ export function playFrom(icon: Element | null, path: string) {
     window.addEventListener("hashchange", leave);
     window.addEventListener("keydown", onKey, true);
   } catch {
-    settle(); // whatever goes wrong with the drawing, Play plays
+    // Whatever goes wrong with the drawing, Play plays, now and the next time
+    try {
+      surface?.moment.cancel();
+    } catch {
+      surface?.el.remove();
+      surface = null;
+    }
+    settle();
   }
 }

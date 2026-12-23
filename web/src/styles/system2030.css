@@ -128,6 +128,10 @@ body::before {
   background: rgba(242, 240, 236, 0.16);
   border-color: rgba(242, 240, 236, 0.32);
 }
+/* Its fill stays dark glass with focus, so its icon stays light */
+.btn.icon-btn.is-active:focus {
+  color: var(--vanilla);
+}
 /* Override legacy 50%-width phone button wall on Details */
 @media (max-width: 767px) {
   .details-text .buttons.action-cluster {

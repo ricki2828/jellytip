@@ -172,7 +172,11 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
     const leaveFrames = () => [{ transform: y(0) }, { transform: y(shape.gone - shape.cover) }];
     const leave = () => {
       all.style.transform = y(shape.gone - shape.cover);
-      leaving = all.animate(leaveFrames(), { duration: PLAY.leaveMs, easing: PLAY.leaveEasing });
+      try {
+        leaving = all.animate(leaveFrames(), { duration: PLAY.leaveMs, easing: PLAY.leaveEasing });
+      } catch {
+        return me.clear();
+      }
       then(leaving, PLAY.leaveMs, me.clear);
     };
     const covered = () => {

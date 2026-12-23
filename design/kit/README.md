@@ -1,7 +1,7 @@
 # jtkit: one icon and motion library for the TV and web apps
 
 `design/kit/` holds the masters and is identical on the TV branch and the web branch. `gen.py` turns it into Kotlin and
-TypeScript. Nothing in either app uses the kit yet. The drawings and the dip motion are the picked direction, Dip
+TypeScript. The menus, the title pages, the Home buttons and the phone player use it so far. The drawings and the dip motion are the picked direction, Dip
 (22-Dec-2026). `draw/` holds the forms the masters are made from: change those, run `draw/build.py`, then `gen.py`.
 
 ## Add, change or swap icons
@@ -75,7 +75,7 @@ in the accent. Use an opaque colour: the coat runs under the outline, so see-thr
 
 Nothing loops, nothing queues, every move ends exactly on the static drawing, and a change during a move starts from where
 the wave is. The timings live in `direction.json` (`dip`, `press`, `moves`); both platforms make the same plans from them
-(TV `JtMovePlan.kt`, `JtPlayPlan.kt`; web `dip.ts`, `press.ts`, `play.ts`). No screen uses any of this yet.
+(TV `JtMovePlan.kt`, `JtPlayPlan.kt`; web `dip.ts`, `press.ts`, `play.ts`). On the phone, Play uses the Play moment (web `src/lib/playMoment.ts`); on the TV it is not switched on, its cost there is not measured.
 
 ### The coat of an icon
 
