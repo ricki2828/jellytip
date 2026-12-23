@@ -353,7 +353,7 @@ function Monograph({ j }: { j: JvJourney }) {
       <CinemaSheet open={sheetOpen} title={s.title} subtitle={info} onClose={() => { setSheetOpen(false); setConfirming(false); }}>
         <CinemaSheetGroup label="Journey Options">
           {customOrder && (
-            <button className="cs-item" type="button" onClick={() => { resetOrder(); setSheetOpen(false); }}>
+            <button className="cs-item" data-nav type="button" onClick={() => { resetOrder(); setSheetOpen(false); }}>
               <span>Reset custom order</span>
               <span className="cs-hint">Original arc</span>
             </button>
@@ -362,6 +362,7 @@ function Monograph({ j }: { j: JvJourney }) {
             .filter((b) => b !== "play")
             .map((b) => (
               <button
+                data-nav
                 key={b}
                 className={`cs-item${b === "drop" || b === "dropConfirm" ? " danger" : ""}`}
                 type="button"

@@ -554,26 +554,26 @@ export function Details({ id }: { id: string }) {
       >
         <CinemaSheetGroup label="Viewer Actions">
           {pairId && item.Type === "Movie" && (
-            <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?then=${pairId}`); }}>
+            <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?then=${pairId}`); }}>
               <span>Play double feature</span>
               <span className="cs-hint">Back to back</span>
             </button>
           )}
           {item.Type !== "Series" && resumeTicks > 0 && (
-            <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?start=0`); }}>
+            <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?start=0`); }}>
               <span>Play from beginning</span>
               <span className="cs-hint">0:00</span>
             </button>
           )}
-          <button className="cs-item" type="button" onClick={() => { void toggleWatched(); setActionsOpen(false); }}>
+          <button className="cs-item" data-nav type="button" onClick={() => { void toggleWatched(); setActionsOpen(false); }}>
             <span>{ud?.Played ? "Watched ✓" : "Mark as watched"}</span>
             <span className="cs-hint">Progress</span>
           </button>
           {item.Type === "Episode" && (
             <div className="cs-inline">
-              <button className="btn small" disabled={!prev} onClick={() => { setActionsOpen(false); if (prev) go(`/item/${prev.Id}`, true); }}>‹ Prev</button>
-              <button className="btn small" disabled={!next} onClick={() => { setActionsOpen(false); if (next) go(`/item/${next.Id}`, true); }}>Next ›</button>
-              <button className="btn small" onClick={() => { setActionsOpen(false); go(item.SeasonId ? `/item/${item.SeriesId}?season=${item.SeasonId}` : `/item/${item.SeriesId}`); }}>Series</button>
+              <button className="btn small" data-nav disabled={!prev} onClick={() => { setActionsOpen(false); if (prev) go(`/item/${prev.Id}`, true); }}>‹ Prev</button>
+              <button className="btn small" data-nav disabled={!next} onClick={() => { setActionsOpen(false); if (next) go(`/item/${next.Id}`, true); }}>Next ›</button>
+              <button className="btn small" data-nav onClick={() => { setActionsOpen(false); go(item.SeasonId ? `/item/${item.SeriesId}?season=${item.SeasonId}` : `/item/${item.SeriesId}`); }}>Series</button>
             </div>
           )}
           <div className="cs-widget-row">
@@ -590,25 +590,25 @@ export function Details({ id }: { id: string }) {
         {(canSubs || canSeasons || getSession()?.isAdmin) && (
           <CinemaSheetGroup label="Library Admin">
             {canSubs && (item.Type === "Movie" || item.Type === "Episode") && (
-              <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); setFindSubs(true); }}>
+              <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); setFindSubs(true); }}>
                 <span>Find subtitles</span>
                 <span className="cs-hint">OpenSubtitles</span>
               </button>
             )}
             {item.Type === "Series" && canSeasons && season && iptvOnlyNo == null && (
-              <button className="cs-item" type="button" disabled={subtitleActive} onClick={() => { setActionsOpen(false); void searchSeasonSubtitles([season]); }}>
+              <button className="cs-item" data-nav type="button" disabled={subtitleActive} onClick={() => { setActionsOpen(false); void searchSeasonSubtitles([season]); }}>
                 <span>Search subtitles for this season</span>
                 <span className="cs-hint">Batch</span>
               </button>
             )}
             {item.Type === "Series" && canSeasons && (
-              <button className="cs-item" type="button" disabled={subtitleActive} onClick={() => { setActionsOpen(false); void searchSeasonSubtitles(seasonList.map((s) => s.Id)); }}>
+              <button className="cs-item" data-nav type="button" disabled={subtitleActive} onClick={() => { setActionsOpen(false); void searchSeasonSubtitles(seasonList.map((s) => s.Id)); }}>
                 <span>Search subtitles for all seasons</span>
                 <span className="cs-hint">{seasonList.length} seasons</span>
               </button>
             )}
             {getSession()?.isAdmin && ["Movie", "Series", "Season", "Episode"].includes(item.Type) && (
-              <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); go(`/manage?item=${item.Id}`); }}>
+              <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); go(`/manage?item=${item.Id}`); }}>
                 <span>Manage metadata</span>
                 <span className="cs-hint">Jellyfin</span>
               </button>
@@ -617,7 +617,7 @@ export function Details({ id }: { id: string }) {
               <div className="cs-widget-row">
                 <DeleteFromServer
                   id={season}
-                  className="cs-item danger"
+                  className="cs-item danger" data-nav
                   label="Delete this season from server"
                   afterDelete={() => {
                     setActionsOpen(false);
@@ -632,7 +632,7 @@ export function Details({ id }: { id: string }) {
               <div className="cs-widget-row">
                 <DeleteFromServer
                   id={item.Id}
-                  className="cs-item danger"
+                  className="cs-item danger" data-nav
                   afterDelete={() => {
                     setActionsOpen(false);
                     if (item.Type === "Episode") go(`/item/${item.SeriesId}`, true);

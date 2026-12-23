@@ -36,6 +36,8 @@ import { askedSeason, DetailsHero, EpisodeList, HeroLogo, HeroOverview, PeopleRo
 import { EpisodeStill } from "../../components/EpisodeStill";
 import { episodeMeta, episodePct, epPlayed, iptvOpenSeason, iptvSeriesPrimary, loadRetryDelay, primaryLabel, resumeAt, seasonName, vodMins, type IptvPrimary } from "../../lib/iptvSeries";
 import { iptvResumeAt } from "../../lib/splitNext";
+import { episodeLine, episodeName } from "../../lib/episodeName";
+import { CinemaSheet, CinemaSheetGroup } from "../../components/CinemaSheet";
 import "./iptv.css";
 
 function playPath(t: PlayTarget, title: string, resume = 0) {
@@ -59,6 +61,7 @@ export function IptvDetails({ id }: { id: string }) {
   const [favBusy, setFavBusy] = useState(false);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [watchedBusy, setWatchedBusy] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [trailerUrl, setTrailerUrl] = useState<string | null>(null);
   // Taste signals: dwell, a trailer opened on purpose (5 s+), My list
   const sigTarget = d ? { kind: d.kind, iptvId: d.id, ...(d.tmdbId ? { tmdbId: d.tmdbId } : {}) } : null;
@@ -72,6 +75,7 @@ export function IptvDetails({ id }: { id: string }) {
     setErr(null);
     setTrailerUrl(null);
     setOverviewOpen(false);
+    setActionsOpen(false);
     // Only a 404 means the title is gone; errors and 5xx are tried again with backoff, then shown with Try again
     // An episode id (an old link, history) has no detail route: say so, never "no longer on your provider", and ask nothing
     if (vodIdKind(id) === "episode") {
@@ -255,7 +259,8 @@ export function IptvDetails({ id }: { id: string }) {
   const isNext = (e: VodEpisode) => !!primary?.next && primary.ep.iptv?.id === e.id;
   const epEntries: EpisodeEntry[] = eps.map((e) => {
     const done = epPlayed(e);
-    const name = e.title ?? `Episode ${e.episode}`;
+    const own = episodeName(e.title, e.episode, d.title);
+    const line = episodeLine(own, e.episode, " · ");
     const still = tmdbSized(safeArt(e.still, 480), "w780");
     const toggle = (cls: string) => (
       <button
@@ -274,18 +279,18 @@ export function IptvDetails({ id }: { id: string }) {
       next: isNext(e),
       card: (small) =>
         small ? (
-          <EpisodeStill src={still} fallback={showArt} width={150} caption={`${e.episode}`} label={`Play ${e.episode} · ${name}`} played={done} showWatched={false} pct={episodePct(e)} dataEp={e.id} onClick={() => playEp(season!, e)} />
+          <EpisodeStill src={still} fallback={showArt} width={150} caption={`${e.episode}`} label={`Play ${line}`} played={done} showWatched={false} pct={episodePct(e)} dataEp={e.id} onClick={() => playEp(season!, e)} />
         ) : (
           // Wide: the watched toggle sits under the tile (Down reaches it; the focused, scaled tile can't cover it)
           <div className="iptv-ep-col" style={{ width: CARD_W }}>
-            <EpisodeStill src={still} fallback={showArt} width={CARD_W} caption={`${e.episode} · ${name}`} label={`Play ${e.episode} · ${name}`} played={done} showWatched={false} pct={episodePct(e)} dataEp={e.id} onClick={() => playEp(season!, e)} />
+            <EpisodeStill src={still} fallback={showArt} width={CARD_W} caption={line} label={`Play ${line}`} played={done} showWatched={false} pct={episodePct(e)} dataEp={e.id} onClick={() => playEp(season!, e)} />
             <div className="iptv-ep-meta">
               <span>{episodeMeta(e)}</span>
               {toggle("ep-watch-under")}
             </div>
           </div>
         ),
-      name: `${e.episode}. ${name}`,
+      name: episodeLine(own, e.episode, ". "),
       meta: episodeMeta(e),
       overview: e.overview,
       onOpen: () => playEp(season!, e),
@@ -323,40 +328,64 @@ export function IptvDetails({ id }: { id: string }) {
             <span className="score">★ {d.rating.toFixed(1)}</span>
           </div>
         ) : null}
-        <div className="buttons">
+        {/* The same four controls as a library page: Play, My list, Trailer, More (everything else is in its sheet) */}
+        <div className="buttons action-cluster">
           {series ? (
             primary?.ep.iptv && (
               <button className="btn primary" data-nav data-autofocus onClick={playPrimary}>
+                <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden><path d="M6.5 4.8v14.4L19 12Z" /></svg>
                 {primaryLabel(primary)}
               </button>
             )
           ) : (
             <button className="btn primary" data-nav data-autofocus onClick={() => playFilm(resume)}>
+              <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden><path d="M6.5 4.8v14.4L19 12Z" /></svg>
               {resume ? `Resume ${vodMins(resume)}` : "Play"}
             </button>
           )}
-          {!series && resume > 0 && (
-            <button className="btn" data-nav onClick={() => playFilm(0)}>
-              From start
+          {fav !== null && (
+            <button className={`btn icon-btn${fav ? " is-active" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav} aria-label={fav ? "In my list" : "Add to my list"} title={fav ? "In my list" : "Add to my list"}>
+              <svg viewBox="0 0 24 24" aria-hidden><path d={fav ? "M5 12.5 9.5 17 19 7.5" : "M12 5v14M5 12h14"} /></svg>
             </button>
           )}
           {trailer && (
-            <button className="btn" data-nav onClick={() => (trailer.inApp ? setTrailerUrl(trailer.url) : window.open(trailer.url, "_blank", "noopener,noreferrer"))}>
-              Trailer
+            <button className="btn icon-btn" data-nav onClick={() => (trailer.inApp ? setTrailerUrl(trailer.url) : window.open(trailer.url, "_blank", "noopener,noreferrer"))} aria-label="Play trailer" title="Trailer">
+              <svg viewBox="0 0 24 24" aria-hidden>
+                <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                <path d="m10 9.5 5 2.5-5 2.5Z" fill="currentColor" stroke="none" />
+              </svg>
             </button>
           )}
-          <button className="btn" data-nav disabled={watchedBusy} aria-pressed={watched} onClick={toggleWatched}>
-            {watched ? "Watched ✓" : "Mark watched"}
+          <button className="btn icon-btn" data-nav aria-haspopup="dialog" aria-expanded={actionsOpen} onClick={() => setActionsOpen(true)} aria-label="More actions" title="More actions">
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+              <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
+            </svg>
           </button>
-          {fav !== null && (
-            <button className={`btn${fav ? " on" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav}>
-              {fav ? "✓ In my list" : "+ My list"}
-            </button>
-          )}
-          <IptvTasteButtons subject={taste} />
-          <RecommendSubjectButton subject={d.tmdbId && d.title ? { media: series ? "series" : "movie", tmdbId: d.tmdbId, title: d.title, ...(Number(d.year) > 0 ? { year: Number(d.year) } : {}) } : null} />
         </div>
       </DetailsHero>
+
+      <CinemaSheet open={actionsOpen} title={d.title} subtitle={facts || null} onClose={() => setActionsOpen(false)}>
+        <CinemaSheetGroup label="Viewer Actions">
+          {!series && resume > 0 && (
+            <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); playFilm(0); }}>
+              <span>Play from beginning</span>
+              <span className="cs-hint">0:00</span>
+            </button>
+          )}
+          <button className="cs-item" data-nav type="button" disabled={watchedBusy} aria-pressed={watched} onClick={() => { void toggleWatched(); setActionsOpen(false); }}>
+            <span>{watched ? "Watched ✓" : "Mark as watched"}</span>
+            <span className="cs-hint">Progress</span>
+          </button>
+          <div className="cs-widget-row">
+            <RecommendSubjectButton subject={d.tmdbId && d.title ? { media: series ? "series" : "movie", tmdbId: d.tmdbId, title: d.title, ...(Number(d.year) > 0 ? { year: Number(d.year) } : {}) } : null} />
+          </div>
+          <div className="cs-widget-row">
+            <IptvTasteButtons subject={taste} />
+          </div>
+        </CinemaSheetGroup>
+      </CinemaSheet>
 
       <div className="details-below">
         {ways.length > 0 && (
