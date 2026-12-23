@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
@@ -338,6 +339,8 @@ fun SubtitleChoiceBottomDialog(
         rememberLazyListState(
             initialFirstVisibleItemIndex = initialChoice?.plus(numberBefore) ?: 0,
         )
+    // The first row of the menu ("Get subtitles"): where Up / Down wrap to. "None" is only where focus starts with no subtitle on
+    val topFocusRequester = remember { FocusRequester() }
     val firstFocusRequester = remember { FocusRequester() }
     val lastFocusRequester = remember { FocusRequester() }
     val choiceFocusRequesters = remember(choices.size) { List(choices.size) { FocusRequester() } }
@@ -379,10 +382,13 @@ fun SubtitleChoiceBottomDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 item {
+                    val topInteractionSource = remember { MutableInteractionSource() }
+                    val topFocused by topInteractionSource.collectIsFocusedAsState()
                     ListItem(
                         colors = jtListColors(),
                         shape = ListItemDefaults.shape(RoundedCornerShape(8.dp)),
                         selected = false,
+                        interactionSource = topInteractionSource,
                         onClick = onSelectQuickSearch,
                         leadingContent = {},
                         headlineContent = {
@@ -391,6 +397,22 @@ fun SubtitleChoiceBottomDialog(
                         supportingContent = {
                             Text(text = stringResource(R.string.jellytip_get_subtitles_summary))
                         },
+                        modifier =
+                            Modifier
+                                .focusRequester(topFocusRequester)
+                                .onKeyEvent {
+                                    if (topFocused && isUp(it) && it.type == KeyEventType.KeyDown) {
+                                        // A held Up stops here; only a new press wraps to the end
+                                        if (it.nativeKeyEvent.repeatCount == 0) {
+                                            scope.launch {
+                                                listState.animateScrollToItem(Int.MAX_VALUE)
+                                                lastFocusRequester.tryRequestFocus()
+                                            }
+                                        }
+                                        return@onKeyEvent true
+                                    }
+                                    false
+                                },
                     )
                     if (onSelectAutoMatch != null && (currentChoice ?: -1) >= 0) {
                         ListItem(
@@ -425,13 +447,10 @@ fun SubtitleChoiceBottomDialog(
                     HorizontalDivider()
                 }
                 item {
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val focused by interactionSource.collectIsFocusedAsState()
                     ListItem(
                         colors = jtListColors(),
                         shape = ListItemDefaults.shape(RoundedCornerShape(8.dp)),
                         selected = currentChoice == TrackIndex.DISABLED,
-                        interactionSource = interactionSource,
                         onClick = {
                             onSelectChoice(TrackIndex.DISABLED)
                         },
@@ -444,19 +463,7 @@ fun SubtitleChoiceBottomDialog(
                             )
                         },
                         supportingContent = {},
-                        modifier =
-                            Modifier
-                                .focusRequester(firstFocusRequester)
-                                .onKeyEvent {
-                                    if (focused && isUp(it) && it.type == KeyEventType.KeyDown) {
-                                        scope.launch {
-                                            listState.animateScrollToItem(Int.MAX_VALUE)
-                                            lastFocusRequester.tryRequestFocus()
-                                        }
-                                        return@onKeyEvent true
-                                    }
-                                    false
-                                },
+                        modifier = Modifier.focusRequester(firstFocusRequester),
                     )
                 }
                 item {
@@ -527,9 +534,11 @@ fun SubtitleChoiceBottomDialog(
                                 .focusRequester(lastFocusRequester)
                                 .onKeyEvent {
                                     if (focused && isDown(it) && it.type == KeyEventType.KeyDown) {
-                                        scope.launch {
-                                            listState.animateScrollToItem(0)
-                                            firstFocusRequester.tryRequestFocus()
+                                        if (it.nativeKeyEvent.repeatCount == 0) {
+                                            scope.launch {
+                                                listState.animateScrollToItem(0)
+                                                topFocusRequester.tryRequestFocus()
+                                            }
                                         }
                                         return@onKeyEvent true
                                     }
