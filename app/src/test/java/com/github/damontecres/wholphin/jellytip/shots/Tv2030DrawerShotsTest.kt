@@ -58,6 +58,7 @@ import com.github.damontecres.wholphin.ui.spacedByWithFooter
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -161,7 +162,10 @@ class Tv2030DrawerShotsTest {
         name: String,
         open: Boolean,
         selectedIndex: Int,
+        hour: Int = 20,
     ) {
+        // The Home room's name follows the clock: 8 pm unless asked, so it reads the same whenever CI runs
+        com.github.damontecres.wholphin.jellytip.tonighttl.JellytipDayPart.clock = { java.time.LocalDate.of(2026, 12, 23).atTime(hour, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(
@@ -188,7 +192,7 @@ class Tv2030DrawerShotsTest {
         advance(1500)
         if (open) {
             // All five rooms on the first screen (no scrolling): the lit room's pages must not push Journeys / Ask below the fold
-            for (room in listOf("Tonight", "Watch", "Live", "Journeys", "Ask")) {
+            for (room in listOf(if (hour in 5..16) "Today" else "Tonight", "Watch", "Live", "Journeys", "Ask")) {
                 assertTrue("$name: room $room", compose.onAllNodes(hasText(room), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
             }
             // Only the lit room (Live) lists its pages: Game Centre shows, Watch's Collections does not
@@ -214,6 +218,15 @@ class Tv2030DrawerShotsTest {
     /** Game Centre (index 4) selected: the Live room is lit, its page highlighted under it. */
     @Test
     fun drawerOpenLive() = shot("tv2030-drawer-open", open = true, selectedIndex = 4)
+
+    /** The same menu at 10 am: the Home room reads "Today". */
+    @Test
+    fun drawerOpenMorning() = shot("tv2030-drawer-open-morning", open = true, selectedIndex = 4, hour = 10)
+
+    @After
+    fun realClock() {
+        com.github.damontecres.wholphin.jellytip.tonighttl.JellytipDayPart.clock = { System.currentTimeMillis() }
+    }
 
     @Test
     fun railClosed() = shot("tv2030-drawer-closed", open = false, selectedIndex = -1)

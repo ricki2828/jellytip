@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.jellytip.stage
 import com.github.damontecres.wholphin.jellytip.JellytipLetterboxd
 import com.github.damontecres.wholphin.jellytip.JellytipScore
 import com.github.damontecres.wholphin.jellytip.iptv.FxItem
+import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipDayPart
 import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipTonightTimelineRules
 import java.time.Instant
 import java.time.ZoneId
@@ -358,7 +359,7 @@ object JellytipStageRules {
             return Slot(
                 key = JellytipTonightTimelineRules.chipKey(g),
                 kind = if (on) SlotKind.LIVE_NOW else SlotKind.LATER,
-                label = label(if (on) SlotKind.LIVE_NOW else SlotKind.LATER),
+                label = if (on) label(SlotKind.LIVE_NOW) else JellytipDayPart.laterLabel(JellytipTonightTimelineRules.ms(g.startsAt), zone),
                 time = range(g.startsAt, g.endsAtApprox, zone),
                 title = g.title,
                 sub = g.timeNote?.takeIf { !on },
@@ -375,7 +376,7 @@ object JellytipStageRules {
                 Slot(
                     key = JellytipTonightTimelineRules.chipKey(f),
                     kind = kind,
-                    label = label(kind),
+                    label = if (kind == SlotKind.FITS) JellytipDayPart.fitsLabel(nowMs, zone) else label(kind),
                     time = JellytipTonightTimelineRules.clockText(f.endsBy, zone)?.let { "until $it" },
                     title = if (f.year != null) "${f.title} (${f.year})" else f.title,
                     sub = runtime(f.runtimeMin),

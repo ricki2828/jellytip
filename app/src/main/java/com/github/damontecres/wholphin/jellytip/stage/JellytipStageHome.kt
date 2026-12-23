@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.jellytip.stage
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,8 +17,10 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipExtras
@@ -170,6 +173,7 @@ fun rememberHomeNightRibbon(
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
     val adult = rules == KidsRules.Adult
     var resumes by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LifecycleResumeEffect(Unit) {
         resumes++
         onPauseOrDispose { }
@@ -179,8 +183,16 @@ fun rememberHomeNightRibbon(
         // start a second request; the visit waits for that first resume instead (one request on a cold Home)
         if (resumes == 0) return@LaunchedEffect
         if (svc != null && adult && user.isNotEmpty()) {
-            svc.touch()
-            svc.visit()
+            // Left on Home for hours: look again whenever the answer is over 10 minutes old (visit() itself skips a fresh one)
+            while (true) {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    svc.touch()
+                    svc.visit()
+                }
+                delay(JellytipTonightTimelineRules.FRESH_MS + 5_000L)
+                // Never swap the slots under someone who is on the ribbon: wait until focus has left it
+                while (NightRibbonFocus.held) delay(5_000L)
+            }
         }
     }
     val heldFlow = remember(svc) { svc?.row ?: MutableStateFlow<JellytipTonightTimelineService.Held?>(null) }
@@ -299,6 +311,11 @@ class JellytipNightRibbonViewModel
         }
     }
 
+/** Whether a ribbon slot has focus now: the timed re-ask waits for it to leave. Main thread only. */
+object NightRibbonFocus {
+    var held: Boolean = false
+}
+
 /**
  * The ribbon as a Home entry: reads the timeline service, draws [JellytipNightRibbonView]. A slot about to leave while
  * focused first hands focus to the nearest slot that stays (or up to the stage when none stays), as the reviewed row did.
@@ -321,6 +338,11 @@ fun JellytipNightRibbon(
     var shown by remember { mutableStateOf(cand) }
     var shownUser by remember { mutableStateOf(user) }
     val focusManager = LocalFocusManager.current
+    DisposableEffect(focusedKey, shown) {
+        // Only a slot that is still drawn counts: one removed under the focus may never report losing it
+        NightRibbonFocus.held = focusedKey != null && shown.any { it.key == focusedKey }
+        onDispose { NightRibbonFocus.held = false }
+    }
     LaunchedEffect(cand, focusedKey, user) {
         // Another person: the old ribbon goes at once, whatever has focus (privacy before focus)
         if (shownUser != user) {
