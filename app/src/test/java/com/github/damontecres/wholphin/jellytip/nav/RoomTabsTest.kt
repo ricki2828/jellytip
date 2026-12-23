@@ -19,7 +19,9 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -106,8 +108,11 @@ class RoomTabsTest {
     }
 
     private fun focusTab(name: String) {
-        compose.onNode(hasText(name) and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("drawer-list")).not()).requestFocus()
-        compose.waitForIdle()
+        // Twice: coming from the page the strip first sends the focus to the open tab
+        repeat(2) {
+            compose.onNode(hasText(name) and hasClickAction() and hasAnyAncestor(hasTestTag("drawer-list")).not()).requestFocus()
+            compose.waitForIdle()
+        }
     }
 
     private fun openTab(name: String) {
@@ -211,6 +216,7 @@ class RoomTabsTest {
     /** Left to the menu, Down a few, Right: the same card, not the tabs. On a plain page and on Collections. */
     @Test
     fun rightFromTheMenuReturnsToTheCard() {
+        org.robolectric.shadows.ShadowLog.stream = System.out
         start()
 
         fun thereAndBack(card: String) {

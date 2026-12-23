@@ -23,6 +23,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
+import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Page
 import com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service
 import com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.Tab
@@ -214,11 +215,15 @@ private fun Modifier.returnsToFocus(): Modifier =
         val here = remember { FocusRequester() }
         val left = remember { booleanArrayOf(false) }
         focusProperties {
-            onExit = { left[0] = here.saveFocusedChild() }
+            onExit = {
+                left[0] = here.saveFocusedChild()
+                JellytipTrace.focus("room page: left (saved=${left[0]})")
+            }
             onEnter = {
                 if (left[0]) {
                     left[0] = false
-                    here.restoreFocusedChild()
+                    val back = here.restoreFocusedChild()
+                    JellytipTrace.focus("room page: back where he was = $back")
                 }
             }
         }.focusRequester(here).focusGroup()

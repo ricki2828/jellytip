@@ -286,6 +286,9 @@ private fun DrawerSheet(
                     // Right anywhere in the open drawer = back to the page (both key events, acting on the down)
                     if (e.type == KeyEventType.KeyDown) leaveToPage("Right")
                     true
+                } else if (e.key == Key.DirectionLeft && e.type == KeyEventType.KeyDown && drawerState.currentValue == DrawerValue.Open) {
+                    // Nothing is left of the open drawer (23-Dec): the search used to jump to a row further up
+                    true
                 } else if (uninvited && drawerState.currentValue != DrawerValue.Open &&
                     e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft
                 ) {

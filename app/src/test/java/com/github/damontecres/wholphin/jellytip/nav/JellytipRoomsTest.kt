@@ -5,7 +5,6 @@ import com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.Tab
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.nav.ServerNavDrawerItem
-import io.mockk.mockkClass
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.junit.Assert.assertEquals
@@ -189,6 +188,13 @@ class JellytipRoomsTest {
             Destination.JellytipJourney("d:1") to "Movies",
         )
 
+    /** A page without its arguments: the rule looks only at its kind. */
+    private val unsafe =
+        Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe").let {
+            it.isAccessible = true
+            it.get(null) as sun.misc.Unsafe
+        }
+
     /** Pages with no entry of their own: they keep the entry they were opened from. */
     private val passing =
         setOf(
@@ -209,7 +215,7 @@ class JellytipRoomsTest {
         val pages = Destination::class.java.declaredClasses.filter { Destination::class.java.isAssignableFrom(it) }
         assertEquals("a new page needs a line in this test", pages.map { it.simpleName }.toSet(), placed.map { it.first.javaClass.simpleName }.toSet() + passing)
         for (page in pages.filter { it.simpleName in passing }) {
-            val d = (page.fields.firstOrNull { it.name == "INSTANCE" }?.get(null) ?: mockkClass(page.kotlin, relaxed = true)) as Destination
+            val d = (page.fields.firstOrNull { it.name == "INSTANCE" }?.get(null) ?: unsafe.allocateInstance(page)) as Destination
             assertEquals("${page.simpleName} from Home", "Tonight", lit(Destination.Home(), d))
             assertEquals("${page.simpleName} from Shows", "Shows", lit(Destination.Home(), shows.destination, d))
             assertEquals("${page.simpleName} from Live", NavDrawerItem.LiveTv.id, lit(Destination.Home(), Destination.JellytipLiveTv, d))

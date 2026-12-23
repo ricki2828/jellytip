@@ -31,6 +31,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
@@ -300,10 +301,18 @@ class TvMenuShotsTest {
     }
 
     private fun tab(name: String) {
-        compose.onNode(hasText(name) and hasClickAction() and !hasAnyAncestor(hasTestTag("drawer-list")) and !hasTestTag("hub-chip")).requestFocus()
-        compose.waitForIdle()
+        // Twice: coming from the page the strip first sends the focus to the open tab
+        repeat(2) {
+            compose.onNode(hasText(name) and hasClickAction() and !hasAnyAncestor(hasTestTag("drawer-list"))).requestFocus()
+            compose.waitForIdle()
+        }
         compose.key(Key.DirectionCenter, 500)
         advance(600)
+    }
+
+    private fun firstCard() {
+        compose.onAllNodes(hasAnyAncestor(hasTestTag("row-0-tile0")) and hasClickAction()).onFirst().requestFocus()
+        compose.waitForIdle()
     }
 
     private fun openMenu(want: String) {
@@ -314,7 +323,7 @@ class TvMenuShotsTest {
     @Test
     fun moviesPageEachTab() {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), MenuStage.movies.destination))) { RoomPage(shows = false) }
-        compose.onNodeWithTag("row-0-tile0").requestFocus()
+        firstCard()
         shoot("movies-1-recommended")
         for ((i, name) in listOf("Library", "Collections", "Favorites", "Journeys", "Box sets", "Genres").withIndex()) {
             tab(name)
@@ -325,7 +334,7 @@ class TvMenuShotsTest {
     @Test
     fun menuOpenOnMovies() {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), MenuStage.movies.destination))) { RoomPage(shows = false) }
-        compose.onNodeWithTag("row-0-tile0").requestFocus()
+        firstCard()
         openMenu("Movies")
         shoot("open-on-movies")
     }
@@ -333,7 +342,7 @@ class TvMenuShotsTest {
     @Test
     fun showsPageAndItsCollections() {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), MenuStage.shows.destination))) { RoomPage(shows = true) }
-        compose.onNodeWithTag("row-0-tile0").requestFocus()
+        firstCard()
         shoot("shows-1-recommended")
         tab("Collections")
         shoot("shows-2-collections")
@@ -345,7 +354,7 @@ class TvMenuShotsTest {
     fun menuOpenOnLive() {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), Destination.JellytipLiveTv))) { Grid(listOf("Harbour News", "Channel Nine and a Half", "The Weather Room", "Old Films"), wide = true) }
         compose.onNodeWithTag("grid00").requestFocus()
-        openMenu("Live TV")
+        openMenu("Live")
         shoot("open-on-live")
     }
 
@@ -355,7 +364,7 @@ class TvMenuShotsTest {
         entries: NavDrawerItemState = MenuStage.full,
     ) {
         show(MenuStage(entries)) { Rows("Low Tide", listOf(row("Continue watching", films.drop(1)), row("Recently added", series))) }
-        compose.onNodeWithTag("row-0-tile0").requestFocus()
+        firstCard()
         openMenu(first)
         shoot(name)
     }
@@ -378,7 +387,7 @@ class TvMenuShotsTest {
     @Test
     fun limitedProfileMovies() {
         show(MenuStage(limited, listOf(Destination.Home(), MenuStage.movies.destination))) { RoomPage(shows = false, entries = limited, has = setOf(Tab.FAVORITES)) }
-        compose.onNodeWithTag("row-0-tile0").requestFocus()
+        firstCard()
         shoot("kids-movies")
     }
 }

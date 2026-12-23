@@ -161,7 +161,9 @@ class MenuTest {
     fun liveKeepsItsList() {
         val stage = MenuStage(MenuStage.full, listOf(Destination.Home(), Destination.JellytipLiveTv))
         open(stage)
-        assertEquals("Live TV", compose.onWhat())
+        assertEquals("Live", compose.onWhat())
+        // Left again, as when it is held, stays where it is
+        assertEquals("Live", compose.key(Key.DirectionLeft, 300))
         toTheTop()
         assertEquals(
             listOf("Robin", "Now playing", "Tonight", "Movies", "Shows", "Live", "Live TV", "Game Centre", "My Channels", "Recordings", "Search"),
