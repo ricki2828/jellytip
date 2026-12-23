@@ -12,8 +12,8 @@ import { FantasySettings } from "./FantasySettings";
 import { SportsPicker, SportTagToggles } from "./SportPicker";
 import type { Prefs } from "../lib/prefs";
 import { BUCKET_NAME, toggleName, type ProviderQuality, type QualitySummary, type Suggestion } from "../lib/sport";
+import { dayClockS as when } from "../lib/clock";
 
-const when = (t: number) => new Date(t * 1000).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** First-pass progress, plus what the checker is doing (running, waiting for the night window, backing off). */
 function progressText(p: ProviderQuality): string {

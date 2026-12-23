@@ -23,6 +23,7 @@ import { backoffMs } from "../../lib/retry";
 import { failureMessage } from "../../lib/loadError";
 import { LoadError } from "../../components/LoadError";
 import "./iptv.css";
+import { clockS as clock } from "../../lib/clock";
 
 const ROW_H = 56;
 const GROUP_KEY = "jellytip.livetv.group";
@@ -30,7 +31,6 @@ const MAX_CHANNELS = 2000;
 const EPG_CHUNK = 100;
 const LONG_PRESS_MS = 500;
 
-const clock = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 /** Compact time for programme blocks: no AM/PM. */
 const short = (t: number) => clock(t).replace(/\s?[ap]\.?m\.?$/i, "");
 const nowSec = () => Math.floor(Date.now() / 1000);

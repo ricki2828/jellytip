@@ -1,5 +1,6 @@
 // Home "My Channels" row: which channels show and what each card says (pure; tested in web/test/channelsRow.test.ts).
 import { CHANNELS, channelViable, isIptvId, itemLabel, meanAff, poolOf, schedule, tuneTarget, type ChanItem, type ChannelDef, type Target } from "./channels.ts";
+import { clock } from "./clock.ts";
 
 export interface CardModel {
   def: ChannelDef;
@@ -69,25 +70,22 @@ export function orderByAffinity(defs: ChannelDef[], loads: Record<string, ChanIt
 /** Channel numbers, as on the TV: 101 for the first channel in the My Channels order, then up. */
 export const channelNumber = (index: number): number => 101 + index;
 
-const pad2 = (n: number) => String(n).padStart(2, "0");
-/** "21:30", local time. */
-export const hhmm = (ms: number): string => {
-  const d = new Date(ms);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-};
+/** "9:30 pm", local time. */
+export const hhmm = clock;
 
+const two = (n: number) => String(n).padStart(2, "0");
 /** "ending" / "25 min left" / "1 h 05 left" (the TV's leftText). */
 export function leftText(endMs: number, nowMs: number): string {
   const mins = Math.max(0, Math.floor((endMs - nowMs) / 60_000));
   if (mins < 1) return "ending";
   if (mins < 60) return `${mins} min left`;
-  return `${Math.floor(mins / 60)} h ${pad2(mins % 60)} left`;
+  return `${Math.floor(mins / 60)} h ${two(mins % 60)} left`;
 }
 
 /** The tile's second line: "S2E4 · The Episode · 25 min left" (or "1999 · 1 h 05 left"). */
 export const subLine = (m: Pick<CardModel, "nowSub" | "nowEndMs">, nowMs: number): string => [m.nowSub, leftText(m.nowEndMs, nowMs)].filter(Boolean).join(" · ");
 
-/** "Next 21:30 · Title"; "" when nothing follows. */
+/** "Next 9:30 pm · Title"; "" when nothing follows. */
 export const nextLine = (next: CardModel["next"]): string => (next ? `Next ${hhmm(next.atMs)} · ${next.title}` : "");
 
 /** The rows Home draws before its own (server) rows, in order. My Channels sits directly under Continue watching, else first. */

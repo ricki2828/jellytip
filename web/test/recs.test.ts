@@ -17,8 +17,8 @@ test("chips and length", () => {
   assert.deepEqual(chipFor(r(1, "recording", 0), now), { text: "● REC", tone: "rec" });
   assert.deepEqual(chipFor(r(2, "done", 0), now), { text: "NEW", tone: "new" });
   assert.deepEqual(chipFor(r(2, "done", 0, { watched: true }), now), { text: "Watched", tone: "dim" });
-  assert.equal(chipFor(r(3, "scheduled", new Date(2026, 9, 30, 12, 14).getTime() / 1000), now).text, "Today 12:14");
-  assert.equal(chipFor(r(3, "scheduled", new Date(2026, 9, 31, 9, 5).getTime() / 1000), now).text, "Tomorrow 09:05");
+  assert.equal(chipFor(r(3, "scheduled", new Date(2026, 9, 30, 12, 14).getTime() / 1000), now).text, "Today 12:14 pm");
+  assert.equal(chipFor(r(3, "scheduled", new Date(2026, 9, 31, 9, 5).getTime() / 1000), now).text, "Tomorrow 9:05 am");
   assert.equal(lengthText({ start: 0, stop: 5400 }), "1h 30m");
   assert.equal(lengthText({ start: 0, stop: 2700 }), "45m");
 });

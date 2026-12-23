@@ -17,6 +17,7 @@ import { Odo } from "./Odo";
 import { WinnerList } from "./WinnerList";
 import "../fonts";
 import "../screens/iptv/iptv.css";
+import { clockS } from "../lib/clock";
 
 const EVENT = "jellytip-match-info";
 export const openMatchInfo = (id: string) => window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: id }));
@@ -56,7 +57,7 @@ function Crest({ s, side }: { s: Side; side: "l" | "r" }) {
   return src ? <img className={`mi-crest in-${side}`} src={src} alt="" onError={() => setFailed(true)} /> : <span className={`mi-crest blank in-${side}`}>{s.short ?? s.name.slice(0, 3)}</span>;
 }
 
-const ago = (at: number | null) => (at ? new Date(at * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : null);
+const ago = (at: number | null) => (at ? clockS(at) : null);
 
 function Lineup({ d }: { d: MatchDetail }) {
   const l = d.lineups;

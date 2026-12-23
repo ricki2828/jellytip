@@ -1,5 +1,6 @@
 // Recordings on Home and in the nav (pure; tested in web/test/recs.test.ts). Order: recording now, ready and unwatched
 // (NEW), scheduled by start time, then watched. Failed and cancelled ones are not shown.
+import { clock } from "./clock.ts";
 
 export interface Rec {
   id: number | string;
@@ -43,7 +44,7 @@ export const hasPending = (rs: Rec[]) => rs.some((r) => r.state === "scheduled" 
 export type Chip = { text: string; tone: "rec" | "new" | "time" | "dim" };
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const hm = (d: Date) => clock(d.getTime());
 
 /** Chip for a tile: "● REC", "NEW", "Today 12:14" / "Sat 19:30", "Watched". */
 export function chipFor(r: Rec, now: Date = new Date()): Chip {

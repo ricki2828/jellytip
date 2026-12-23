@@ -1,5 +1,6 @@
 // Pre-game state (pure; tested in web/test/iptv.test.ts). Contract: ~/ai/plans/jellytip-live-sport.md "Pre-game state".
 // The server sends `phase` and `startsAt` (ISO UTC); countdowns are worked out here from the clock.
+import { clockS as hm } from "./clock.ts";
 
 export type Phase = "pre" | "live" | "post";
 
@@ -18,7 +19,6 @@ export function parseStartsAt(v: unknown): number | null {
 export const isPre = (startsAt: number | null | undefined, now: number, phase?: Phase | null): boolean =>
   startsAt != null && now < startsAt && phase !== "live" && phase !== "post";
 
-const hm = (s: number) => new Date(s * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** "in 35 min" / "in 2h 10m" / "any moment". */
 export function inText(startsAt: number, now: number): string {

@@ -8,6 +8,7 @@ import type { Fixture } from "./matchInfo.ts";
 import type { Rec } from "./recs.ts";
 import { parseQuality, type Quality } from "./sport.ts";
 import type { UpEvent } from "./upcoming.ts";
+import { clockS as hm } from "./clock.ts";
 
 // ---------- title sanitiser ----------
 
@@ -156,10 +157,9 @@ export function phaseOf(g: Pick<Game, "start" | "stop" | "rec" | "event">, now: 
   return g.rec?.state === "recording" ? "live" : "finished";
 }
 
-const hm = (t: number) => new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 
-/** "Starts 19:30" today, "Starts Sat 19:30" otherwise. */
+/** "Starts 7:30 pm" today, "Starts Sat 7:30 pm" otherwise. */
 export function startsText(start: number, now: number): string {
   const d = new Date(start * 1000);
   const day = sameDay(d, new Date(now * 1000)) ? "" : `${d.toLocaleDateString("en-GB", { weekday: "short" })} `;

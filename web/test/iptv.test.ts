@@ -326,8 +326,8 @@ test("pre-game: phase and start parse, the clock decides, texts", () => {
   assert.equal(inText(at, at - 35 * 60), "in 35 min");
   assert.equal(inText(at, at - 130 * 60), "in 2h 10m");
   assert.equal(inText(at, at + 5), "any moment");
-  assert.match(startsLine(at, at - 600), /^Starts \d\d:\d\d · in 10 min$/);
-  assert.match(preGameCard(at, at - 600), /^Pre-game — the event starts at \d\d:\d\d \(in 10 min\)$/);
+  assert.match(startsLine(at, at - 600), /^Starts \d+:\d\d [ap]m · in 10 min$/);
+  assert.match(preGameCard(at, at - 600), /^Pre-game — the event starts at \d+:\d\d [ap]m \(in 10 min\)$/);
 });
 
 import { cardLine, parseHub } from "../src/lib/collections.ts";
