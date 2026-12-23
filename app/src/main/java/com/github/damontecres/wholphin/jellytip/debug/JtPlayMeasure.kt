@@ -10,13 +10,15 @@ import android.view.FrameMetrics
 /**
  * TEST BUILD ONLY (23-Dec-2026, card b_0682a64e4ed8 B4): what the Play moment costs on the living-room Chromecast.
  *
- * Asleep unless a deep link carries `jtMeasure` = `with` or `without`; then, for [WINDOW_MS] and in this process only: `without`
+ * Asleep unless a deep link carries `jtMeasure` = `with` or `without` and `jtUntil`, the wall-clock second it ends (Android keeps
+ * a task's first link and hands it back days later: a link past its second is dead). Until then, in this process only: `without`
  * plays as the app did before the moment, both are silent and tell the server nothing about what was played, and each Play
  * writes its times and frames to logcat (tag `JtMeasure`). Nothing is stored and no setting changes.
  */
 object JtPlayMeasure {
     private const val TAG = "JtMeasure"
     private const val EXTRA = "jtMeasure"
+    private const val EXTRA_UNTIL = "jtUntil"
     private const val WINDOW_MS = 120_000L
     private const val FRAMES_MS = 2_600L
 
@@ -33,7 +35,7 @@ object JtPlayMeasure {
     private var number = 0
     private val frames = ArrayList<String>(256)
 
-    /** A measuring link was opened less than [WINDOW_MS] ago: be silent and report nothing. */
+    /** A measuring link was opened less than [WINDOW_MS] ago and has not ended: be silent and report nothing. */
     val active: Boolean
         get() = SystemClock.uptimeMillis() < until
 
@@ -44,8 +46,10 @@ object JtPlayMeasure {
     fun fromIntent(intent: Intent?) {
         val how = intent?.getStringExtra(EXTRA) ?: return
         if (how != "with" && how != "without") return
+        val left = intent.getLongExtra(EXTRA_UNTIL, 0L) * 1000L - System.currentTimeMillis()
+        if (left !in 1..WINDOW_MS) return
         without = how == "without"
-        until = SystemClock.uptimeMillis() + WINDOW_MS
+        until = SystemClock.uptimeMillis() + left
         Log.i(TAG, "armed $how")
     }
 
@@ -59,7 +63,7 @@ object JtPlayMeasure {
         Log.i(TAG, "#$n start ${if (without) "without" else "with"} okBefore=${now - JellytipNavGate.lastOkAt}")
         main.postDelayed({
             val all = synchronized(frames) { frames.toList() }
-            // at:total:gpu:missed, in ms from the start; short lines, or logcat cuts them
+            // at:total:gpu in ms from the start, then the reports lost before this one; short lines, or logcat cuts them
             all.chunked(60).forEachIndexed { i, part -> Log.i(TAG, "#$n frames$i ${part.joinToString(" ")}") }
             Log.i(TAG, "#$n framesEnd ${all.size}")
         }, FRAMES_MS)
@@ -77,7 +81,8 @@ object JtPlayMeasure {
     ) {
         val from = startedAt
         if (from == 0L || !active || SystemClock.uptimeMillis() - from > FRAMES_MS + 400) return
-        val at = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) / 1_000_000f - from
+        // Subtract as Long: uptime in ms does not fit a Float
+        val at = (m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) - from * 1_000_000L) / 1_000_000f
         if (at < -20f || at > FRAMES_MS) return
         val total = m.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000f
         val gpu = if (android.os.Build.VERSION.SDK_INT >= 31) m.getMetric(FrameMetrics.GPU_DURATION) / 1_000_000f else 0f

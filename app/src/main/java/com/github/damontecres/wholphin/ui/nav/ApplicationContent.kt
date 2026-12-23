@@ -35,6 +35,7 @@ import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.jellytip.kids.KidsRules
 import com.github.damontecres.wholphin.jellytip.kids.KidsRulesLoading
 import com.github.damontecres.wholphin.jellytip.kit.JtPlayLayer
+import com.github.damontecres.wholphin.jellytip.kit.JtPlayMoment
 import com.github.damontecres.wholphin.jellytip.kit.JtPlayOrigin
 import com.github.damontecres.wholphin.jellytip.kit.rememberJtPlayMoment
 import com.github.damontecres.wholphin.preferences.UserPreferences
@@ -141,25 +142,28 @@ fun ApplicationContent(
                     open()
                     JtPlayMeasure.mark("swap")
                 }
-                if (play.running) JtPlayOrigin.lifted = icon
+                if (play.running) {
+                    JtPlayOrigin.lifted = icon
+                    JtPlayMeasure.mark("sheet fromIcon=${icon != null}")
+                }
             }
         }
         if (adultOk) navigationManager.playMoment = moment
         onDispose { if (navigationManager.playMoment === moment) navigationManager.playMoment = null }
     }
-    LaunchedEffect(play.running) {
-        if (!play.running) {
-            if (JtPlayOrigin.lifted != null) JtPlayMeasure.mark("gone")
-            JtPlayOrigin.lifted = null
-        }
-    }
+    // A Back whose key-down came before the rise keeps its key-up: MainActivity's rule, a Back press is never split
+    val backBefore = remember { booleanArrayOf(false) }
     // Leaving the app during the rise: open now, so that coming back finds a player to step out of, as without the moment
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { play.cancel() }
     Box(
         modifier =
             modifier.onPreviewKeyEvent {
                 // During the rise the page below is on its way out: no key may act on it
-                play.rising ||
+                val key = it.nativeKeyEvent
+                val back = key.keyCode == android.view.KeyEvent.KEYCODE_BACK
+                val down = key.action == android.view.KeyEvent.ACTION_DOWN
+                if (back && down && key.repeatCount == 0) backBefore[0] = !play.rising
+                (play.rising && !(back && !down && backBefore[0])) ||
                     (adultOk && (reminderBanner.reminders.onKey(it.nativeKeyEvent) || kickoff.kickoff.onKey(it.nativeKeyEvent))) ||
                     com.github.damontecres.wholphin.jellytip.JellytipUndo.onKey(it.nativeKeyEvent)
             },
@@ -232,5 +236,18 @@ fun ApplicationContent(
         }
         com.github.damontecres.wholphin.jellytip.JellytipUndoBar()
         JtPlayLayer(play)
+        PlaySheetEnd(play)
+    }
+}
+
+/** Brings the button's own Play icon back when the sheet has gone. Its own scope: the whole app must not redraw for it. */
+@Composable
+private fun PlaySheetEnd(play: JtPlayMoment) {
+    if (!play.running) return
+    DisposableEffect(play) {
+        onDispose {
+            JtPlayOrigin.lifted = null
+            JtPlayMeasure.mark("gone")
+        }
     }
 }

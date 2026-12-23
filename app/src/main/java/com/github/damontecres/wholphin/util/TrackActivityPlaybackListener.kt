@@ -31,12 +31,11 @@ import kotlin.time.Duration.Companion.seconds
 class TrackActivityPlaybackListener(
     private val api: ApiClient,
     private val player: Player,
+    /** A measuring Play (test build): the server hears nothing of it. */
+    private val quiet: Boolean = false,
     private val getState: () -> PlaybackItemState?,
 ) : Player.Listener {
     private val coroutineScope = CoroutineScope(WholphinDispatchers.Main)
-
-    /** A measuring Play (test build): the server hears nothing of it, to the end of this playback. */
-    private val quiet = com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active
     private val task: TimerTask =
         object : TimerTask() {
             override fun run() {

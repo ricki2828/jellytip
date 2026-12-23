@@ -262,7 +262,7 @@ class PlayExternalViewModel
                                     putExtra("forcedsrt", subtitleUrls[it])
                                 }
                         }
-                    api.playStateApi.reportPlaybackStart(
+                    if (!com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active) api.playStateApi.reportPlaybackStart(
                         PlaybackStartInfo(
                             canSeek = false,
                             itemId = itemId,
@@ -350,7 +350,7 @@ class PlayExternalViewModel
                             Timber.w("Unknown stop position for external playback")
                         }
                         com.github.damontecres.wholphin.jellytip.home.HomeStaleSignal.bump()
-                        if (position != null || result.data?.action != null) {
+                        if ((position != null || result.data?.action != null) && !com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active) {
                             api.playStateApi.reportPlaybackStopped(
                                 PlaybackStopInfo(
                                     itemId = itemId,

@@ -204,9 +204,12 @@ class PlaybackViewModel
         private val jellytipWatch = com.github.damontecres.wholphin.jellytip.signals.WatchSession()
         internal var jellytipWatchJob: kotlinx.coroutines.Job? = null
 
+        /** A measuring Play (test build), decided once: silent and unreported to the end of this player, whatever it plays next. */
+        private val jellytipQuiet = com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active
+
         private fun jellytipEndWatch(ended: Boolean) {
             val s = synchronized(jellytipWatch) { jellytipWatch.end(ended, System.currentTimeMillis()) }
-            if (s != null) {
+            if (s != null && !jellytipQuiet) {
                 com.github.damontecres.wholphin.jellytip.signals.JellytipSignals
                     .emit(s)
                 com.github.damontecres.wholphin.jellytip.signals.JellytipSignals
@@ -300,7 +303,6 @@ class PlaybackViewModel
 
         private fun configurePlayer() {
             player.addListener(this)
-            if (com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active) player.volume = 0f
             (player as? ExoPlayer)?.addAnalyticsListener(this)
             subscribeToWebSocket()
             jobs.add(listenForTranscodeReason())
@@ -948,6 +950,7 @@ class PlaybackViewModel
                             TrackActivityPlaybackListener(
                                 api = api,
                                 player = player,
+                                quiet = jellytipQuiet,
                                 getState = { playbackItemState },
                             )
                         player.addListener(activityListener)
@@ -959,6 +962,7 @@ class PlaybackViewModel
                                 currentPlayback = playback,
                             )
                         }
+                        if (jellytipQuiet) player.volume = 0f
                         player.setMediaItem(
                             mediaItem,
                             positionMs,

@@ -413,7 +413,7 @@ internal fun TrailerLayer(
                     DefaultMediaSourceFactory(OkHttpDataSource.Factory(httpClient)),
                 ).build()
                 .apply {
-                    volume = if (sound) 1f else 0f
+                    volume = if (sound && !com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active) 1f else 0f
                     repeatMode = Player.REPEAT_MODE_OFF
                     setMediaItem(trailerMediaItem(url, JellytipHeroRest.endAtMs(autoplay, startMs, endMs)), JellytipHeroRest.openAtMs(autoplay, startMs))
                     playWhenReady = true
