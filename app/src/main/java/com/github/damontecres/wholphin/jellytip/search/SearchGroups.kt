@@ -187,7 +187,7 @@ object SearchPages {
                     return
                 }
             }
-            group(type) += item
+            group(type).add(0, item)
         }
 
         /** What plays of a title is a foreign dub: the entry under Get it is the original (newer servers say so themselves). */

@@ -639,6 +639,7 @@ private fun HoldToTalk(
         // Always taken: nothing that is said reaches the chat by itself
         chat.voiceRoute = { t ->
             if (t.isNotBlank()) words(t)
+            chat.submit(t)
             true
         }
         onDispose { chat.voiceRoute = null }
