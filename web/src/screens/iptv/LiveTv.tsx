@@ -35,11 +35,14 @@ const clock = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { 
 const short = (t: number) => clock(t).replace(/\s?[ap]\.?m\.?$/i, "");
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+/** The name without the "UK: " / "NZ | " in front, which would fill the narrow phone column. */
+const plainName = (name: string) => name.replace(/^[A-Z]{2,3}\s*[|:-]\s*/, "") || name;
+
 /** Companion-proxied logo; initials when there is none or it fails (404 = no image at the panel). */
 function ChannelLogo({ ch }: { ch: Channel }) {
   const src = logoSrc(ch.logo, 96);
   const [failed, setFailed] = useState(false);
-  if (!src || failed) return <span className="livetv-logo-blank">{ch.name.replace(/^[A-Z]{2,3}\s*[|:-]\s*/, "").slice(0, 2)}</span>;
+  if (!src || failed) return <span className="livetv-logo-blank">{plainName(ch.name).slice(0, 2)}</span>;
   return <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }
 
@@ -53,7 +56,7 @@ export function LiveTv() {
   const login = useLoginHealth();
   const phone = useIsPhone();
   const hours = phone ? 2 : 3;
-  const chanW = phone ? 76 : 220;
+  const chanW = phone ? 96 : 220;
   const [groups, setGroups] = useState<LiveGroup[] | null>(null);
   const [group, setGroup] = useState<string | null>(() => localStorage.getItem(GROUP_KEY));
   const [channels, setChannels] = useState<Channel[] | null>(null);
@@ -527,7 +530,8 @@ export function LiveTv() {
                   <div key={ch.id} className="livetv-row" style={{ transform: `translate3d(0, ${idx * ROW_H}px, 0)` }} {...rowMenu(ch)}>
                     <button className="livetv-chan" data-nav data-chan={ch.id} onClick={() => playChannel(ch)} onContextMenu={(e) => (e.preventDefault(), void fav(ch))} title={`${ch.name} · play`}>
                       <ChannelLogo ch={ch} />
-                      {phone && ch.quality && <SportBadges quality={ch.quality} size="sm" />}
+                      {/* Phone: the name, not the quality; logos alone do not say which channel it is */}
+                      {phone && <span className="livetv-chan-small">{plainName(ch.name)}</span>}
                       {!phone && (
                         <span className="livetv-chan-text">
                           {ch.num != null && <span className="livetv-num">{ch.num}</span>}
@@ -549,7 +553,10 @@ export function LiveTv() {
                     <div className="livetv-track" style={{ width: trackW }}>
                       {progs && blocks.length === 0 && <span className="livetv-noguide">{ch.guideNote ?? (ch.event ? "Event feed, live when on" : "No guide")}</span>}
                       {!progs && <span className="livetv-loading" />}
-                      {blocks.map((b) => (
+                      {blocks.map((b) => {
+                        const badged = b.width > 70 && (b.prog.kind === "live" || b.prog.kind === "replay" || b.prog.kind === "highlights");
+                        const timed = b.width > (badged ? 140 : 90); // the whole time or none: half a time reads as another one
+                        return (
                         <button
                           key={b.prog.start}
                           className={`livetv-prog${b.live ? " live" : ""}${b.past ? " past" : ""}${b.clipped ? " clipped" : ""}`}
@@ -560,19 +567,25 @@ export function LiveTv() {
                           title={`${b.prog.title} · ${clock(b.prog.start)}–${clock(b.prog.stop)}`}
                         >
                           <span className="livetv-prog-title">{b.prog.title}</span>
-                          {b.width > 70 && (b.prog.kind === "live" || b.prog.kind === "replay" || b.prog.kind === "highlights") && (
-                            <span className="livetv-prog-badges">
-                              <SportBadges kind={b.prog.kind} sport={b.prog.sport} size="sm" />
-                            </span>
-                          )}
-                          {b.width > 90 && (
-                            <span className="livetv-prog-time">
-                              {short(b.prog.start)}–{short(b.prog.stop)}
-                              {b.prog.catchup ? " · catch-up" : ""}
+                          {/* One line under the title: the row has room for two lines, a third cut the title in half */}
+                          {(badged || timed) && (
+                            <span className="livetv-prog-sub">
+                              {badged && (
+                                <span className="livetv-prog-badges">
+                                  <SportBadges kind={b.prog.kind} sport={b.prog.sport} size="sm" />
+                                </span>
+                              )}
+                              {timed && (
+                                <span className="livetv-prog-time">
+                                  {short(b.prog.start)}–{short(b.prog.stop)}
+                                  {b.prog.catchup ? " · catch-up" : ""}
+                                </span>
+                              )}
                             </span>
                           )}
                         </button>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 );
