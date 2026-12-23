@@ -8,9 +8,11 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -150,7 +152,9 @@ fun JellytipSeasonChips(
                                 currentOnSelect(index)
                                 currentOnConfirm()
                             },
-                        ).padding(horizontal = sizes.px(10f), vertical = sizes.px(4f)),
+                        ).padding(horizontal = sizes.px(10f), vertical = sizes.px(4f))
+                        // As wide as the label: a LazyRow gives no width to fill, so the red line below was 0 wide
+                        .width(IntrinsicSize.Max),
             ) {
                 Text(
                     text = label,
