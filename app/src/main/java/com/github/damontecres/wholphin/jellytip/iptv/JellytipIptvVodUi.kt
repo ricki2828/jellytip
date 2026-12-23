@@ -665,6 +665,7 @@ fun JellytipIptvDetailsContent(
             JellytipDetailsSection(EPISODES_SECTION, d != null && d.item.isSeries && d.seasons.isNotEmpty()) { focus ->
                 if (d != null) {
                     IptvEpisodesSection(
+                        show = d.item.title,
                         seasons = d.seasons,
                         resolved = resolved,
                         season = season,
@@ -795,7 +796,9 @@ private const val EPISODES_SECTION = "episodes"
  * shared episode tile. Opens on the season of [resolved] with that tile as the focus target and scrolled to; OK plays.
  */
 @Composable
-private fun IptvEpisodesSection(
+internal fun IptvEpisodesSection(
+    /** The show's name, which providers repeat in every episode title. */
+    show: String?,
     seasons: List<IptvSeason>,
     resolved: IptvPlayTarget?,
     season: Int,
@@ -857,6 +860,7 @@ private fun IptvEpisodesSection(
                         image = e.still,
                         number = e.episode,
                         name = e.title,
+                        line = IptvEpisodeName.line(e.title, e.episode, show),
                         overview = e.overview,
                         played = p?.played == true,
                         progress = p?.takeIf { it.resumable && it.durationSecs > 0 }?.let { (it.positionSecs / it.durationSecs).toFloat().coerceIn(0f, 1f) } ?: 0f,

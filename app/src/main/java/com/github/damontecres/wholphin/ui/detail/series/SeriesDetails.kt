@@ -852,6 +852,7 @@ fun SeriesDetailsContent(
                                                 val e = tile.episode
                                                 IptvEpisodeTile(
                                                     e = e,
+                                                    shows = listOf(iptv?.item?.title, series.name),
                                                     isNext = e.id == nextIptvEpisodeId,
                                                     mark =
                                                         episodeSourceMark(
@@ -1069,6 +1070,8 @@ private fun LibraryEpisodeTile(
 @Composable
 private fun IptvEpisodeTile(
     e: com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode,
+    /** The show's names (the provider's, the library's), which providers repeat in every episode title. */
+    shows: List<String?>,
     mark: String?,
     isNext: Boolean = false,
     onClick: () -> Unit,
@@ -1079,6 +1082,9 @@ private fun IptvEpisodeTile(
         image = e.still,
         number = e.episode,
         name = e.title,
+        line =
+            com.github.damontecres.wholphin.jellytip.iptv.IptvEpisodeName
+                .line(e.title, e.episode, *shows.toTypedArray()),
         overview = e.overview,
         played = p?.played == true,
         progress = p?.takeIf { it.resumable && it.durationSecs > 0 }?.let { (it.positionSecs / it.durationSecs).toFloat().coerceIn(0f, 1f) } ?: 0f,
