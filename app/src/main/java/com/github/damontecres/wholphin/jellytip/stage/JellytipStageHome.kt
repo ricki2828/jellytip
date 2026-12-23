@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.jellytip.stage
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -189,6 +190,8 @@ fun rememberHomeNightRibbon(
                     svc.visit()
                 }
                 delay(JellytipTonightTimelineRules.FRESH_MS + 5_000L)
+                // Never swap the slots under someone who is on the ribbon: wait until focus has left it
+                while (NightRibbonFocus.held) delay(5_000L)
             }
         }
     }
@@ -308,6 +311,11 @@ class JellytipNightRibbonViewModel
         }
     }
 
+/** Whether a ribbon slot has focus now: the timed re-ask waits for it to leave. Main thread only. */
+object NightRibbonFocus {
+    var held: Boolean = false
+}
+
 /**
  * The ribbon as a Home entry: reads the timeline service, draws [JellytipNightRibbonView]. A slot about to leave while
  * focused first hands focus to the nearest slot that stays (or up to the stage when none stays), as the reviewed row did.
@@ -330,6 +338,10 @@ fun JellytipNightRibbon(
     var shown by remember { mutableStateOf(cand) }
     var shownUser by remember { mutableStateOf(user) }
     val focusManager = LocalFocusManager.current
+    DisposableEffect(focusedKey) {
+        NightRibbonFocus.held = focusedKey != null
+        onDispose { NightRibbonFocus.held = false }
+    }
     LaunchedEffect(cand, focusedKey, user) {
         // Another person: the old ribbon goes at once, whatever has focus (privacy before focus)
         if (shownUser != user) {
