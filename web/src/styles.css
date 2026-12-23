@@ -2576,15 +2576,18 @@ button.overview.open {
     flex: 0 0 100%;
   }
 }
-/* Narrow phone (360 px is common): Back does not fit beside the two buttons either. Back and the title share the first
+/* Narrow phone (360 and 384 px are common): Back does not fit beside the two buttons either. Back and the title share the first
    line, the buttons go under them */
-@media (max-width: 380px) {
+@media (max-width: 389px) {
   .player:has(> .player-track-trigger) .player-top {
     flex-wrap: nowrap;
   }
   .player:has(> .player-track-trigger) .player-title {
     order: 0;
     flex: 1 1 auto;
+  }
+  .player:has(> .player-track-trigger) .player-top > .btn {
+    flex: none;
   }
   .player > .player-track-trigger {
     top: calc(60px + env(safe-area-inset-top, 0px));

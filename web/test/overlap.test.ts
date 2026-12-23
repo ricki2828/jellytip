@@ -27,5 +27,5 @@ test("only a country in front is taken off a channel's name", () => {
 });
 
 test("on a narrow phone the player's two buttons go under Back", () => {
-  assert.match(src("styles.css"), /max-width: 380px\) \{[\s\S]{0,420}\.player > \.player-track-trigger \{\s*top: calc\(60px/);
+  assert.match(src("styles.css"), /max-width: 389px\) \{[\s\S]{0,520}\.player > \.player-track-trigger \{\s*top: calc\(60px/);
 });
