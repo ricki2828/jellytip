@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,7 +36,7 @@ data class ReminderNudge(
 
 /**
  * The person's sport reminders (~/ai/plans/jellytip-live-sport.md, "Remind me"): GET /v1/iptv/reminders, polled every
- * 60 s only while any exist, plus the nudge when one turns `soon` and again at kick-off. Plain StateFlows, collected in
+ * 60 s while any exist and every 5 min while none do (the first one may be set on the web or the phone), plus the nudge when one turns `soon` and again at kick-off. Plain StateFlows, collected in
  * composition (snapshot rule: no lazily created snapshot state is read during composition). A 404 hides everything.
  */
 @Singleton
@@ -61,6 +62,9 @@ class JellytipReminders
 
         private var loop: Job? = null
         private var lastFetch = 0L
+
+        /** Counts the asks: an answer overtaken by a later ask is dropped (it may predate a reminder just set). */
+        private var asks = 0
 
         /** "<id>:soon" / "<id>:live" already nudged (or already past when first seen). */
         private val nudged = HashSet<String>()
@@ -104,8 +108,8 @@ class JellytipReminders
                             continue
                         }
                         if (_items.value.isNullOrEmpty()) {
-                            // Nothing to poll: wait until one is added
-                            _items.first { !it.isNullOrEmpty() }
+                            // None yet: go on as soon as one is added here, else look now and then for one set elsewhere
+                            withTimeoutOrNull(IDLE_POLL_MS) { _items.first { !it.isNullOrEmpty() } } ?: refresh()
                             continue
                         }
                         check()
@@ -115,10 +119,16 @@ class JellytipReminders
                 }
         }
 
+        /** A reminder was set or removed past this class (Game Centre): load the list now, and start the check if it isn't running. */
+        fun changed() {
+            if (loop?.isActive == true) scope.launch { refresh() } else start()
+        }
+
         suspend fun refresh() {
             val who = own.start()
+            val ask = ++asks
             val got = service.reminders() ?: return
-            if (!own.still(who)) return
+            if (!own.still(who) || ask != asks) return
             lastFetch = System.currentTimeMillis()
             when (got.first) {
                 200 -> {
@@ -265,6 +275,9 @@ class JellytipReminders
         companion object {
             private const val TICK_MS = 15_000L
             private const val POLL_MS = 60_000L
+
+            /** Well inside the 15 minutes before a start, so the first banner is not missed. */
+            private const val IDLE_POLL_MS = 5 * 60_000L
         }
     }
 

@@ -81,6 +81,8 @@ class JellytipGameCentreViewModel
         val navigationManager: NavigationManager,
         /** "Remind me for every <team> game" (t5j b1eca15d, gap row 4). */
         val teamReminders: JellytipTeamReminders,
+        /** Told after every change here: it shows the banner, and the kick-off card leaves games with a reminder to it. */
+        private val reminders: JellytipReminders,
     ) : ViewModel() {
         init {
             if (teamReminders.items.value == null) teamReminders.refresh()
@@ -161,6 +163,7 @@ class JellytipGameCentreViewModel
                     } else {
                         service.addFixtureReminder(f.fid, f.matchId) != null
                     }
+                if (ok) reminders.changed()
                 if (ok && !on) JellytipSportEvents.log(SportEventRules.REMIND, f, SportEventRules.GAMECENTRE)
                 _state.value =
                     _state.value.copy(
