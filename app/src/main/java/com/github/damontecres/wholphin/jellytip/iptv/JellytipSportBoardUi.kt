@@ -178,7 +178,36 @@ internal class GameSheetActions(
     val onReveal: () -> Unit = {},
 )
 
-/** In Game Centre's order: play, record, remind, more about it, teams, the score, not interested. */
+/** The game's channels, best first; playable only while it is on. */
+private fun channelItems(
+    g: BoardGame,
+    now: Long,
+    on: Boolean,
+    actions: GameSheetActions,
+): List<DialogItem> =
+    buildList {
+        val order = SportFixtures.pickChannel(SportBoardRules.toFixture(g, now), now).order
+        order.forEachIndexed { i, c ->
+            val quality = g.channels.firstOrNull { it.id == c.id }?.quality
+            val lead = if (!on) "On " else if (i == 0) "Watch on " else "Also on "
+            add(
+                DialogItem(
+                    headlineContent = { Text(lead + c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingContent = { QualityChips(quality) },
+                    onClick = { if (on) actions.onWatch(c.id, false) },
+                    enabled = on,
+                    dismissOnClick = true,
+                ),
+            )
+            if (i == 0 && SportBoardRules.fromStart(g, now)) {
+                val first = g.channels.first()
+                add(DialogItem("From the start on ${SportBoardRules.cleanChannel(first.name)}", dismissOnClick = true) { actions.onWatch(first.id, true) })
+            }
+        }
+        if (order.isEmpty()) add(DialogItem("No stream found yet", dismissOnClick = true) {})
+    }
+
+/** Play, record, remind, more about it, teams, the score, not interested (Game Centre's menu; for a later game the channels stand after what can be done now). */
 internal fun gameSheetItems(
     g: BoardGame,
     now: Long,
@@ -198,25 +227,8 @@ internal fun gameSheetItems(
     buildList {
         val on = SportBoardRules.isOn(g, now)
         if (hasRecording) add(DialogItem("Your recording, from the start", dismissOnClick = true) { actions.onRecording() })
-        val order = SportFixtures.pickChannel(SportBoardRules.toFixture(g, now), now).order
-        order.forEachIndexed { i, c ->
-            val quality = g.channels.firstOrNull { it.id == c.id }?.quality
-            val lead = if (!on) "" else if (i == 0) "Watch on " else "Also on "
-            add(
-                DialogItem(
-                    headlineContent = { Text(lead + c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingContent = { QualityChips(quality) },
-                    onClick = { if (on) actions.onWatch(c.id, false) },
-                    enabled = on,
-                    dismissOnClick = true,
-                ),
-            )
-            if (i == 0 && SportBoardRules.fromStart(g, now)) {
-                val first = g.channels.first()
-                add(DialogItem("From the start on ${SportBoardRules.cleanChannel(first.name)}", dismissOnClick = true) { actions.onWatch(first.id, true) })
-            }
-        }
-        if (order.isEmpty()) add(DialogItem("No stream found yet", dismissOnClick = true) {})
+        // On now: the channels first. Later: what can be done now first, then where it will be on (not playable yet)
+        if (on) addAll(channelItems(g, now, on, actions))
         when {
             g.recordingId != null && !hasRecording -> add(DialogItem("Recording scheduled", dismissOnClick = true) {})
             g.recordingId == null && !g.gone && !g.replay && now < g.stop && g.channels.isNotEmpty() ->
@@ -230,6 +242,7 @@ internal fun gameSheetItems(
         if (reminderOn == true || (reminderOn == false && !g.gone && !g.replay && !on && SportBoardRules.canRemind(g))) {
             add(DialogItem(if (reminderOn) "Reminder on. Turn it off" else "Remind me", dismissOnClick = true) { actions.onRemind() })
         }
+        if (!on) addAll(channelItems(g, now, on, actions))
         if (matchInfo) add(DialogItem("ⓘ  Match info", dismissOnClick = false) { actions.onMatchInfo() })
         if (teams != null) {
             val sides = listOfNotNull(g.home, g.away).map { TeamSide(it.teamId, it.name, it.short, g.sportName ?: g.sport, g.league) }

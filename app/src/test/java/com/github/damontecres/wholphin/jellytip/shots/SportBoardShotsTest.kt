@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -61,6 +63,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -103,6 +106,9 @@ class SportBoardShotsTest {
         }
 
     private fun advance(ms: Long = 800) {
+        // The clock is stopped: a change made by the test has to be applied before the frames run, or it is not seen
+        Snapshot.sendApplyNotifications()
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(ms)
         compose.waitForIdle()
     }
@@ -113,6 +119,9 @@ class SportBoardShotsTest {
     }
 
     private fun focused(tag: String) = compose.onNodeWithTag(tag).assertIsFocused()
+
+    /** The change is really on screen (a walk over an answer that never arrived proves nothing). */
+    private fun sees(text: String) = assertTrue(text, compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
 
     private lateinit var back: OnBackPressedDispatcher
 
@@ -138,7 +147,7 @@ class SportBoardShotsTest {
     private var menu by mutableStateOf<BoardGame?>(null)
     private var allSport by mutableStateOf(false)
     private var lastKey: String? = null
-    private val reminded = mutableSetOf<String>()
+    private val reminded = mutableStateListOf<String>()
 
     @Composable
     private fun Row(modifier: Modifier = Modifier) {
@@ -252,6 +261,7 @@ class SportBoardShotsTest {
         focused("sport-side-${week.key}")
         press(Key.DirectionCenter)
         assertEquals(setOf(week.key), reminded.toSet())
+        sees("Reminder on")
         focused("sport-side-${week.key}")
         compose.onRoot().captureRoboImage(out("sport-page-week"))
         press(Key.DirectionLeft)
@@ -333,6 +343,7 @@ class SportBoardShotsTest {
         // The next real answer: another order, and this game is not second any more
         board = SportBoardFixtures.board("thu-1100")
         advance()
+        sees("19 games on now")
         focused("sport-card-${old[2].key}")
         press(Key.DirectionLeft)
         focused("sport-card-${old[1].key}")
@@ -341,6 +352,7 @@ class SportBoardShotsTest {
         // An answer without the focused game: it keeps its place and the focus
         board = SportBoardFixtures.board("empty")
         advance()
+        sees("No longer listed")
         focused("sport-card-${old[1].key}")
     }
 
@@ -358,6 +370,7 @@ class SportBoardShotsTest {
         advance()
         board = SportBoardFixtures.board("thu-1930")
         advance()
+        sees("1 game on now")
         focused("sport-card-${old[0].key}")
         press(Key.DirectionDown)
         focused("below")
@@ -415,6 +428,7 @@ class SportBoardShotsTest {
         focused("sport-line-${lines[at].key}")
         board = SportBoardFixtures.board("thu-1100")
         advance()
+        sees("19 games on now")
         focused("sport-line-${lines[at].key}")
         press(Key.DirectionCenter)
         advance(1500)
@@ -436,6 +450,7 @@ class SportBoardShotsTest {
         focused("sport-side-${later.key}")
         board = SportBoardFixtures.board("thu-1100")
         advance()
+        sees("19 games on now")
         focused("sport-side-${later.key}")
         compose.onRoot().captureRoboImage(out("sport-page-started-under-focus"))
         press(Key.DirectionCenter)
@@ -452,6 +467,7 @@ class SportBoardShotsTest {
         board = next
         release++
         advance(1500)
+        sees("19 games on now")
         val want = old[1].key.takeIf { k -> next.row.any { it.key == k } }
         if (want != null) focused("sport-card-$want") else assertEquals(1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodes(hasText("No longer listed"), useUnmergedTree = true).fetchSemanticsNodes().size)

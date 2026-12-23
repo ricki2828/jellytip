@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -56,6 +57,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 
 /*
@@ -157,6 +159,7 @@ internal fun SportBoardRowContent(
     var lastKey by rememberSaveable { mutableStateOf<String?>(null) }
     val released = remember { intArrayOf(release) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     // Back on Home after the list changed: the saved scroll may not have the saved game composed, and focus is asked for by key
     LaunchedEffect(Unit) {
         val at = shown.indexOfFirst { it.key == lastKey }
@@ -170,14 +173,24 @@ internal fun SportBoardRowContent(
             shown = SportBoardRules.hold(shown, next, rowFocused, anywhere)
             return@LaunchedEffect
         }
-        // Nobody was looking: the new order now. The focused game keeps focus by key; if it is gone, its nearest neighbour first
-        if (key != null && key != ALL_KEY && next.none { it.key == key }) {
-            JellytipTonightTimelineRules.neighbour(shown.map { it.key }, key, next.map { it.key })?.let { n ->
-                if (shown.any { it.key == n }) requesters[n]?.tryRequestFocus()
+        // Nobody was looking: the new order now. Focus stays on the game, or goes to its nearest neighbour when it is gone
+        val nextKeys = next.map { it.key }
+        val to =
+            when {
+                key == null || key == ALL_KEY || key in nextKeys -> key
+                else -> JellytipTonightTimelineRules.neighbour(shown.map { it.key }, key, nextKeys) ?: ALL_KEY
+            }
+        val at = if (to == ALL_KEY) next.size else nextKeys.indexOf(to)
+        // Scrolled in the same pass, so the focused card is never out of the list between the two orders
+        if (at >= 0) listState.requestScrollToItem((at - 1).coerceAtLeast(0))
+        shown = next
+        // Own scope: this effect restarts when the focus moves
+        if (to != null) {
+            scope.launch {
                 withFrameNanos { }
+                requester(to).tryRequestFocus()
             }
         }
-        shown = next
     }
     val restore = lastKey?.takeIf { k -> k == ALL_KEY || shown.any { it.key == k } } ?: shown.firstOrNull()?.key ?: ALL_KEY
     Column {
@@ -271,7 +284,7 @@ private fun SportBoardCard(
     ) {
         Box(if (on) Modifier.fillMaxSize().background(BoardColours.Live) else Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 11.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(17.dp), verticalAlignment = Alignment.CenterVertically) {
                     BoardTag(SportBoardRules.tag(g, now, zone), live = on && SportBoardRules.isSure(g))
                     Spacer(Modifier.weight(1f))
                     if (g.star) BoardText("★ Yours", 12, color = BoardColours.Gold, weight = FontWeight.SemiBold)

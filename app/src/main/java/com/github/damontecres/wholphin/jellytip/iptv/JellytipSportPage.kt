@@ -188,6 +188,7 @@ internal fun SportPageContent(
     var shown by remember { mutableStateOf(sections) }
     var listFocused by remember { mutableStateOf(false) }
     var focusedKey by remember { mutableStateOf(startKey) }
+    var sideFocused by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf(BoardSectionId.Live) }
     val released = remember { intArrayOf(release) }
     val listState = rememberLazyListState()
@@ -241,13 +242,17 @@ internal fun SportPageContent(
         }
         // Back on the page: the new order now; focus stays by key, or goes to the nearest line that stays
         val newKeys = next.flatMap { s -> s.lines.map { it.key } }
-        if (key !in newKeys) {
-            JellytipTonightTimelineRules.neighbour(old.flatMap { s -> s.lines.map { it.key } }, key, newKeys)?.let { n ->
-                requesters[n]?.tryRequestFocus()
-                withFrameNanos { }
-            }
-        }
+        val to = if (key in newKeys) key else JellytipTonightTimelineRules.neighbour(old.flatMap { s -> s.lines.map { it.key } }, key, newKeys)
+        // Scrolled in the same pass, so the focused line is never out of the list between the two orders
+        to?.let { indexOf(next, it) }?.takeIf { it >= 0 }?.let { listState.requestScrollToItem((it - 1).coerceAtLeast(0)) }
+        val side = sideFocused && to == key
         shown = next
+        // Own scope: this effect restarts when the focus moves
+        scope.launch {
+            withFrameNanos { }
+            if (side && to != null && requester(SIDE + to).tryRequestFocus()) return@launch
+            if (to == null || !focusLine(to)) requester(CHIP + BoardSectionId.Live.key).tryRequestFocus()
+        }
     }
     // Arrival (and back from an opened league): the line left from, else the first one. Later answers never move focus
     LaunchedEffect(shown != null) {
@@ -334,7 +339,10 @@ internal fun SportPageContent(
                                         reminder = reminderOn(l.game),
                                         main = requester(l.key),
                                         side = requester(SIDE + l.key),
-                                        onFocus = focus,
+                                        onFocus = { side ->
+                                            sideFocused = side
+                                            focus()
+                                        },
                                         onClick = { onGame(l.game) },
                                         onSheet = { onSheet(l.game) },
                                         onRemind = { onRemind(l.game) },
@@ -451,7 +459,8 @@ private fun SportGameRow(
     reminder: Boolean,
     main: FocusRequester,
     side: FocusRequester,
-    onFocus: () -> Unit,
+    /** True = its button, false = the line. */
+    onFocus: (Boolean) -> Unit,
     onClick: () -> Unit,
     onSheet: () -> Unit,
     onRemind: () -> Unit,
@@ -470,7 +479,7 @@ private fun SportGameRow(
                     .focusProperties { right = side }
                     .onFocusChanged {
                         mainFocused = it.isFocused
-                        if (it.isFocused) onFocus()
+                        if (it.isFocused) onFocus(false)
                     }.testTag("sport-line-${g.key}"),
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -516,7 +525,7 @@ private fun SportGameRow(
                     .focusProperties { left = main }
                     .onFocusChanged {
                         sideFocused = it.isFocused
-                        if (it.isFocused) onFocus()
+                        if (it.isFocused) onFocus(true)
                     }.testTag("sport-side-${g.key}"),
         ) {
             Box(Modifier.fillMaxWidth().padding(vertical = 7.dp), contentAlignment = Alignment.Center) {
