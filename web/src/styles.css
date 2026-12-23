@@ -1178,6 +1178,10 @@ button.overview.open {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The buttons at the top right are placed on their own: keep the title and "Direct" out from under them */
+.player:has(> .player-track-trigger) .player-top {
+  padding-right: calc(var(--pad) + 310px);
+}
 .player-method {
   margin-left: auto;
   font-size: 11.5px;
@@ -1839,6 +1843,9 @@ button.overview.open {
   /* player */
   .player-top {
     padding: calc(8px + env(safe-area-inset-top, 0px)) max(var(--pad), env(safe-area-inset-right, 0px)) 8px max(var(--pad), env(safe-area-inset-left, 0px));
+  }
+  .player:has(> .player-track-trigger) .player-top {
+    padding-right: calc(max(var(--pad), env(safe-area-inset-right, 0px)) + 290px);
   }
   .player-track-trigger {
     top: calc(8px + env(safe-area-inset-top, 0px));
@@ -2580,7 +2587,42 @@ button.overview.open {
 .continue-more:focus-visible {
   opacity: 1;
 }
+/* Upright phone: no room beside the buttons, so the title goes on its own line under them */
+@media (max-width: 560px) {
+  .player:has(> .player-track-trigger) .player-top {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-right: var(--pad);
+  }
+  .player:has(> .player-track-trigger) .player-title {
+    order: 1;
+    flex: 0 0 100%;
+  }
+}
+/* Narrow phone (360 and 384 px are common): Back does not fit beside the two buttons either. Back and the title share the first
+   line, the buttons go under them */
+@media (max-width: 389px) {
+  .player:has(> .player-track-trigger) .player-top {
+    flex-wrap: nowrap;
+  }
+  .player:has(> .player-track-trigger) .player-title {
+    order: 0;
+    flex: 1 1 auto;
+  }
+  .player:has(> .player-track-trigger) .player-top > .btn {
+    flex: none;
+  }
+  .player > .player-track-trigger {
+    top: calc(60px + env(safe-area-inset-top, 0px));
+  }
+}
 @media (hover: none) {
+  /* A 44 px target around the 34 px circle */
+  .continue-more::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
   .continue-more {
     opacity: 0.85;
   }

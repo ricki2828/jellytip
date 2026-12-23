@@ -345,6 +345,9 @@
   color: var(--faint);
   font-size: 11px;
 }
+.chip.on .livetv-count {
+  color: inherit; /* pale grey on the pale selected chip could not be read */
+}
 .livetv-grid {
   position: relative;
   height: calc(100vh - 150px);
@@ -477,6 +480,33 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Phone: logo above a two-line name */
+.livetv-chan:has(> .livetv-chan-small) {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 6px;
+}
+.livetv-chan:has(> .livetv-chan-small) > :is(img, .livetv-logo-blank) {
+  height: 20px;
+}
+.livetv-chan-small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+.livetv-chan-small ~ .livetv-fav {
+  position: absolute;
+  top: 3px;
+  right: 5px;
 }
 .livetv-fav {
   margin-left: auto;
@@ -770,9 +800,16 @@
   text-align: left;
   cursor: pointer;
 }
+.livetv-prog-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
 .livetv-prog-badges {
   display: flex;
-  margin-top: 1px;
+  flex: none;
 }
 .settings-chips-gap {
   margin-top: 8px;
