@@ -67,6 +67,7 @@ export function RemindersRow() {
 }
 
 const SHOW_MS = 15_000;
+const READ_MS = 4_000;
 
 /** Phone app: hand native the token (it schedules the notifications itself), sync on open/resume, open a tapped link. */
 function useNativeReminders() {
@@ -124,7 +125,8 @@ export function ReminderToast() {
   const { items } = useReminders();
   const now = useNow();
   const route = useRoute();
-  const playing = route.name === "iptvplay" ? route.query.get("channel") : null;
+  const channel = route.name === "iptvplay" ? route.query.get("channel") : null;
+  const from = Number(route.query.get("start")) || null;
   const [seen] = useState(readSeen);
   const [nudge, setNudge] = useState<Nudge | null>(null);
   const next = () => setNudge(null);
@@ -138,15 +140,20 @@ export function ReminderToast() {
   useEffect(() => {
     // One at a time: a second game due together follows when this one is gone, also if that is on another screen
     if (!items?.length || hidden || nudge) return;
-    const due = dueNudges(items, seen, Math.floor(Date.now() / 1000), playing, 1);
-    saveSeen(seen);
+    const due = dueNudges(items, seen, Math.floor(Date.now() / 1000), channel ? { channel, from } : null, 1);
+    // Saved only once it has been up a moment: opening something the second it appears must not lose it
     if (due.length) setNudge(due[0]);
-  }, [items, now, hidden, playing, seen, nudge]);
+    else saveSeen(seen);
+  }, [items, now, hidden, channel, from, seen, nudge]);
   useEffect(() => {
     if (!nudge || hidden) return;
+    const read = setTimeout(() => saveSeen(seen), READ_MS);
     const t = setTimeout(next, SHOW_MS);
-    return () => clearTimeout(t);
-  }, [nudge, hidden]);
+    return () => {
+      clearTimeout(read);
+      clearTimeout(t);
+    };
+  }, [nudge, hidden, seen]);
   if (!nudge) return null;
   return (
     <OverFullscreen>
@@ -156,6 +163,7 @@ export function ReminderToast() {
           className="btn small primary"
           data-nav
           onClick={() => {
+            saveSeen(seen);
             next();
             go(hasStream(nudge.event) ? watchPath(nudge.event) : "/games");
           }}

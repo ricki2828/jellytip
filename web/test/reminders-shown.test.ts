@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { IDLE_POLL_MS, POLL_MS, dueNudges, parseReminders, pollEvery } from "../src/lib/reminders.ts";
+import { IDLE_POLL_MS, POLL_MS, dueNudges, isWatching, parseReminders, pollEvery } from "../src/lib/reminders.ts";
 
 const NOW = 1_800_000_000;
 const rem = (id: string, start: number, ch: string) => ({ id, key: `${ch}@${start}`, title: `Game ${id}`, start, stop: start + 7200, channel: { id: ch, name: ch } });
@@ -19,8 +19,16 @@ test("an empty list is still asked for, slowly: a first reminder set on the TV o
 test("the channel already playing is not announced, then or later; another game is", () => {
   const items = parseReminders({ items: [rem("a", NOW - 10, "p:1"), rem("b", NOW - 10, "p:2")] });
   const seen = new Set<string>();
-  assert.deepEqual(dueNudges(items, seen, NOW, "p:1").map((n) => n.id), ["b"]);
+  assert.deepEqual(dueNudges(items, seen, NOW, { channel: "p:1", from: null }).map((n) => n.id), ["b"]);
   assert.deepEqual(dueNudges(items, seen, NOW, null), []);
+});
+
+test("catch-up of an older programme on the game's channel is not watching the game", () => {
+  const [r] = parseReminders({ items: [rem("a", NOW, "p:1")] });
+  assert.equal(isWatching(r.event, { channel: "p:1", from: NOW - 5 * 3600 }), false);
+  assert.equal(isWatching(r.event, { channel: "p:1", from: NOW }), true);
+  assert.equal(isWatching(r.event, { channel: "p:2", from: null }), false);
+  assert.equal(dueNudges([r], new Set(), NOW + 60, { channel: "p:1", from: NOW - 5 * 3600 }).length, 1);
 });
 
 test("two reminders due together both come out, one after the other", () => {

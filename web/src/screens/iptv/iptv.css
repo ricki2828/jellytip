@@ -1026,6 +1026,15 @@
   font-size: 14px;
   font-weight: 600;
 }
+/* A kick-off card and a reminder can be up together: the reminder goes below it */
+:has(> .kickoff-toast) > .remind-toast:not(.kickoff-toast) {
+  top: calc(var(--safe-t, 0px) + 12px + 56px);
+}
+@media (max-width: 700px) {
+  :has(> .kickoff-toast) > .remind-toast:not(.kickoff-toast) {
+    top: calc(var(--safe-t, 0px) + 12px + 126px);
+  }
+}
 .iptv-controls {
   flex-wrap: wrap;
 }

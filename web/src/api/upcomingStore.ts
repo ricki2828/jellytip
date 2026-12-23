@@ -12,6 +12,7 @@ const FRESH_MS = 3 * 60_000;
 const POLL_MS = 5 * 60_000;
 let state: UpEvent[] | null = null;
 let unavailable = false;
+let refused = false; // 401 / 403: no live TV for this person, so the timer stops asking
 let at = 0;
 let inflight: Promise<void> | null = null;
 
@@ -20,6 +21,7 @@ export function refreshUpcoming(force = false): Promise<void> {
   if (unavailable || (!force && state && Date.now() - at < FRESH_MS)) return Promise.resolve();
   inflight = iptvGet<unknown>("v1/iptv/sport/upcoming?days=3&limit=60")
     .then((a) => {
+      refused = a.status === 401 || a.status === 403;
       if (a.status === 404) unavailable = true;
       else if (a.status === 200) {
         state = parseUpcoming(a.data);
@@ -37,6 +39,7 @@ window.addEventListener("jellytip-sport-muted", () => void refreshUpcoming(true)
 window.addEventListener("jellytip-session", () => {
   state = null;
   unavailable = false;
+  refused = false;
   at = 0;
   window.dispatchEvent(new Event(EVENT));
 });
@@ -49,7 +52,7 @@ export function useUpcoming(soon = true): UpEvent[] | null {
     const on = () => setEv(state);
     window.addEventListener(EVENT, on);
     void (soon ? afterStartup() : Promise.resolve()).then(() => (alive ? refreshUpcoming() : undefined));
-    const stop = startVisiblePoll(() => void refreshUpcoming(), POLL_MS);
+    const stop = startVisiblePoll(() => void (refused ? undefined : refreshUpcoming()), POLL_MS);
     return () => {
       alive = false;
       stop();

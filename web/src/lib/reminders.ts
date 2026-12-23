@@ -79,9 +79,18 @@ export const POLL_MS = 60_000;
 export const IDLE_POLL_MS = 5 * 60_000;
 export const pollEvery = (o: { count: number; asked: boolean; off: boolean }): number => (o.off || !o.asked ? 0 : o.count ? POLL_MS : IDLE_POLL_MS);
 
-/** Reminders that reached soon or live and haven't been announced yet (`seen` holds "id:state" and is updated). One for the channel
- * already `playing` counts as announced and is left out. At most `max` come out; the rest stay unannounced for the next call. */
-export function dueNudges(items: Reminder[], seen: Set<string>, now: number, playing: string | null = null, max = Infinity): Nudge[] {
+/** What a live player shows: `from` is the slot's start for catch-up, null for the channel as it airs. */
+export interface Watching {
+  channel: string;
+  from: number | null;
+}
+/** That game itself is on screen: its channel as it airs, or catch-up of its own slot. An older programme on its channel is not. */
+export const isWatching = (e: Pick<UpEvent, "start" | "stop" | "channels">, w: Watching | null): boolean =>
+  !!w && e.channels.some((c) => c.id === w.channel) && (w.from === null || (w.from >= e.start - SOON_S && w.from < e.stop));
+
+/** Reminders that reached soon or live and haven't been announced yet (`seen` holds "id:state" and is updated). One already on
+ * screen (`playing`) counts as announced and is left out. At most `max` come out; the rest stay unannounced for the next call. */
+export function dueNudges(items: Reminder[], seen: Set<string>, now: number, playing: Watching | null = null, max = Infinity): Nudge[] {
   const out: Nudge[] = [];
   for (const r of items) {
     if (out.length >= max) break;
@@ -92,7 +101,7 @@ export function dueNudges(items: Reminder[], seen: Set<string>, now: number, pla
     if (seen.has(k)) continue;
     seen.add(k);
     if (s === "live") seen.add(`${r.id}:soon`);
-    if (playing && r.event.channels.some((c) => c.id === playing)) continue;
+    if (isWatching(r.event, playing)) continue;
     out.push({ id: r.id, at: s, event: r.event });
   }
   return out;
