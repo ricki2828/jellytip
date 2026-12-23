@@ -254,7 +254,7 @@ fun JellytipDetailsScaffold(
             item {
                 hero(
                     JellytipHeroSlot(
-                        modifier = Modifier.fillParentMaxSize().graphicsLayer { alpha = headerAlpha },
+                        modifier = Modifier.fillParentMaxSize().graphicsLayer { alpha = if (com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("nohero")) 0f else headerAlpha },
                         buttonRowModifier =
                             Modifier
                                 .focusRequester(heroFocus)

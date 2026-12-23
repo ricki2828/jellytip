@@ -520,7 +520,7 @@ private fun PlayPill(
                 border = Border(BorderStroke(1.dp, HeroTokens.Hairline), shape = pill),
                 focusedBorder = Border(BorderStroke(2.dp, HeroTokens.Ivory), inset = (-3).dp, shape = pill),
             ),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(HeroTokens.WarmIvory.copy(alpha = 0.45f), 12.dp)),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = if (com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("noglow")) Glow.None else Glow(HeroTokens.WarmIvory.copy(alpha = 0.45f), 12.dp)),
         modifier = modifier.height(HeroTokens.ROUND),
     ) {
         Row(

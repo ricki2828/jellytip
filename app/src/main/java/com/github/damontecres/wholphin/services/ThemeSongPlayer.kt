@@ -105,7 +105,7 @@ class ThemeSongPlayer
                                 withContext(WholphinDispatchers.Main) {
                                     player.apply {
                                         stop()
-                                        volume = volumeLevel
+                                        volume = if (com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.active) 0f else volumeLevel
                                         setMediaItem(MediaItem.fromUri(url))
                                         prepare()
                                         play()

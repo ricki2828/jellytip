@@ -182,6 +182,7 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userLaunched()
         super.onCreate(savedInstanceState)
         instance = this
+        com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.fromIntent(intent)
         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.init(applicationContext)
         val appContext = applicationContext
         com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate.onBlocked = { what ->
@@ -501,6 +502,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         Timber.v("onNewIntent")
+        com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.fromIntent(intent)
         // A notification tap / deep link / launcher start is a person acting: a sleep hold on streams ends
         com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.userLaunched()
         setIntent(intent)

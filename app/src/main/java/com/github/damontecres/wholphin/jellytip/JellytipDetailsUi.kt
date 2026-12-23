@@ -207,6 +207,7 @@ fun JellytipDetailsStill(
     LifecycleResumeEffect(coversAll) {
         val counted = coversAll
         if (counted) JellytipBackdropCover.add()
+        com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.note("cover=$counted")
         onPauseOrDispose { if (counted) JellytipBackdropCover.remove() }
     }
     Box(
@@ -216,13 +217,17 @@ fun JellytipDetailsStill(
                 .onGloballyPositioned { coversAll = JellytipBackdropCover.coversAll(it) }
                 .background(Color.Black),
     ) {
-        url?.let { KenBurnsImage(it, focal) }
-        underScrim()
+        url?.takeIf { !com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("nostill") }?.let { KenBurnsImage(it, focal) }
+        if (!com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("notrailer")) underScrim()
         // Soft vignette from the bottom-left corner and one band along the whole bottom (text block, scores and the review all
         // sit in it), denser on bright or busy art; nothing over the top half of the still. The strength steps to the still's
         // own value while the still is only just fading in: animated, it would redraw the bitmap on every frame.
         val scrimStrength = rememberUpdatedState(JellytipScrim.strength(url))
-        Box(Modifier.fillMaxSize().jellytipDetailsScrims { scrimStrength.value })
+        when {
+            com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("noscrims") -> Unit
+            com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("oldscrims") -> LabLiveScrims(url, reducedMotion)
+            else -> Box(Modifier.fillMaxSize().jellytipDetailsScrims { scrimStrength.value })
+        }
         // Focus is down in the rows below the header: calm the picture right down (draw-phase read, zero recompositions)
         val dimState =
             animateFloatAsState(
@@ -259,7 +264,7 @@ private fun KenBurnsImage(
     val reducedMotion = rememberReducedMotion()
     val progress = remember(url) { Animatable(0f) }
     LaunchedEffect(url, reducedMotion) {
-        if (!reducedMotion) {
+        if (!reducedMotion && !com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("nodrift")) {
             progress.animateTo(1f, tween(KEN_BURNS_MS + 4_000, easing = LinearEasing))
         }
     }
@@ -344,7 +349,7 @@ internal fun TrailerLayer(
                     DefaultMediaSourceFactory(OkHttpDataSource.Factory(httpClient)),
                 ).build()
                 .apply {
-                    volume = if (sound) 1f else 0f
+                    volume = if (sound && !com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.active) 1f else 0f
                     repeatMode = Player.REPEAT_MODE_OFF
                     setMediaItem(trailerMediaItem(url, JellytipHeroRest.endAtMs(autoplay, startMs, endMs)), JellytipHeroRest.openAtMs(autoplay, startMs))
                     playWhenReady = true

@@ -400,7 +400,9 @@ fun MovieDetailsContent(
     // Jellytip taste signals: details dwell (8 s or more) when the page goes or moves to another title
     androidx.compose.runtime.DisposableEffect(movie.id) {
         val since = System.currentTimeMillis()
+        val quiet = com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.active
         onDispose {
+            if (quiet) return@onDispose
             com.github.damontecres.wholphin.jellytip.signals.TasteRules
                 .libraryTarget(movie)
                 ?.let { com.github.damontecres.wholphin.jellytip.signals.TasteRules.detailSignal(it, System.currentTimeMillis() - since, System.currentTimeMillis()) }

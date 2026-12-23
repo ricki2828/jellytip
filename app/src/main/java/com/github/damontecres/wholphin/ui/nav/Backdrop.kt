@@ -103,7 +103,7 @@ fun Backdrop(
                 modifier
                     .fillMaxSize()
                     .drawBehind {
-                        if (JellytipBackdropCover.hidden) return@drawBehind
+                        if (JellytipBackdropCover.hidden && !com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("oldbackdrop")) return@drawBehind
                         drawRect(color = baseBackgroundColor)
                         val start = if (isRtl) size.width else 0f
                         val end = if (isRtl) 0f else size.width
@@ -152,7 +152,7 @@ fun Backdrop(
     }
     if (backdropStyle != BackdropStyle.BACKDROP_NONE) {
         Box(
-            modifier = modifier.fillMaxSize().drawWithContent { if (!JellytipBackdropCover.hidden) drawContent() },
+            modifier = modifier.fillMaxSize().drawWithContent { if (!JellytipBackdropCover.hidden || com.github.damontecres.wholphin.jellytip.debug.JtFilmLab.on("oldbackdrop")) drawContent() },
         ) {
             AsyncImage(
                 model =
