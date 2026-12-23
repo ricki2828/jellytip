@@ -217,9 +217,14 @@
 }
 
 /* ---- the Sport page ---- */
-.sb-page {
+.live-tabs + .iptv-page.sb-page {
   max-width: 860px;
+  padding-top: 4px; /* the Live tabs above already clear the nav bar */
   padding-bottom: 60px;
+}
+.sb-page-head {
+  justify-content: space-between;
+  padding-right: var(--pad);
 }
 .sb-page-head .page-title {
   margin-bottom: 0;
@@ -354,6 +359,10 @@
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
+}
+/* one width for Remind me, Saving… and Reminder on: pressing it must not re-wrap the title and move the list */
+.sb-act.rem {
+  min-width: 108px;
 }
 .sb-act.go {
   background: var(--ink-primary);

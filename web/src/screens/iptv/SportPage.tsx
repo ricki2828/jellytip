@@ -107,11 +107,13 @@ function SportPage({ waiting }: { waiting: boolean }) {
     window.addEventListener("scroll", on, { passive: true });
     window.addEventListener("wheel", free, { passive: true });
     window.addEventListener("touchmove", free, { passive: true });
+    window.addEventListener("keydown", free);
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("scroll", on);
       window.removeEventListener("wheel", free);
       window.removeEventListener("touchmove", free);
+      window.removeEventListener("keydown", free);
     };
   }, []);
   const jump = (k: SectionKey) => {

@@ -161,7 +161,9 @@ export function useHeldSlots(root: RefObject<HTMLElement | null>, want: Slot[], 
       window.removeEventListener("keydown", key, o);
     };
   }, [root]);
-  return shown;
+  // A list the person just opened appears at once: it is what they pressed for, not something moving under them
+  const added = want.filter((w) => !shown.some((s) => s.section === w.section));
+  return added.length ? [...shown, ...added] : shown;
 }
 
 /** Remembers every game shown, so one that leaves the board while its place is held can still be drawn. */
@@ -292,7 +294,7 @@ function ActButton({ g, nowMs }: { g: BoardGame; nowMs: number }) {
   const on = !watch && !!rem?.on;
   return (
     <button
-      className={`sb-act${watch ? " go" : on ? " set" : ""}`}
+      className={`sb-act${watch ? " go" : on ? " rem set" : " rem"}`}
       data-nav
       data-fkey={`sport-act-${g.key}`}
       aria-pressed={watch ? undefined : on}

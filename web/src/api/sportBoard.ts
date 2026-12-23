@@ -19,6 +19,10 @@ let failures = 0;
 let lastAsk = 0;
 /** Bumped on an account switch: an answer asked for the last person is dropped. */
 let generation = 0;
+/** Home found no Live TV for this person, so it never asked (the page still may: the server's own 401 / 403 is the last word). */
+let noLiveTv = false;
+/** Bumped when the chain must start again: a new person, or Live TV switched on. */
+let epoch = 0;
 let inflight: Promise<void> | null = null;
 let again: Promise<void> | null = null;
 /** Screens on show that need the board: the chain runs while there is one. */
@@ -144,6 +148,8 @@ function start() {
 
 window.addEventListener("jellytip-session", () => {
   generation++;
+  epoch++;
+  noLiveTv = false;
   board = null;
   outcome = null;
   status = failures = lastAsk = receivedAt = 0;
@@ -158,8 +164,10 @@ window.addEventListener(MUTED_EVENT, () => {
 });
 // Live TV was switched on (or shared) for this person: a refusal may no longer hold
 window.addEventListener("jellytip-iptv", () => {
-  if (outcome !== "refused") return;
-  outcome = null;
+  if (outcome !== "refused" && !noLiveTv) return;
+  if (outcome === "refused") outcome = null;
+  noLiveTv = false;
+  epoch++;
   emit();
 });
 
@@ -171,7 +179,7 @@ export interface BoardView {
   failing: boolean;
   status: number;
 }
-const view = (): BoardView => ({ mode: boardMode({ hasBoard: !!board, outcome, status, remembered: remembered() }), board, receivedAt, failing: failures > 0, status });
+const view = (): BoardView => ({ mode: boardMode({ hasBoard: !!board, outcome: outcome ?? (noLiveTv ? "refused" : null), status, remembered: remembered() }), board, receivedAt, failing: failures > 0, status });
 export const boardAge = (v: BoardView, nowMs: number): number => (v.board ? ageOf(v.board, v.receivedAt, nowMs) : 0);
 
 /** What is known now; follows the store without asking anything. */
@@ -192,13 +200,11 @@ export function useBoardView(): BoardView {
  */
 export function useBoardMode(home: boolean): BoardMode {
   const [mode, setMode] = useState(() => view().mode);
-  const [gen, setGen] = useState(generation);
-  const [refused, setRefused] = useState(outcome === "refused");
+  const [round, setRound] = useState(epoch);
   useEffect(() => {
     const on = () => {
       setMode(view().mode);
-      setGen(generation);
-      setRefused(outcome === "refused");
+      setRound(epoch);
     };
     window.addEventListener(EVENT, on);
     on();
@@ -213,13 +219,13 @@ export function useBoardMode(home: boolean): BoardMode {
         if (!alive) return;
         if (!(await hasLiveTv())) {
           if (alive && !board && outcome == null) {
-            outcome = "refused";
+            noLiveTv = true;
             emit();
           }
           return;
         }
         if (!alive) return;
-      } else if (outcome === "refused" && subs === 0) outcome = null; // Home worked that out from the channel list; here the server says
+      }
       counted = true;
       subs++;
       start();
@@ -232,8 +238,7 @@ export function useBoardMode(home: boolean): BoardMode {
         poll = null;
       }
     };
-    // gen: a new person starts the chain again; refused: Live TV was switched on
-  }, [home, gen, refused]);
+  }, [home, round]);
   return mode;
 }
 
