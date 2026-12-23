@@ -140,8 +140,8 @@ class JellytipMyChannelsViewModel
             val dest =
                 when {
                     Channels.isIptvEpisodeId(t.id) && t.seriesId != null ->
-                        Destination.JellytipIptvPlay(title = t.title, seriesId = t.seriesId, episodeId = t.id, resumeMs = t.startS * 1000)
-                    Channels.isIptvId(t.id) -> Destination.JellytipIptvPlay(title = t.title, vodId = t.id, resumeMs = t.startS * 1000)
+                        Destination.JellytipIptvPlay(title = t.title, seriesId = t.seriesId, episodeId = t.id, resumeMs = t.startS * 1000, channel = true)
+                    Channels.isIptvId(t.id) -> Destination.JellytipIptvPlay(title = t.title, vodId = t.id, resumeMs = t.startS * 1000, channel = true)
                     else -> {
                         val id = uuid(t.id) ?: return
                         val then = t.thenId?.takeIf { !Channels.isIptvId(it) }?.let { uuid(it)?.toString() }

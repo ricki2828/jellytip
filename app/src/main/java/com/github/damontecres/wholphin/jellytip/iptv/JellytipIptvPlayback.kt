@@ -44,12 +44,28 @@ data class IptvTarget(
     val episodeId: String? = null,
     /** Where to start a recording or film (ms). */
     val resumeMs: Long = 0,
+    /** A film / episode shown by My Channels: it follows the channel's clock, not the person's place in it. */
+    val onChannel: Boolean = false,
 ) {
     val isLive get() = recordingId == null && vodId == null && episodeId == null && start == null
 
     /** The `item` key for POST /progress (recordings and IPTV films/episodes). */
     val progressItem: String?
         get() = recordingId?.let { "rec:$it" } ?: episodeId ?: vodId
+
+    companion object {
+        fun of(d: com.github.damontecres.wholphin.ui.nav.Destination.JellytipIptvPlay) =
+            IptvTarget(
+                channelId = d.recordingId ?: d.episodeId ?: d.vodId ?: "item",
+                label = d.title,
+                recordingId = d.recordingId,
+                vodId = d.vodId,
+                seriesId = d.seriesId,
+                episodeId = d.episodeId,
+                resumeMs = d.resumeMs,
+                onChannel = d.channel,
+            )
+    }
 }
 
 sealed interface IptvPlayState {
@@ -1029,7 +1045,7 @@ class JellytipIptvPlayback
             val pend = pendingRemuxSeekMs
             if (pend != null && _state.value.target == target && skipDurMs > 0) {
                 val series = target.seriesId?.takeIf { target.episodeId != null }
-                scope.launch { service.saveProgress(item, pend / 1000.0, skipDurMs / 1000.0, series) }
+                scope.launch { report(target, item, pend / 1000.0, skipDurMs / 1000.0, series) }
                 return
             }
             // Only from a stream that is really playing: while recovering / failed the player holds nothing (position 0)
@@ -1039,8 +1055,21 @@ class JellytipIptvPlayback
             val dur = durationMs().takeIf { it > 0 }?.div(1000.0) ?: return
             // Episodes name their series (pid:s:sid) so the server's Next Up works however the episode was opened
             val series = target.seriesId?.takeIf { target.episodeId != null }
-            scope.launch { service.saveProgress(item, pos, dur, series) }
+            scope.launch { report(target, item, pos, dur, series) }
         }
+
+        /**
+         * The save is also what keeps a Direct play's place in the provider's connections (75 s, renewed every 30 s). A channel
+         * must not write the person's place, so it sends the server's keep-alive at the same moments instead: the same hold,
+         * for as long, and it runs out the same way when nothing is sent any more.
+         */
+        private suspend fun report(
+            target: IptvTarget,
+            item: String,
+            positionSecs: Double,
+            durationSecs: Double,
+            series: String?,
+        ) = if (target.onChannel) service.keepAlive(item) else service.saveProgress(item, positionSecs, durationSecs, series)
 
         /** Kept so a rebuilt player (live buffer change) starts at the same volume (the guide preview is muted). */
         private var volume = 1f
