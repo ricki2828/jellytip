@@ -29,7 +29,6 @@ import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
-import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Page
 import com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service
 import com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.Tab
@@ -195,6 +194,7 @@ internal fun RoomTabs(
         showTabs = showTabs,
         // The first tab's label (+16 dp of its own) lands on the 96 dp left line
         tabsStartPadding = JellytipLayout.PageStart - 16.dp,
+        clockRoom = CLOCK_ROOM,
     ) { i, tab ->
         val slot = slots[i]
         Box(
@@ -215,6 +215,9 @@ internal fun RoomTabs(
 
 /** Recommended and Library come first, then the three new tabs, then the rest. */
 private const val OWN_FIRST = 2
+
+/** The page ends 16 dp from the screen's edge, the clock starts about 110 dp from it at its widest: all seven tabs fit beside it. */
+private val CLOCK_ROOM = 132.dp
 
 private data class Slot(
     val own: Int? = null,
@@ -254,7 +257,6 @@ private fun Modifier.returnsToFocus(
                 left.inContent = false
                 val back = was.saved && here.restoreFocusedChild()
                 if (!back && was.inContent) content.tryRequestFocus()
-                if (was.saved) JellytipTrace.focus("room page: back to what he left=$back content=${was.inContent}")
             }
         }.focusRequester(here)
         .focusGroup()

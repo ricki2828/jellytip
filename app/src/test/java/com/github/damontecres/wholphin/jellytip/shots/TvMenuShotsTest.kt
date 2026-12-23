@@ -24,6 +24,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -37,6 +39,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.DrawerValue
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -73,6 +76,7 @@ import com.github.damontecres.wholphin.ui.detail.CardGridItem
 import com.github.damontecres.wholphin.ui.main.HomePageContent
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
+import com.github.damontecres.wholphin.ui.theme.AppTypography
 import com.github.damontecres.wholphin.ui.util.StringStringProvider
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -81,6 +85,7 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -309,7 +314,12 @@ class TvMenuShotsTest {
         page: @Composable () -> Unit,
     ) {
         stage = with
-        compose.setContent { stage.Content(page = page) }
+        // The app's own letters: how wide the tabs are depends on them
+        compose.setContent {
+            stage.Content(clock = CLOCK) {
+                MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = AppTypography) { page() }
+            }
+        }
         advance(1500)
     }
 
@@ -357,6 +367,44 @@ class TvMenuShotsTest {
             shoot("movies-${i + 2}-${name.lowercase().replace(' ', '-')}")
         }
     }
+
+    /** The first tab and [last] are on screen whole, and the clock is not over them. */
+    private fun tabsBesideClock(
+        shows: Boolean,
+        last: String,
+    ) {
+        val library = if (shows) MenuStage.shows else MenuStage.movies
+        val name = if (shows) "shows" else "movies"
+        show(MenuStage(MenuStage.full, listOf(Destination.Home(), library.destination))) { RoomPage(shows = shows) }
+        val clock = compose.onNode(hasText(CLOCK)).getUnclippedBoundsInRoot()
+
+        fun whole(tab: String) {
+            val node = compose.onNode(hasText(tab) and hasClickAction() and !hasAnyAncestor(hasTestTag("drawer-list")))
+            val all = node.getUnclippedBoundsInRoot()
+            val seen = node.getBoundsInRoot()
+            assertTrue("$tab is cut: $seen of $all", all.right - seen.right < 1.dp && seen.left - all.left < 1.dp)
+            assertTrue("$tab $all meets the clock $clock", all.right <= clock.left)
+        }
+        firstCard()
+        shoot("$name-tabs-start")
+        whole("Recommended")
+        whole(last)
+        tab(last)
+        // Up to the strip: the last tab has the focus
+        repeat(2) {
+            compose.onNode(hasText(last) and hasClickAction() and !hasAnyAncestor(hasTestTag("drawer-list"))).requestFocus()
+            compose.waitForIdle()
+        }
+        shoot("$name-tabs-end")
+        whole("Recommended")
+        whole(last)
+    }
+
+    @Test
+    fun moviesTabsAllShowBesideTheClock() = tabsBesideClock(shows = false, last = "Genres")
+
+    @Test
+    fun showsTabsAllShowBesideTheClock() = tabsBesideClock(shows = true, last = "Studios")
 
     /** On the app's own pages: Left to the menu and Right again is the same card, on every kind of tab. */
     @Test
@@ -450,5 +498,10 @@ class TvMenuShotsTest {
         show(MenuStage(limited, listOf(Destination.Home(), MenuStage.movies.destination))) { RoomPage(shows = false, entries = limited, has = setOf(Tab.FAVORITES)) }
         firstCard()
         shoot("kids-movies")
+    }
+
+    private companion object {
+        /** The widest it gets. */
+        const val CLOCK = "10:40 PM"
     }
 }

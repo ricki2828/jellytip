@@ -45,6 +45,7 @@ import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.NavDrawerItemState
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
+import com.github.damontecres.wholphin.ui.components.TimeDisplay
 import com.github.damontecres.wholphin.ui.nav.CollapsedDrawerItemWidth
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.nav.DrawerMenu
@@ -52,6 +53,8 @@ import com.github.damontecres.wholphin.ui.nav.IconNavItem
 import com.github.damontecres.wholphin.ui.nav.ModalNavigationDrawer
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.nav.ServerNavDrawerItem
+import com.github.damontecres.wholphin.ui.util.Clock
+import com.github.damontecres.wholphin.ui.util.LocalClock
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +92,8 @@ internal class MenuStage(
     @Composable
     fun Content(
         startOpen: Boolean = false,
+        /** What the clock says; null = no clock. */
+        clock: String? = null,
         page: @Composable () -> Unit,
     ) = RemoteTv {
         val state = rememberDrawerState(if (startOpen) DrawerValue.Open else DrawerValue.Closed)
@@ -125,6 +130,11 @@ internal class MenuStage(
             },
         ) {
             Box(Modifier.fillMaxSize().padding(start = CollapsedDrawerItemWidth + 8.dp, end = 16.dp)) { page() }
+            if (clock != null) {
+                CompositionLocalProvider(LocalClock provides Clock(timeString = mutableStateOf(clock))) {
+                    Box(Modifier.fillMaxSize()) { TimeDisplay() }
+                }
+            }
         }
     }
 
