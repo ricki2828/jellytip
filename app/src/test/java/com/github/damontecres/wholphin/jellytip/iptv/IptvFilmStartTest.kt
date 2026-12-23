@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import android.os.Looper
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,11 +19,24 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.askchat.ChatTitle
 import com.github.damontecres.wholphin.jellytip.askchat.toVodItem
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleSources
+import com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service
+import com.github.damontecres.wholphin.jellytip.journeys.JvJourney
+import com.github.damontecres.wholphin.jellytip.journeys.JvSource
+import com.github.damontecres.wholphin.jellytip.journeys.JvStep
+import com.github.damontecres.wholphin.jellytip.journeys.JvSummary
+import com.github.damontecres.wholphin.jellytip.journeys.jvPlay
+import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.junit.After
@@ -33,7 +47,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 import java.util.UUID
 
 /**
@@ -63,8 +79,8 @@ class IptvFilmStartTest {
     }
 
     private fun saved(place: IptvFilmStart.Place?) {
-        IptvFilmStart.read = { id ->
-            asked += id
+        IptvFilmStart.read = { id, ep ->
+            asked += listOfNotNull(id, ep).joinToString(" ")
             place
         }
     }
@@ -159,6 +175,68 @@ class IptvFilmStartTest {
         assertEquals(play(other, 3_120_000L), went)
     }
 
+    // ---- hold OK on a series tile, then Play: the next episode ----
+
+    private val show = "p1:s:42"
+    private val episode = "p1:e:7"
+
+    private fun seriesTile() =
+        chatCard().copy(id = show, kind = "series", nextUp = IptvNextUp(1, 3, episode), progress = null)
+
+    @Test
+    fun `a series tile plays its next episode from that episode's place`() {
+        tileMenu(seriesTile())
+        ok("Play")
+        assertEquals(listOf("$show $episode"), asked)
+        assertEquals(listOf(Destination.JellytipIptvPlay(title = "Night Harbour", seriesId = show, episodeId = episode, resumeMs = 3_120_000L)), went)
+    }
+
+    @Test
+    fun `a series tile whose episode's place can't be read opens the show's page`() {
+        saved(null)
+        tileMenu(seriesTile())
+        ok("Play")
+        assertEquals(page(show), went)
+    }
+
+    // ---- a film step in a journey ----
+
+    private fun playStep(): List<String> {
+        val step =
+            JvStep(
+                n = 1, tmdbId = 949, title = "Night Harbour", year = 1981, runtimeMin = null, rating = null, why = null, source = JvSource.IPTV,
+                itemId = null, iptv = chatCard(), seen = false, rewatch = false, skipped = false, poster = null, backdrop = null,
+            )
+        val summary =
+            JvSummary(
+                id = "cur:harbour", kind = "curated", title = "Harbours", curated = true, status = "active", done = 0, total = 1, playable = 1,
+                poster = null, backdrop = null, nowIndex = 0, nowTitle = null, touchedAt = null,
+            )
+        val nav = mockk<NavigationManager>(relaxed = true)
+        every { nav.navigateToChecked(any(), any()) } answers {
+            went += firstArg<Destination>()
+            true
+        }
+        val said = mutableListOf<String>()
+        val service = mockk<JellytipJourneysV1Service>(relaxed = true)
+        every { service.signals(any(), any()) } answers { said += firstArg<String>() }
+        jvPlay(CoroutineScope(Dispatchers.Unconfined), service, mockk(relaxed = true), nav, JvJourney(summary, null, null, listOf(step)), 0)
+        return said
+    }
+
+    @Test
+    fun `a journey's film plays from the saved place`() {
+        assertEquals("the journey hears of the play", listOf("cur:harbour"), playStep())
+        assertEquals(play(best, 3_120_000L), went)
+    }
+
+    @Test
+    fun `a journey's film whose place can't be read opens its page, and the journey hears of no play`() {
+        saved(null)
+        assertEquals(emptyList<String>(), playStep())
+        assertEquals(page(best), went)
+    }
+
     // ---- a library film's menu, Play from IPTV ----
 
     private fun libraryMenu() {
@@ -207,6 +285,32 @@ class IptvFilmStartTest {
     }
 
     // ---- reading the place ----
+
+    @Test
+    fun `no answer in time opens the film's page, and only then`() {
+        IptvFilmStart.read = { _, _ -> awaitCancellation() }
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(IptvFilmStart.WAIT_MS - 100))
+        assertEquals(emptyList<Destination>(), went)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertEquals(page(best), went)
+    }
+
+    @Test
+    fun `the place is asked for on the title's own route`() =
+        runBlocking {
+            val paths = mutableListOf<String>()
+            val body = """{"id":"$show","progress":null,"seasons":[{"season":1,"episodes":[{"id":"p1:e:6","progress":null},{"id":"$episode","progress":{"position":900,"duration":2800,"played":false}}]}]}"""
+            val get: suspend (String) -> Pair<Int, String>? = { path ->
+                paths += path
+                200 to body
+            }
+            assertEquals(IptvFilmStart.Place(900_000L), IptvFilmStart.ask(show, episode, get))
+            assertEquals(IptvFilmStart.Place(0L), IptvFilmStart.ask(show, null, get))
+            assertNull("an episode the answer does not have", IptvFilmStart.ask(show, "p1:e:8", get))
+            assertNull("the server can't be reached", IptvFilmStart.ask(show, null) { null })
+            assertEquals(List(3) { "v1/iptv/vod/p1%3As%3A42" }, paths)
+        }
 
     @Test
     fun `only a real answer counts as read`() {

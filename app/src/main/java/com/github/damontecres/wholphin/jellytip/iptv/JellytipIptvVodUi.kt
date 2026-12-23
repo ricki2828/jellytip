@@ -1141,7 +1141,12 @@ internal fun IptvTileMenu(
         val resume = if (fromStart) 0L else item.progress?.takeIf { p -> p.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L
         if (item.isSeries) {
             val ep = nextUp ?: return
-            nav(Destination.JellytipIptvPlay(title = item.title, seriesId = item.id, episodeId = ep.id, resumeMs = resume), "iptv tile menu Play")
+            if (fromStart) {
+                nav(Destination.JellytipIptvPlay(title = item.title, seriesId = item.id, episodeId = ep.id, resumeMs = 0L), "iptv tile menu Play")
+            } else {
+                // The tile's progress is the series', not this episode's: ask
+                IptvFilmStart.playEpisode(item.title, item.id, ep.id) { dest -> nav(dest, "iptv tile menu Play") }
+            }
         } else if (!fromStart && (playCopy != item.id || item.progress == null)) {
             // A chat card and some rows say nothing about a saved place, and another copy has its own: ask before playing
             IptvFilmStart.play(item.title, playCopy, shownMs = resume, go = { dest -> nav(dest, "iptv tile menu Play") })

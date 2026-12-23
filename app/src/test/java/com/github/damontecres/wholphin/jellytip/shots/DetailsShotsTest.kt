@@ -1124,7 +1124,7 @@ class DetailsShotsTest {
         val went = mutableListOf<Destination>()
         val asked = mutableListOf<String>()
         val real = IptvFilmStart.read
-        IptvFilmStart.read = { id ->
+        IptvFilmStart.read = { id, _ ->
             asked += id
             savedPlace
         }
