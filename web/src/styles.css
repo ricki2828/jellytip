@@ -1380,8 +1380,9 @@ button.overview.open {
   border-radius: 50%;
   background: rgba(242, 242, 240, 0.92);
   color: var(--night);
-  font-size: 32px;
-  padding-left: 6px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   cursor: pointer;
 }
 .tap-play:focus {
@@ -1400,9 +1401,18 @@ button.overview.open {
   height: 64px;
   display: grid;
   place-items: center;
-  font-size: 30px;
 }
 .player-row .btn { min-width: 44px; min-height: 44px; }
+.player-top .btn,
+.player-row .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.player-row .btn .jt-icon {
+  margin: -2px 0;
+}
 .sub-menu button {
   border: 0;
   background: none;

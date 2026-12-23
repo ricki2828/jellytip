@@ -115,7 +115,7 @@ body::before {
   justify-content: center;
   border-radius: var(--r-md);
 }
-.btn.icon-btn svg {
+.btn.icon-btn svg:not(.jt-icon) {
   width: 18px;
   height: 18px;
   stroke: currentColor;

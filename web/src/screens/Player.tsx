@@ -38,6 +38,9 @@ import { useCanManageSubtitles } from "../lib/useSubtitleAccess.ts";
 import { addedSubtitle, remapActive } from "../lib/remoteSubtitles.ts";
 import { canOfferRotate, nextPlayerOrientation } from "../lib/playerOrientation";
 import { PlayerNote } from "../components/PlayerNote";
+import { SkipButton } from "../components/SkipButton";
+import { JtDipIcon } from "../kit/JtDipIcon.tsx";
+import { JtIcon } from "../kit/JtIcon.tsx";
 import { chainTarget, channelById, poolOf, schedule, tunePath, type ChanItem } from "../lib/channels.ts";
 import { channelItems, rejoinPlan, takeChainHop } from "../api/channels";
 
@@ -957,7 +960,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       />
       {subIndex >= 0 && cues.length > 0 && <SubtitleOverlay videoRef={videoRef} cues={cues} delay={delay} />}
       {buffering && !error && !needsTap && <div className="spinner" />}
-      {pauseFlash && <div className="pause-flash" role="status" aria-label="Paused">Ⅱ</div>}
+      {pauseFlash && <div className="pause-flash" role="status" aria-label="Paused"><JtIcon name="pause" size={34} /></div>}
       {seekFlash && (
         <div className={`seek-flash ${seekFlash.side < 0 ? "left" : "right"}`} aria-live="polite">
           {seekFlash.side < 0 ? "−" : "+"}
@@ -975,7 +978,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
             if (videoRef.current) tryPlay(videoRef.current);
           }}
         >
-          ▶
+          <JtIcon name="play" size={44} />
         </button>
       )}
       {error && (
@@ -986,7 +989,8 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
 
       <div className="player-top">
         <button className="btn ghost" data-nav onClick={exit} aria-label="Back">
-          ‹ Back
+          <JtIcon name="back" size={20} />
+          Back
         </button>
         <span className="player-title">{title}</span>
         {channel && off && <span className="player-method">Off schedule</span>}
@@ -1049,15 +1053,11 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       <div className="player-bottom" onClick={(e) => e.stopPropagation()}>
         <TimeBarScrubber videoRef={videoRef} max={duration || 0} fmt={clock} onActivity={poke} thumbs={thumbs} chapters={marks} pending={pendingSeek} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} />
         <div className="player-row">
-          <button className="btn ghost" data-nav onClick={togglePlay}>
-            {paused ? "Play" : "Pause"}
+          <button className="btn ghost" data-nav onClick={togglePlay} aria-label={paused ? "Play" : "Pause"} title={paused ? "Play" : "Pause"}>
+            <JtDipIcon name={paused ? "play" : "pause"} on={false} />
           </button>
-          <button className="btn ghost" data-nav onClick={() => seekBy(-10)}>
-            −10s
-          </button>
-          <button className="btn ghost" data-nav onClick={() => seekBy(30)}>
-            +30s
-          </button>
+          <SkipButton seconds={-10} onSkip={seekBy} />
+          <SkipButton seconds={30} onSkip={seekBy} />
           <TimeBarClock videoRef={videoRef} fmt={clock} length={duration} seekable={true} growing={false} />
           <span className="spacer" />
           {subIndex >= 0 && (
@@ -1081,14 +1081,15 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           ))}
           {(next || nextTv) && (
             <button className="btn ghost" data-nav onClick={playNext}>
-              Next ›
+              Next
+              <JtIcon name="next" size={20} />
             </button>
           )}
-          <button className="btn ghost" data-nav onClick={toggleFs}>
-            Fullscreen
+          <button className="btn ghost" data-nav onClick={toggleFs} aria-label="Fullscreen" title="Fullscreen">
+            <JtIcon name="fullscreen" />
           </button>
           {canOfferRotate(isNative, isPhone(), typeof (screen.orientation as LockableOrientation | undefined)?.lock === "function") && (
-            <button className="btn ghost" data-nav aria-label="Rotate player" onClick={onRotate}>Rotate</button>
+            <button className="btn ghost" data-nav aria-label="Rotate player" title="Rotate" onClick={onRotate}><JtIcon name="rotate-screen" /></button>
           )}
         </div>
       </div>
