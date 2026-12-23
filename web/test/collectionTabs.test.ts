@@ -29,3 +29,20 @@ test("filterHub: filters cards, recounts, drops empty sections", () => {
   assert.equal(filterHub(hub, "all"), hub);
   assert.deepEqual(filterHub([], "tv"), []);
 });
+
+test("the hub opened from Shows starts on TV Shows; a choice counts there afterwards and leaves the Movies one alone", async () => {
+  const { loadTab, saveTab } = await import("../src/lib/collections.ts");
+  const kept = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+  try {
+    assert.deepEqual([loadTab(false), loadTab(true)], ["movie", "tv"]);
+    saveTab("all");
+    assert.deepEqual([loadTab(false), loadTab(true)], ["all", "tv"]);
+    saveTab("movie", true);
+    assert.deepEqual([loadTab(false), loadTab(true)], ["all", "movie"]);
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../src/screens/Collections.tsx", import.meta.url), "utf8"), /useCollTab\(navActive\(place\) === "shows"\)/);
+});

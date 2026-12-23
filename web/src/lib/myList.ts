@@ -8,5 +8,5 @@ export const pickMyList = (rows: ServerRow[] | null | undefined, kind: "movie" |
 /** The person's favorites for this page's kind, from the (cached) Home rows; null when empty or unavailable. */
 export async function myListRow(kind: "movie" | "tv"): Promise<ServerRow | null> {
   const row = pickMyList(await serverRows("home").catch(() => null), kind);
-  return row ? { ...row, title: kind === "movie" ? "Favorites · Films" : "Favorites · Shows" } : null;
+  return row ? { ...row, title: kind === "movie" ? "Favorites · Movies" : "Favorites · Shows" } : null;
 }

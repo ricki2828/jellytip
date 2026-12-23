@@ -135,7 +135,7 @@ export const rowReason = (v: unknown): string | null => {
 };
 
 /** The server still calls the person's favorites "My list"; on screen they are Favorites everywhere. */
-const shownTitle = (family: unknown, title: string): string => (family === "mylist" ? title.replace(/^my list/i, "Favorites") : title);
+const shownTitle = (family: unknown, title: string): string => (family === "mylist" ? title.replace(/^my list/i, "Favorites").replace(/ · films$/i, " · Movies") : title);
 
 export function parseRows(raw: unknown): ServerRow[] | null {
   if (!Array.isArray(raw)) return null;

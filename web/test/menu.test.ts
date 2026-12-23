@@ -202,7 +202,7 @@ test("Favorites is the one word: no screen says My list, and the server's row ti
     assert.ok(!/(?<!\^)\bmy list\b/i.test(code), f);
   }
   const row = (family: string, title: string) => parseRows([{ id: "a", family, title, itemIds: ["x"] }])?.[0].title;
-  assert.equal(row("mylist", "My list · Films"), "Favorites · Films");
+  assert.equal(row("mylist", "My list · Films"), "Favorites · Movies");
   assert.equal(row("mylist", "My list · Shows"), "Favorites · Shows");
   assert.equal(row("list", "My list of storms"), "My list of storms"); // somebody's own list keeps its name
 });

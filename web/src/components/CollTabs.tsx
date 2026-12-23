@@ -6,9 +6,9 @@ import "../screens/Collections.css";
 export const COLL_TAB_LABELS = [["movie", "Movies"], ["tv", "TV Shows"], ["all", "All"]] as const;
 
 /** Tab state that is remembered across screens and sessions. */
-export function useCollTab(): [CollTab, (t: CollTab) => void] {
-  const [tab, setState] = useState<CollTab>(loadTab);
-  return [tab, (t) => { saveTab(t); setState(t); }];
+export function useCollTab(fromShows: boolean): [CollTab, (t: CollTab) => void] {
+  const [tab, setState] = useState<CollTab>(() => loadTab(fromShows));
+  return [tab, (t) => { saveTab(t, fromShows); setState(t); }];
 }
 
 export function CollTabs({ tab, onChange }: { tab: CollTab; onChange: (t: CollTab) => void }) {

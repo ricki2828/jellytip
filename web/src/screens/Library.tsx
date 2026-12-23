@@ -28,7 +28,6 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
       alive = false;
     };
   }, [kind, user]);
-  const listPath = kind === "movie" ? "/movies/mylist" : "/shows/mylist";
   const allPath = kind === "movie" ? "/movies/all" : "/shows/all";
 
   // My list (library favourites + IPTV favourites) as the first row, from the same server rows Home uses. undefined = not known yet.
@@ -91,9 +90,6 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
       {heroSpecials.length > 0 && withSpecials([], heroSpecials)}
       <div className="lib-title-row">
         <h1 className="page-title">{kind === "movie" ? "Movies" : "Shows"}</h1>
-        <button data-nav className="btn browse-all my-list-btn" onClick={() => go(listPath)}>
-          Favorites
-        </button>
         <button data-nav className="btn browse-all" onClick={() => go(allPath)}>
           Browse all{total != null ? ` ${total.toLocaleString()}` : ""} ›
         </button>
@@ -109,7 +105,7 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
       {myList ? (
         <div className="my-list-row">{serverRowElement({ ...myList, title: "Favorites" }, { autoFocusFirst: true })}</div>
       ) : (
-        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "films" : "shows"} with + Favorites</p>
+        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "movies" : "shows"} with + Favorites</p>
       )}
       {!rowsFailed && withSpecials(
         rows

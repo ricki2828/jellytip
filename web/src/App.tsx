@@ -11,7 +11,7 @@ import { Nav } from "./components/Nav";
 import { LiveTabs } from "./components/LiveTabs";
 import { WatchTabs } from "./components/WatchTabs";
 import { LiveHome } from "./components/LiveHome";
-import { LIVE_ROUTES, pageTabFor } from "./lib/navModel";
+import { LIVE_ROUTES, navActive, pageTabFor } from "./lib/navModel";
 import { Login } from "./screens/Login";
 import { Home } from "./screens/Home";
 import { myListRow } from "./lib/myList";
@@ -135,14 +135,14 @@ export function App() {
           {route.name === "shows" && <Library key="tv" kind="tv" />}
           {route.name === "moviesall" && <Browse key="movie" kind="movie" query={route.query} />}
           {route.name === "showsall" && <Browse key="tv" kind="tv" query={route.query} />}
-          {route.name === "mylistmovies" && <CollectionRow key="my-movies" id="my-movies" load={() => myListRow("movie")} missingText="No favorites yet. Add films with + Favorites." />}
+          {route.name === "mylistmovies" && <CollectionRow key="my-movies" id="my-movies" load={() => myListRow("movie")} missingText="No favorites yet. Add movies with + Favorites." />}
           {route.name === "mylistshows" && <CollectionRow key="my-shows" id="my-shows" load={() => myListRow("tv")} missingText="No favorites yet. Add shows with + Favorites." />}
           {route.name === "search" && <Search key={session.userId} initial={route.query.get("q") ?? ""} />}
           {route.name === "tonight" && <Tonight key={session.userId} />}
           {route.name === "channels" && <Channels key={session.userId} />}
           {route.name === "movienight" && <MovieNight key={session.userId} joinParam={route.query.get("join")} />}
           {route.name === "downloads" && isNative && <Downloads />}
-          {route.name === "collections" && <Collections place={route} />}
+          {route.name === "collections" && <Collections key={navActive(route)} place={route} />}
           {route.name === "collectionrow" && <CollectionRow key={route.params.id} id={route.params.id} />}
           {route.name === "person" && <Person key={route.params.id} id={route.params.id} name={route.query.get("name")} />}
           {route.name === "discover" && session.isAdmin && <Discover />}

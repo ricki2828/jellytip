@@ -5,7 +5,7 @@ import { imageUrl } from "../api/jellyfin";
 import { hubNow, hubUnavailable, loadHub, onHubChange } from "../api/collections";
 import { logoSrc } from "../api/iptv";
 import { go } from "../lib/router";
-import { collectionPath, type Place } from "../lib/navModel";
+import { collectionPath, navActive, type Place } from "../lib/navModel";
 import { cardLine, filterHub, type CollectionCard } from "../lib/collections";
 import { CollTabs, useCollTab } from "../components/CollTabs";
 import { safeArt } from "../components/IptvTile";
@@ -60,7 +60,7 @@ export function Collections({ place }: { place: Place }) {
     void loadHub();
     return onHubChange(() => tick((n) => n + 1));
   }, []);
-  const [tab, setTabRaw] = useCollTab();
+  const [tab, setTabRaw] = useCollTab(navActive(place) === "shows");
   const setTab = (t: Parameters<typeof setTabRaw>[0]) => {
     setTabRaw(t);
     setKey(null);

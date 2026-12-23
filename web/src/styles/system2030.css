@@ -189,8 +189,17 @@ body::before {
   border-radius: 2px;
   background: var(--accent-jelly);
 }
-/* Narrow windows and tablets: the words alone, so Home Movies links still fit */
+/* Narrow windows and tablets: the words alone; with several Home Movies links the menu scrolls and the account button stays */
 @media (max-width: 1099px) {
+  .nav-links {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav-links a,
+  .nav-user {
+    flex: none;
+  }
   .nav-links .jt-icon {
     display: none;
   }

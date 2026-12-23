@@ -7,6 +7,7 @@ import { unreadCount } from "../lib/inbox";
 import { useRecUnread } from "../api/recommend";
 import { menuItems, menuTap, navActive } from "../lib/navModel";
 import type { Route } from "../lib/routeParse";
+import { MODAL_SELECTOR } from "../lib/spatialScope";
 import { AvatarMenu } from "./AvatarMenu";
 import { useLiveFlags } from "./navFlags";
 import { useHomeMovieEntries } from "../api/homeVideos";
@@ -73,6 +74,7 @@ export function Nav({ route }: { route: Route }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (document.querySelector(MODAL_SELECTOR) && document.querySelector(".sr-box")) return; // the box is behind an open sheet
         const box = document.querySelector<HTMLInputElement>(".sr-box input");
         if (!box) return go("/search");
         box.focus();

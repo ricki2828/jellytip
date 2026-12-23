@@ -1,35 +1,34 @@
 import { navActive, pageTabFor, pageTabs, type Place } from "../lib/navModel";
 import { hubNow, loadHub, onHubChange } from "../api/collections";
 import { fetchHome, onJourneysChange, peekHome } from "../api/journeysV1";
-import { isHomeEmpty } from "../lib/journeysV1";
+import { uid } from "../api/jellyfin";
+import { createJourneysTab } from "../lib/journeysTab";
 import { afterStartup } from "../lib/startup";
 import { useEffect, useRef, useState } from "react";
 import { useSlidingPill } from "../lib/slidingPill";
+
+const journeysTab = createJourneysTab({ peek: peekHome, fetch: fetchHome, user: uid });
 
 /** The Movies tabs (Movies · Collections · Favorites · Journeys) or the Shows tabs (Shows · Collections · Favorites). */
 export function WatchTabs({ place }: { place: Place }) {
   const active = pageTabFor(place.name);
   const page = navActive(place) === "shows" ? "Shows" : "Movies";
   const [, setTick] = useState(0);
-  // Could not ask: the tab shows, and its page says what is wrong and has Retry
-  const [journeysFailed, setJourneysFailed] = useState(false);
-  const ownPage = active === "journeys"; // that page asks by itself
   useEffect(() => {
     let alive = true;
     const bump = () => setTick((n) => n + 1);
     void afterStartup().then(() => {
       if (!alive) return;
       void loadHub();
-      if (page === "Movies" && !ownPage && !peekHome()) void fetchHome().then((r) => alive && setJourneysFailed(r.kind === "failed"));
+      if (page === "Movies" && place.name !== "journeys") void journeysTab.opened(); // the Journeys page asks by itself
     });
-    const offs = [onHubChange(bump), onJourneysChange(bump)];
+    const offs = [onHubChange(bump), onJourneysChange(bump), journeysTab.onChange(bump)];
     return () => {
       alive = false;
       for (const off of offs) off();
     };
-  }, [page, ownPage]);
-  const journeys = peekHome()?.value;
-  const tabs = pageTabs(place, { collections: (hubNow()?.length ?? 0) > 0, journeys: journeys ? !isHomeEmpty(journeys) : journeysFailed });
+  }, [page, place.name]);
+  const tabs = pageTabs(place, { collections: (hubNow()?.length ?? 0) > 0, journeys: journeysTab.shown() });
   const strip = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
   const shown = `${active}|${tabs.map((t) => t.key).join(",")}`;
