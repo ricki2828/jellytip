@@ -8,7 +8,7 @@ import { Crest, GameLine, useGames, useHeldSlots } from "../../components/SportB
 import { legacyForced } from "../../lib/gameCentre";
 import { failureMessage } from "../../lib/loadError";
 import { go, isRestoring, useRoute } from "../../lib/router";
-import { boardEmpty, emptyText, freshness, GROUP, groupText, isOver, liveCount, pageSlots, SECTION_KEYS, SECTION_WORD, type BoardGame, type BoardGroup, type SectionKey, type Slot } from "../../lib/sportBoard";
+import { boardEmpty, emptyText, freshness, GROUP, groupText, isOver, liveCount, pageSlots, REST, SECTION_KEYS, SECTION_WORD, type Board, type BoardGame, type BoardGroup, type SectionKey, type Slot } from "../../lib/sportBoard";
 import "./iptv.css";
 
 export function SportRoute({ children }: { children: ReactNode }) {
@@ -24,17 +24,19 @@ export function SportRoute({ children }: { children: ReactNode }) {
   return <SportPage waiting={mode === "unknown"} />;
 }
 
-const openLists = (): { slot: string; items: BoardGame[] }[] => SECTION_KEYS.flatMap((k) => openGroups(k).map((g) => ({ slot: `${k}|${g.key}`, items: g.items })));
+const openLists = (b: Board): { slot: string; items: BoardGame[] }[] => SECTION_KEYS.flatMap((k) => openGroups(b, k).map((g) => ({ slot: `${k}|${g.key}`, items: g.items })));
 /** Leagues of a section that are opened, with what is loaded so far. */
-const openGroups = (k: SectionKey) => groupsSeen[k].flatMap((g) => {
+const openGroups = (b: Board, k: SectionKey) => groupsSeen[k].flatMap((g) => {
   const s = groupState(k, g.key);
-  return s?.items ? [{ key: g.key, items: s.items }] : [];
+  if (!s?.items) return [];
+  // "51 more replays" leaves out the leagues that have a line of their own
+  return [{ key: g.key, items: g.key === REST ? s.items.filter((x) => !b.sections[k].groups.some((o) => o.key === x.leagueKey)) : s.items }];
 });
 /** Every group line met this visit: a held page may still show one the newest board no longer has. */
 const groupsSeen: Record<SectionKey, BoardGroup[]> = { live: [], later: [], week: [], replays: [] };
 
 function SportPage({ waiting }: { waiting: boolean }) {
-  const v = useBoardView();
+  const v = useBoardView(true);
   const nowMs = useNowMs();
   const fid = useRoute().query.get("fid");
   const root = useRef<HTMLDivElement>(null);
@@ -57,7 +59,7 @@ function SportPage({ waiting }: { waiting: boolean }) {
       const fresh = b.sections[k].groups;
       groupsSeen[k] = [...fresh, ...groupsSeen[k].filter((g) => !fresh.some((x) => x.key === g.key))];
     }
-  const lists = openLists();
+  const lists = b ? openLists(b) : [];
   const extra = [...lists.flatMap((l) => l.items), ...(open ? [open] : [])];
   const gamesOf = useGames(b, extra);
   const want = ((): Slot[] => {
@@ -207,7 +209,7 @@ function GroupLines({ k, group, shown, games, nowMs, onOpen }: { k: SectionKey; 
           </span>
           <span className="sb-text">
             <span className="sb-title">{text}</span>
-            <span className="sb-sub">{!s ? "Tap to open the list" : busy ? "Loading…" : s.failed && !s.items ? "Could not load the list." : `All ${group.count} are listed`}</span>
+            <span className="sb-sub">{!s ? "Tap to open the list" : busy ? "Loading…" : s.failed && !s.items ? "Could not load the list." : group.key === REST ? "All are listed" : `All ${group.count} are listed`}</span>
           </span>
           <span className="sb-act" aria-hidden>
             {s ? "Hide" : "Show"}

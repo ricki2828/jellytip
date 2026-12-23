@@ -14,7 +14,7 @@ import { liveExtrasQuery, livePath, targetPath } from "../lib/iptvPlay";
 import { recPause } from "../lib/recPause";
 import { go } from "../lib/router";
 import { focusFirst } from "../lib/spatial";
-import { canRemind, canWatch, fromStart, isOn, muteSport, playExtras, slotStart, tagOf, dayTime, type BoardGame } from "../lib/sportBoard";
+import { canRemind, canWatch, fromStart, isOn, muteSport, playExtras, recordAsk, tagOf, dayTime, type BoardGame } from "../lib/sportBoard";
 import type { SportSurface } from "../lib/sportEvents";
 import { muteChoices } from "../lib/sportMute";
 import { fixtureSides, type TeamSide } from "../lib/teamReminders";
@@ -109,7 +109,8 @@ export function GameSheet({ g, surface, onClose }: { g: BoardGame; surface: Spor
     if (recBusy || !best) return;
     setRecBusy(true);
     logGame("record", g, surface);
-    const a = await scheduleRecording(best.id, slotStart(g)).finally(() => setRecBusy(false));
+    const r = recordAsk(g);
+    const a = await scheduleRecording(best.id, r.start, r.own).finally(() => setRecBusy(false));
     setMsg(a.message);
     if (a.ok) {
       setRecorded(true);
@@ -173,6 +174,7 @@ export function GameSheet({ g, surface, onClose }: { g: BoardGame; surface: Spor
         ) : (
           <p className="iptv-hint">No channel yet.</p>
         )}
+        {g.channelsTotal > g.channels.length && <p className="iptv-hint">The best {g.channels.length} of {g.channelsTotal} channels.</p>}
         {asked && <p className="gc-score">{score === undefined ? "Fetching the score…" : (score ?? "No score available")}</p>}
         {msg && (
           <p className="iptv-hint" role="status">

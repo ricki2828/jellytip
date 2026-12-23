@@ -204,7 +204,7 @@ test("nothing moves under a finger or a keyboard focus; a focus left for five mi
 });
 
 test("to the player, recorder and reminders: match id, other channels and the guide's own start are kept", () => {
-  const g = game({ state: "live", start: s(11), channels: [chan("p1:1", { catchupDays: 3 }), chan("p1:2")] });
+  const g = game({ state: "live", start: s(11), slotStart: s(10, 58), startOver: true, channels: [chan("p1:1", { catchupDays: 3 }), chan("p1:2")] });
   assert.equal(B.slotStart(g), s(10, 58));
   assert.equal(B.slotStart(game({ slotStart: s(10, 50) })), s(10, 50));
   assert.equal(B.slotStart(game({ eventKey: "p1:1@123" })), s(11));
@@ -216,12 +216,36 @@ test("to the player, recorder and reminders: match id, other channels and the gu
   assert.equal(B.playExtras(game({ state: "replay", matchId: null }), "p1:1", s(11)).replay, true);
   const e = B.toUpEvent(g);
   assert.deepEqual([e.key, e.start, e.startsAt, e.channels[0]!.id], [g.eventKey, s(10, 58), s(11), "p1:1"]);
-  assert.equal(B.muteSport({ sport: "basketball", leagueKey: "nba" }), "nba");
-  assert.equal(B.muteSport({ sport: "basketball", leagueKey: "nbl" }), null);
-  assert.equal(B.muteSport({ sport: "cricket", leagueKey: null }), "cricket");
+  assert.equal(B.muteSport({ sportName: "nba" }), "nba");
+  assert.equal(B.muteSport({ sportName: "basketball" }), null);
+  assert.equal(B.muteSport({ sportName: null }), null);
+  assert.deepEqual(B.recordAsk(game({ slotStart: s(10, 50) })), { start: s(10, 50), own: null });
+  const ev = game({ slotStart: null });
+  assert.deepEqual(B.recordAsk(ev), { start: ev.start, own: { stop: ev.stop, title: ev.title } });
 });
 
 test("no em dash and no score words in anything this file says", async () => {
   const { readFileSync } = await import("node:fs");
   for (const f of ["../src/lib/sportBoard.ts", "../src/components/SportBoard.tsx", "../src/screens/iptv/SportPage.tsx", "../src/components/GameSheet.tsx"]) assert.ok(!readFileSync(new URL(f, import.meta.url), "utf8").includes("\u2014"), f);
+});
+
+test("Home's short answer: the row and the live count, no sections; anything less is not a board", () => {
+  const b = B.parseBoard({ now: s(10, 42), updatedAt: s(10, 41), row: [raw({ key: "a", start: s(11) })], live: { total: 17 } })!;
+  assert.equal(b.full, false);
+  assert.equal(board().full, true);
+  assert.equal(B.liveCount(b, at(10, 43), 60), 17);
+  assert.equal(B.liveCount(b, at(11, 1), 60), 18); // the row's game began since
+  assert.equal(B.boardEmpty(b), false);
+  assert.equal(B.parseBoard({ now: 1, live: { total: 1 } }), null);
+  assert.equal(B.parseBoard({ now: 1, row: [], live: {} }), null);
+  assert.equal(B.parseBoard({ now: 1, row: [], live: { total: 1 }, later: null }), null);
+});
+
+test("replays past the ones sent get one line; leagues with a line of their own are not counted twice", () => {
+  const it = (k: string, lk: string | null) => raw({ key: k, state: "replay", leagueKey: lk });
+  const b = board({ replays: { total: 30, items: [it("a", "nba"), it("b", null)], groups: [{ key: "nba", label: "NBA", count: 9 }] } });
+  assert.deepEqual(b.sections.replays.groups[1], { key: B.REST, label: "Replays", count: 20 });
+  assert.equal(B.groupText(b.sections.replays.groups[1]!, 0, "replays"), "20 more replays");
+  assert.equal(B.pageSlots(b, at(10, 42), 60)[3]!.keys.at(-1), "group:*");
+  assert.equal(board({ replays: { total: 1, items: [it("b", null)], groups: [] } }).sections.replays.groups.length, 0);
 });

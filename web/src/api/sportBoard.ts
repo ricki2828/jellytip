@@ -6,13 +6,18 @@ import { afterStartup } from "../lib/startup";
 import { deviceZone } from "../lib/recap";
 import { browserEnv } from "../lib/visiblePoll";
 import { MUTED_EVENT } from "./sportTaste";
-import { ageOf, boardMode, nextAskIn, outcomeOf, parseBoard, parseGames, startBoardPoll, type Board, type BoardGame, type BoardMode, type Outcome, type SectionKey } from "../lib/sportBoard";
+import { ageOf, boardMode, nextAskIn, outcomeOf, parseBoard, parseGames, REST, startBoardPoll, type Board, type BoardGame, type BoardMode, type Outcome, type SectionKey } from "../lib/sportBoard";
 
 const EVENT = "jellytip-sport-board";
 const SEEN = "jellytip.sportBoard"; // "1" / "0": whether the server had the board last time (about the server, not the person)
 
+/** The newest answer (Home asks for a short one, without the sections) and the newest whole one (the page's). */
 let board: Board | null = null;
 let receivedAt = 0;
+let whole: Board | null = null;
+let wholeAt = 0;
+/** Sport pages on show: while there is one, the whole board is asked for. */
+let pages = 0;
 let outcome: Outcome | null = null;
 let status = 0;
 let failures = 0;
@@ -64,7 +69,7 @@ export function refreshBoard(force = false): Promise<void> {
   if (inflight) return force ? (again ??= inflight.then(() => ((again = null), refreshBoard(true)))) : inflight;
   const gen = generation;
   lastAsk = Date.now();
-  const p = get().then((a) => {
+  const p = get(pages > 0 ? "" : "&view=home").then((a) => {
     if (gen !== generation) return;
     const b = a.status === 200 ? parseBoard(a.data) : null;
     outcome = outcomeOf(a.status, !!b);
@@ -74,12 +79,16 @@ export function refreshBoard(force = false): Promise<void> {
       receivedAt = Date.now();
       failures = 0;
       remember(true);
-      for (const o of opened.values()) void load(o);
+      if (b.full) {
+        whole = b;
+        wholeAt = receivedAt;
+        for (const o of opened.values()) void load(o);
+      }
     } else {
       failures++; // the last good list stays, with its age
       if (outcome === "missing") remember(false);
       if (ended()) {
-        board = null;
+        board = whole = null;
         opened.clear();
       }
     }
@@ -95,7 +104,7 @@ export function refreshBoard(force = false): Promise<void> {
 
 async function load(o: Opened): Promise<void> {
   const gen = generation;
-  const a = await get(`&section=${o.section}&group=${encodeURIComponent(o.group)}`);
+  const a = await get(`&section=${o.section}${o.group === REST ? "" : `&group=${encodeURIComponent(o.group)}`}`);
   if (gen !== generation || opened.get(openKey(o.section, o.group)) !== o) return;
   if (a.status === 200) {
     o.items = parseGames((a.data as { items?: unknown } | null)?.items);
@@ -125,9 +134,10 @@ export const groupState = (section: SectionKey, group: string): Readonly<Opened>
 
 /** A game by its fixture id anywhere on the board, folded leagues included. "failed" = could not look everywhere. */
 export async function findByFid(fid: string): Promise<BoardGame | "missing" | "failed"> {
-  const here = board && [...board.sections.live.items, ...board.sections.later.items, ...board.sections.week.items, ...board.row].find((g) => g.fid === fid);
+  const b = whole;
+  const here = b && [...b.sections.live.items, ...b.sections.later.items, ...b.sections.week.items, ...b.row].find((g) => g.fid === fid);
   if (here) return here;
-  const folded = (["live", "later", "week"] as const).filter((k) => board?.sections[k].groups.length);
+  const folded = (["live", "later", "week"] as const).filter((k) => b?.sections[k].groups.length);
   const all = await Promise.all(folded.map((k) => get(`&section=${k}`)));
   for (const a of all) {
     const g = a.status === 200 ? parseGames((a.data as { items?: unknown } | null)?.items).find((x) => x.fid === fid) : null;
@@ -150,9 +160,9 @@ window.addEventListener("jellytip-session", () => {
   generation++;
   epoch++;
   noLiveTv = false;
-  board = null;
+  board = whole = null;
   outcome = null;
-  status = failures = lastAsk = receivedAt = 0;
+  status = failures = lastAsk = receivedAt = wholeAt = 0;
   inflight = again = null;
   opened.clear();
   poll?.stop();
@@ -179,11 +189,11 @@ export interface BoardView {
   failing: boolean;
   status: number;
 }
-const view = (): BoardView => ({ mode: boardMode({ hasBoard: !!board, outcome: outcome ?? (noLiveTv ? "refused" : null), status, remembered: remembered() }), board, receivedAt, failing: failures > 0, status });
+const view = (page = false): BoardView => ({ mode: boardMode({ hasBoard: !!board, outcome: outcome ?? (noLiveTv ? "refused" : null), status, remembered: remembered() }), board: page ? whole : board, receivedAt: page ? wholeAt : receivedAt, failing: failures > 0, status });
 export const boardAge = (v: BoardView, nowMs: number): number => (v.board ? ageOf(v.board, v.receivedAt, nowMs) : 0);
 
-/** What is known now; follows the store without asking anything. */
-export function useBoardView(): BoardView {
+/** What is known now; follows the store without asking anything. `page`: the whole board, not Home's short one. */
+export function useBoardView(page = false): BoardView {
   const [, tick] = useState(0);
   useEffect(() => {
     const on = () => tick((n) => n + 1);
@@ -191,7 +201,7 @@ export function useBoardView(): BoardView {
     on(); // an answer between the first paint and this effect
     return () => window.removeEventListener(EVENT, on);
   }, []);
-  return view();
+  return view(page);
 }
 
 /**
@@ -228,11 +238,14 @@ export function useBoardMode(home: boolean): BoardMode {
       }
       counted = true;
       subs++;
+      if (!home) pages++;
       start();
+      if (!home && board && whole !== board) void refreshBoard(true); // Home's short answer has no sections
     };
     void begin();
     return () => {
       alive = false;
+      if (counted && !home) pages--;
       if (counted && --subs === 0) {
         poll?.stop();
         poll = null;

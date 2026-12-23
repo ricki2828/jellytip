@@ -34,6 +34,8 @@ export interface BoardGame {
   league: string | null;
   leagueKey: string | null;
   sport: string | null;
+  /** The name a mute is saved by ("nba"); `sport` is a broader word. */
+  sportName: string | null;
   stage: string | null;
   start: number;
   stop: number;
@@ -41,6 +43,8 @@ export interface BoardGame {
   sure: boolean;
   yours: boolean;
   channels: BoardChannel[];
+  /** How many channels have it; `channels` is the best few. */
+  channelsTotal: number;
   fid: string | null;
   matchId: string | null;
   eventKey: string | null;
@@ -48,7 +52,7 @@ export interface BoardGame {
   recordingId: string | number | null;
   recordable: boolean;
   note: "Highlights" | "Replay" | null;
-  /** The guide programme on channels[0] (optional: sent by newer servers). */
+  /** The guide programme on channels[0]; null = the guide has none (a channel made for one event). */
   slotStart: number | null;
   slotStop: number | null;
   startOver: boolean;
@@ -66,6 +70,8 @@ export interface BoardSection {
   groups: BoardGroup[];
 }
 export interface Board {
+  /** False = Home's short answer: the row and how many are on, no sections. */
+  full: boolean;
   now: number;
   updatedAt: number;
   partial: boolean;
@@ -116,9 +122,10 @@ export function parseGames(raw: unknown): BoardGame[] {
     out.push({
       key, title, start, stop, channels,
       home: team(o.home), away: team(o.away),
-      league: str(o.league), leagueKey: str(o.leagueKey), sport: str(o.sport), stage: str(o.stage),
+      league: str(o.league), leagueKey: str(o.leagueKey), sport: str(o.sport), sportName: str(o.sportName), stage: str(o.stage),
       state: o.state as BoardState,
       sure: o.sure === true, yours: o.yours === true,
+      channelsTotal: Math.max(channels.length, num(o.channelsTotal) ?? 0),
       fid: str(o.fid), matchId: str(o.matchId), eventKey: str(o.eventKey),
       reminderId: id(o.reminderId), recordingId: id(o.recordingId), recordable: o.recordable === true,
       note: o.note === "Highlights" || o.note === "Replay" ? o.note : null,
@@ -128,13 +135,18 @@ export function parseGames(raw: unknown): BoardGame[] {
   return out;
 }
 
+/** The key of the line for replays past the few the board sends (of leagues that are not folded into a line of their own). */
+export const REST = "*";
+
 /** null = not a board (a 200 that is something else counts as a failed answer, never as "no games"). */
 export function parseBoard(raw: unknown): Board | null {
   const o = obj(raw);
   const now = num(o?.now);
-  if (!o || now == null || !SECTION_KEYS.every((k) => obj(o[k]))) return null;
+  if (!o || now == null) return null;
+  const full = SECTION_KEYS.every((k) => obj(o[k]));
+  if (!full && !(Array.isArray(o.row) && num(obj(o.live)?.total) != null && !SECTION_KEYS.some((k) => k !== "live" && k in o))) return null;
   const section = (k: SectionKey): BoardSection => {
-    const s = obj(o[k])!;
+    const s = obj(o[k]) ?? {};
     const items = parseGames(s.items);
     const groups = list(s.groups).flatMap((g) => {
       const q = obj(g);
@@ -142,9 +154,15 @@ export function parseBoard(raw: unknown): Board | null {
       const count = num(q?.count);
       return q && key && count ? [{ key, label: str(q.label) ?? key.toUpperCase(), count }] : [];
     });
-    return { total: num(s.total) ?? items.length, items, groups };
+    const total = num(s.total) ?? items.length;
+    if (k === "replays") {
+      const folded = new Set(groups.map((g) => g.key));
+      const rest = total - groups.reduce((n, g) => n + g.count, 0) - items.filter((g) => !g.leagueKey || !folded.has(g.leagueKey)).length;
+      if (rest > 0) groups.push({ key: REST, label: "Replays", count: rest });
+    }
+    return { total, items, groups };
   };
-  return { now, updatedAt: num(o.updatedAt) ?? now, partial: o.partial === true, row: parseGames(o.row), sections: { live: section("live"), later: section("later"), week: section("week"), replays: section("replays") } };
+  return { full, now, updatedAt: num(o.updatedAt) ?? now, partial: o.partial === true, row: parseGames(o.row), sections: { live: section("live"), later: section("later"), week: section("week"), replays: section("replays") } };
 }
 
 export const boardEmpty = (b: Board): boolean => !b.row.length && SECTION_KEYS.every((k) => !b.sections[k].items.length && !b.sections[k].total);
@@ -356,6 +374,7 @@ export function freshness(liveNow: number, ageS: number): string {
 /** "NBA: 10 more games on". `shown` = the league's games already in the list above. */
 export function groupText(g: BoardGroup, shown: number, k: SectionKey): string {
   const n = Math.max(1, g.count - shown);
+  if (g.key === REST) return `${n} more replay${n === 1 ? "" : "s"}`;
   return `${g.label}: ${n} more ${k === "replays" ? "replay" : "game"}${n === 1 ? "" : "s"}${k === "live" ? " on" : ""}`;
 }
 export const nextLine = (g: BoardGame, nowMs: number): string => {
@@ -365,7 +384,7 @@ export const nextLine = (g: BoardGame, nowMs: number): string => {
 /** What an empty section says; null = the section is left out. */
 export function emptyText(k: SectionKey, b: Board, nowMs: number): string | null {
   if (k !== "live" && k !== "later") return null;
-  const next = [...b.sections.later.items, ...b.sections.week.items].filter((g) => g.yours && g.start > nowMs / 1000).sort((x, y) => x.start - y.start)[0];
+  const next = [...b.row, ...b.sections.later.items, ...b.sections.week.items].filter((g) => g.yours && g.start > nowMs / 1000).sort((x, y) => x.start - y.start)[0];
   const lead = k === "live" ? "No games on right now." : partAt(nowMs) === "Tonight" ? "Nothing else tonight." : "Nothing else today.";
   return next ? `${lead} ${nextLine(next, nowMs)}` : lead;
 }
@@ -411,8 +430,9 @@ export function pageSlots(b: Board, nowMs: number, ageS: number): Slot[] {
 /** Games on now: the server's total, plus those our clock has started and minus those it has ended since. */
 export function liveCount(b: Board, nowMs: number, ageS: number): number {
   const nowS = nowMs / 1000;
-  const begun = [...b.sections.later.items, ...b.sections.week.items].filter((g) => isOn(g, nowS)).length;
-  const ended = b.sections.live.items.filter((g) => isOver(g, nowS, ageS)).length;
+  const games = new Map([...b.row, ...b.sections.live.items, ...b.sections.later.items, ...b.sections.week.items].map((g) => [g.key, g]));
+  const begun = [...games.values()].filter((g) => g.state !== "live" && isOn(g, nowS)).length;
+  const ended = [...games.values()].filter((g) => g.state === "live" && isOver(g, nowS, ageS)).length;
   return Math.max(0, b.sections.live.total + begun - ended);
 }
 export const sameSlots = (a: readonly Slot[], b: readonly Slot[]): boolean => a.length === b.length && a.every((s, i) => s.section === b[i]!.section && s.keys.length === b[i]!.keys.length && s.keys.every((k, j) => k === b[i]!.keys[j]));
@@ -437,17 +457,19 @@ export function resolve(keys: readonly string[], b: Board, extra: readonly Board
 }
 
 // ---------- to the existing pieces ----------
-/** The start of the guide programme behind a game (what Record matches on): sent, else the one in its event key, else the start. */
+/** The start of the guide programme behind a game (what a reminder is kept by): sent, else the one in its event key, else the start. */
 export function slotStart(g: BoardGame): number {
   if (g.slotStart != null) return g.slotStart;
   const at = Number(/@(\d{9,11})$/.exec(g.eventKey ?? "")?.[1]);
   return at > 0 && Math.abs(at - g.start) <= 3 * 3600 ? at : g.start;
 }
-/** Can the best channel play this from the start? Only what the server said: `startOver`, or a channel with days of catch-up. */
+/** What Record sends: the guide programme by its exact start, else (no guide row) the game's own times. */
+export const recordAsk = (g: BoardGame): { start: number; own: { stop: number; title: string } | null } => (g.slotStart != null ? { start: g.slotStart, own: null } : { start: g.start, own: { stop: g.stop, title: g.title } });
+/** Can the best channel play this from the start? Only when the server says so. */
 export function fromStart(g: BoardGame, nowS: number): { channel: BoardChannel; start: number; stop: number } | null {
   const c = g.channels[0];
-  if (!c || g.state === "replay" || !isOn(g, nowS) || !(g.startOver || c.catchupDays > 0)) return null;
-  const start = slotStart(g);
+  if (!c || g.state === "replay" || !isOn(g, nowS) || !g.startOver || g.slotStart == null) return null;
+  const start = g.slotStart;
   const stop = g.slotStop ?? g.stop;
   return start < nowS && stop > start ? { channel: c, start, stop } : null;
 }
@@ -480,10 +502,8 @@ export const toUpEvent = (g: BoardGame): UpEvent => ({
   recordingId: g.recordingId,
   reminderId: g.reminderId,
 });
-const MUTE_SPORT: Record<string, string> = { "american football": "nfl", basketball: "nba" };
-/** The sport under the name "Not interested" is saved by, or null when the board's word is not one the server mutes by. */
-export function muteSport(g: Pick<BoardGame, "sport" | "leagueKey">): string | null {
-  const s = g.sport?.toLowerCase() ?? "";
-  const v = MUTE_SPORT[s] ? (g.leagueKey === MUTE_SPORT[s] ? MUTE_SPORT[s] : null) : s;
+/** The sport under the name "Not interested" is saved by, or null when it is not one the settings screen can undo. */
+export function muteSport(g: Pick<BoardGame, "sportName">): string | null {
+  const v = g.sportName?.toLowerCase();
   return v && SPORTS.some((x) => x.value === v) ? v : null;
 }

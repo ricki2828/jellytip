@@ -20,12 +20,14 @@ export const HOLD_MS = 60_000;
 const CAP_MS = 6 * 3600_000;
 const LIVE = ["scheduled", "recording", "done"];
 
+/** Times and title to record when the guide has no programme at that start. */
+export type OwnTimes = { stop: number; title: string } | null;
 export interface SchedDeps {
   space(): Space | null;
   /** When the cached recordings/space were last updated (ms). */
   spaceAt(): number;
   refresh(): Promise<void>;
-  post(channel: string, start: number): Promise<{ status: number; data?: { warning?: string | null; error?: string; code?: string; recording?: { id?: number | string } | null } | null }>;
+  post(channel: string, start: number, own?: OwnTimes): Promise<{ status: number; data?: { warning?: string | null; error?: string; code?: string; recording?: { id?: number | string } | null } | null }>;
   now(): number;
   /** Who is signed in (keys every entry). */
   person(): string;
@@ -60,7 +62,7 @@ export function createScheduler(d: SchedDeps) {
     // second provider stream at start time; a held tap only means "already scheduled", which the person can see in the list.
     return d.now() < x.until;
   };
-  async function run(channel: string, start: number): Promise<SchedResult & { rid?: string | null }> {
+  async function run(channel: string, start: number, own?: OwnTimes): Promise<SchedResult & { rid?: string | null }> {
     if (recPause(d.space())) {
       const before = d.spaceAt();
       await d.refresh();
@@ -70,7 +72,7 @@ export function createScheduler(d: SchedDeps) {
         if (p) return { ok: false, message: p.line };
       }
     }
-    const a = await d.post(channel, start);
+    const a = await d.post(channel, start, own);
     if (a.status === 200 || a.status === 201) {
       await d.refresh();
       const rid = a.data?.recording?.id;
@@ -81,9 +83,9 @@ export function createScheduler(d: SchedDeps) {
     const p = d.spaceAt() !== before ? recPause(d.space()) : null;
     return { ok: false, message: p ? p.line : answerText(a.status, a.data) };
   }
-  function begin(key: string, channel: string, start: number): Promise<SchedResult> {
+  function begin(key: string, channel: string, start: number, own?: OwnTimes): Promise<SchedResult> {
     const entry: Entry = { p: Promise.resolve({ ok: false, message: "" }), done: null };
-    entry.p = run(channel, start).then(
+    entry.p = run(channel, start, own).then(
       (r) => {
         if (r.ok) entry.done = { rid: r.rid ?? null, seen: !!r.rid && !!d.recs()?.some((q) => String(q.id) === r.rid && (q.state == null || LIVE.includes(q.state))), until: d.now() + HOLD_MS, cap: Math.max(start * 1000, d.now()) + CAP_MS };
         else flights.delete(key);
@@ -97,11 +99,11 @@ export function createScheduler(d: SchedDeps) {
     flights.set(key, entry);
     return entry.p;
   }
-  async function schedule(channel: string, start: number): Promise<SchedResult> {
+  async function schedule(channel: string, start: number, own?: OwnTimes): Promise<SchedResult> {
     const key = `${d.person()}|${channel}@${start}`;
     for (const [k, e] of flights) if (e.done && !holds(e)) flights.delete(k); // prune gone entries
     const f = flights.get(key);
-    if (!f) return begin(key, channel, start);
+    if (!f) return begin(key, channel, start, own);
     if (f.done && f.done.rid != null) {
       // One bounded fresh look (it may have been cancelled on another device). If it fails the list is unchanged and the hold stays.
       try {
@@ -111,10 +113,10 @@ export function createScheduler(d: SchedDeps) {
       }
       if (d.person() !== key.split("|")[0]) return f.p; // signed in as someone else during the look: never post under the new person's token for the old key
       const now = flights.get(key);
-      if (now !== f) return now ? now.p : begin(key, channel, start); // reset or another tap got there first
+      if (now !== f) return now ? now.p : begin(key, channel, start, own); // reset or another tap got there first
       if (!holds(f)) {
         flights.delete(key);
-        return begin(key, channel, start);
+        return begin(key, channel, start, own);
       }
     }
     return f.p;
