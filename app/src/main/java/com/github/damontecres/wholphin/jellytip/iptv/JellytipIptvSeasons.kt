@@ -371,6 +371,27 @@ fun JellytipLibraryWaysToWatch(
     viewModel: JellytipIptvVodViewModel = hiltViewModel(),
 ) {
     if (copies.isEmpty()) return
+    LibraryWaysRow(
+        libraryLine = if (item.type == org.jellyfin.sdk.model.api.BaseItemKind.SERIES) "Open the episodes above" else "Play",
+        copies = copies,
+        onPlayLibrary = onPlayLibrary,
+        onCopy = { c ->
+            JellytipTrace.log("iptv", "library ways to watch: ${c.id}")
+            viewModel.navigationManager.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipIptvDetails(c.id, c.title, pick = true), "library ways to watch IPTV")
+        },
+        modifier = modifier,
+    )
+}
+
+/** What [JellytipLibraryWaysToWatch] draws, without its view model. */
+@Composable
+internal fun LibraryWaysRow(
+    libraryLine: String,
+    copies: List<IptvVodItem>,
+    onPlayLibrary: () -> Unit,
+    onCopy: (IptvVodItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
         Text("Ways to watch", color = JellytipPalette.Vanilla.copy(alpha = 0.8f), fontFamily = JellytipFontFamily, fontSize = 14.sp, modifier = Modifier.padding(start = 64.dp))
         LazyRow(
@@ -379,7 +400,7 @@ fun JellytipLibraryWaysToWatch(
             modifier = Modifier.focusGroup().focusRestorer(),
         ) {
             item(key = "library") {
-                WayTile("In your library", if (item.type == org.jellyfin.sdk.model.api.BaseItemKind.SERIES) "Open the episodes above" else "Play", onPlayLibrary)
+                WayTile("In your library", libraryLine, onPlayLibrary)
             }
             items(copies, key = { it.id }) { c ->
                 val words =
@@ -388,10 +409,7 @@ fun JellytipLibraryWaysToWatch(
                         c.audioLabel,
                         "Language unknown".takeIf { c.langUnknown },
                     ).joinToString("  ·  ")
-                WayTile("IPTV · ${c.providerName ?: "copy"}", words.ifEmpty { "Watch via IPTV" }) {
-                    JellytipTrace.log("iptv", "library ways to watch: ${c.id}")
-                    viewModel.navigationManager.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipIptvDetails(c.id, c.title, pick = true), "library ways to watch IPTV")
-                }
+                WayTile("IPTV · ${c.providerName ?: "copy"}", words.ifEmpty { "Watch via IPTV" }) { onCopy(c) }
             }
         }
     }
