@@ -1,0 +1,459 @@
+package com.github.damontecres.wholphin.jellytip.shots
+
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Surface
+import com.github.damontecres.wholphin.jellytip.JellytipDialog
+import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.iptv.BoardGame
+import com.github.damontecres.wholphin.jellytip.iptv.BoardLine
+import com.github.damontecres.wholphin.jellytip.iptv.BoardPageSection
+import com.github.damontecres.wholphin.jellytip.iptv.BoardSectionId
+import com.github.damontecres.wholphin.jellytip.iptv.GameSheetActions
+import com.github.damontecres.wholphin.jellytip.iptv.SportBoard
+import com.github.damontecres.wholphin.jellytip.iptv.SportBoardFixtures
+import com.github.damontecres.wholphin.jellytip.iptv.SportBoardRowContent
+import com.github.damontecres.wholphin.jellytip.iptv.SportBoardRules
+import com.github.damontecres.wholphin.jellytip.iptv.SportPageContent
+import com.github.damontecres.wholphin.jellytip.iptv.gameSheetItems
+import com.github.damontecres.wholphin.jellytip.iptv.gameSheetTitle
+import com.github.damontecres.wholphin.ui.nav.CollapsedDrawerItemWidth
+import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
+import com.github.damontecres.wholphin.ui.tryRequestFocus
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.ZoneId
+import java.util.TimeZone
+
+/** Home's Sport row and the Sport page over real (scrubbed) answers: shots to look at, and the remote-control focus walks. */
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
+class SportBoardShotsTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val sg = ZoneId.of("Asia/Singapore")
+    private val zoneBefore = TimeZone.getDefault()
+
+    @Before
+    fun setUp() {
+        System.setProperty("roborazzi.test.record", "true")
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Singapore"))
+        compose.mainClock.autoAdvance = false
+    }
+
+    @After
+    fun tearDown() = TimeZone.setDefault(zoneBefore)
+
+    private fun out(name: String) = "build/outputs/roborazzi/$name.png"
+
+    private val keyboardMode =
+        object : InputModeManager {
+            override val inputMode = InputMode.Keyboard
+
+            override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
+        }
+
+    private fun advance(ms: Long = 800) {
+        compose.mainClock.advanceTimeBy(ms)
+        compose.waitForIdle()
+    }
+
+    private fun press(key: Key) {
+        compose.onNode(isFocused()).performKeyInput { pressKey(key) }
+        advance()
+    }
+
+    private fun focused(tag: String) = compose.onNodeWithTag(tag).assertIsFocused()
+
+    private lateinit var back: OnBackPressedDispatcher
+
+    private fun tv(content: @Composable () -> Unit) {
+        compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            CompositionLocalProvider(LocalInspectionMode provides true, LocalInputModeManager provides keyboardMode) {
+                MaterialTheme(colorScheme = PurpleThemeColors.darkScheme) {
+                    Surface(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().background(JellytipPalette.Night).padding(start = CollapsedDrawerItemWidth + 8.dp)) { content() }
+                    }
+                }
+            }
+        }
+        advance(1500)
+    }
+
+    // ---------- what is on screen, changed by the tests as a poll would ----------
+
+    private var board by mutableStateOf(SportBoardFixtures.board("thu-1042"))
+    private var release by mutableIntStateOf(0)
+    private var opened by mutableStateOf<BoardGame?>(null)
+    private var menu by mutableStateOf<BoardGame?>(null)
+    private var allSport by mutableStateOf(false)
+    private var lastKey: String? = null
+    private val reminded = mutableSetOf<String>()
+
+    @Composable
+    private fun Row(modifier: Modifier = Modifier) {
+        val b = board
+        SportBoardRowContent(
+            next = remember(b) { SportBoardRules.row(b, b.now, 0) },
+            anywhere = b.byKey,
+            now = b.now,
+            zone = sg,
+            freshness = SportBoardRules.freshness(SportBoardRules.liveCount(b, b.now), b.now - b.updatedAt),
+            release = release,
+            reminderOn = { it.key in reminded || it.reminderId != null },
+            onOpen = { g, _ -> opened = g },
+            onMenu = { menu = it },
+            onAll = { allSport = true },
+            onFocus = {},
+            modifier = modifier,
+        )
+    }
+
+    @Composable
+    private fun Page(
+        b: SportBoard?,
+        failed: Boolean = false,
+        league: List<BoardPageSection>? = null,
+        onShow: (BoardLine.Group) -> Unit = {},
+    ) {
+        SportPageContent(
+            sections = league ?: remember(b) { b?.let { SportBoardRules.page(it, it.now, 0) } },
+            anywhere = b?.byKey.orEmpty(),
+            now = b?.now ?: 0,
+            zone = sg,
+            title = if (league != null) "NBA: live now" else "Sport",
+            freshness = b?.let { SportBoardRules.freshness(SportBoardRules.liveCount(it, it.now), it.now - it.updatedAt) },
+            partial = b?.partial == true,
+            emptyLive = b?.takeIf { league == null }?.let { SportBoardRules.emptyText(BoardSectionId.Live, it, it.now, sg) },
+            failed = failed,
+            chips = league == null,
+            release = release,
+            startKey = lastKey.takeIf { league == null },
+            reminderOn = { it.key in reminded },
+            onLine = { if (league == null) lastKey = it },
+            onGame = { opened = it },
+            onSheet = { menu = it },
+            onRemind = { reminded += it.key },
+            onShow = onShow,
+            onReminders = {},
+            onRetry = {},
+        )
+    }
+
+    // ---------- shots ----------
+
+    private fun rowShot(sample: String) {
+        board = SportBoardFixtures.board(sample)
+        tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
+        compose.onNodeWithTag("sport-card-${board.row.first().key}").requestFocus()
+        advance()
+        compose.onRoot().captureRoboImage(out("sport-row-$sample"))
+    }
+
+    @Test
+    fun rowThursday1042() = rowShot("thu-1042")
+
+    @Test
+    fun rowThursday1100() = rowShot("thu-1100")
+
+    @Test
+    fun rowThursday1930() = rowShot("thu-1930")
+
+    @Test
+    fun rowToTheEnd() {
+        tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
+        compose.onNodeWithTag("sport-card-${board.row.first().key}").requestFocus()
+        advance()
+        repeat(board.row.size) { press(Key.DirectionRight) }
+        focused("all-sport")
+        compose.onRoot().captureRoboImage(out("sport-row-end"))
+        press(Key.DirectionCenter)
+        assertEquals(true, allSport)
+    }
+
+    @Test
+    fun pageTop() {
+        tv { Page(board) }
+        focused("sport-line-${firstLine().key}")
+        compose.onRoot().captureRoboImage(out("sport-page-top"))
+    }
+
+    @Test
+    fun pagePartialAndLongNames() {
+        val long = "Combined Universities Women's Invitational Eleven of New South Wales v Royal Challengers Bengaluru Under 19 Development Squad"
+        val live = board.section(BoardSectionId.Live)
+        val items = listOf(live.items[0].copy(title = long, home = null, away = null, stage = "Third unofficial Test match, day four, afternoon session")) + live.items.drop(1)
+        board = board.copy(partial = true, sections = board.sections!! + (BoardSectionId.Live to live.copy(items = items)))
+        tv { Page(board) }
+        compose.onRoot().captureRoboImage(out("sport-page-partial-long"))
+    }
+
+    @Test
+    fun pageThisWeek() {
+        tv { Page(board) }
+        press(Key.DirectionUp)
+        focused("sport-chip-live")
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        val week = SportBoardRules.page(board, board.now, 0)[2].lines.first()
+        focused("sport-line-${week.key}")
+        press(Key.DirectionRight)
+        focused("sport-side-${week.key}")
+        press(Key.DirectionCenter)
+        assertEquals(setOf(week.key), reminded.toSet())
+        focused("sport-side-${week.key}")
+        compose.onRoot().captureRoboImage(out("sport-page-week"))
+        press(Key.DirectionLeft)
+        focused("sport-line-${week.key}")
+    }
+
+    @Test
+    fun pageEmpty() {
+        board = SportBoardFixtures.board("empty")
+        tv { Page(board) }
+        focused("sport-chip-live")
+        compose.onRoot().captureRoboImage(out("sport-page-empty"))
+    }
+
+    @Test
+    fun pageFailed() {
+        tv { Page(null, failed = true) }
+        focused("sport-retry")
+        compose.onRoot().captureRoboImage(out("sport-page-failed"))
+    }
+
+    @Test
+    fun pageLoading() {
+        tv { Page(null) }
+        compose.onRoot().captureRoboImage(out("sport-page-loading"))
+    }
+
+    private fun sheetShot(
+        name: String,
+        g: BoardGame,
+        now: Long,
+    ) {
+        tv {
+            Page(board)
+            JellytipDialog(
+                showDialog = true,
+                title = gameSheetTitle(g, now),
+                dialogItems =
+                    gameSheetItems(
+                        g = g,
+                        now = now,
+                        reminderOn = false,
+                        recordPaused = null,
+                        hasRecording = false,
+                        matchInfo = true,
+                        teams = emptyList(),
+                        score = null,
+                        revealed = false,
+                        muteItems = emptyList(),
+                        actions = GameSheetActions(),
+                    ),
+                onDismissRequest = {},
+                dismissOnClick = false,
+            )
+        }
+        advance(1500)
+        captureScreenRoboImage(out(name))
+    }
+
+    @Test
+    fun sheetLive() = board.row.first { it.state == "live" }.let { sheetShot("sport-sheet-live", it.copy(home = it.home!!.copy(teamId = "nba:1"), recordable = true, startOver = true, slotStart = it.start, slotStop = it.stop), board.now) }
+
+    @Test
+    fun sheetLater() = sheetShot("sport-sheet-later", board.row.first().copy(recordable = true), board.now)
+
+    // ---------- focus walks ----------
+
+    private fun firstLine() = SportBoardRules.page(board, board.now, 0).first { it.lines.isNotEmpty() }.lines.first()
+
+    @Test
+    fun aPollNeverMovesOrSwapsTheFocusedCard() {
+        tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
+        val old = board.row
+        compose.onNodeWithTag("sport-card-${old[0].key}").requestFocus()
+        advance()
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        focused("sport-card-${old[2].key}")
+        // The next real answer: another order, and this game is not second any more
+        board = SportBoardFixtures.board("thu-1100")
+        advance()
+        focused("sport-card-${old[2].key}")
+        press(Key.DirectionLeft)
+        focused("sport-card-${old[1].key}")
+        press(Key.DirectionCenter)
+        assertEquals(old[1].key, opened?.key)
+        // An answer without the focused game: it keeps its place and the focus
+        board = SportBoardFixtures.board("empty")
+        advance()
+        focused("sport-card-${old[1].key}")
+    }
+
+    @Test
+    fun leavingTheRowTakesTheNewOrder() {
+        var screen by mutableStateOf("home")
+        tv {
+            Column(Modifier.padding(top = 150.dp)) {
+                Row()
+                androidx.tv.material3.Button(onClick = {}, modifier = Modifier.testTag("below")) { androidx.tv.material3.Text(screen) }
+            }
+        }
+        val old = board.row
+        compose.onNodeWithTag("sport-card-${old[0].key}").requestFocus()
+        advance()
+        board = SportBoardFixtures.board("thu-1930")
+        advance()
+        focused("sport-card-${old[0].key}")
+        press(Key.DirectionDown)
+        focused("below")
+        press(Key.DirectionUp)
+        focused("sport-card-${board.row[0].key}")
+        screen = "done"
+    }
+
+    @Test
+    fun intoThePageAndBackKeepsTheCard() {
+        var screen by mutableStateOf("home")
+        tv {
+            val holder = rememberSaveableStateHolder()
+            holder.SaveableStateProvider(screen) {
+                if (screen == "home") {
+                    val row = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { if (allSport) row.tryRequestFocus() }
+                    Column(Modifier.padding(top = 150.dp)) { Row(Modifier.focusRequester(row)) }
+                } else {
+                    Page(board)
+                    BackHandler { screen = "home" }
+                }
+            }
+        }
+        val third = board.row[2]
+        compose.onNodeWithTag("sport-card-${board.row[0].key}").requestFocus()
+        advance()
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        focused("sport-card-${third.key}")
+        allSport = true
+        screen = "page"
+        advance(1500)
+        focused("sport-line-${firstLine().key}")
+        compose.runOnUiThread { back.onBackPressed() }
+        advance(1500)
+        focused("sport-card-${third.key}")
+    }
+
+    @Test
+    fun onThePageAPollKeepsTheFocusAndShowComesBackToItsLine() {
+        var league by mutableStateOf<List<BoardPageSection>?>(null)
+        tv {
+            androidx.compose.runtime.key(league != null) {
+                Page(board, league = league, onShow = { g ->
+                    val games = board.byKey.values.filter { it.leagueKey == g.group.key && it.state == "live" }
+                    league = listOf(BoardPageSection(g.section, games.map { BoardLine.Game(it) }, games.size))
+                })
+            }
+            BackHandler(enabled = league != null) { league = null }
+        }
+        val lines = SportBoardRules.page(board, board.now, 0)[0].lines
+        val at = lines.indexOfFirst { it is BoardLine.Group }
+        repeat(at) { press(Key.DirectionDown) }
+        focused("sport-line-${lines[at].key}")
+        board = SportBoardFixtures.board("thu-1100")
+        advance()
+        focused("sport-line-${lines[at].key}")
+        press(Key.DirectionCenter)
+        advance(1500)
+        focused("sport-line-${league!![0].lines[0].key}")
+        compose.onRoot().captureRoboImage(out("sport-page-league"))
+        compose.runOnUiThread { back.onBackPressed() }
+        advance(1500)
+        focused("sport-line-${lines[at].key}")
+    }
+
+    @Test
+    fun aGameThatStartsUnderTheRemindButtonKeepsTheFocus() {
+        tv { Page(board) }
+        val later = SportBoardRules.page(board, board.now, 0)[1].lines.first()
+        press(Key.DirectionUp)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        press(Key.DirectionRight)
+        focused("sport-side-${later.key}")
+        board = SportBoardFixtures.board("thu-1100")
+        advance()
+        focused("sport-side-${later.key}")
+        compose.onRoot().captureRoboImage(out("sport-page-started-under-focus"))
+        press(Key.DirectionCenter)
+        assertEquals("now it is More", later.key, menu?.key)
+    }
+
+    @Test
+    fun comingBackTakesTheNewOrderAndKeepsTheGame() {
+        tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
+        val old = board.row
+        compose.onNodeWithTag("sport-card-${old[1].key}").requestFocus()
+        advance()
+        val next = SportBoardFixtures.board("thu-1100")
+        board = next
+        release++
+        advance(1500)
+        val want = old[1].key.takeIf { k -> next.row.any { it.key == k } }
+        if (want != null) focused("sport-card-$want") else assertEquals(1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(hasText("No longer listed"), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+}
