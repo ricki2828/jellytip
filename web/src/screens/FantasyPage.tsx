@@ -29,7 +29,7 @@ export function FantasyPage() {
       : status === "unavailable" ? <p role="status">Yahoo scores are temporarily unavailable or awaiting refresh. Other linked leagues remain available.</p>
         : null;
   return <div className="fantasy-page">
-    <h1>Fantasy{live?.week ? ` · Week ${live.week}` : ""}</h1>
+    <h1 className="page-title">Fantasy{live?.week ? ` · Week ${live.week}` : ""}</h1>
     <p>All starters across your linked leagues.</p>
     {live && hasScores && <FantasySummary live={live} />}
     {live && <FantasyFreshness live={live} failed={failed} lastCheck={lastCheck} />}
