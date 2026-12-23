@@ -354,6 +354,9 @@
   line-height: 1.15;
   cursor: pointer;
 }
+.sr-act:last-child {
+  margin-right: 4px; /* in line with Watch */
+}
 .sr-act.set {
   background: rgba(232, 184, 56, 0.18);
   color: var(--accent-gold);
