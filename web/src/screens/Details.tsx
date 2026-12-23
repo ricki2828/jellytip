@@ -49,12 +49,11 @@ import { useCanManageSubtitles } from "../lib/useSubtitleAccess";
 import { canSearchSeasons, defaultSearchLanguage } from "../lib/remoteSubtitles";
 import { resultText, runSeasonSubtitles, type Progress } from "../lib/seasonSubtitles";
 import { IPTV_SEASON_PREFIX, iptvSeasonKey, iptvSeasonRows, mergeEpisodes, mergeSeasonBlocks, mergeSeasons, presentEpisodes, episodeStatus, type EpRow } from "../lib/seasonEpisodes";
-import { iptvResumeAt, seriesPrimary, splitEpisodes, type SeriesNextClaim, type SplitEp } from "../lib/splitNext";
+import { seriesPrimary, splitEpisodes, type SeriesNextClaim, type SplitEp } from "../lib/splitNext";
 import { seriesNextFor } from "../api/iptv";
 import { iptvSeriesFor } from "../api/seasonIptv";
 import type { VodDetail } from "../lib/iptvVod";
-import { targetPath } from "../lib/iptvPlay";
-import { playIptvFilm } from "./filmPlay";
+import { playIptvEpisode, playIptvFilm } from "./filmPlay";
 import { EpisodePlaceholder } from "../components/EpisodePlaceholder";
 import { GetItSheet } from "../components/GetItSheet";
 import { WaysToWatch, useDownloaded } from "../components/WaysToWatch";
@@ -321,11 +320,11 @@ export function Details({ id }: { id: string }) {
   }, [nextSeasonKey]);
   const admin = !!getSession()?.isAdmin;
   const tmdb = item?.ProviderIds?.Tmdb ? Number(item.ProviderIds.Tmdb) : 0;
-  const playIptv = (episodeId: string, resume = 0) =>
-    iptvSeries && go(`${targetPath({ series: iptvSeries.id, episode: episodeId })}&t=${encodeURIComponent(`${iptvSeries.title}`)}${resume ? `&resume=${resume}` : ""}`);
+  // The list of episodes can be 10 minutes old: the saved place is asked for at the press
+  const playIptv = (episodeId: string) => iptvSeries && playIptvEpisode(iptvSeries.id, episodeId, iptvSeries.title);
   const playSlot = (e: SplitEp) => {
     if (e.lib) go(`/play/${e.lib.id}`);
-    else if (e.iptv && iptvSeries) go(`${targetPath({ series: iptvSeries.id, episode: e.iptv.id })}&t=${encodeURIComponent(`${iptvSeries.title} · S${e.season} E${e.episode}`)}${iptvResumeAt(e.iptv) ? `&resume=${iptvResumeAt(e.iptv)}` : ""}`);
+    else if (e.iptv && iptvSeries) playIptvEpisode(iptvSeries.id, e.iptv.id, `${iptvSeries.title} · S${e.season} E${e.episode}`);
   };
   const ph = (r: NonNullable<typeof rows>[number]) => (
     <EpisodePlaceholder key={r.key} row={r} now={new Date()} onIptv={playIptv} onRequest={admin && iptvDone && tmdb > 0 ? () => setGetIt(true) : undefined} />

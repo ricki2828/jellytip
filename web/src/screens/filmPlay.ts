@@ -1,7 +1,7 @@
 // Play for an IPTV film from a screen that does not know its saved place (lib/filmPlace has the rule).
 import { uid } from "../api/jellyfin";
 import { vodItem } from "../api/iptv";
-import { filmPath } from "../lib/filmPlace";
+import { episodePath, filmPath } from "../lib/filmPlace";
 import { oneAtATime } from "../lib/journeysV1";
 import { go } from "../lib/router";
 
@@ -14,10 +14,12 @@ export function stillHere(): () => boolean {
   return () => location.hash === from && uid() === who;
 }
 
-export function playIptvFilm(copyId: string, title: string): void {
+const playAt = (find: () => Promise<string>): void => {
   gate.run(async () => {
     const here = stillHere();
-    const path = await filmPath(copyId, title, vodItem);
+    const path = await find();
     if (here()) go(path);
   });
-}
+};
+export const playIptvFilm = (copyId: string, title: string): void => playAt(() => filmPath(copyId, title, vodItem));
+export const playIptvEpisode = (seriesId: string, episodeId: string, title: string): void => playAt(() => episodePath(seriesId, episodeId, title, vodItem));
