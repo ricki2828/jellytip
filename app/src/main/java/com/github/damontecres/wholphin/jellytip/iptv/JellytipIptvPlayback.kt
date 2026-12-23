@@ -1069,7 +1069,7 @@ class JellytipIptvPlayback
             positionSecs: Double,
             durationSecs: Double,
             series: String?,
-        ) = if (target.onChannel) service.keepAlive(item) else service.saveProgress(item, positionSecs, durationSecs, series)
+        ) = service.saveProgress(item, positionSecs, durationSecs, series)
 
         /** Kept so a rebuilt player (live buffer change) starts at the same volume (the guide preview is muted). */
         private var volume = 1f
