@@ -347,12 +347,15 @@ object JellytipStageRules {
         nowMs: Long,
         liveGames: List<LiveGame> = emptyList(),
         journey: ActiveJourney? = null,
+        /** False when Home has the Sport row: the games are there, and only films and the journey stay here. */
+        withGames: Boolean = true,
     ): List<Slot> {
         val tl = t?.takeIf { !it.empty }
+        if (!withGames && liveGames.isNotEmpty()) return slots(t, zone, nowMs, emptyList(), journey, withGames = false)
         if (tl == null && liveGames.isEmpty() && journey == null) return emptyList()
         val live = tl?.let { JellytipTonightTimelineRules.live(it, nowMs) }
         // A timeline game that is one of the carousel's live games is drawn once (as the carousel's: it can play)
-        val games = live?.let { JellytipTonightTimelineRules.games(it) }.orEmpty().filter { g -> liveGames.none { sameGame(g, it) } }
+        val games = live?.takeIf { withGames }?.let { JellytipTonightTimelineRules.games(it) }.orEmpty().filter { g -> liveGames.none { sameGame(g, it) } }
         val films = live?.let { JellytipTonightTimelineRules.films(it) }.orEmpty()
         fun game(g: JellytipTonightTimelineRules.Slot.Game): Slot {
             val on = started(g, nowMs)

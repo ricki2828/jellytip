@@ -465,7 +465,7 @@ fun DestinationContent(
 
         Destination.JellytipUpcomingSport -> {
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
-            com.github.damontecres.wholphin.jellytip.iptv.JellytipGameCentrePage(modifier = modifier)
+            com.github.damontecres.wholphin.jellytip.iptv.JellytipSportPage(modifier = modifier)
         }
 
         // ---- t5n wow extras (21-Nov) ----

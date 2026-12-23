@@ -462,6 +462,7 @@ class HomeMatchActions internal constructor(
         }
         val more: () -> Unit = {
             com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl.stop()
+            SportBoardLink.set(f.fid) // the Sport page opens this game; Game Centre ignores it
             vm.navigationManager.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipUpcomingSport, "home hero More")
         }
         out.add("More" to more)

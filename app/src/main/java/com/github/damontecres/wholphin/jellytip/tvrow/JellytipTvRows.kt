@@ -26,6 +26,9 @@ object JellytipTvRows {
     private const val KEY_TONIGHT = "tonight"
     const val ACTION_TONIGHT = "com.github.damontecres.wholphin.jellytip.TVROW_TONIGHT"
     const val EXTRA_USER = "jellytip_tvrow_user"
+
+    /** The Tonight card's fixture id: the Sport page opens that game. */
+    const val EXTRA_FID = "jellytip_tvrow_fid"
     const val EXTRA_POSITION_MS = "jellytip_tvrow_position_ms"
 
     private const val SETTINGS = "jellytip_tvrow"
@@ -174,7 +177,8 @@ object JellytipTvRows {
                             .setIntent(
                                 Intent(context, MainActivity::class.java)
                                     .setAction(ACTION_TONIGHT)
-                                    .putExtra(EXTRA_USER, userId),
+                                    .putExtra(EXTRA_USER, userId)
+                                    .putExtra(EXTRA_FID, g.fid),
                             ).build()
                     context.contentResolver.insert(PreviewPrograms.CONTENT_URI, program.toContentValues())
                 }

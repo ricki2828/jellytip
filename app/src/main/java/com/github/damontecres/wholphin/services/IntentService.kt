@@ -145,6 +145,7 @@ class IntentService
                 return IntentResult.NoOp
             }
             if (intent.action == com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.ACTION_TONIGHT) {
+                com.github.damontecres.wholphin.jellytip.iptv.SportBoardLink.set(intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_FID))
                 return IntentResult.Target(listOf(Destination.JellytipUpcomingSport), addHomeToBackStack = true)
             }
             val dest = getDestinationFromChannel(intent) ?: return IntentResult.NoOp

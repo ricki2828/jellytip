@@ -167,6 +167,8 @@ fun rememberJellytipStageModel(pick: JellytipStagePick): StageModel {
 fun rememberHomeNightRibbon(
     liveGames: List<JellytipStageRules.LiveGame> = emptyList(),
     journey: JellytipStageRules.ActiveJourney? = null,
+    /** False = Home's Sport row has the games. */
+    withGames: Boolean = true,
 ): List<JellytipStageRules.Slot> {
     val svc = JellytipTonightTimelineService.shared
     val rules by JellytipKids.rulesFlow.collectAsState()
@@ -207,7 +209,7 @@ fun rememberHomeNightRibbon(
     }
     val zone = remember { ZoneId.systemDefault() }
     val timeline = t?.takeIf { JellytipTonightTimelineRules.visible(adult, it, tick) }
-    return remember(timeline, tick, liveGames, journey) { JellytipStageRules.slots(timeline, zone, tick, liveGames, journey) }
+    return remember(timeline, tick, liveGames, journey, withGames) { JellytipStageRules.slots(timeline, zone, tick, liveGames, journey, withGames) }
 }
 
 /**

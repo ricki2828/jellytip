@@ -68,6 +68,11 @@ sealed interface JellytipHomeEntry {
         override val key get() = "upcoming-sport"
     }
 
+    /** The one Sport row (Home; replaces reminders, live sport and coming up when the server has a sport board). It reads its games itself. */
+    data object SportBoard : JellytipHomeEntry {
+        override val key get() = "sport-board"
+    }
+
     /** "My Channels" (Home, directly under Continue Watching; Ricki 23-Nov). The row reads its channels itself. */
     data object MyChannels : JellytipHomeEntry {
         override val key get() = "my-channels"
@@ -127,10 +132,27 @@ fun jellytipHomeEntries(
     stagePickId: String? = null,
     /** Put the Living Night Ribbon first (see [JellytipHomeEntry.NightRibbon]); only with a stage ([stagePickId] set). */
     ribbon: Boolean = false,
+    /** The sport board: null = none (today's three sport rows); true = the one Sport row in their place; false = neither. */
+    sport: Boolean? = null,
 ): List<JellytipHomeEntry> {
     val shownSpecials = if (stagePickId != null) withoutStagePick(specials, stagePickId) else specials
     // His live games are hero carousel slides now (Ricki 22-Nov), not a row
-    val out = homeEntriesNoHero(rows, shownSpecials, leadingRows, serverRows, hiddenRows, liveSport, recordings, upcoming, reminders, iptvContinue, iptvNext)
+    val old = sport == null
+    val out =
+        homeEntriesNoHero(
+            rows,
+            shownSpecials,
+            leadingRows,
+            serverRows,
+            hiddenRows,
+            liveSport.takeIf { old },
+            recordings,
+            upcoming.takeIf { old },
+            reminders.takeIf { old },
+            iptvContinue,
+            iptvNext,
+            sportBoard = sport == true,
+        )
     val withChannels = if (myChannels) withMyChannels(out, rows) else out
     val withRecap = if (recap) withRecapCard(withChannels, rows, leadingRows) else withChannels
     // Last, so no other insert (Continue at 0, My Channels at cw+1, the recap's "first ordinary row") counts it
@@ -161,7 +183,8 @@ internal fun withRecapCard(
             !(
                 (e is JellytipHomeEntry.Row && e.index < lead) ||
                     e is JellytipHomeEntry.IptvResumeOnly || e is JellytipHomeEntry.MyChannels || e is JellytipHomeEntry.Reminders ||
-                    e is JellytipHomeEntry.Recordings || e is JellytipHomeEntry.LiveSport || e is JellytipHomeEntry.UpcomingSport
+                    e is JellytipHomeEntry.Recordings || e is JellytipHomeEntry.LiveSport || e is JellytipHomeEntry.UpcomingSport ||
+                    e is JellytipHomeEntry.SportBoard
             )
         }
     val at = if (firstOrdinary < 0) base.size else firstOrdinary + 1
@@ -195,10 +218,12 @@ private fun homeEntriesNoHero(
     reminders: List<com.github.damontecres.wholphin.jellytip.iptv.IptvUpcoming>?,
     iptvContinue: Boolean,
     iptvNext: Boolean,
+    sportBoard: Boolean = false,
 ): List<JellytipHomeEntry> {
     val base = withIptvResumeRows(baseEntries(rows, specials, leadingRows, serverRows, hiddenRows), rows, iptvContinue, iptvNext)
     val extra =
         listOfNotNull(
+            JellytipHomeEntry.SportBoard.takeIf { sportBoard },
             reminders?.takeIf { it.isNotEmpty() }?.let { JellytipHomeEntry.Reminders(it) },
             recordings?.takeIf { it.isNotEmpty() }?.let { JellytipHomeEntry.Recordings(it) },
             liveSport?.takeIf { it.isNotEmpty() }?.let { JellytipHomeEntry.LiveSport(it) },

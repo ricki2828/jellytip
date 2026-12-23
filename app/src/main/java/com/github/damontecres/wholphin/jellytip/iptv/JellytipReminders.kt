@@ -214,7 +214,11 @@ class JellytipReminders
             list: List<IptvUpcoming>?,
         ): String? = if (list != null) list.firstOrNull { it.sameGame(u) }?.reminderId else u.reminderId
 
-        fun add(u: IptvUpcoming) {
+        fun add(
+            u: IptvUpcoming,
+            /** True when the server took it (called on the main thread). */
+            onDone: (Boolean) -> Unit = {},
+        ) {
             scope.launch {
                 val who = own.start()
                 // Fixture path first when the game is known (web a9b66910): one row per game, whoever sets it
@@ -227,6 +231,7 @@ class JellytipReminders
                     _items.value = (_items.value.orEmpty().filter { it.key != u.key } + u.copy(reminderId = id)).sortedBy { it.start }
                     refresh()
                 }
+                onDone(id != null)
             }
         }
 
@@ -261,6 +266,7 @@ class JellytipReminders
             JellytipTrailerControl.stop()
             if (u.noStream) {
                 // No channel linked yet: Game Centre (it shows the fixture, and a channel once one is found)
+                SportBoardLink.set(u.fid)
                 navigationManager.navigateToChecked(Destination.JellytipUpcomingSport, "reminder without a stream ${u.key}")
                 return
             }

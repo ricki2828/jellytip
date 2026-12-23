@@ -136,14 +136,14 @@ fun JellytipRemindersPage(
                 Button(
                     onClick = { viewModel.navigationManager.navigateTo(Destination.JellytipUpcomingSport, "reminders: upcoming sport") },
                     modifier = Modifier.focusRequester(first),
-                ) { Text("Upcoming sport") }
+                ) { Text(SportBoardName.page("Upcoming sport")) }
             }
             if (teamsAvailable != false) {
                 item { Head("Team reminders") }
                 val tl = teamList
                 when {
                     tl == null -> item { Hint("Loading…") }
-                    tl.isEmpty() -> item { Hint("None yet. In Upcoming sport, OK on a game offers 'Remind me for every <team> game'.") }
+                    tl.isEmpty() -> item { Hint("None yet. In ${SportBoardName.page("Upcoming sport")}, OK on a game offers 'Remind me for every <team> game'.") }
                 }
                 items(tl.orEmpty(), key = { "t:${it.id}" }) { r ->
                     Row2("Every ${r.teamName} game" + (r.league?.let { " · $it" } ?: ""), if (busy == "t:${r.id}") "Saving…" else "OK to stop") {

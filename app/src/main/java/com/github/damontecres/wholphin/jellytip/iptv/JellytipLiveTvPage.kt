@@ -243,7 +243,7 @@ class JellytipLiveTvViewModel
                             .filter { it.id != JellytipIptvService.FAV && !it.isDefault && it.count > 0 }
                             .forEach { add(LiveTvTab(it.id, cleanGroupName(it.name))) }
                         add(LiveTvTab(RECORDINGS, "Recordings"))
-                        add(LiveTvTab(UPCOMING, "Game Centre"))
+                        add(LiveTvTab(UPCOMING, SportBoardName.page("Game Centre")))
                     }
                 _state.update { it.copy(tabs = tabs) }
                 loadRecordings()

@@ -85,6 +85,7 @@ class JellytipIptvService
             hasRecordings.value = false
             JellytipFantasy.switched()
             _user.value = id
+            SportBoardName.on = boardSeen()
             JellytipIptvState.hasIptv.value = id?.let { k -> prefs.takeIf { it.contains("has_$k") }?.getBoolean("has_$k", false) }
         }
 
@@ -389,6 +390,47 @@ class JellytipIptvService
         /** The fixtures this process already fetched for the signed-in person, if younger than [maxAgeMs]; NEVER makes a request. */
         fun cachedFixtures(maxAgeMs: Long): FxList? = fixturesCache?.takeIf { System.currentTimeMillis() - it.first < maxAgeMs }?.second
 
+        /** The board worked last time this person was here (kept on this device). */
+        fun boardSeen(): Boolean = userKey?.let { prefs.getBoolean("board_$it", false) } ?: false
+
+        fun noteBoard(works: Boolean) {
+            SportBoardName.on = works
+            if (boardSeen() != works) userKey?.let { prefs.edit().putBoolean("board_$it", works).apply() }
+        }
+
+        /** Logos come as companion paths or as plain links (as match info has them). */
+        private fun boardImage(
+            base: String,
+            v: String,
+        ): String? = if (v.startsWith("https://") || v.startsWith("http://")) v else resolve(base, v)
+
+        /** The sport board; [home] = the row only (a server that ignores `view` sends everything). Null = no answer. */
+        suspend fun board(home: Boolean): Pair<Int, SportBoard?>? {
+            val b = base()
+            val tz = enc(java.util.TimeZone.getDefault().id)
+            val (code, body) = api.userCall("v1/iptv/sport/board?tz=$tz" + if (home) "&view=home" else "", timeoutMs = 15_000) ?: return null
+            if (code != 200) return code to null
+            // The full answer is large: never parsed on the main thread
+            return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                code to runCatching { SportBoardParse.board(body) { boardImage(b, it) } }.getOrNull()
+            }
+        }
+
+        /** One section's full list, or one league of it; null = failed. */
+        suspend fun boardGames(
+            section: BoardSectionId,
+            group: String?,
+        ): List<BoardGame>? {
+            val b = base()
+            val tz = enc(java.util.TimeZone.getDefault().id)
+            val path = "v1/iptv/sport/board?tz=$tz&section=${section.key}" + (group?.let { "&group=${enc(it)}" } ?: "")
+            val (code, body) = api.userCall(path, timeoutMs = 15_000) ?: return null
+            if (code != 200) return null
+            return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { SportBoardParse.list(body) { boardImage(b, it) } }.getOrNull()
+            }
+        }
+
         /** Remind me for a fixture: `{fid}` first (no channel needed), then `{matchId}` on an older server. New id or null. */
         suspend fun addFixtureReminder(
             fid: String?,
@@ -495,6 +537,19 @@ class JellytipIptvService
             val body = JSONObject().put("channel", channelId).put("programme", programmeStart).toString()
             val res = api.userCall("v1/iptv/recordings", body) ?: return IptvRecordResult(false, "The server can't be reached.")
             JellytipTrace.log("iptv", "record $channelId@$programmeStart -> ${res.first}")
+            return IptvParse.recordResult(res.first, res.second)
+        }
+
+        /** Record a game the guide has no programme for (an event channel): its own start and stop. */
+        suspend fun recordWindow(
+            channelId: String,
+            start: Long,
+            stop: Long,
+            title: String,
+        ): IptvRecordResult {
+            val body = JSONObject().put("channel", channelId).put("start", start).put("stop", stop).put("title", title).toString()
+            val res = api.userCall("v1/iptv/recordings", body) ?: return IptvRecordResult(false, "The server can't be reached.")
+            JellytipTrace.log("iptv", "record window $channelId@$start -> ${res.first}")
             return IptvParse.recordResult(res.first, res.second)
         }
 

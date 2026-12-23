@@ -333,7 +333,7 @@ sealed interface NavDrawerItem {
         override val id: String
             get() = "a_jellytip_upcoming_sport"
 
-        override fun name(context: Context): String = context.getString(R.string.jellytip_upcoming_sport)
+        override fun name(context: Context): String = com.github.damontecres.wholphin.jellytip.iptv.SportBoardName.page(context.getString(R.string.jellytip_upcoming_sport))
     }
 
     // ---- t5n wow extras (21-Nov) ----
