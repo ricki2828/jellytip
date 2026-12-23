@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { discoverGenres, discoverList, discoverSearch, DISCOVER_PATHS, type DiscoverPage } from "../api/companion";
 import { titleKey, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
 import { PosterCard } from "../components/PosterCard";
-import { GetItSheet, stateText } from "../components/GetItSheet";
+import { GetItSheet } from "../components/GetItSheet";
+import { stateText } from "../lib/getItText";
 import { useIsPhone } from "../lib/device";
 import "./Discover.css";
 

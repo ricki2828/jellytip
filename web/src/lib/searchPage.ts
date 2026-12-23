@@ -5,6 +5,7 @@ import type { Item } from "../api/jellyfin";
 import { filterChips, parseChannelHits, parseEntry, parseLiveHits, seasonHint, type Chip, type ChannelHit, type DiscoverHit, type LibHit, type ListHit, type LiveHit, type SearchEntry, type SearchResult } from "./search.ts";
 import { isPre } from "./preGame.ts";
 import { fixedLine } from "./searchFix.ts";
+import { stateText } from "./getItText.ts";
 import type { SearchIntent } from "./searchIntent.ts";
 import { matchTier, norm, rankEntries } from "./searchRank.ts";
 
@@ -108,6 +109,9 @@ export function parseSections(raw: unknown): Sections | null {
     groups.push({ type: s.type as GroupType, items: s.items.map(parseItem).filter((x): x is PageItem => !!x) });
   }
   const b = parseEntry(r.best);
+  // these groups say themselves what is offered beside a dub (`original`); anything else that plays here is not offered again
+  for (const g of groups) for (const it of g.items) if (it.t === "title") delete it.e.dub;
+  if (b) delete b.dub;
   return { best: b && isPlayable(b) ? b : null, groups, canGet: r.canGet === true };
 }
 
@@ -271,6 +275,17 @@ export function titleLine(e: SearchEntry): string {
   return [e.year, what].filter(Boolean).join(" · ");
 }
 export const episodeLine = (ep: EpisodeHit): string => [ep.show, `S${ep.season}${ep.episode != null ? ` E${ep.episode}` : ""}`].filter(Boolean).join(" · ");
+
+/** The button under a title that isn't here. `added`: asked for on this page a moment ago. A film on its way is done; a show can
+ *  still get more seasons, so its button keeps opening the sheet. */
+export function getButton(e: SearchEntry, added: boolean): { state: string | null; progress: number | null; done: boolean; word: string; label: string } {
+  const state = e.requested ?? (added ? "requested" : null);
+  const said = stateText(state, e.progress);
+  const word = said ?? (e.original ? "Get the original" : "Get it");
+  const done = !!said && e.kind !== "series";
+  const what = `${e.title}, ${titleLine(e)}`;
+  return { state, progress: e.progress ?? null, done, word, label: said ? `${what}, ${said}${done ? "" : ". Get more seasons"}` : `${word}: ${what}` };
+}
 
 /** The button's word for something that can be played. */
 export const playWord = (source: "library" | "iptv" | "discover"): "Play" | "Watch" => (source === "library" ? "Play" : "Watch");

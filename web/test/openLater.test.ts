@@ -79,5 +79,6 @@ test("Search uses it: every lookup goes through the opener, and new words or lea
   const tiles = read("components/SearchTiles.tsx");
   assert.equal((tiles.match(/\.then\(\s*go\s*\)|=> go\(p\)/g) ?? []).length, 0);
   assert.equal((tiles.match(/opener\.open\(/g) ?? []).length, 3);
+  assert.match(tiles, /const details = \(\) => \{\s*onOpened\(\);\s*openTitle\(e\);/, "the best match's title honours the season");
   assert.match(read("screens/Search.tsx"), /useEffect\(\(\) => \(\) => opener\.cancel\(\), \[words\]\)/);
 });

@@ -17,3 +17,17 @@ export function refusalText(code: number, b: { reason?: string | null; error?: s
   if (code >= 500) return "The server couldn't add it. Try again later.";
   return why || `The server said no (${code}).`;
 }
+
+/** What a title's request is at, in words; null when nothing was asked for. */
+export function stateText(state?: string | null, progress?: number | null): string | null {
+  switch (state) {
+    case "in_library":
+      return "In library";
+    case "requested":
+      return "Requested";
+    case "downloading":
+      return progress != null ? `Downloading ${progress}%` : "Downloading";
+    default:
+      return null;
+  }
+}

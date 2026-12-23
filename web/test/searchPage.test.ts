@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseSearch } from "../src/lib/search.ts";
 import { parseIntent } from "../src/lib/searchIntent.ts";
-import { announcement, episodeLine, isEmptyPage, liveWhen, mergePage, pageFromItems, positionOf, titleLine, toPage, withoutGone, type Page } from "../src/lib/searchPage.ts";
+import { announcement, episodeLine, getButton, isEmptyPage, liveWhen, mergePage, pageFromItems, positionOf, titleLine, toPage, withoutGone, type Page } from "../src/lib/searchPage.ts";
 
 const H = (i: number) => i.toString(16).padStart(32, "0");
 const lib = (i: number, title: string, x: object = {}) => ({ kind: "film", source: "library", id: H(i), title, year: 2000 + i, tmdbId: 100 + i, score: 0.5, ...x });
@@ -193,6 +193,28 @@ test("the time column: live, replay, today's time, tomorrow, coverage before the
 });
 
 // ---------- the review's findings (23-Dec) ----------
+
+test("the Get it button: a film on its way is done, a show on its way can still get more seasons", () => {
+  const btn = (x: object, added = false) => {
+    const it = grouped(null, [["get", [get(3, "Paper Storm", x)]]]).groups[0].items[0];
+    assert.ok(it.t === "title");
+    const { word, done, state, progress, label } = getButton(it.e, added);
+    return [word, done, state, progress, label];
+  };
+  const down = { requested: { state: "downloading", progress: 40 } };
+  assert.deepEqual(btn({}), ["Get it", false, null, null, "Get it: Paper Storm, 2003 · Film"]);
+  assert.deepEqual(btn({ original: true }), ["Get the original", false, null, null, "Get the original: Paper Storm, 2003 · Film"]);
+  assert.deepEqual(btn(down), ["Downloading 40%", true, "downloading", 40, "Paper Storm, 2003 · Film, Downloading 40%"]);
+  assert.deepEqual(btn({ ...down, kind: "series", seasons: 2 }), ["Downloading 40%", false, "downloading", 40, "Paper Storm, 2003 · 2 seasons, Downloading 40%. Get more seasons"]);
+  assert.deepEqual(btn({}, true).slice(0, 3), ["Requested", true, "requested"]);
+});
+
+test("the server's groups decide about a dub themselves, also when they name its language", () => {
+  const dub = tv(3, "Paper Storm", { lang: "de", originalLang: false });
+  assert.deepEqual(names(grouped(null, [["ready", [dub]], ["get", [get(3, "Paper Storm")]]])), ["ready: Paper Storm"], "no `original`: it plays here, so it is not offered");
+  assert.deepEqual(names(grouped(null, [["ready", [dub]], ["get", [get(3, "Paper Storm", { original: true })]]])), ["ready: Paper Storm", "get: Paper Storm"]);
+  assert.deepEqual(names(grouped(dub, [["get", [get(3, "Paper Storm")]]])), []);
+});
 
 test("a request's state comes as an object, in a group and in the old discover list", () => {
   const state = (p: Page) => p.groups.flatMap((g) => g.items).map((i) => i.t === "title" && [i.e.requested, i.e.progress]);

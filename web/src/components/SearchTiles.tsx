@@ -8,10 +8,9 @@ import { vodTech } from "../lib/iptvVod";
 import { OpenLater } from "../lib/openLater";
 import { go } from "../lib/router";
 import type { ListHit, SearchEntry } from "../lib/search";
-import { episodeLine, playWord, plural, titleLine, type EpisodeHit } from "../lib/searchPage";
+import { episodeLine, getButton, playWord, plural, titleLine, type EpisodeHit } from "../lib/searchPage";
 import { episodePath, playPathOf, quickPathOf, showAtSeason, showPath, titlePath } from "../screens/searchPlay";
 import { Backdrop } from "./Backdrop";
-import { stateText } from "./GetItSheet";
 import { menuSubject, safeArt } from "./IptvTile";
 import { PosterCard } from "./PosterCard";
 import { itemsByIds } from "./ServerRow";
@@ -88,20 +87,16 @@ export function TitleTile({ e, itemKey, lib, untitled, note, onOpened, onGetIt, 
   const line = titleLine(e);
   const label = `${e.title}, ${line}${note ? `, ${note}` : ""}`;
   if (e.source === "discover") {
-    const word = e.original ? "Get the original" : "Get it";
-    const now = e.requested ?? (requested ? "requested" : null);
-    const state = stateText(now, e.progress);
-    // a film on its way is done; a show can still get more seasons, so its button keeps opening the sheet
-    const done = !!state && e.kind !== "series";
+    const b = getButton(e, !!requested);
     const open = () => {
-      if (done) return;
+      if (b.done) return;
       opener.cancel(); // the sheet is what they want now
-      onGetIt?.({ ...e, requested: now });
+      onGetIt?.({ ...e, requested: b.state });
     };
     return (
       <Tile title={e.title} line={line} onClick={open} poster={<div aria-hidden onClick={open}><PosterCard width={width} src={e.posterUrl} name={e.title} /></div>}>
-        <button className="btn sr-get" data-nav data-key={itemKey} data-fkey={itemKey} aria-disabled={done || undefined} aria-label={!state ? `${word}: ${label}` : `${label}, ${state}${done ? "" : ". Get more seasons"}`} onClick={open}>
-          {state ?? word}
+        <button className="btn sr-get" data-nav data-key={itemKey} data-fkey={itemKey} aria-disabled={b.done || undefined} aria-label={b.label} onClick={open}>
+          {b.word}
         </button>
       </Tile>
     );

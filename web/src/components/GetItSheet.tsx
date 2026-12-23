@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { requestTitle, type RequestResult, type SeasonChoice } from "../api/companion";
 import { go } from "../lib/router";
 import { recordRequest } from "../api/inboxStore";
-import { refusalText } from "../lib/getItText";
+import { refusalText, stateText } from "../lib/getItText";
 import "./GetItSheet.css";
 
 export interface GetItPick {
@@ -44,19 +44,6 @@ export function dryRunText(a: Answer | null): string {
   }
   if (b.status === "exists" && !b.reason) return "Already in the library or on its way.";
   return refusalText(a.code, b);
-}
-
-export function stateText(state?: string | null, progress?: number | null): string | null {
-  switch (state) {
-    case "in_library":
-      return "In library";
-    case "requested":
-      return "Requested";
-    case "downloading":
-      return progress != null ? `Downloading ${progress}%` : "Downloading";
-    default:
-      return null;
-  }
 }
 
 export function GetItSheet({ pick, onClose, onRequested }: { pick: GetItPick; onClose: () => void; onRequested?: () => void }) {
