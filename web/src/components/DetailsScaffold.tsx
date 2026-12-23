@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Backdrop } from "./Backdrop";
 import { PreviewVideo } from "./PreviewVideo";
 import { logoClass } from "../lib/logoStyle";
+import "./EpisodePlaceholder.css"; // the "Next" pill: without this it is plain text when a provider show is the first page opened
 import { focusFirst } from "../lib/spatial";
 
 /** Backdrop + muted preview + scrims, the bottom-left text block (children) and anything beside it (the review quote). */
