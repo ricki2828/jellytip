@@ -1,19 +1,21 @@
 // Live TV as a list of rows on Search: "Live and upcoming" (programmes, then channels) and, with an empty box, "On now". A row plays
-// the channel; a programme still ahead opens a small sheet with Remind me. The time stands in front, as in a guide.
-import { useEffect, useState } from "react";
+// the channel; one still ahead has a Remind me button, and opens a small sheet. The time stands in front, as in a guide.
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { hasLiveTv, onNow } from "../api/iptv";
-import { addReminderFor } from "../api/reminderStore";
+import { addReminderFor, removeReminder, useReminders } from "../api/reminderStore";
+import { useNowMs } from "../api/sportBoard";
 import { livePath, type LiveExtras } from "../lib/iptvPlay";
+import { isAhead, liveAct, reminderOf, switchReminder } from "../lib/liveReminder";
 import { displayTitle, type Fixture } from "../lib/matchInfo";
 import type { OnNow } from "../lib/onNow";
 import { isPre } from "../lib/preGame";
 import { go } from "../lib/router";
 import type { ChannelHit, LiveHit } from "../lib/search";
-import { liveWhen } from "../lib/searchPage";
-import { timeChip } from "../lib/upcoming";
+import { dayTime, liveWhen } from "../lib/searchPage";
 import { startVisiblePoll } from "../lib/visiblePoll";
 import { SheetClose, useEscapeClose } from "./BackArrow";
 import { MatchInfoButton } from "./MatchInfo";
+import { opener } from "./SearchTiles";
 import { flashNote } from "./TasteButtons";
 import "../screens/iptv/iptv.css";
 
@@ -26,7 +28,19 @@ const extrasOf = (h: LiveHit, now: number): LiveExtras => ({
 });
 const line = (...x: (string | null | undefined)[]) => x.filter(Boolean).join(" · ");
 
-function LiveLine({ when, hot, title, sub, watch, fixture, itemKey, onOpen }: { when: string; hot?: boolean; title: string; sub: string; watch: boolean; fixture?: Fixture | null; itemKey?: string; onOpen: () => void }) {
+interface LineProps {
+  when: string;
+  hot?: boolean;
+  title: string;
+  sub: string;
+  watch: boolean;
+  /** The row's own button (a programme that was ahead). Without it a row that plays shows Watch and is one control. */
+  act?: ReactNode;
+  fixture?: Fixture | null;
+  itemKey?: string;
+  onOpen: () => void;
+}
+function LiveLine({ when, hot, title, sub, watch, act, fixture, itemKey, onOpen }: LineProps) {
   return (
     <div className="sr-live">
       <button className="sr-live-main" data-nav data-key={itemKey} onClick={onOpen} aria-label={`${watch ? "Watch " : ""}${title}, ${line(when, sub)}`}>
@@ -35,22 +49,57 @@ function LiveLine({ when, hot, title, sub, watch, fixture, itemKey, onOpen }: { 
           <strong>{title}</strong>
           <span>{sub}</span>
         </span>
-        {watch && (
+        {watch && act === undefined && (
           <span className="sr-watch" aria-hidden>
             Watch
           </span>
         )}
       </button>
+      {act}
       <MatchInfoButton fixture={fixture} />
     </div>
   );
 }
 
+/** The person's reminder for a programme, and its switch (null: done, else what to say). Null until known, and without reminders. */
+function useLiveReminder(h: LiveHit, title: string): { on: boolean; busy: boolean; toggle: () => Promise<string | null> } | null {
+  const { items, available } = useReminders();
+  const [busy, setBusy] = useState(false);
+  const flying = useRef<Promise<string | null> | null>(null);
+  if (!available || !items) return null;
+  const toggle = () =>
+    (flying.current ??= (async () => {
+      setBusy(true);
+      const said = await switchReminder(items, h, title, { add: addReminderFor, remove: removeReminder });
+      flying.current = null; // a second press before this was the same press
+      setBusy(false);
+      return said;
+    })());
+  return { on: !!reminderOf(items, h), busy, toggle };
+}
+type LiveReminder = NonNullable<ReturnType<typeof useLiveReminder>>;
+const doneText = (was: boolean) => (was ? "Reminder removed." : "We'll remind you before it starts.");
+
 export function ProgrammeLine({ h, itemKey, onOpened }: { h: LiveHit; itemKey: string; onOpened: () => void }) {
-  const [ahead, setAhead] = useState(false);
-  const now = Date.now() / 1000;
+  const [sheet, setSheet] = useState(false);
+  const now = useNowMs() / 1000;
   const w = liveWhen(h, now);
   const title = displayTitle(h.title, h.fixture);
+  const rem = useLiveReminder(h, title);
+  const act = liveAct(h, now, !!rem);
+  // One button for as long as the row is there, so a game that starts under the focus turns Remind me into Watch without losing it
+  const [wasAhead] = useState(() => isAhead(h, now));
+  const play = () => {
+    opener.cancel();
+    onOpened();
+    go(livePath(h.channel.id, h.channel.name, extrasOf(h, Date.now() / 1000)));
+  };
+  const remind = async () => {
+    opener.cancel();
+    const was = rem!.on;
+    if (!rem!.busy) flashNote((await rem!.toggle()) ?? doneText(was));
+  };
+  const on = act === "remind" && rem!.on;
   return (
     <>
       <LiveLine
@@ -59,31 +108,55 @@ export function ProgrammeLine({ h, itemKey, onOpened }: { h: LiveHit; itemKey: s
         title={title}
         sub={line(w.time, h.league ?? h.fixture?.league, h.channel.name)}
         watch={w.on}
+        act={
+          wasAhead
+            ? act && (
+                <button
+                  className={`sr-watch sr-act${on ? " set" : ""}`}
+                  data-nav
+                  data-fkey={`act-${itemKey}`}
+                  aria-pressed={act === "remind" ? on : undefined}
+                  aria-disabled={(act === "remind" && rem!.busy) || undefined}
+                  aria-label={act === "watch" ? `Watch ${title}` : on ? `Reminder on for ${title}. Press to remove` : `Remind me about ${title}`}
+                  onClick={act === "watch" ? play : () => void remind()}
+                >
+                  {act === "watch" ? "Watch" : rem!.busy ? "Saving…" : on ? "Reminder on" : "Remind me"}
+                </button>
+              )
+            : undefined
+        }
         fixture={h.fixture}
         itemKey={itemKey}
         onOpen={() => {
+          if (!isAhead(h, Date.now() / 1000)) return play();
+          opener.cancel(); // the sheet is what they want now
           onOpened();
-          // Still ahead and not within the pre-game window: offer a reminder instead of an empty channel
-          if (h.start > now && !isPre(h.startsAt, now, h.phase)) setAhead(true);
-          else go(livePath(h.channel.id, h.channel.name, extrasOf(h, now)));
+          setSheet(true);
         }}
       />
-      {ahead && <AheadSheet h={h} title={title} onClose={() => setAhead(false)} />}
+      {sheet && <AheadSheet h={h} title={title} rem={rem} onClose={() => setSheet(false)} />}
     </>
   );
 }
 
-function AheadSheet({ h, title, onClose }: { h: LiveHit; title: string; onClose: () => void }) {
+function AheadSheet({ h, title, rem, onClose }: { h: LiveHit; title: string; rem: LiveReminder | null; onClose: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   useEscapeClose(onClose, true);
   // Read while rendering: the button below takes the focus as soon as it is there
   const [from] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => () => from?.focus?.({ preventScroll: true }), [from]);
+  const change = async () => {
+    const was = rem!.on;
+    const said = await rem!.toggle();
+    if (said) return setMsg(said);
+    flashNote(doneText(was));
+    onClose();
+  };
   return (
     <div className="livetv-sheet-back" onClick={onClose}>
       <div className="livetv-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <SheetClose onClose={onClose} />
-        <p className="iptv-hint">{line(h.league ?? h.fixture?.league, h.channel.name, timeChip({ start: h.start, stop: h.stop }))}</p>
+        <p className="iptv-hint">{line(h.league ?? h.fixture?.league, h.channel.name, dayTime(isPre(h.startsAt, h.start, h.phase) ? h.startsAt! : h.start, Date.now() / 1000))}</p>
         <h2>{title}</h2>
         {msg && (
           <p className="iptv-hint" role="alert">
@@ -91,21 +164,12 @@ function AheadSheet({ h, title, onClose }: { h: LiveHit; title: string; onClose:
           </p>
         )}
         <div className="buttons">
-          <button
-            className="btn primary"
-            data-nav
-            data-autofocus
-            autoFocus
-            onClick={async () => {
-              const err = await addReminderFor({ key: h.fixture?.id ?? `${h.channel.id}:${h.start}`, title, start: h.startsAt ?? h.start, stop: h.stop, channelId: h.channel.id, channelName: h.channel.name, matchId: h.fixture?.id ?? null });
-              if (err) return setMsg(err);
-              flashNote("We'll remind you before it starts");
-              onClose();
-            }}
-          >
-            Remind me
-          </button>
-          <button className="btn" data-nav onClick={() => (onClose(), go(livePath(h.channel.id, h.channel.name, extrasOf(h, Date.now() / 1000))))}>
+          {rem && (
+            <button className="btn primary" data-nav data-autofocus autoFocus aria-disabled={rem.busy || undefined} onClick={() => void change()}>
+              {rem.on ? "Remove reminder" : "Remind me"}
+            </button>
+          )}
+          <button className="btn" data-nav autoFocus={!rem} onClick={() => (onClose(), go(livePath(h.channel.id, h.channel.name, extrasOf(h, Date.now() / 1000))))}>
             Open channel
           </button>
         </div>

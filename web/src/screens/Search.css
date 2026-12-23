@@ -343,6 +343,37 @@
   font-size: 14px;
   font-weight: 600;
 }
+.sr-act {
+  min-width: 76px;
+  margin-left: 4px;
+  border: 0;
+  color: var(--vanilla);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.sr-act.set {
+  background: rgba(232, 184, 56, 0.18);
+  color: var(--accent-gold);
+}
+.sr-act[aria-disabled="true"] {
+  opacity: 0.6;
+}
+@media (max-width: 480px) {
+  /* room for the title: two short lines in the button, up to two in the name */
+  .sr-act {
+    width: 86px;
+    padding: 0 8px;
+  }
+  .sr-live .sr-line-text strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 .sr-live .info-btn {
   flex: none;
   width: 44px;

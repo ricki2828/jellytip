@@ -9,7 +9,7 @@ import { OpenLater } from "../lib/openLater";
 import { go } from "../lib/router";
 import type { ListHit, SearchEntry } from "../lib/search";
 import { episodeLine, getButton, playWord, plural, titleLine, type EpisodeHit } from "../lib/searchPage";
-import { episodePath, playPathOf, quickPathOf, showAtSeason, showPath, titlePath } from "../screens/searchPlay";
+import { episodePath, playPathOf, showAtSeason, showPath, titlePath } from "../screens/searchPlay";
 import { Backdrop } from "./Backdrop";
 import { menuSubject, safeArt } from "./IptvTile";
 import { PosterCard } from "./PosterCard";
@@ -165,7 +165,7 @@ export function BestMatch({ e, itemKey, lib, onOpened }: { e: SearchEntry; itemK
     if (starting) return;
     onOpened();
     setStarting(true);
-    opener.open(playPathOf(e), quickPathOf(e), () => setStarting(false));
+    opener.open(playPathOf(e), titlePath(e), () => setStarting(false));
   };
   return (
     <section className="sr-best" aria-label="Best match">

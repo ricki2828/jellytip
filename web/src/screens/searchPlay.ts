@@ -24,13 +24,10 @@ export const episodePath = (ep: EpisodeHit): Promise<string> => showAtSeason(ep.
 /** The show of an episode, when its season can't be found in time. */
 export const showPath = (ep: EpisodeHit): string => (ep.source === "iptv" ? vodPath(ep.showId) : `/item/${ep.showId}`);
 
-const named = (e: SearchEntry) => `&t=${encodeURIComponent(e.title)}`;
-/** Where the button goes when working it out takes too long: an IPTV film plays (from the start), anything else opens its page. */
-export const quickPathOf = (e: SearchEntry): string => (e.source === "iptv" && e.kind === "film" ? `${targetPath({ vod: e.iptvId })}${named(e)}` : titlePath(e));
-
-/** Where the button goes. When the episode can't be worked out, the show's page. */
+/** Where the button goes. When that can't be worked out, the title's page: an IPTV player that isn't told the saved position starts at
+ *  the beginning and saves over it, so only the server's own "no saved position" plays from the start. */
 export async function playPathOf(e: SearchEntry): Promise<string> {
-  const t = named(e);
+  const t = `&t=${encodeURIComponent(e.title)}`;
   if (e.source === "library") {
     if (e.kind === "film") return `/play/${e.id}`;
     if (e.season != null) {
@@ -48,13 +45,14 @@ export async function playPathOf(e: SearchEntry): Promise<string> {
     return next ? `/play/${next.id}` : titlePath(e);
   }
   const a = await vodItem(e.iptvId!);
-  const d = a.status === 200 ? a.data : null;
+  if (a.status !== 200 || !a.data) return titlePath(e);
+  const d = a.data;
   if (e.kind === "film") {
-    const at = resumeAt(d?.progress);
+    const at = resumeAt(d.progress);
     return `${targetPath({ vod: e.iptvId })}${t}${at ? `&resume=${at}` : ""}`;
   }
   if (e.season != null && e.episode == null) return titlePath(e);
-  const ep = e.season != null ? d?.seasons?.find((s) => s.season === e.season)?.episodes.find((x) => x.episode === e.episode) : iptvSeriesPrimary(d?.seasons)?.ep.iptv;
+  const ep = e.season != null ? d.seasons?.find((s) => s.season === e.season)?.episodes.find((x) => x.episode === e.episode) : iptvSeriesPrimary(d.seasons)?.ep.iptv;
   if (!ep) return titlePath(e);
   const at = resumeAt(ep.progress);
   return `${targetPath({ series: e.iptvId, episode: ep.id })}${t}${at ? `&resume=${at}` : ""}`;

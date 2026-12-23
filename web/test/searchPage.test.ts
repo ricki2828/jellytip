@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseSearch } from "../src/lib/search.ts";
 import { parseIntent } from "../src/lib/searchIntent.ts";
-import { announcement, episodeLine, getButton, isEmptyPage, liveWhen, mergePage, pageFromItems, positionOf, titleLine, toPage, withoutGone, type Page } from "../src/lib/searchPage.ts";
+import { announcement, dayTime, episodeLine, getButton, isEmptyPage, liveWhen, mergePage, pageFromItems, positionOf, titleLine, toPage, withoutGone, type Page } from "../src/lib/searchPage.ts";
 
 const H = (i: number) => i.toString(16).padStart(32, "0");
 const lib = (i: number, title: string, x: object = {}) => ({ kind: "film", source: "library", id: H(i), title, year: 2000 + i, tmdbId: 100 + i, score: 0.5, ...x });
@@ -186,10 +186,13 @@ test("the time column: live, replay, today's time, tomorrow, coverage before the
   const w = (start: number, x: object = {}) => liveWhen({ start, stop: start + 7200, startsAt: null, phase: null, replay: false, fixture: null, ...x }, now);
   assert.deepEqual(w(at(23, 17)), { label: "LIVE", time: null, on: true });
   assert.deepEqual(w(at(23, 17), { replay: true }), { label: "REPLAY", time: null, on: true });
-  assert.deepEqual(w(at(23, 21)), { label: "21:30", time: null, on: false });
-  assert.deepEqual(w(at(24, 9)), { label: "Tomorrow", time: "09:30", on: false });
-  assert.deepEqual(w(at(26, 9)), { label: "Sat", time: "09:30", on: false });
-  assert.deepEqual(w(at(23, 18), { startsAt: at(23, 19), phase: "pre" }), { label: "19:30", time: "Coverage is on", on: true });
+  assert.deepEqual(w(at(23, 21)), { label: "9:30 pm", time: null, on: false });
+  assert.deepEqual(w(at(24, 9)), { label: "Tomorrow", time: "9:30 am", on: false });
+  assert.deepEqual(w(at(26, 9)), { label: "Sat", time: "9:30 am", on: false });
+  assert.deepEqual(w(at(23, 18), { startsAt: at(23, 19), phase: "pre" }), { label: "7:30 pm", time: "Coverage is on", on: true });
+  assert.deepEqual(w(at(23, 19), { startsAt: at(23, 20) }), { label: "8:30 pm", time: null, on: false }, "coverage has not begun: the game's own time");
+  assert.equal(dayTime(at(23, 21), now), "Today 9:30 pm");
+  assert.equal(dayTime(at(24, 9), now), "Tomorrow 9:30 am");
 });
 
 // ---------- the review's findings (23-Dec) ----------

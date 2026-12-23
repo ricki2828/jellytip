@@ -82,3 +82,32 @@ test("Search uses it: every lookup goes through the opener, and new words or lea
   assert.match(tiles, /const details = \(\) => \{\s*onOpened\(\);\s*openTitle\(e\);/, "the best match's title honours the season");
   assert.match(read("screens/Search.tsx"), /useEffect\(\(\) => \(\) => opener\.cancel\(\), \[words\]\)/);
 });
+
+test("the address changing, or match info opening, drops a waiting Play; not listening any more, it doesn't", async () => {
+  const page = new EventTarget();
+  for (const why of ["hashchange", "jellytip-match-info"]) {
+    const went: string[] = [];
+    const o = new OpenLater((p) => went.push(p), 1e6);
+    const off = o.dropOn(page, ["hashchange", "jellytip-match-info"]);
+    const a = later<string>();
+    o.open(a.p, "/item/1");
+    page.dispatchEvent(new Event(why));
+    a.ok("/play/1");
+    await flush();
+    assert.deepEqual(went, [], why);
+    off();
+    const b = later<string>();
+    o.open(b.p, "/item/2");
+    page.dispatchEvent(new Event(why));
+    b.ok("/play/2");
+    await flush();
+    assert.deepEqual(went, ["/play/2"]);
+  }
+});
+
+test("Search listens for both, and the reminder sheet cancels as it opens", () => {
+  const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  assert.match(read("screens/Search.tsx"), /opener\.dropOn\(window, \["hashchange", MATCH_INFO_EVENT\]\)/);
+  assert.match(read("components/MatchInfo.tsx"), /MATCH_INFO_EVENT = "jellytip-match-info"/);
+  assert.match(read("components/SearchLive.tsx"), /opener\.cancel\(\);[^\n]*\n\s*onOpened\(\);\n\s*setSheet\(true\)/);
+});

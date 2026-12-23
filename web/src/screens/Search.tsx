@@ -19,6 +19,7 @@ import { emptyRun, nothingFound, SearchRun, tidy, type RunState } from "../lib/s
 import { useVoice, type Voice } from "../lib/useVoice";
 import { ChatAnswer } from "../components/ChatAnswer";
 import { GetItSheet } from "../components/GetItSheet";
+import { MATCH_INFO_EVENT } from "../components/MatchInfo";
 import { ChannelLine, OnNowLines, ProgrammeLine, useOnNow } from "../components/SearchLive";
 import { BestMatch, CollectionLine, EpisodeTile, keepItems, ListLine, opener, PersonLine, TitleTile, useLibItems, type LibItems } from "../components/SearchTiles";
 import "./Search.css";
@@ -111,6 +112,8 @@ export function Search({ initial }: { initial: string }) {
 
   // What a tap was still looking up was for the page as it was
   useEffect(() => () => opener.cancel(), [words]);
+  // Leaving by any road (this page stays mounted until the next one's code has arrived), and match info over the page
+  useEffect(() => opener.dropOn(window, ["hashchange", MATCH_INFO_EVENT]), []);
 
   const lacking = found.failed || found.partial;
   const wasLacking = useRef(false);

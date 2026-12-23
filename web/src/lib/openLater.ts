@@ -36,4 +36,11 @@ export class OpenLater {
   cancel(): void {
     this.end?.();
   }
+
+  /** Drops what is waiting when one of these happens. Returns the way to stop listening. */
+  dropOn(target: EventTarget, events: readonly string[]): () => void {
+    const drop = () => this.cancel();
+    for (const e of events) target.addEventListener(e, drop);
+    return () => events.forEach((e) => target.removeEventListener(e, drop));
+  }
 }

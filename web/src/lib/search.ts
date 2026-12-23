@@ -94,6 +94,9 @@ export interface LiveHit {
   replay: boolean;
   channel: { id: string; name: string; num: number | null; logo: string | null; quality: Quality | null };
   alternates: { id: string; name: string }[];
+  /** The event's key and fixture id, when the server names them (what reminders are found by). */
+  eventKey: string | null;
+  fid: string | null;
 }
 
 /** A channel whose name matched (`channels` group). */
@@ -136,6 +139,8 @@ export function parseLiveHits(list: unknown): LiveHit[] {
       sportName: str(o.sportName),
       league: str(o.league),
       replay: o.replay === true,
+      eventKey: str(o.eventKey),
+      fid: str(o.fid),
       channel: { id: cid, name: str(ch.name) ?? "Channel", num: num(ch.num), logo: str(ch.logo), quality: parseQuality(ch.quality) },
       alternates: arr(o.alternateChannels).flatMap((a) => {
         const c = obj(a);
