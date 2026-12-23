@@ -565,7 +565,7 @@ fun HomePageContent(
     val openRibbonMatch: (String) -> Unit = { fid ->
         val f = liveHeroNow?.firstOrNull { it.fid == fid }
         // The old slide's OK: its first button (Watch on the best channel; More = Game Centre when no channel)
-        val act = if (f != null) stageMatchActions?.buttons(f, System.currentTimeMillis() / 1000)?.firstOrNull()?.second else null
+        val act = if (f != null) stageMatchActions?.buttons(f, System.currentTimeMillis() / 1000)?.firstOrNull()?.run else null
         if (act != null) {
             JellytipTrace.focus("night ribbon match $fid")
             act()
@@ -1320,6 +1320,7 @@ fun HomePageContent(
                             focusable = heroButtonsFocused || focusedEntry <= topEntry || stageActive,
                             lastButton = stageButton,
                             onButtonFocused = { stageButton = it },
+                            titleKey = pickItem?.id ?: pickIptv?.id,
                             modifier = heroButtonsModifier,
                         )
                     } else {

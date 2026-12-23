@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.jellytip.stage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +19,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,10 +36,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -53,17 +49,18 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.jellytip.appendMark
-import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.home.BakedGradient
+import com.github.damontecres.wholphin.jellytip.home.JellytipActionIcon
 import com.github.damontecres.wholphin.jellytip.home.jellytipBakedGradients
-import com.github.damontecres.wholphin.ui.FontAwesome
+import com.github.damontecres.wholphin.jellytip.kit.JtIconData
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
+import com.github.damontecres.wholphin.jellytip.kit.rememberJtPress
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 
 /** System 2030 stage tokens (values from ui/theme/colors/Jellytip2030ThemeColors.kt and the web tokens.css). */
@@ -300,6 +297,8 @@ internal fun JellytipStageActions(
     /** The button focus last sat on ([STAGE_PLAY] / [STAGE_MYLIST] / [STAGE_TRAILER] / [STAGE_MORE]): [firstRequester] is on it. */
     lastButton: String = STAGE_PLAY,
     onButtonFocused: (String) -> Unit = {},
+    /** The pick: when it changes, My list shows the new pick's state without playing the dip. */
+    titleKey: Any? = null,
 ) {
     val canFocus = Modifier.focusProperties { canFocus = focusable }
     // Back to Home lands on the button that was used (Ricki: Back returns to the same place); gone = Play
@@ -311,8 +310,14 @@ internal fun JellytipStageActions(
             .onFocusChanged { if (it.hasFocus) onButtonFocused(id) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         val pill = RoundedCornerShape(8.dp)
+        val source = remember { MutableInteractionSource() }
+        val press = rememberJtPress()
         Surface(
-            onClick = onPlay,
+            onClick = {
+                press.play()
+                onPlay()
+            },
+            interactionSource = source,
             onLongClick = onPlayLong,
             shape = ClickableSurfaceDefaults.shape(pill),
             scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
@@ -343,22 +348,22 @@ internal fun JellytipStageActions(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                JellytipActionIcon(JtIcons.Play, source, press)
                 Text(playLabel, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
             }
         }
         if (myListOn != null) {
             RoundButton(
-                icon = if (myListOn) Icons.Filled.Check else Icons.Filled.Add,
-                text = null,
+                icon = if (myListOn) JtIcons.Check else JtIcons.Add,
+                on = myListOn,
+                titleKey = titleKey,
                 contentDescription = if (myListOn) "Remove from My list" else "Add to My list",
                 onClick = onMyList,
                 modifier = canFocus.stageButton(STAGE_MYLIST).testTag("stage-mylist"),
             )
         }
         RoundButton(
-            icon = null,
-            text = "⋯",
+            icon = JtIcons.More,
             contentDescription = "More picks for tonight",
             onClick = onMore,
             modifier = canFocus.stageButton(STAGE_MORE).testTag("stage-more"),
@@ -367,9 +372,7 @@ internal fun JellytipStageActions(
         // Surface can still take D-pad focus, so it is left out rather than dimmed)
         if (onTrailer != null) {
             RoundButton(
-                icon = null,
-                text = stringResource(R.string.fa_film),
-                fontAwesome = true,
+                icon = JtIcons.Trailer,
                 contentDescription = "Trailer",
                 onClick = onTrailer,
                 modifier = canFocus.stageButton(STAGE_TRAILER).testTag("stage-trailer"),
@@ -385,17 +388,23 @@ internal const val STAGE_MORE = "more"
 
 @Composable
 private fun RoundButton(
-    icon: ImageVector?,
-    text: String?,
+    icon: JtIconData,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    /** [text] is a Font Awesome glyph. */
-    fontAwesome: Boolean = false,
+    /** The icon is dipped: the pick is in My list. */
+    on: Boolean = false,
+    titleKey: Any? = null,
 ) {
+    val source = remember { MutableInteractionSource() }
+    val press = rememberJtPress()
     Surface(
-        onClick = onClick,
+        onClick = {
+            press.play()
+            onClick()
+        },
+        interactionSource = source,
         enabled = enabled,
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
@@ -413,17 +422,9 @@ private fun RoundButton(
                 border = Border(androidx.compose.foundation.BorderStroke(1.dp, StageTokens.Hairline), shape = CircleShape),
                 focusedBorder = Border(androidx.compose.foundation.BorderStroke(2.dp, StageTokens.Ivory), inset = (-3).dp, shape = CircleShape),
             ),
-        modifier = modifier.size(StageTokens.ROUND),
+        modifier = modifier.size(StageTokens.ROUND).semantics { this.contentDescription = contentDescription },
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.align(Alignment.Center).size(20.dp))
-        } else if (text != null) {
-            if (fontAwesome) {
-                Text(text, fontFamily = FontAwesome, fontSize = 17.sp, modifier = Modifier.align(Alignment.Center).semantics { this.contentDescription = contentDescription })
-            } else {
-                Text(text, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
-            }
-        }
+        key(titleKey) { JellytipActionIcon(icon, source, press, Modifier.align(Alignment.Center), on = on) }
     }
 }
 
