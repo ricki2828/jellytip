@@ -1,3 +1,4 @@
+import { useDayPart } from "./useDayPart";
 import { useEffect, useRef, useState } from "react";
 import { useSlidingPill } from "../lib/slidingPill";
 import { go, isRootRoute, systemBack } from "../lib/router";
@@ -75,6 +76,7 @@ const BELL = (
 export function Nav({ current }: { current: string }) {
   const { hasRecs, ready } = useLiveFlags();
   const active = navActive(current);
+  const dayPart = useDayPart(); // the Home room is called Today, and Tonight from 5 pm
   const activeRoom = roomFor(current);
   const dot = hasRecs && ready > 0;
   const unreadN = unreadCount(useInbox({ soon: true, refresh: true })) + useRecUnread();
@@ -148,7 +150,7 @@ export function Nav({ current }: { current: string }) {
           </svg>
         </button>
       )}
-      <button className="nav-logo" onClick={() => go("/home")} tabIndex={-1} aria-label="Tonight">
+      <button className="nav-logo" onClick={() => go("/home")} tabIndex={-1} aria-label={dayPart}>
         <Logo />
       </button>
       <div className="nav-links">
@@ -163,7 +165,7 @@ export function Nav({ current }: { current: string }) {
             aria-current={activeRoom === r.key ? "page" : undefined}
           >
             {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
-            {r.label}
+            {r.key === "tonight" ? dayPart : r.label}
           </a>
         ))}
         {homeMovies.map((e) => {
@@ -203,7 +205,7 @@ export function Nav({ current }: { current: string }) {
             <svg viewBox="0 0 24 24" aria-hidden>
               {ICONS[r.key]}
             </svg>
-            <span>{r.label}</span>
+            <span>{r.key === "tonight" ? dayPart : r.label}</span>
             {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
           </a>
         ))}

@@ -2,21 +2,24 @@
 // (live followed-team games + unwatched films that fit before bedtime), with scroll-snap on Phone.
 import { useTonightTimeline } from "../api/tonightTimeline";
 import { deviceZone } from "../lib/recap";
-import { chips, openTarget, S } from "../lib/tonightTimeline";
+import { chips, openTarget } from "../lib/tonightTimeline";
+import { filmLabel, gameLabel } from "../lib/dayPart";
+import { useDayPart } from "./useDayPart";
 import { openMatchInfo } from "./MatchInfo";
 import { go } from "../lib/router";
 import "./TonightTimeline.css";
 
 export function TonightTimeline({ variant = "ribbon" }: { variant?: "ribbon" | "footer" }) {
   const t = useTonightTimeline();
+  const part = useDayPart();
   if (!t) return null;
   const items = chips(t, !!deviceZone()).filter((c) => c.kind !== "or");
   if (!items.length) return null;
 
   if (variant === "footer") {
     return (
-      <section className="tl" aria-label={S.title}>
-        <h2 className="tl-h">{S.title}</h2>
+      <section className="tl" aria-label={part}>
+        <h2 className="tl-h">{part}</h2>
         <div className="tl-chips">
           {chips(t, !!deviceZone()).map((c) => {
             if (c.kind === "or") return <span key={c.key} className="tl-or">{c.text}</span>;
@@ -42,7 +45,7 @@ export function TonightTimeline({ variant = "ribbon" }: { variant?: "ribbon" | "
   }
 
   return (
-    <section className="night-ribbon-wrap" aria-label={S.title}>
+    <section className="night-ribbon-wrap" aria-label={part}>
       <div className="night-ribbon">
         {items.slice(0, 3).map((c, idx) => (
           <button
@@ -60,11 +63,11 @@ export function TonightTimeline({ variant = "ribbon" }: { variant?: "ribbon" | "
             <div className="ribbon-top">
               {c.kind === "game" ? (
                 <span className="ribbon-live">
-                  <span className="live-dot" aria-hidden />
-                  Tonight · Live sport
+                  {c.game.inProgress && <span className="live-dot" aria-hidden />}
+                  {gameLabel(c.game.inProgress, c.game.startsAt)} · Sport
                 </span>
               ) : (
-                <span>{idx === 0 ? "Fits tonight" : "Before bed"}</span>
+                <span>{filmLabel(items.find((x) => x.kind === "film") === c, Date.now())}</span>
               )}
               <span className="ribbon-arrow" aria-hidden>›</span>
             </div>

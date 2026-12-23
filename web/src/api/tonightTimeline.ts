@@ -80,11 +80,14 @@ export function useTonightTimeline(): Timeline | null {
       if (document.visibilityState === "visible" && okAt.current && Date.now() - okAt.current > STALE_ASK_MS) ask(true);
     };
     document.addEventListener("visibilitychange", seen);
+    // Left open on Home: ask again when the answer is over 10 minutes old (a cached, local answer; no stream, no provider call)
+    const again = setInterval(seen, STALE_ASK_MS + 5_000);
     void afterStartup().then(() => alive && ask());
     return () => {
       alive = false;
       askRef.current = null;
       clearTimeout(timer);
+      clearInterval(again);
       document.removeEventListener("visibilitychange", seen);
     };
   }, [who]);
