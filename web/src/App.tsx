@@ -130,7 +130,7 @@ export function App() {
         {liveHub && <LiveTabs current={route.name} />}
         {watchHub && <WatchTabs current={route.name} />}
         {route.name === "home" && <Home />}
-        <Suspense fallback={route.name === "item" || route.name === "iptvitem" ? <DetailsLoading /> : null}>
+        <Suspense fallback={route.name === "item" || route.name === "iptvitem" || route.name === "collection" ? <DetailsLoading /> : null}>
           {route.name === "fantasy" && <FantasyPage />}
           {route.name === "movies" && <Library key="movie" kind="movie" />}
           {route.name === "shows" && <Library key="tv" kind="tv" />}
