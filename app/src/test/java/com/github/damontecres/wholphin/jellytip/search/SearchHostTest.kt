@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -359,6 +360,7 @@ class SearchHostTest {
         awayAndBack(listOf(on(40, "New A"), on(41, "New B"), old[3], old[5]))
         assertEquals(listOf("New A", "New B", "Old 3", "Old 5"), onNowCards())
         assertEquals(card, compose.focusedTag())
+        compose.onNodeWithTag(card).assertIsDisplayed()
         assertEquals("the new ones are beside it", "New B", compose.press(Key.DirectionLeft).let { k -> (vm.idle.value.onNow.first { k == "idle|now/${it.key}" } as PageItem.Programme).o.title })
         compose.press(Key.DirectionRight)
         // over by now: it keeps its place while he is on it
