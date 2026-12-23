@@ -176,7 +176,7 @@ class AskChatPhaseShotTest {
                     Box(Modifier.fillMaxSize().padding(start = 72.dp, end = 16.dp)) {
                         AskChatContent(
                             ui = ui,
-                            actions = AskChatActions({}, {}, {}, {}, {}, {}, {}, null, { null }, micAvailable = true, justSearch = {}),
+                            actions = AskChatActions({}, {}, {}, {}, {}, {}, {}, null, { null }, micAvailable = true),
                         )
                     }
                 }

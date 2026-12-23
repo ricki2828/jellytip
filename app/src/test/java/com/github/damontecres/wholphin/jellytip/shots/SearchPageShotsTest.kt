@@ -61,7 +61,7 @@ class SearchPageShotsTest {
     private fun shot(
         name: String,
         view: SearchView,
-        vararg keys: Key,
+        keys: List<Key> = emptyList(),
         lands: String? = null,
     ) {
         compose.setContent { SearchStage { SearchContent(view, SearchActions()) } }
@@ -70,6 +70,8 @@ class SearchPageShotsTest {
         if (lands != null) assertEquals(lands, compose.focusedTag())
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/search-page-$name.png")
     }
+
+    private fun down(times: Int) = List(times) { Key.DirectionDown }
 
     private fun view(
         words: String,
@@ -110,10 +112,10 @@ class SearchPageShotsTest {
     }
 
     @Test
-    fun results() = shot("results", storm, Key.DirectionDown, lands = "storm|best/play")
+    fun results() = shot("results", storm, down(1), lands = "storm|best/play")
 
     @Test
-    fun resultsGetIt() = shot("results-get-it", storm, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, lands = "storm|get/film:discover:20")
+    fun resultsGetIt() = shot("results-get-it", storm, down(4), lands = "storm|get/film:discover:20")
 
     @Test
     fun resultsEnd() {
@@ -128,7 +130,7 @@ class SearchPageShotsTest {
         shot(
             "sport",
             view("storm rugby", grouped("storm rugby", section("live", programme(1, "Storm v Harbour", -30), programme(4, "Storm v Rovers", 90), programme(5, "Storm v City", 30 * 60), channelItem(3, "Harbour Sport 3")), section("ready", library(50, "Season of Storm", 2018, "series"), iptv(51, "Storm: The Final", 2020)))),
-            Key.DirectionDown,
+            down(1),
         )
 
     @Test
@@ -136,16 +138,16 @@ class SearchPageShotsTest {
         shot(
             "nothing",
             view("stromm lihgt", SearchParse.answer("""{"q":"stromm lihgt","groups":[],"results":[],"nearMiss":[{"title":"Storm Light","year":2021,"kind":"film"}]}""")),
-            Key.DirectionDown,
+            down(1),
         )
 
     @Test
-    fun failure() = shot("failure", storm.copy(text = "harbour", run = storm.run.copy(words = "harbour", failed = true)), Key.DirectionDown, lands = "search-retry")
+    fun failure() = shot("failure", storm.copy(text = "harbour", run = storm.run.copy(words = "harbour", failed = true)), down(1), lands = "search-retry")
 
     @Test
     fun helper() {
         val asked = view("a lighthouse keeper in a storm", grouped("a lighthouse keeper in a storm", section("ready", library(60, "The Keeper", 2017))))
-        shot("helper", asked.copy(help = SearchHelp(open = true, reply = "Films about lonely lighthouses", cards = titles("The Lamp Room", "Rock Island", "Fog Signal", "Keeper of the Light", "Tidewater"))), Key.DirectionDown, Key.DirectionDown, Key.DirectionDown)
+        shot("helper", asked.copy(help = SearchHelp(open = true, reply = "Films about lonely lighthouses", cards = titles("The Lamp Room", "Rock Island", "Fog Signal", "Keeper of the Light", "Tidewater"))), down(3))
     }
 
     @Test
@@ -153,8 +155,7 @@ class SearchPageShotsTest {
         shot(
             "kids",
             view("storm", grouped("storm", ready, live, get, people, best = library(1, "Storm", 2009)), SearchRights(limited = true, admin = false)),
-            Key.DirectionDown,
-            Key.DirectionDown,
+            down(2),
         )
 
     @Test
@@ -170,7 +171,6 @@ class SearchPageShotsTest {
                     channels = listOf(com.github.damontecres.wholphin.jellytip.search.SearchJson.channel(3, "Storm TV")),
                 ),
             ),
-            Key.DirectionDown,
-            Key.DirectionDown,
+            down(2),
         )
 }
