@@ -1,12 +1,10 @@
 package com.github.damontecres.wholphin.ui.search
 
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -21,7 +19,6 @@ import com.github.damontecres.wholphin.ui.cards.personRowCardWidth
 import com.github.damontecres.wholphin.ui.cards.rememberImageUrl
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
-import java.time.OffsetDateTime
 
 @Composable
 fun SearchPageCard(
@@ -31,7 +28,6 @@ fun SearchPageCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     when (type) {
         BaseItemKind.EPISODE -> {
             BannerCardWithTitle(
@@ -101,13 +97,7 @@ fun SearchPageCard(
                     val startDate = item?.data?.startDate
                     val endDate = item?.data?.endDate
                     if (startDate != null && endDate != null) {
-                        DateUtils.formatDateTime(
-                            context,
-                            startDate
-                                .toInstant(OffsetDateTime.now().offset)
-                                .epochSecond * 1000,
-                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY,
-                        ) + ", " + JellytipClock.range(startDate, endDate)
+                        JellytipClock.dated(startDate, endDate)
                     } else {
                         null
                     }

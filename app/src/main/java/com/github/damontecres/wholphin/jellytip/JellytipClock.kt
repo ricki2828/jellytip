@@ -1,9 +1,12 @@
 package com.github.damontecres.wholphin.jellytip
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * The one way a clock time is shown to a person: "7:40 pm" (12 hours, lower case, one plain space, no leading zero). Written
@@ -31,6 +34,30 @@ object JellytipClock {
         start: LocalDateTime,
         end: LocalDateTime,
     ): String = "${text(start.toLocalTime())} – ${text(end.toLocalTime())}"
+
+    /** The range with its weekday in front when it does not start on [today]: "Sat 7:00 pm – 8:30 pm". */
+    fun range(
+        start: LocalDateTime,
+        end: LocalDateTime,
+        today: LocalDate,
+    ): String = "${onDay(start, today)} – ${text(end.toLocalTime())}"
+
+    /** "7:40 pm" on [today], "Sat 7:40 pm" on another day. */
+    fun onDay(
+        at: LocalDateTime,
+        today: LocalDate,
+    ): String = (if (at.toLocalDate() == today) "" else day("EEE", at) + " ") + text(at.toLocalTime())
+
+    /** The range with its date: "Sat 26 Dec, 7:00 pm – 8:30 pm". */
+    fun dated(
+        start: LocalDateTime,
+        end: LocalDateTime,
+    ): String = "${day("EEE d MMM", start)}, ${range(start, end)}"
+
+    private fun day(
+        pattern: String,
+        at: LocalDateTime,
+    ): String = at.format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
 
     private val UPPER = Regex("(?<=\\d:\\d\\d )[AP]M\\b")
 

@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.ui.detail.livetv
 
-import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -69,7 +68,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.LocalDateTime
-import java.time.OffsetDateTime
 import java.util.UUID
 import kotlin.math.abs
 
@@ -315,7 +313,6 @@ fun TvGuideGridContent(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val state = rememberSaveableProgramGuideState()
     val scope = rememberCoroutineScope()
     val guideStart = remember(guideTimes) { guideTimes.first() }
@@ -424,21 +421,8 @@ fun TvGuideGridContent(
                             ),
                 ) {
                     val guideTime = guideTimes[index]
-                    val differentDay = guideTime.toLocalDate() != guideStart.toLocalDate()
-                    val weekday =
-                        if (differentDay) {
-                            DateUtils.formatDateTime(
-                                context,
-                                guideTime
-                                    .toInstant(OffsetDateTime.now().offset)
-                                    .epochSecond * 1000,
-                                DateUtils.FORMAT_SHOW_WEEKDAY,
-                            ) + ", "
-                        } else {
-                            ""
-                        }
                     Text(
-                        text = weekday + JellytipClock.text(guideTime.toLocalTime()),
+                        text = JellytipClock.onDay(guideTime, guideStart.toLocalDate()),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(2.dp),
                     )

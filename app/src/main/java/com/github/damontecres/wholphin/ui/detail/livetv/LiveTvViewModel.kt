@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.ui.detail.livetv
 
 import android.content.Context
-import android.text.format.DateUtils
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.buildAnnotatedString
@@ -58,7 +57,6 @@ import org.jellyfin.sdk.model.api.request.GetLiveTvChannelsRequest
 import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
@@ -615,20 +613,7 @@ data class TvProgram(
     val quickDetails by lazy {
         val now = LocalDateTime.now()
         buildAnnotatedString {
-            val differentDay = start.toLocalDate() != now.toLocalDate()
-            if (differentDay) {
-                append(
-                    DateUtils.formatDateTime(
-                        WholphinApplication.instance,
-                        start
-                            .atZone(ZoneId.systemDefault())
-                            .toInstant()
-                            .toEpochMilli(),
-                        DateUtils.FORMAT_SHOW_WEEKDAY,
-                    ) + ", ",
-                )
-            }
-            append(JellytipClock.range(start, end))
+            append(JellytipClock.range(start, end, now.toLocalDate()))
 
             if (!isFake) {
                 val resources = WholphinApplication.instance.resources
