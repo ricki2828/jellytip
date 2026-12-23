@@ -153,6 +153,28 @@ class SportBoardRulesTest {
         assertEquals(focused, held[1].lines[0].key)
     }
 
+    @Test
+    fun aGameThatOnlyFoldedIsNotCalledGone() {
+        val g = b1042.section(BoardSectionId.Later).items[1] // an NBA game; at 11:00 it is one of "NBA: more games on"
+        assertFalse(g.key in b1100.byKey)
+        assertFalse(r.left(g, b1100, b1100.now))
+        assertTrue("over", r.left(g, b1100, g.stop))
+        assertTrue("no such league on the board", r.left(g.copy(leagueKey = "x"), b1100, b1100.now))
+        // Home's answer: a full row may just have pushed it out
+        val home = SportBoardFixtures.board("thu-1042-home")
+        assertFalse(r.left(g, home, home.now))
+        assertTrue(r.left(g, home.copy(row = home.row.take(3)), home.now))
+        val held = r.hold(listOf(g), b1100.row, true, b1100.byKey) { r.left(it, b1100, b1100.now) }
+        assertEquals("On now", r.tag(held.single(), b1100.now, sg))
+    }
+
+    @Test
+    fun olderSectionsAreNotCountedTwice() {
+        // Kept from an earlier full answer; the server's newer total already has the games that started before it
+        val merged = b1042.copy(now = lakers.start + 60, liveTotal = 19)
+        assertEquals(19, r.liveCount(merged, merged.now))
+    }
+
     // ---------- when to ask ----------
 
     @Test

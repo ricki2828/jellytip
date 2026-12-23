@@ -229,6 +229,14 @@ internal fun gameSheetItems(
         if (hasRecording) add(DialogItem("Your recording, from the start", dismissOnClick = true) { actions.onRecording() })
         // On now: the channels first. Later: what can be done now first, then where it will be on (not playable yet)
         if (on) addAll(channelItems(g, now, on, actions))
+        // Later: Remind me first (it is what most people want then, and a second OK by accident must not record)
+        val remind = {
+            // A game already on can still switch its reminder off
+            if (reminderOn == true || (reminderOn == false && !g.gone && !g.replay && !on && SportBoardRules.canRemind(g))) {
+                add(DialogItem(if (reminderOn) "Reminder on. Turn it off" else "Remind me", dismissOnClick = true) { actions.onRemind() })
+            }
+        }
+        if (!on) remind()
         when {
             g.recordingId != null && !hasRecording -> add(DialogItem("Recording scheduled", dismissOnClick = true) {})
             g.recordingId == null && !g.gone && !g.replay && now < g.stop && g.channels.isNotEmpty() ->
@@ -238,10 +246,7 @@ internal fun gameSheetItems(
                     add(DialogItem("Record", dismissOnClick = true) { actions.onRecord() })
                 }
         }
-        // A game already on can still switch its reminder off
-        if (reminderOn == true || (reminderOn == false && !g.gone && !g.replay && !on && SportBoardRules.canRemind(g))) {
-            add(DialogItem(if (reminderOn) "Reminder on. Turn it off" else "Remind me", dismissOnClick = true) { actions.onRemind() })
-        }
+        if (on) remind()
         if (!on) addAll(channelItems(g, now, on, actions))
         if (matchInfo) add(DialogItem("ⓘ  Match info", dismissOnClick = false) { actions.onMatchInfo() })
         if (teams != null) {

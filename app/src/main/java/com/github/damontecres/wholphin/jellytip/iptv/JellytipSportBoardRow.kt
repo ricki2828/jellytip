@@ -117,6 +117,7 @@ fun JellytipSportBoardRow(
     SportBoardRowContent(
         next = next,
         anywhere = board?.byKey.orEmpty(),
+        left = { SportBoardRules.left(it, board, now) },
         now = now,
         zone = ZoneId.systemDefault(),
         freshness = board?.let { SportBoardRules.freshness(SportBoardRules.liveCount(it, now), age) },
@@ -140,6 +141,8 @@ fun JellytipSportBoardRow(
 internal fun SportBoardRowContent(
     next: List<BoardGame>,
     anywhere: Map<String, BoardGame>,
+    /** A held game that is in no list now has really left ([SportBoardRules.left]). */
+    left: (BoardGame) -> Boolean,
     now: Long,
     zone: ZoneId,
     freshness: String?,
@@ -170,7 +173,7 @@ internal fun SportBoardRowContent(
         released[0] = release
         val key = lastKey
         if (!rowFocused || !back) {
-            shown = SportBoardRules.hold(shown, next, rowFocused, anywhere)
+            shown = SportBoardRules.hold(shown, next, rowFocused, anywhere, left)
             return@LaunchedEffect
         }
         // Nobody was looking: the new order now. Focus stays on the game, or goes to its nearest neighbour when it is gone

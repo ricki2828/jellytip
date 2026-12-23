@@ -31,6 +31,8 @@ data class SportBoardState(
     val board: SportBoard? = null,
     /** This device's clock when [board] came. */
     val receivedAtMs: Long = 0L,
+    /** The same for the last answer with the sections in it (the page's). */
+    val fullAtMs: Long = 0L,
     /** The last ask failed (500 or no answer); [board] is then the older list, if any. */
     val failed: Boolean = false,
     val open: OpenLeague? = null,
@@ -153,7 +155,7 @@ class JellytipSportBoardStore
                     lastGoodFull = board.sections != null
                     // A Home answer has the row only: the page keeps the sections it had
                     val merged = if (board.sections == null) board.copy(sections = s.board?.sections) else board
-                    _state.value = s.copy(mode = SportBoardMode.Board, board = merged, receivedAtMs = lastGoodMs, failed = false)
+                    _state.value = s.copy(mode = SportBoardMode.Board, board = merged, receivedAtMs = lastGoodMs, fullAtMs = if (lastGoodFull) lastGoodMs else s.fullAtMs, failed = false)
                     if (full && _state.value.open != null) loadOpen(who)
                 }
                 else -> {

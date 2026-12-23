@@ -155,6 +155,7 @@ class SportBoardShotsTest {
         SportBoardRowContent(
             next = remember(b) { SportBoardRules.row(b, b.now, 0) },
             anywhere = b.byKey,
+            left = { SportBoardRules.left(it, b, b.now) },
             now = b.now,
             zone = sg,
             freshness = SportBoardRules.freshness(SportBoardRules.liveCount(b, b.now), b.now - b.updatedAt),
@@ -178,6 +179,7 @@ class SportBoardShotsTest {
         SportPageContent(
             sections = league ?: remember(b) { b?.let { SportBoardRules.page(it, it.now, 0) } },
             anywhere = b?.byKey.orEmpty(),
+            left = { SportBoardRules.left(it, b, b?.now ?: 0) },
             now = b?.now ?: 0,
             zone = sg,
             title = if (league != null) "NBA: live now" else "Sport",

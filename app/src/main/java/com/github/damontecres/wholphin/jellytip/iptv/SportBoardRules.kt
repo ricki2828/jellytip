@@ -266,7 +266,7 @@ object SportBoardRules {
     fun liveCount(
         board: SportBoard,
         now: Long,
-    ): Int? = board.liveTotal?.let { t -> t + board.byKey.values.count { !it.replay && it.state != "live" && isOn(it, now) } }
+    ): Int? = board.liveTotal?.let { t -> t + board.byKey.values.count { !it.replay && it.state != "live" && it.start > board.now && isOn(it, now) } }
 
     fun groupText(line: BoardLine.Group): String {
         val n = (line.group.count - line.shown).coerceAtLeast(1)
@@ -326,6 +326,24 @@ object SportBoardRules {
         }
     }
 
+    /** The server's cap on Home's row: a game missing from a full row may only have been pushed out of it. */
+    private const val ROW_MAX = 12
+
+    /**
+     * A held game the newest answer does not name: has it really left? Not when it can be one of a folded league's games, or
+     * was only pushed out of a full row; it then keeps its last known words.
+     */
+    fun left(
+        g: BoardGame,
+        board: SportBoard?,
+        now: Long,
+    ): Boolean {
+        board ?: return false
+        if (now >= g.stop) return true
+        if (board.sections == null) return board.row.size < ROW_MAX
+        return board.sections.values.none { s -> s.groups.any { it.key == g.leagueKey } }
+    }
+
     /**
      * Home's row under the focus: while it is held nothing moves, joins or leaves; each card only takes its newest words and
      * state, and a game that left the board keeps its place as [BoardGame.gone]. The new order is taken once focus has left.
@@ -335,10 +353,11 @@ object SportBoardRules {
         next: List<BoardGame>,
         held: Boolean,
         anywhere: Map<String, BoardGame>,
+        left: (BoardGame) -> Boolean = { true },
     ): List<BoardGame> {
         if (!held || shown.isEmpty()) return next
         val new = next.associateBy { it.key }
-        return shown.map { new[it.key] ?: anywhere[it.key] ?: it.copy(gone = true) }
+        return shown.map { new[it.key] ?: anywhere[it.key] ?: it.copy(gone = left(it)) }
     }
 
     /**
@@ -350,6 +369,7 @@ object SportBoardRules {
         next: List<BoardPageSection>,
         focusedKey: String?,
         anywhere: Map<String, BoardGame>,
+        left: (BoardGame) -> Boolean = { true },
     ): List<BoardPageSection> {
         val at = if (focusedKey == null) -1 else shown.indexOfFirst { s -> s.lines.any { it.key == focusedKey } }
         if (at < 0) return next
@@ -361,7 +381,7 @@ object SportBoardRules {
                 shown[i].lines.map { line ->
                     when (line) {
                         is BoardLine.Group -> new[line.key] ?: line
-                        is BoardLine.Game -> new[line.key] ?: BoardLine.Game(anywhere[line.key] ?: line.game.copy(gone = true))
+                        is BoardLine.Game -> new[line.key] ?: BoardLine.Game(anywhere[line.key] ?: line.game.copy(gone = left(line.game)))
                     }
                 }
             n.copy(lines = if (i == at) kept + n.lines.filterNot { it.key in held } else kept)

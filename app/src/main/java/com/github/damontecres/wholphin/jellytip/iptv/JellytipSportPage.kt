@@ -95,7 +95,8 @@ fun JellytipSportPage(
     var sheet by remember { mutableStateOf<BoardGame?>(null) }
     // A Home answer alone has no sections yet: that is still loading, not an empty page
     val board = state.board?.takeIf { it.sections != null }
-    val age = board?.let { SportBoardRules.age(it, state.receivedAtMs, now * 1000) } ?: 0L
+    // The sections can be older than the row (Home's answers bring the row only): the page says their age
+    val age = board?.let { SportBoardRules.age(it, state.fullAtMs, now * 1000) } ?: 0L
     val hidden: (BoardGame) -> Boolean = { !it.star && muted.mutes(it.league, it.sportName) }
     val sections = remember(board, now, muted) { board?.let { SportBoardRules.page(it, now, age, hidden) } }
     val open = state.open
@@ -124,6 +125,7 @@ fun JellytipSportPage(
         SportPageContent(
             sections = if (open != null) openSections else sections,
             anywhere = anywhere,
+            left = { SportBoardRules.left(it, board, now) },
             now = now,
             zone = zone,
             title = open?.let { "${it.label}: ${SportBoardRules.sectionTitle(it.section, now, zone).lowercase()}" } ?: "Sport",
@@ -159,6 +161,8 @@ private val SIDE_W = 112.dp
 internal fun SportPageContent(
     sections: List<BoardPageSection>?,
     anywhere: Map<String, BoardGame>,
+    /** A held game that is in no list now has really left ([SportBoardRules.left]). */
+    left: (BoardGame) -> Boolean,
     now: Long,
     zone: ZoneId,
     title: String,
@@ -237,7 +241,7 @@ internal fun SportPageContent(
         }
         val key = focusedKey
         if (!listFocused || key == null || !back) {
-            shown = SportBoardRules.holdPage(old, next, key.takeIf { listFocused }, anywhere)
+            shown = SportBoardRules.holdPage(old, next, key.takeIf { listFocused }, anywhere, left)
             return@LaunchedEffect
         }
         // Back on the page: the new order now; focus stays by key, or goes to the nearest line that stays

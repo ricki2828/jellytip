@@ -124,6 +124,7 @@ class SportBoardStoreTest {
         run()
         assertEquals(listOf("b"), row())
         assertNotNull(store.state.value.board?.sections)
+        assertTrue("the page knows its sections are older", store.state.value.fullAtMs < store.state.value.receivedAtMs)
         store.pause(home)
     }
 
