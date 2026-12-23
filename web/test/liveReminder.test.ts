@@ -1,8 +1,8 @@
 // Remind me on Search's live rows, against the app's own reminder list. Invented games.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { liveAct, reminderAsk, reminderOf, switchReminder } from "../src/lib/liveReminder.ts";
-import { parseReminders } from "../src/lib/reminders.ts";
+import { liveAct, NOT_SET, reminderAsk, reminderOf, switchReminder } from "../src/lib/liveReminder.ts";
+import { parseReminders, SET_BUT_SILENT } from "../src/lib/reminders.ts";
 import { parseLiveHits } from "../src/lib/search.ts";
 
 const T = 1_800_000_000;
@@ -47,17 +47,61 @@ test("another programme's reminder is not this one's", () => {
   assert.equal(reminderOf(null, hit()), null);
 });
 
+/** A five hour airing of "Storm v Harbour" and a reminder for another game three hours in: never this row's, whatever id is missing. */
+for (const [name, row, r] of [
+  ["the row has a match id, the reminder none", { matchInfo: { id: "m1", home: side("Harbour"), away: side("Storm") } }, {}],
+  ["the reminder has a match id, the row none", {}, { fid: "f2", matchId: "m2" }],
+  ["two fixture ids", { fid: "f1" }, { fid: "f2" }],
+  ["on another of the row's channels", {}, { fid: "f2", channel: { id: "p1:12", name: "Sport Two" } }],
+] as [string, object, object][])
+  test(`another game in the same airing is not this one: ${name}`, async () => {
+    const h = hit({ stop: T + 5 * 3600, ...row });
+    const other = list(rem("other", { title: "Rivers at Peaks", start: T + 3 * 3600, stop: T + 5 * 3600, channel: { id: "p1:11", name: "Sport One" }, ...r }));
+    assert.equal(reminderOf(other, h), null);
+    const removed: unknown[] = [];
+    await switchReminder(h, "x", () => other, { add: async () => null, remove: async (id) => (removed.push(id), null) });
+    assert.deepEqual(removed, []);
+  });
+
+test("the same two names in either order are this game; near names, other ids or two candidates are not", () => {
+  const on = { channel: { id: "p1:11", name: "Sport One" }, start: T + 1800 };
+  const found = (title: string, h = hit(), x: object = {}) => reminderOf(list(rem("a", { ...on, title, ...x })), h)?.id ?? null;
+  assert.equal(found("Harbour at Storm"), "a");
+  assert.equal(found("Storm vs. Harbour"), "a");
+  assert.equal(found("STORM V HARBOUR"), "a");
+  assert.equal(found("Harbour at Storm", hit({ title: "Coastal League Live", matchInfo: { id: "m1", home: side("Storm"), away: side("Harbour") } })), "a", "the names come from the match");
+  assert.equal(found("Harbour Women at Storm Women"), null);
+  assert.equal(found("Harbour at Rovers"), null);
+  assert.equal(found("Harbour at Storm", hit({ fid: "f1" }), { fid: "f2" }), null);
+  assert.equal(found("Harbour at Storm", game("m1"), { matchId: "m2" }), null);
+  assert.equal(reminderOf(list(rem("a", { ...on, title: "Harbour at Storm" }), rem("b", { ...on, start: T + 5400, title: "Harbour at Storm" })), hit()), null, "a double-header: which one is not certain");
+});
+
 test("a press sets it; when there is one, wherever it was set, a press removes that and adds nothing", async () => {
   const did: string[] = [];
-  const calls = { add: async (o: { key: string; matchId: string | null }) => (did.push(`add ${o.key} ${o.matchId}`), null), remove: async (id: string | number) => (did.push(`remove ${id}`), null) };
-  assert.equal(await switchReminder([], game("m1"), "x", calls), null);
-  assert.equal(await switchReminder(list(rem("a", { fid: "f1", matchId: "m1" })), game("m1"), "x", calls), null);
+  let items = list();
+  const calls = {
+    add: async (o: { key: string; matchId: string | null }) => (did.push(`add ${o.key} ${o.matchId}`), (items = list(rem("a", { fid: "f1", matchId: "m1" }))), null),
+    remove: async (id: string | number) => (did.push(`remove ${id}`), (items = list()), null),
+  };
+  const press = () => switchReminder(game("m1"), "x", () => items, calls);
+  assert.equal(await press(), null);
+  assert.equal(await press(), null);
   assert.deepEqual(did, ["add m1 m1", "remove a"]);
+});
+
+test("the server says yes but keeps another game's reminder: it is not said to be set", async () => {
+  const other = list(rem("other", { fid: "f2", matchId: "m2", title: "Rivers at Peaks", start: T - 3000, channel: { id: "p1:11", name: "Sport One" } }));
+  for (const yes of [null, SET_BUT_SILENT]) {
+    assert.equal(await switchReminder(hit(), "x", () => other, { add: async () => yes, remove: async () => null }), NOT_SET);
+    let items = list();
+    assert.equal(await switchReminder(hit(), "x", () => items, { add: async (o) => ((items = list(rem("a", { key: o.key }))), yes), remove: async () => null }), yes);
+  }
 });
 
 test("refused or offline: what to say comes back", async () => {
   const no = { add: async () => "at most 50 reminders", remove: async () => null };
-  assert.equal(await switchReminder([], hit(), "x", no), "at most 50 reminders");
+  assert.equal(await switchReminder(hit(), "x", () => [], no), "at most 50 reminders");
   const off = { ...no, add: async () => Promise.reject(new Error("x")) };
-  assert.equal(await switchReminder([], hit(), "x", off), "Couldn't save the reminder. Try again.");
+  assert.equal(await switchReminder(hit(), "x", () => [], off), "Couldn't save the reminder. Try again.");
 });

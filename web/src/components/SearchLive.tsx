@@ -2,7 +2,7 @@
 // the channel; one still ahead has a Remind me button, and opens a small sheet. The time stands in front, as in a guide.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { hasLiveTv, onNow } from "../api/iptv";
-import { addReminderFor, removeReminder, useReminders } from "../api/reminderStore";
+import { addReminderFor, currentReminders, removeReminder, useReminders } from "../api/reminderStore";
 import { useNowMs } from "../api/sportBoard";
 import { livePath, type LiveExtras } from "../lib/iptvPlay";
 import { isAhead, liveAct, reminderOf, switchReminder } from "../lib/liveReminder";
@@ -70,7 +70,7 @@ function useLiveReminder(h: LiveHit, title: string): { on: boolean; busy: boolea
   const toggle = () =>
     (flying.current ??= (async () => {
       setBusy(true);
-      const said = await switchReminder(items, h, title, { add: addReminderFor, remove: removeReminder });
+      const said = await switchReminder(h, title, currentReminders, { add: addReminderFor, remove: removeReminder });
       flying.current = null; // a second press before this was the same press
       setBusy(false);
       return said;
