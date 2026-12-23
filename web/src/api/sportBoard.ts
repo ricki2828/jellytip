@@ -69,7 +69,8 @@ export function refreshBoard(force = false): Promise<void> {
   if (inflight) return force ? (again ??= inflight.then(() => ((again = null), refreshBoard(true)))) : inflight;
   const gen = generation;
   lastAsk = Date.now();
-  const p = get(pages > 0 ? "" : "&view=home").then((a) => {
+  const forHome = pages === 0;
+  const p = get(forHome ? "&view=home" : "").then((a) => {
     if (gen !== generation) return;
     const b = a.status === 200 ? parseBoard(a.data) : null;
     outcome = outcomeOf(a.status, !!b);
@@ -97,6 +98,8 @@ export function refreshBoard(force = false): Promise<void> {
   inflight = p.finally(() => {
     if (gen !== generation) return;
     inflight = null;
+    // The page opened while Home's short question was out: its sections are still missing
+    if (forHome && pages > 0 && board && !board.full && !again) void refreshBoard();
     poll?.replan();
   });
   return inflight;

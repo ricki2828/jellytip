@@ -60,7 +60,9 @@ function SportPage({ waiting }: { waiting: boolean }) {
       groupsSeen[k] = [...fresh, ...groupsSeen[k].filter((g) => !fresh.some((x) => x.key === g.key))];
     }
   const lists = b ? openLists(b) : [];
-  const extra = [...lists.flatMap((l) => l.items), ...(open ? [open] : [])];
+  // The open sheet's game: its last copy stands in only while it may be inside a folded league; else it has left the list, and the sheet says so
+  const folded = !!open && !!b && SECTION_KEYS.some((k) => b.sections[k].groups.some((x) => x.key === open.leagueKey || (x.key === REST && open.state === "replay")));
+  const extra = [...lists.flatMap((l) => l.items), ...(open && folded ? [open] : [])];
   const gamesOf = useGames(b, extra);
   const want = ((): Slot[] => {
     if (!b) return [];
