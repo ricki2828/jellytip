@@ -8,9 +8,9 @@ import { parseRows } from "../src/lib/rows.ts";
 import { DEFAULT_FILTERS, activeChips } from "../src/lib/libraryFilters.ts";
 
 const NOW = {
-  words: { name: "My list", add: "+ My list", addTo: "Add to my list", isIn: "In my list", failed: "Couldn't update My list. Try again." },
-  films: "My list · Films",
-  shows: "My list · Shows",
+  words: { name: "Favorites", add: "+ Favorites", addTo: "Add to Favorites", isIn: "In Favorites", failed: "Couldn't update Favorites. Try again." },
+  films: "Favorites · Movies",
+  shows: "Favorites · Shows",
 };
 const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
 
