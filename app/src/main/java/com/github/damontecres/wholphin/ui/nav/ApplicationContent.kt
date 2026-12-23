@@ -154,7 +154,10 @@ fun ApplicationContent(
     // A Back whose key-down came before the rise keeps its key-up: MainActivity's rule, a Back press is never split
     val backBefore = remember { booleanArrayOf(false) }
     // Leaving the app during the rise: open now, so that coming back finds a player to step out of, as without the moment
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { play.cancel() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        play.cancel()
+        JtPlayOrigin.lifted = null
+    }
     Box(
         modifier =
             modifier.onPreviewKeyEvent {
