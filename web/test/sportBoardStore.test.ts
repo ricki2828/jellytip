@@ -34,6 +34,20 @@ const store = await import("../src/api/sportBoard.ts");
 const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 2));
 };
+/** Waits for something that must happen, however busy the computer is (a fixed 5 ms was too short there); fails if it never does. */
+const until = async (what: string, ok: () => boolean) => {
+  const end = Date.now() + 5000;
+  while (!ok()) {
+    assert.ok(Date.now() < end, `never happened: ${what}`);
+    await settle();
+  }
+};
+const asked = (n: number) => until(`${n} question(s) asked`, () => asks.length >= n);
+/** The answer is in the store; then a moment more, so a question it wrongly sets off would be seen. */
+const landed = async () => {
+  await until("the answer landed", () => store.useBoardView().board !== null);
+  await settle();
+};
 const now = Math.floor(Date.now() / 1000);
 const sec = { total: 0, items: [], groups: [] };
 const short = { now, updatedAt: now, row: [], live: { total: 3 } };
@@ -48,16 +62,17 @@ const reset = () => {
 test("the Sport page opened while Home's first answer is still out gets the whole board right after it", async () => {
   reset();
   store.useBoardMode(true);
-  await settle();
+  await asked(1);
   assert.equal(asks.length, 1);
   assert.match(asks[0]!.path, /view=home/);
   store.useBoardMode(false);
   await settle();
   asks[0]!.answer(200, short);
-  await settle();
+  await asked(2);
   assert.equal(asks.length, 2); // no minute of "Loading…"
   assert.doesNotMatch(asks[1]!.path, /view=home/);
   asks[1]!.answer(200, whole);
+  await until("the whole board landed", () => store.useBoardView(true).board?.full === true);
   await settle();
   assert.equal(asks.length, 2);
   assert.equal(store.useBoardView(true).board?.full, true);
@@ -66,25 +81,25 @@ test("the Sport page opened while Home's first answer is still out gets the whol
 test("a server that sends the whole board to Home is not asked twice; Home alone never asks for it", async () => {
   reset();
   store.useBoardMode(true);
-  await settle();
+  await asked(1);
   store.useBoardMode(false);
   asks[0]!.answer(200, whole);
-  await settle();
+  await landed();
   assert.equal(asks.length, 1);
   reset();
   store.useBoardMode(true);
-  await settle();
+  await asked(1);
   asks[0]!.answer(200, short);
-  await settle();
+  await landed();
   assert.equal(asks.length, 1);
 });
 
 test("a short answer to the page's own question is not asked again at once", async () => {
   reset();
   store.useBoardMode(false);
-  await settle();
+  await asked(1);
   assert.doesNotMatch(asks[0]!.path, /view=home/);
   asks[0]!.answer(200, short);
-  await settle();
+  await landed();
   assert.equal(asks.length, 1);
 });

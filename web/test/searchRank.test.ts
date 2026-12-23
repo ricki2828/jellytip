@@ -42,4 +42,3 @@ test("year range boosts matching years inside a tier", () => {
   assert.deepEqual(rankEntries(list, "wonder woman", { from: 1984, to: 1984 }).map((x) => x.key), ["b", "a"]);
   assert.deepEqual(rankEntries(list, "wonder woman").map((x) => x.key), ["a", "b"]);
 });
-

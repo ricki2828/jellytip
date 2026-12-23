@@ -105,4 +105,3 @@ export function parseHash(hash: string): Route {
       return { name: "home", params: {}, query };
   }
 }
-
