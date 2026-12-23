@@ -33,6 +33,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -294,6 +295,34 @@ class IptvFilmStartTest {
         assertEquals(emptyList<Destination>(), went)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
         assertEquals(page(best), went)
+    }
+
+    @Test
+    fun `a film does not start over another page he went to while it was asked for`() {
+        val nav = NavigationManager()
+        nav.backStack = mutableListOf(Destination.Search())
+        val answer = CompletableDeferred<IptvFilmStart.Place?>()
+        IptvFilmStart.read = { _, _ -> answer.await() }
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        nav.backStack.add(Destination.JellytipIptvDetails(id = other, title = "Another film"))
+        answer.complete(IptvFilmStart.Place(3_120_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<Destination>(), went)
+        // Still on the page: it starts
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(play(best, 3_120_000L), went)
+    }
+
+    @Test
+    fun `a second press while waiting starts one film, the last one`() {
+        val answers = mapOf(best to CompletableDeferred<IptvFilmStart.Place?>(), other to CompletableDeferred<IptvFilmStart.Place?>())
+        IptvFilmStart.read = { id, _ -> answers.getValue(id).await() }
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        IptvFilmStart.play("Night Harbour", other, go = { went += it })
+        answers.values.forEach { it.complete(IptvFilmStart.Place(600_000L)) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(play(other, 600_000L), went)
     }
 
     @Test
