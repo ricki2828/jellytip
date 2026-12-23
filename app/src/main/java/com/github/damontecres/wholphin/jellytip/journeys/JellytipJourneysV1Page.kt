@@ -399,7 +399,7 @@ internal fun JourneysV1Content(
     visit: Int = 0,
     underTabs: Boolean = false,
 ) {
-    val top = if (underTabs) 0.dp else JellytipLayout.PageTop
+    val top = if (underTabs) 8.dp else JellytipLayout.PageTop
     val home = (state.home as? JvLoad.Ok)?.value
     val hero = state.hero
     // Tonight in his order (the journey page's own order, same store)
