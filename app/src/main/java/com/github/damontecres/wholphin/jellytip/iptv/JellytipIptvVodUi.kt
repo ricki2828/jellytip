@@ -448,15 +448,7 @@ fun JellytipIptvDetailsContent(
         if (alt != null) {
             android.widget.Toast.makeText(ctx, "Skipped ${it.providerName ?: "this copy"}: failed earlier", android.widget.Toast.LENGTH_SHORT).show()
             JellytipTrace.log("iptv", "play vod ${alt.id} (skipped failed ${it.id})")
-            val go: (Destination) -> Unit = { dest -> onNavigate(dest, "iptv details Play (skip failed)") }
-            if (fromStart) {
-                go(Destination.JellytipIptvPlay(title = it.title, vodId = alt.id, resumeMs = 0L))
-            } else {
-                // The other copy has a saved place of its own, not on this page
-                IptvFilmStart.play(it.title, alt.id, shownMs = resume, go = go) {
-                    android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
+            onNavigate(Destination.JellytipIptvPlay(title = it.title, vodId = alt.id, resumeMs = 0L), "iptv details Play (skip failed)")
             return
         }
         JellytipTrace.log("iptv", "play vod ${it.id} resume=$resume")
@@ -1142,11 +1134,8 @@ internal fun IptvTileMenu(
         if (item.isSeries) {
             val ep = nextUp ?: return
             nav(Destination.JellytipIptvPlay(title = item.title, seriesId = item.id, episodeId = ep.id, resumeMs = resume), "iptv tile menu Play")
-        } else if (!fromStart && (playCopy != item.id || item.progress == null)) {
-            // A chat card and some rows say nothing about a saved place, and another copy has its own: ask before playing
-            IptvFilmStart.play(item.title, playCopy, shownMs = resume, go = { dest -> nav(dest, "iptv tile menu Play") })
         } else {
-            nav(Destination.JellytipIptvPlay(title = item.title, vodId = playCopy, resumeMs = resume), "iptv tile menu Play")
+            nav(Destination.JellytipIptvPlay(title = item.title, vodId = playCopy, resumeMs = if (playCopy == item.id) resume else 0L), "iptv tile menu Play")
         }
     }
     val inProgress = item.progress?.resumable == true

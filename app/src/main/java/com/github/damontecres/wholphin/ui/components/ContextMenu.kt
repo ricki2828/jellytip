@@ -475,9 +475,8 @@ private fun titleMenuItems(
                 JellytipTitleMenu.Id.PLAY_OTHER ->
                     bestIptv?.let { best ->
                         {
-                            // The server's order, minus a copy that failed lately; starts where this copy was left
-                            com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
-                                .play(item.title ?: "", best.id, go = actions.navigateTo)
+                            // The same call the IPTV details Play makes for a film (the server's order, minus a copy that failed lately); starts at 0
+                            actions.navigateTo(Destination.JellytipIptvPlay(title = item.title ?: "", vodId = best.id, resumeMs = 0L))
                         }
                     }
 
