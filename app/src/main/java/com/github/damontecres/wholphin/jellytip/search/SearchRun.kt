@@ -195,7 +195,7 @@ class SearchRun(
             submit: Boolean,
         ): Asked {
             val r = withTimeoutOrNull(TIMEOUT_MS) { ask.ask(words, types, submit) } ?: Asked.Failed
-            // older words, even when the call itself could not be stopped
+            currentCoroutineContext().ensureActive() // older words, even when the call itself could not be stopped
             return r
         }
 
