@@ -219,10 +219,10 @@ class RoomTabsTest {
         start()
 
         fun thereAndBack(card: String) {
-            compose.onNodeWithTag(card).requestFocus()
+            compose.onNode(hasTestTag(card) or (hasText(card) and hasClickAction())).requestFocus()
             compose.waitForIdle()
             compose.key(Key.DirectionLeft, 600)
-            assertEquals("the menu opened from $card: on ${compose.onWhat()} " + org.robolectric.shadows.ShadowLog.getLogs().map { it.msg }.filter { "[focus]" in it }.takeLast(8).joinToString(" / "), DrawerValue.Open, stage.drawer.currentValue)
+            assertEquals("one Left opens the menu from $card; on ${compose.onWhat()}", DrawerValue.Open, stage.drawer.currentValue)
             // (A card near the top opens the menu on the row beside it, as before)
             assertTrue(compose.onWhat(), compose.onWhat() in listOf("Movies", "Now playing", "Robin"))
             compose.key(Key.DirectionDown)
@@ -234,6 +234,10 @@ class RoomTabsTest {
         openTab("Collections")
         // (The other tabs and the pages' own content: TvMenuShotsTest)
         thereAndBack("hub-tile0")
+        thereAndBack("Start a journey  ›")
+        // The strip has scrolled along: its first tab is further left than the card
+        openTab("Genres")
+        thereAndBack("own3-00")
     }
 
     @Test

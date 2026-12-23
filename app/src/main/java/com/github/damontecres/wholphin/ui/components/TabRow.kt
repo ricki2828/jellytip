@@ -55,6 +55,8 @@ fun TabRow(
     modifier: Modifier = Modifier,
     /** Jellytip: a tab's own key, for a strip that a tab can join later: the focus then stays on the tab it was on. */
     tabKey: ((Int) -> Any)? = null,
+    /** Jellytip: false while no tab may take the focus (asked at every move). */
+    canFocus: () -> Boolean = { true },
 ) {
     val state = rememberLazyListState()
     LaunchedEffect(selectedTabIndex) {
@@ -108,7 +110,7 @@ fun TabRow(
                 rowActive = rowHasFocus,
                 interactionSource = interactionSource,
                 onClick = onTabClick,
-                modifier = Modifier.focusRequester(tab.tabFocusRequester),
+                modifier = Modifier.focusRequester(tab.tabFocusRequester).focusProperties { this.canFocus = canFocus() },
             )
         }
     }

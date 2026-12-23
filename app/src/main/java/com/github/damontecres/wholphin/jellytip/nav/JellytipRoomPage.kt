@@ -17,6 +17,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -168,10 +173,13 @@ internal fun RoomTabs(
     val selected = slots.indexOfFirst { if (open != null) it.extra == open else it.own == saved }
     val content = remember { FocusRequester() }
     val inContent = remember { booleanArrayOf(false) }
+    // Left from a first card opens the menu: a strip scrolled along has tabs further left than the card, and they would take it
+    val goingLeft = remember { booleanArrayOf(false) }
     TabbedPage(
         selectedTabIndex = if (selected >= 0) selected else UNSET,
         tabs = slots.map { s -> s.own?.let { own[it] } ?: details.getValue(s.extra!!) },
         tabKey = { slots[it].toString() },
+        tabsCanFocus = { !goingLeft[0] },
         updateSelectedTabIndex = { i ->
             val slot = slots[i]
             if (slot.extra != null) {
@@ -189,7 +197,17 @@ internal fun RoomTabs(
         tabsStartPadding = JellytipLayout.PageStart - 16.dp,
     ) { i, tab ->
         val slot = slots[i]
-        Box(Modifier.focusRequester(content).onFocusChanged { inContent[0] = it.hasFocus }) {
+        Box(
+            Modifier
+                .focusRequester(content)
+                .onFocusChanged {
+                    inContent[0] = it.hasFocus
+                    if (!it.hasFocus) goingLeft[0] = false
+                }.onPreviewKeyEvent {
+                    goingLeft[0] = it.key == Key.DirectionLeft && it.type == KeyEventType.KeyDown
+                    false
+                },
+        ) {
             if (slot.extra != null) extraContent(slot.extra) else ownContent(slot.own!!, tab)
         }
     }

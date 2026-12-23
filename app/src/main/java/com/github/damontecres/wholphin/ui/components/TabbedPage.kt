@@ -157,6 +157,7 @@ fun TabbedPage(
     /** Space before the first tab (its label also has the tab's own 16 dp); Jellytip pages pass 8 dp for the 96 dp left line. */
     tabsStartPadding: Dp = 0.dp,
     tabKey: ((Int) -> Any)? = null,
+    tabsCanFocus: () -> Boolean = { true },
     tabContent: @Composable (Int, TabDetails) -> Unit,
 ) {
     val endPadding =
@@ -183,6 +184,7 @@ fun TabbedPage(
                 tabs = tabs,
                 onClick = updateSelectedTabIndex,
                 tabKey = tabKey,
+                canFocus = tabsCanFocus,
             )
         }
         selectedTabIndex.let { tabIndex ->
