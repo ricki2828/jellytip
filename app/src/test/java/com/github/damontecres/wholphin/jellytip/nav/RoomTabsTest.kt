@@ -216,7 +216,6 @@ class RoomTabsTest {
     /** Left to the menu, Down a few, Right: the same card, not the tabs. On a plain page and on Collections. */
     @Test
     fun rightFromTheMenuReturnsToTheCard() {
-        org.robolectric.shadows.ShadowLog.stream = System.out
         start()
 
         fun thereAndBack(card: String) {
@@ -228,7 +227,7 @@ class RoomTabsTest {
             compose.key(Key.DirectionDown)
             compose.key(Key.DirectionRight, 1_000)
             assertEquals(DrawerValue.Closed, stage.drawer.currentValue)
-            assertEquals(card, compose.onWhat())
+            assertEquals(org.robolectric.shadows.ShadowLog.getLogs().map { it.msg }.filter { "page" in it }.joinToString(" / "), card, compose.onWhat())
         }
         thereAndBack("own0-10")
         openTab("Collections")

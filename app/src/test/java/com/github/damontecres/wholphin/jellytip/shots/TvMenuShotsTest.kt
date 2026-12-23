@@ -353,7 +353,7 @@ class TvMenuShotsTest {
     @Test
     fun menuOpenOnLive() {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), Destination.JellytipLiveTv))) { Grid(listOf("Harbour News", "Channel Nine and a Half", "The Weather Room", "Old Films"), wide = true) }
-        compose.onNodeWithTag("grid00").requestFocus()
+        compose.onNodeWithTag("grid10").requestFocus()
         openMenu("Live")
         shoot("open-on-live")
     }
