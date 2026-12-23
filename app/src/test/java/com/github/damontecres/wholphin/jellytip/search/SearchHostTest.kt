@@ -7,16 +7,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.askchat.JellytipAskChatViewModel
 import com.github.damontecres.wholphin.jellytip.discover.JellytipDiscoverService
 import com.github.damontecres.wholphin.jellytip.iptv.IptvChannel
+import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+import com.github.damontecres.wholphin.jellytip.iptv.IptvOnNow
 import com.github.damontecres.wholphin.jellytip.iptv.IptvPlayState
 import com.github.damontecres.wholphin.jellytip.iptv.IptvUpcoming
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodDetail
@@ -37,9 +47,11 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jellyfin.sdk.model.api.UserPolicy
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -318,6 +330,58 @@ class SearchHostTest {
         assertEquals("salt|best/play", compose.focusedTag())
     }
 
+    // ---- On now after Back ----
+
+    private fun on(
+        n: Int,
+        title: String,
+    ): IptvOnNow {
+        val at = System.currentTimeMillis() / 1000 - 600
+        return SearchParse.live(JSONArray().put(SearchJson.programme(n, title, -10))) { it }.single().copy(start = at, stop = at + 7200)
+    }
+
+    private fun onNowCards() = vm.idle.value.onNow.map { (it as PageItem.Programme).o.title }
+
+    /** Away and back, with [now] on by then. */
+    private fun awayAndBack(now: List<IptvOnNow>) {
+        coEvery { iptv.onNow(any()) } coAnswers {
+            delay(700)
+            now
+        }
+        compose.runOnIdle { shown = false }
+        later(300)
+        compose.runOnIdle { shown = true }
+        later(2_000)
+    }
+
+    @Test
+    fun `Back brings what is on now, and the focus stays on its card`() {
+        every { iptv.peekOnNow() } returns null
+        val old = List(8) { on(20 + it, "Old $it") }
+        coEvery { iptv.onNow(any()) } returns old
+        open()
+        later(500)
+        compose.press(Key.DirectionDown)
+        repeat(3) { compose.press(Key.DirectionRight) }
+        val card = compose.focusedTag()
+        compose.press(Key.Enter)
+        // still on, with two new ones before it
+        awayAndBack(listOf(on(40, "New A"), on(41, "New B"), old[3], old[5]))
+        assertEquals(listOf("New A", "New B", "Old 3", "Old 5"), onNowCards())
+        assertEquals(card, compose.focusedTag())
+        compose.onNodeWithTag(card).assertIsDisplayed()
+        assertEquals("the new ones are beside it", "New B", compose.press(Key.DirectionLeft).let { k -> (vm.idle.value.onNow.first { k == "idle|now/${it.key}" } as PageItem.Programme).o.title })
+        compose.press(Key.DirectionRight)
+        // over by now: it keeps its place while he is on it
+        awayAndBack(listOf(on(42, "New C"), on(43, "New D"), on(44, "New E")))
+        assertEquals(listOf("New C", "New D", "Old 3", "New E"), onNowCards())
+        assertEquals(card, compose.focusedTag())
+        // no answer: what is there stays
+        awayAndBack(emptyList())
+        assertEquals(4, onNowCards().size)
+        assertEquals(card, compose.focusedTag())
+    }
+
     // ---- where Play starts ----
 
     private fun film(detail: suspend () -> IptvVodDetail?) {
@@ -376,6 +440,66 @@ class SearchHostTest {
         compose.runOnIdle { menus.title = vm.run.state.value.page!!.best!!.r }
         later(3_000)
         verify(exactly = 0) { nav.navigateTo(any(), any()) }
+    }
+
+    // ---- hold OK on an IPTV film, then Play: the app's own tile menu ----
+
+    private val realRead = IptvFilmStart.read
+
+    @After
+    fun realPlace() {
+        IptvFilmStart.read = realRead
+    }
+
+    /** Search, hold OK on the film's card, OK on Play; [read] is the server's saved place. Returns where the app went. */
+    private fun holdThenPlay(read: suspend () -> IptvFilmStart.Place?): List<Destination> {
+        val asked = mutableListOf<String>()
+        IptvFilmStart.read = { id, _ ->
+            asked += id
+            read()
+        }
+        val app = NavigationManager()
+        app.backStack = mutableListOf(Destination.Search())
+        val film = SearchJson.iptv(9, "Salt Nights")
+        body = """{"q":"salt","canGet":false,"groups":[],"pending":[],"results":[],"best":null,"sections":[{"type":"ready","items":[$film]}]}"""
+        // The page's real menus, not a stand-in
+        compose.setContent { SearchStage { SearchHost(vm, chat) } }
+        compose.runOnIdle { vm.shown("") }
+        later(300)
+        type("salt")
+        val card = compose.press(Key.DirectionDown)
+        assertTrue(card, card.startsWith("salt|ready/"))
+        compose.onNodeWithTag(card).performKeyInput { pressKey(Key.Enter, pressDurationMillis = 1_200) }
+        later(300)
+        assertEquals("holding only opens the menu", listOf<Destination>(Destination.Search()), app.backStack.toList())
+        // The menu's lines are off for the first second
+        compose.mainClock.advanceTimeBy(1_500)
+        later(100)
+        val play = hasClickAction() and (hasText("Play") or hasAnyDescendant(hasText("Play")))
+        compose.onAllNodes(play).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        // Longer than the wait for an answer
+        later(IptvFilmStart.WAIT_MS + 1_500)
+        assertEquals("the saved place is asked for once", listOf("p1:m:9"), asked)
+        return app.backStack.drop(1)
+    }
+
+    @Test
+    fun `hold OK, Play - the server's saved place reaches the player`() {
+        val to = holdThenPlay { IptvFilmStart.Place(3_120_000L) }.single() as Destination.JellytipIptvPlay
+        assertEquals("p1:m:9", to.vodId)
+        assertEquals(3_120_000L, to.resumeMs)
+    }
+
+    @Test
+    fun `hold OK, Play - no answer never starts the film, its page opens`() {
+        val to = holdThenPlay { awaitCancellation() }.single() as Destination.JellytipIptvDetails
+        assertEquals("p1:m:9", to.id)
+    }
+
+    @Test
+    fun `hold OK, Play - an answer without the place never starts the film either`() {
+        val to = holdThenPlay { null }.single() as Destination.JellytipIptvDetails
+        assertEquals("p1:m:9", to.id)
     }
 
     // ---- Remind me ----

@@ -205,6 +205,8 @@ configure<ApplicationExtension> {
             isIncludeAndroidResources = true
             // Jellytip: JellytipTrace etc. call android.util.Log / Intent getters in plain JUnit tests
             isReturnDefaultValues = true
+            // One process runs every test; the default 512 MB ran out in PlaybackViewModelTests
+            all { it.maxHeapSize = "2g" }
         }
     }
 

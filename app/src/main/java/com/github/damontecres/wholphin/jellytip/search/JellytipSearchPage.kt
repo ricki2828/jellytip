@@ -138,6 +138,7 @@ class JellytipSearchViewModel
         var returnTo: String? = null
             private set
         private var started = false
+        private var idleLoaded = false
         private var recorded: String? = null
 
         fun rights() = SearchRights(limited = JellytipKids.rulesFlow.value != KidsRules.Adult, admin = JellytipAdmin.isAdmin)
@@ -172,6 +173,26 @@ class JellytipSearchViewModel
             val on = guarded("On now") { iptv.peekOnNow() ?: iptv.onNow() }.orEmpty()
             if (rights().limited) return // changed while that was out
             _idle.update { it.copy(onNow = on.take(IDLE_CARDS).map { o -> PageItem.Programme(o) }) }
+            idleLoaded = true
+        }
+
+        /**
+         * The page is back on screen: what is on now may have changed while he was away. The card he is on ([focused], or the one he is
+         * coming back to) keeps its place even when it is over, so the focus doesn't move. No answer: the cards there are stay.
+         */
+        fun refreshOnNow(focused: () -> String?) {
+            if (!idleLoaded || rights().limited) return
+            viewModelScope.launch {
+                val on = guarded("On now") { iptv.peekOnNow() ?: iptv.onNow() }.orEmpty()
+                if (on.isEmpty() || rights().limited) return@launch
+                val key = focused() ?: returnTo
+                _idle.update { s ->
+                    val next = on.take(IDLE_CARDS).map { o -> PageItem.Programme(o) }.toMutableList<PageItem>()
+                    val at = s.onNow.indexOfFirst { key == "idle|now/${it.key}" }
+                    if (at >= 0 && next.none { it.key == s.onNow[at].key }) next.add(at.coerceAtMost(next.size), s.onNow[at])
+                    s.copy(onNow = next)
+                }
+            }
         }
 
         /** Home's own row of new titles, in its order. */
@@ -567,6 +588,7 @@ internal fun SearchHost(
     val limited = rules != KidsRules.Adult
     val focus = remember { SearchFocus() }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { viewModel.refreshOnNow { focus.current } }
     val menu = remember { SearchMenus() }
     val now by produceState(nowSec(), run.page, idle) {
         while (true) {
