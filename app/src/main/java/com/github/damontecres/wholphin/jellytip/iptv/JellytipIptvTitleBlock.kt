@@ -13,7 +13,21 @@ object IptvTitleBlock {
 
     /** "Episode 5", "Ep. 5", "S02E05", "Show - S02E05", "2x05": only the number again. */
     private val GENERIC =
-        Regex("^(?:.*[-–·:|]\\s*)?(?:(?:episode|ep\\.?|e)\\s*\\d+|s\\d+\\s*e\\d+|\\d+x\\d+)$", RegexOption.IGNORE_CASE)
+        Regex("^(.*[-–·:|]\\s*)?(?:(?:episode|ep\\.?|e)\\s*(\\d+)|s\\d+\\s*e\\d+|\\d+x(\\d+))$", RegexOption.IGNORE_CASE)
+
+    /**
+     * The same rule for an episode tile ([IptvEpisodeName]), which must not lose a real title: "Anything - S01E03" is only the
+     * number again, but "The Crossing - Episode 3", or an "Episode 12" on episode 3, still says something.
+     */
+    internal fun onlyNumber(
+        title: String,
+        number: Int?,
+    ): Boolean {
+        val (before, word, cross) = GENERIC.matchEntire(title.trim())?.destructured ?: return false
+        val said = word.ifEmpty { cross }
+        if (said.isEmpty()) return true
+        return before.isEmpty() && (number == null || said.toIntOrNull() == number)
+    }
 
     /** [label] is the target's own label ("Show · Episode title" / "Film"): the fallback until (or when) the detail is missing. */
     fun of(
