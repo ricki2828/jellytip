@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -52,6 +53,7 @@ import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialog
 import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialogItem
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
@@ -343,11 +345,6 @@ fun SubtitleChoiceBottomDialog(
     val firstFocusRequester = remember { FocusRequester() }
     val lastFocusRequester = remember { FocusRequester() }
     val choiceFocusRequesters = remember(choices.size) { List(choices.size) { FocusRequester() } }
-    LaunchedEffect(Unit) {
-        val focusRequester =
-            initialChoice?.let { choiceFocusRequesters.getOrNull(it) } ?: firstFocusRequester
-        focusRequester.tryRequestFocus()
-    }
     // TODO enforcing a width ends up ignore the gravity
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -369,6 +366,13 @@ fun SubtitleChoiceBottomDialog(
                         shape = RoundedCornerShape(8.dp),
                     ),
         ) {
+            // Inside the dialog, once its rows are laid out: asked any earlier the row does not exist yet and focus falls on the top visible one
+            LaunchedEffect(Unit) {
+                snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
+                val focusRequester =
+                    initialChoice?.let { choiceFocusRequesters.getOrNull(it) } ?: firstFocusRequester
+                focusRequester.tryRequestFocus()
+            }
             JtMenuTheme {
             LazyColumn(
                 state = listState,
