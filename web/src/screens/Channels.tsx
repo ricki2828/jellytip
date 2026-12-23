@@ -72,7 +72,7 @@ export function Channels() {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = "Channels";
+    document.title = "My Channels";
     const t = setInterval(() => setNow(Date.now()), 20_000);
     return () => {
       document.title = prev;
@@ -148,7 +148,7 @@ export function Channels() {
 
   return (
     <div className="channels">
-      <h1 className="page-title">Channels</h1>
+      <h1 className="page-title">My Channels</h1>
       <p className="ask-sub">Always-on channels made from your own library. What's on is the same whenever you tune in (on devices that see the same library), and the order is reshuffled after each full run through a channel.</p>
       {errored > 0 && !pending && (
         <p className="ask-sub" role="status">

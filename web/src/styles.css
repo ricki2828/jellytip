@@ -1020,6 +1020,29 @@ button.overview.open {
   font-size: 26px;
   font-weight: 600;
 }
+/* Pages that already have the page margin as their own padding: the title and the empty line do not add it again */
+:is(.channels, .collections, .inbox, .mnight, .recap, .tonight, .fantasy-page) .page-title {
+  margin-inline: 0;
+}
+:is(.channels, .collections, .inbox, .mnight, .recap, .tonight) .empty {
+  padding-inline: 0;
+}
+/* Under the Live tab strip, which already clears the top bar: a small gap, as on the Sport page. Here, not in a
+   screen's own file: each screen loads only its own styles */
+.live-tabs + :is(.livetv, .channels, .iptv-page, .fantasy-page) {
+  padding-top: 12px;
+}
+/* Fantasy is a Live page too: from the page margin, not centred */
+.live-tabs + .fantasy-page {
+  margin-inline: 0;
+}
+/* The buttons at the end of Home, on the page margin. Was in Tonight.css, which Home does not load */
+.home-open {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px var(--pad) 40px;
+}
 .search-input {
   display: block;
   width: calc(100% - 2 * var(--pad));
