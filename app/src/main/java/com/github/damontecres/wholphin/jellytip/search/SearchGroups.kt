@@ -346,7 +346,9 @@ object SearchWords {
     fun episodeLine(e: SearchEpisode): String = listOfNotNull(e.show, "S${e.season}" + (e.episode?.let { " E$it" } ?: "")).joinToString(" · ")
 
     /** The button's word for something that can be played. */
-    fun playWord(source: String): String = if (source == "library") "Play" else "Watch"
+    const val WATCH = "Watch"
+
+    fun playWord(source: String): String = if (source == "library") "Play" else WATCH
 
     /** On a title that is not here: what OK leads to, or how far a request has come ([now] = the app's own newer answer). */
     fun getWord(

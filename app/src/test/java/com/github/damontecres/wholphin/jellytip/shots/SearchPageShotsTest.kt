@@ -32,6 +32,7 @@ import com.github.damontecres.wholphin.jellytip.search.SearchView
 import com.github.damontecres.wholphin.jellytip.search.focusedTag
 import com.github.damontecres.wholphin.jellytip.search.hold
 import com.github.damontecres.wholphin.jellytip.search.press
+import com.github.damontecres.wholphin.jellytip.search.upcomingOf
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -77,7 +78,14 @@ class SearchPageShotsTest {
         words: String,
         a: SearchAnswer,
         rights: SearchRights = adult,
-    ) = SearchView(text = words, limited = rights.limited, run = RunState(words = words, shown = words, page = SearchPages.toPage(a, words, rights)))
+    ) = SearchView(text = words, limited = rights.limited, run = RunState(words = words, shown = words, page = SearchPages.toPage(a, words, rights)), reminders = set(a))
+
+    /** One reminder: the second programme of the answer. */
+    private fun set(a: SearchAnswer) =
+        (a.sections.orEmpty().flatMap { it.items }.filterIsInstance<PageItem.Programme>().map { it.o } + a.live)
+            .filter { it.start > System.currentTimeMillis() / 1000 }
+            .take(1)
+            .map { upcomingOf(it).copy(reminderId = "r1") }
 
     private val ready =
         section(
@@ -131,6 +139,14 @@ class SearchPageShotsTest {
             "sport",
             view("storm rugby", grouped("storm rugby", section("live", programme(1, "Storm v Harbour", -30), programme(4, "Storm v Rovers", 90), programme(5, "Storm v City", 30 * 60), channelItem(3, "Harbour Sport 3")), section("ready", library(50, "Season of Storm", 2018, "series"), iptv(51, "Storm: The Final", 2020)))),
             down(1),
+        )
+
+    @Test
+    fun sportRemind() =
+        shot(
+            "sport-remind",
+            view("storm rugby", grouped("storm rugby", section("live", programme(4, "Storm v Rovers", 90), programme(5, "Storm v City", 30 * 60), programme(1, "Storm v Harbour", -30)))),
+            listOf(Key.DirectionDown, Key.DirectionRight),
         )
 
     @Test

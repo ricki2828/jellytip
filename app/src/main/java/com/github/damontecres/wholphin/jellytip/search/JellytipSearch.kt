@@ -567,6 +567,8 @@ object SearchParse {
                     phase = phase?.takeIf { it == "pre" },
                     startsAt = IptvParse.isoSeconds(o.str("startsAt")),
                     match = match,
+                    eventKey = o.str("eventKey"),
+                    fid = o.str("fid"),
                 )
             }.take(30)
     }

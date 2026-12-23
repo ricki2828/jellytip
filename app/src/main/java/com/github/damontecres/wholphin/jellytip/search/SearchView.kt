@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import com.github.damontecres.wholphin.jellytip.discover.RequestState
+import com.github.damontecres.wholphin.jellytip.iptv.IptvUpcoming
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 
 /*
@@ -45,6 +46,12 @@ data class SearchView(
     val starting: String? = null,
     /** Someone is speaking (or it went wrong): this line instead of the usual one. */
     val voiceLine: String? = null,
+    /** The person's reminders; null = this server has none, or they are not loaded: no Remind me anywhere. */
+    val reminders: List<IptvUpcoming>? = null,
+    /** The programme card whose reminder is being set or removed. */
+    val reminding: String? = null,
+    /** Said for a few seconds: a reminder that could not be set. */
+    val notice: String? = null,
     /** The remote's Search button can talk. */
     val canTalk: Boolean = true,
 )
@@ -193,6 +200,7 @@ object SearchRows {
     fun status(v: SearchView): String =
         when {
             v.voiceLine != null -> v.voiceLine
+            v.notice != null -> v.notice
             v.run.failed -> SearchWords.FAILED
             v.run.partial -> SearchWords.PARTIAL
             v.run.busy && (v.run.shown != v.run.words || v.run.page?.isEmpty != false) -> "Searching…"

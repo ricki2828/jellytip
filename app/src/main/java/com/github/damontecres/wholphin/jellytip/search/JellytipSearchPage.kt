@@ -62,6 +62,7 @@ import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvPlayback
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvService
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvState
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodService
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipReminders
 import com.github.damontecres.wholphin.jellytip.iptv.nowSec
 import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.jellytip.kids.KidsLibraryService
@@ -69,11 +70,14 @@ import com.github.damontecres.wholphin.jellytip.kids.KidsRules
 import com.github.damontecres.wholphin.jellytip.rows.JellytipRowsService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.components.VoiceInputManager
+import com.github.damontecres.wholphin.ui.components.VoiceInputState
 import com.github.damontecres.wholphin.ui.components.VoiceSearchButton
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,7 +92,6 @@ import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
-import javax.inject.Inject
 
 /**
  * The Search page: one box, one route (/v1/search, asked by [SearchRun]), the groups of [SearchPages]. The chat is asked only when the
@@ -108,6 +111,7 @@ class JellytipSearchViewModel
         private val rows: JellytipRowsService,
         discover: JellytipDiscoverService,
         private val api: ApiClient,
+        val reminders: JellytipReminders,
     ) : ViewModel() {
         val run = SearchRun(viewModelScope, { q, types, submit -> service.ask(q, types, submit) }, ::rights)
         val play = SearchPlay<Destination>(viewModelScope, { navigationManager.backStack.lastOrNull() }) { navigationManager.navigateTo(it, "search play") }
@@ -245,8 +249,66 @@ class JellytipSearchViewModel
             viewModelScope.launch { service.recordRecent(q) }
         }
 
-        /** The page is being left. */
+        /** The page is being left, or something opened over it: a Play still being looked up does not start any more. */
         fun left() = play.cancel()
+
+        // ---- Remind me ----
+
+        private val _reminding = MutableStateFlow<String?>(null)
+
+        /** The programme card whose reminder is being set or removed. */
+        val reminding: StateFlow<String?> = _reminding.asStateFlow()
+
+        private val _notice = MutableStateFlow<String?>(null)
+
+        /** What went wrong with it, for a few seconds. */
+        val notice: StateFlow<String?> = _notice.asStateFlow()
+        private var noticeJob: Job? = null
+
+        private fun say(t: String?) {
+            noticeJob?.cancel()
+            _notice.value = t
+            if (t != null) {
+                noticeJob =
+                    viewModelScope.launch {
+                        delay(NOTICE_MS)
+                        _notice.value = null
+                    }
+            }
+        }
+
+        /** Sets the reminder, or removes the one there is (wherever it was set). The card says "on" only once the server's list has it. */
+        fun remind(item: PageItem.Programme) {
+            if (_reminding.value != null) return
+            val list = reminders.items.value ?: return
+            play.cancel()
+            touched()
+            say(null)
+            _reminding.value = item.key
+            val mine = reminderOf(list, item.o)?.reminderId
+            if (mine != null) {
+                reminders.remove(mine) { ok ->
+                    _reminding.value = null
+                    if (!ok) say(RemindWords.NOT_REMOVED)
+                }
+            } else {
+                reminders.addThenRead(upcomingOf(item.o)) { ok ->
+                    _reminding.value = null
+                    when {
+                        ok == false -> say(RemindWords.REFUSED)
+                        reminderOf(reminders.items.value, item.o) == null || ok == null -> say(RemindWords.NOT_SURE)
+                    }
+                }
+            }
+        }
+
+        /** How long until a card on the page starts or ends (its button changes then); half a minute at most. */
+        fun untilNextChange(): Long {
+            val ms = System.currentTimeMillis()
+            val cards = run.state.value.page?.groups?.flatMap { it.items } ?: _idle.value.onNow
+            val next = cards.filterIsInstance<PageItem.Programme>().flatMap { listOf(it.o.start, it.o.stop) }.map { it * 1000 - ms }.filter { it > 0 }.minOrNull()
+            return minOf(30_000L, (next ?: 30_000L) + 50)
+        }
 
         fun open(
             item: PageItem,
@@ -373,6 +435,7 @@ class JellytipSearchViewModel
 
         private companion object {
             const val IDLE_CARDS = 20
+            const val NOTICE_MS = 8_000L
 
             fun plainId(id: String) = id.replace("-", "").lowercase()
         }
@@ -505,12 +568,22 @@ internal fun SearchHost(
     val focus = remember { SearchFocus() }
     val scope = rememberCoroutineScope()
     val menu = remember { SearchMenus() }
-    val now by produceState(nowSec()) {
+    val now by produceState(nowSec(), run.page, idle) {
         while (true) {
-            delay(30_000)
             value = nowSec()
+            delay(viewModel.untilNextChange())
         }
     }
+    val hasIptv = JellytipIptvState.rememberHasIptv()
+    val canRemind by viewModel.reminders.available.collectAsState()
+    val reminderList by viewModel.reminders.items.collectAsState()
+    val reminding by viewModel.reminding.collectAsState()
+    val notice by viewModel.notice.collectAsState()
+    LaunchedEffect(limited, hasIptv) { if (!limited && hasIptv) viewModel.reminders.start() }
+    val reminders = reminderList.takeIf { canRemind == true && !limited && hasIptv }
+    // A sheet or the microphone over the page: a Play still being looked up must not start under it
+    val mic by viewModel.voiceInputManager.state.collectAsState()
+    LaunchedEffect(menu.open, mic) { if (menu.open || mic is VoiceInputState.Starting || mic is VoiceInputState.Listening) viewModel.left() }
 
     // Closed, or other words: what was asked is dropped
     LaunchedEffect(help) { if (!help && chat.hasTurns()) chat.startOver() }
@@ -522,6 +595,7 @@ internal fun SearchHost(
     }
 
     HoldToTalk(chat, onStart = {
+        viewModel.left()
         viewModel.closeHelp()
         if (chat.hasTurns()) chat.startOver()
         chat.setText("")
@@ -547,7 +621,10 @@ internal fun SearchHost(
             idle = idle,
             help = helpOf(help, chatUi, canGet = run.page?.canGet ?: (admin && !limited)),
             limited = limited,
-            hasIptv = JellytipIptvState.rememberHasIptv(),
+            hasIptv = hasIptv,
+            reminders = reminders,
+            reminding = reminding,
+            notice = notice,
             requests = requests,
             starting = starting,
             voiceLine =
@@ -571,6 +648,7 @@ internal fun SearchHost(
             if (view.help.failed != null) chat.retry()
             return
         }
+        viewModel.left()
         viewModel.openHelp()
         chat.submit(words)
     }
@@ -584,10 +662,18 @@ internal fun SearchHost(
             onSubmit = viewModel::submit,
             onRetry = viewModel.run::retry,
             onOpen = { item, from ->
-                val o = (item as? PageItem.Programme)?.o
-                if (o != null && nowSec() !in o.start until o.stop) menu.ahead(o) else viewModel.open(item, from)
+                val act = (item as? PageItem.Programme)?.let { liveAct(it.o, nowSec(), has = reminders != null) }
+                when {
+                    item !is PageItem.Programme || act == LiveAct.WATCH -> viewModel.open(item, from)
+                    act == LiveAct.REMIND -> viewModel.remind(item)
+                    else -> {
+                        viewModel.left()
+                        menu.ahead(item.o, reminders)
+                    }
+                }
             },
             onHold = { item ->
+                viewModel.left()
                 when (item) {
                     is PageItem.Title ->
                         if (item.r.source == "library") {
@@ -595,7 +681,7 @@ internal fun SearchHost(
                         } else {
                             menu.title = item.r
                         }
-                    is PageItem.Programme -> if (nowSec() in item.o.start until item.o.stop) menu.live = item.o else menu.ahead(item.o)
+                    is PageItem.Programme -> if (nowSec() in item.o.start until item.o.stop) menu.live = item.o else menu.ahead(item.o, reminders)
                     else -> Unit
                 }
             },

@@ -37,9 +37,15 @@ internal class SearchMenus {
     /** A programme that is not on yet: its channels, Match info, Remind me. */
     var upcoming by mutableStateOf<IptvUpcoming?>(null)
 
-    fun ahead(o: IptvOnNow) {
-        upcoming = o.toUpcoming()
+    fun ahead(
+        o: IptvOnNow,
+        reminders: List<IptvUpcoming>?,
+    ) {
+        upcoming = sheetOf(o, reminders)
     }
+
+    /** Something is open over the page. */
+    val open: Boolean get() = library != null || title != null || live != null || match != null || upcoming != null
 }
 
 /** The same menus these titles and programmes have everywhere else in the app. */
@@ -78,27 +84,6 @@ private fun UpcomingHost(
     LaunchedEffect(Unit) { upcoming.reminders.start() }
     UpcomingOverlays(menus.upcoming, nowSec(), onDismiss = { menus.upcoming = null }, upcoming)
 }
-
-/** Not on yet: the upcoming overlay's model (channels, Match info, Remind me keyed on the fixture, else channel + start). */
-private fun IptvOnNow.toUpcoming() =
-    IptvUpcoming(
-        key = match?.id ?: "${channel.id}:$start",
-        title = displayTitle,
-        league = league ?: match?.league,
-        favourite = false,
-        start = start,
-        stop = stop,
-        kind = kind,
-        channel = channel,
-        alternateChannels = alternates,
-        recordable = false,
-        recordingId = null,
-        art = art,
-        sportName = sportName,
-        phase = phase,
-        startsAt = startsAt,
-        matchInfo = match,
-    )
 
 private fun SearchResult.toVodItem(): IptvVodItem? =
     iptvId?.let { id ->

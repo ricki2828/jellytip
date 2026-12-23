@@ -63,9 +63,9 @@ import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.iptv.BoardColours
 import com.github.damontecres.wholphin.jellytip.iptv.IptvOnNow
 import com.github.damontecres.wholphin.jellytip.iptv.nowSec
-import com.github.damontecres.wholphin.jellytip.iptv.whenLabel
 import com.github.damontecres.wholphin.jellytip.jellytipTileBorder
 import com.github.damontecres.wholphin.jellytip.jellytipTileScale
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
@@ -102,6 +102,10 @@ internal class SearchActions(
 private val POSTER_W = 104.dp
 private val POSTER_H = 156.dp
 private val WIDE_W = 236.dp
+
+/** With a button in it. */
+private val LIVE_W = 316.dp
+private val LIVE_BUTTON_W = 92.dp
 private val WIDE_H = 58.dp
 private val STATUS_H = 32.dp
 
@@ -466,9 +470,9 @@ private fun CardsRow(
                     is PageItem.Person -> PosterTile(posterOf(item), item.r.title, SearchWords.personLine(item.r), null, m, null, open)
                     is PageItem.Programme -> {
                         val (line, isLive) = programmeLine(item.o, now)
-                        WideTile(item.o.displayTitle, line, isLive, m, hold, open)
+                        WideTile(item.o.displayTitle, line, isLive, m, hold, open, liveButton(item, view, now))
                     }
-                    is PageItem.Channel -> WideTile(channelName(item.c.channel.name), item.c.nowTitle?.let { "Now: $it" } ?: item.c.channel.group.ifBlank { "Channel" }, false, m, null, open)
+                    is PageItem.Channel -> WideTile(channelName(item.c.channel.name), item.c.nowTitle?.let { "Now: $it" } ?: item.c.channel.group.ifBlank { "Channel" }, false, m, null, open, LiveButton(SearchWords.WATCH, LiveLook.MAIN))
                     is PageItem.Collection -> WideTile(item.r.title, SearchWords.collectionLine(item.r), false, m, null, open)
                     is PageItem.Listed -> WideTile(item.l.name, SearchWords.listLine(item.l), false, m, null, open)
                 }
@@ -487,6 +491,30 @@ private val providerPrefix = Regex("""^\s*\|[A-Z]{2,3}\|\s*""")
 
 internal fun channelName(name: String): String = name.replace(providerPrefix, "")
 
+private enum class LiveLook { MAIN, PLAIN, ON }
+
+private data class LiveButton(
+    val label: String,
+    val look: LiveLook,
+)
+
+/** The button on a programme's card. One card, one press: when the game starts the words change and the focus has nowhere to go. */
+private fun liveButton(
+    item: PageItem.Programme,
+    view: SearchView,
+    now: Long,
+): LiveButton? =
+    when (liveAct(item.o, now, has = view.reminders != null)) {
+        LiveAct.WATCH -> LiveButton(SearchWords.WATCH, LiveLook.MAIN)
+        LiveAct.NONE -> null
+        LiveAct.REMIND ->
+            when {
+                view.reminding == item.key -> LiveButton(RemindWords.SAVING, LiveLook.PLAIN)
+                reminderOf(view.reminders, item.o) != null -> LiveButton(RemindWords.ON, LiveLook.ON)
+                else -> LiveButton(RemindWords.SET, LiveLook.PLAIN)
+            }
+    }
+
 /** Under a programme: when and where; true = it is on now. */
 internal fun programmeLine(
     o: IptvOnNow,
@@ -498,7 +526,7 @@ internal fun programmeLine(
             o.kind == "replay" || o.match?.replay == true -> "Replay" to false
             on && o.isPre(now) -> "Starting soon" to false
             on -> "Live now" to true
-            else -> whenLabel(o.startsAt ?: o.start) to false
+            else -> dayAndTime(o.startsAt ?: o.start, now) to false
         }
     return "$time · ${channelName(o.channel.name)}" to live
 }
@@ -622,6 +650,7 @@ private fun WideTile(
     modifier: Modifier,
     onHold: (() -> Unit)?,
     onClick: () -> Unit,
+    button: LiveButton? = null,
 ) {
     val shape = RoundedCornerShape(10.dp)
     Surface(
@@ -631,10 +660,10 @@ private fun WideTile(
         border = JellytipSurfaceFocus.border(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = JellytipSurfaceFocus.colors(),
-        modifier = modifier.size(WIDE_W, WIDE_H),
+        modifier = modifier.size(if (onHold != null || button != null) LIVE_W else WIDE_W, WIDE_H),
     ) {
         val onFocusFill = LocalContentColor.current == JellytipSurfaceFocus.Ink
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 13.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.align(Alignment.CenterStart).padding(start = 13.dp, end = if (button != null) LIVE_BUTTON_W + 20.dp else 13.dp)) {
             Text(title, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 line,
@@ -649,6 +678,25 @@ private fun WideTile(
                 lineHeight = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (button != null) {
+            val ink = JellytipSurfaceFocus.Ink
+            val (fill, words) =
+                when (button.look) {
+                    LiveLook.MAIN -> if (onFocusFill) ink to JellytipSurfaceFocus.Pastel else JellytipSurfaceFocus.Pastel to ink
+                    LiveLook.PLAIN -> if (onFocusFill) ink.copy(alpha = 0.10f) to ink else Color.White.copy(alpha = 0.10f) to JellytipPalette.Vanilla
+                    LiveLook.ON -> if (onFocusFill) BoardColours.Gold to ink else BoardColours.Gold.copy(alpha = 0.18f) to BoardColours.Gold
+                }
+            Text(
+                button.label,
+                color = words,
+                fontFamily = JellytipFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(LIVE_BUTTON_W).background(fill, RoundedCornerShape(50)).padding(vertical = 6.dp),
             )
         }
     }

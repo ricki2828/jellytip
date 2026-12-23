@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -248,6 +249,23 @@ class SearchRemoteTest {
         assertEquals("help-cards/${cards[0].key}", compose.press(Key.DirectionDown))
         assertEquals("the end", "help-cards/${cards[0].key}", compose.press(Key.DirectionDown))
         assertEquals(SearchRows.HELPER, compose.press(Key.DirectionUp))
+    }
+
+    @Test
+    fun `a game that starts while it has the focus - Remind me becomes Watch, the focus stays`() {
+        view = results(page(grouped("salt", section("live", programme(1, "Salt v Harbour", 60), programme(2, "Salt Cup", 90))))).copy(reminders = emptyList())
+        val start = (SearchRows.of(view).first() as SearchRow.Cards).items.filterIsInstance<PageItem.Programme>().first().o.start
+        var now by mutableStateOf(start - 3600)
+        compose.setContent { SearchStage { SearchContent(view, SearchActions(), now = now) } }
+        compose.waitForIdle()
+        val on = compose.press(Key.DirectionDown)
+        compose.onNodeWithTag(on).assertTextContains("Remind me")
+        val where = compose.onNodeWithTag(on).fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { now = start }
+        compose.waitForIdle()
+        compose.onNodeWithTag(on).assertTextContains("Watch")
+        assertEquals(on, compose.focusedTag())
+        assertEquals(where, compose.onNodeWithTag(on).fetchSemanticsNode().boundsInRoot)
     }
 
     @Test
