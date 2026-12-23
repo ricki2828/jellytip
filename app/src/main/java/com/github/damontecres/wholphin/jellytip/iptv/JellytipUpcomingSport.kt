@@ -472,17 +472,21 @@ internal fun UpcomingTile(
                         )
                     }
                     if (u.recordingId != null) Text("●", color = JellytipPalette.Jelly, fontSize = 10.sp)
-                    Text(
-                        text = listOfNotNull(if (u.favourite) "★" else null, u.league).joinToString(" ").ifEmpty { u.channel.name },
-                        fontFamily = JellytipFontFamily,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
                     // "Tomorrow 10:40 pm" leaves room for the picture chip only (the sound chip was already cut to "A");
                     // "Sat 10:40 pm" keeps both
                     val longDay = !pre && !u.isLive(now) && !countdown && whenLabel(u.start).length > "Sat 10:40 pm".length
+                    // No room at all for the league beside a wide chip: it shrank to a stray dot
+                    val noLeague = longDay && u.channel.quality?.let { it.slow || it.label == "1080 50fps" } == true
+                    if (!noLeague) {
+                        Text(
+                            text = listOfNotNull(if (u.favourite) "★" else null, u.league).joinToString(" ").ifEmpty { u.channel.name },
+                            fontFamily = JellytipFontFamily,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                     QualityChips(u.channel.quality?.let { if (longDay) it.copy(audio = null) else it })
                 }
                 // (audit 22-Nov) the 84 dp tile holds the pill row plus two more lines at the 12 sp floor: a two-line title only when
