@@ -40,6 +40,12 @@ interface Snapshot {
 let snapshot: Snapshot | null = null;
 if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => (snapshot = null));
 
+/** What had the focus may just have gone (Try again, the helper's row): it stays on the page, nothing scrolls, no keyboard opens. */
+const keepFocus = () =>
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>(".sr-results")?.focus({ preventScroll: true });
+  });
+
 export function Search({ initial }: { initial: string }) {
   const userId = uid();
   const [restored] = useState<Snapshot | null>(() => (isRestoring() && snapshot && snapshot.user === userId && snapshot.urlQ === initial ? snapshot : null));
@@ -68,8 +74,10 @@ export function Search({ initial }: { initial: string }) {
       new SearchHelper(
         chatCall,
         (s) => {
-          if (s.off) chatState.off = true;
           setHelp(s);
+          if (!s.off || chatState.off) return;
+          chatState.off = true;
+          keepFocus();
         },
         restored?.helper ?? emptyHelper(chatState.off),
       ),
@@ -94,6 +102,12 @@ export function Search({ initial }: { initial: string }) {
     go(words ? `/search?q=${encodeURIComponent(words)}` : "/search", true);
     if (!voice.listening) run.setWords(words); // while speech is coming in the words are not finished
   }, [words, voice.listening, run]);
+
+  const wasFailed = useRef(false);
+  useEffect(() => {
+    if (wasFailed.current && !found.failed) keepFocus();
+    wasFailed.current = found.failed;
+  }, [found.failed]);
 
   // Recent searches from the person's other devices join this one's
   useEffect(() => {
@@ -159,7 +173,7 @@ export function Search({ initial }: { initial: string }) {
           </button>
         </div>
       )}
-      <div className="sr-results" aria-busy={!idle && found.busy}>
+      <div className="sr-results" tabIndex={-1} aria-busy={!idle && found.busy}>
         {idle ? (
           <Idle
             recent={recent}
@@ -534,17 +548,18 @@ function Helper({ s, helper, words }: { s: HelperState; helper: SearchHelper; wo
         <button
           className="btn sr-close"
           data-nav
+          aria-label="Close suggestions"
           onClick={() => {
             helper.close();
             requestAnimationFrame(() => row.current?.focus({ preventScroll: true }));
           }}
         >
-          Close suggestions
+          Close
         </button>
       </div>
       {notice && (
         <p className="sr-notice">
-          {NOTICE_TEXT}{" "}
+          <span>{NOTICE_TEXT}</span>
           <button
             className="link"
             data-nav
@@ -565,7 +580,7 @@ function Helper({ s, helper, words }: { s: HelperState; helper: SearchHelper; wo
           if (tidy(text) && helper.describe(text)) setText("");
         }}
       >
-        <input ref={line} data-nav type="text" maxLength={MAX_TEXT} enterKeyHint="send" autoComplete="off" aria-label="Describe it" placeholder={s.chat.turns.length ? "Say more: shorter, funnier, from the 90s" : "A slow thriller at sea, from the 90s"} value={text} onChange={(e) => setText(e.target.value)} />
+        <input ref={line} data-nav type="text" maxLength={MAX_TEXT} enterKeyHint="send" autoComplete="off" aria-label="Describe it" placeholder={s.chat.turns.length ? "Shorter, funnier" : "A slow thriller at sea"} value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="btn" data-nav aria-disabled={pending || !tidy(text) || undefined}>
           Suggest
         </button>

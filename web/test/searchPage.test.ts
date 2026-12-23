@@ -58,6 +58,11 @@ test("a later answer never moves what is on screen: new items go to the end of t
   assert.deepEqual(names(mergePage(m, b)), names(m), "the same answer again changes nothing");
 });
 
+test("a part asked for alone that says nothing about Get it doesn't take the group off the page", () => {
+  const a = grouped(null, [["ready", [lib(2, "Storm Watch")]], ["get", [get(3, "Paper Storm")]]]);
+  assert.deepEqual(names(mergePage(a, grouped(null, [["ready", [tv(7, "Late Storm")]]], { canGet: undefined }))), ["ready: Storm Watch, Late Storm", "get: Paper Storm"]);
+});
+
 test("a best match that comes late does not push the page down", () => {
   const m = mergePage(grouped(null, [["ready", [lib(2, "Storm Watch")]]]), grouped(lib(1, "Storm"), []));
   assert.equal(m.best, null);

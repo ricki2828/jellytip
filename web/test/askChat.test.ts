@@ -236,15 +236,12 @@ test("ChatSender: a newer request aborts the one in flight; the aborted answer i
   assert.equal(r2.kind, "ok");
 });
 
-test("ChatSender: status mapping, bad bodies, warm never throws", async () => {
+test("ChatSender: status mapping, bad bodies", async () => {
   const mk = (status: number, data: unknown) => new ChatSender(async () => ({ status, data }));
   const b = send(emptyState(), "x").body;
   assert.deepEqual(await mk(404, null).send(b), { kind: "error", status: 404 });
   assert.deepEqual(await mk(0, null).send(b), { kind: "error", status: 0 });
   assert.deepEqual(await mk(200, { nope: 1 }).send(b), { kind: "error", status: 500 });
-  const posts: string[] = [];
-  new ChatSender(async (_m, p) => { posts.push(p); throw new Error("boom"); }).warm();
-  assert.deepEqual(posts, ["v1/ask/chat/warm"]);
 });
 
 test("live fixtures: every response parses and applies exactly as given", () => {

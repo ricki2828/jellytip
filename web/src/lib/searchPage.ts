@@ -156,7 +156,7 @@ const finish = (p: Page): Page => ({ ...p, groups: p.groups.filter((g) => g.item
  *  appears late goes below the others; a best match that turns up late is only one more thing to watch. */
 export function mergePage(cur: Page, next: Page): Page {
   if (isEmptyPage(cur)) return next;
-  const p: Page = { ...cur, canGet: next.canGet, best: cur.best, groups: cur.groups.map((g) => ({ type: g.type, items: [...g.items] })), untitled: [...new Set([...cur.untitled, ...next.untitled])] };
+  const p: Page = { ...cur, canGet: cur.canGet || next.canGet, best: cur.best, groups: cur.groups.map((g) => ({ type: g.type, items: [...g.items] })), untitled: [...new Set([...cur.untitled, ...next.untitled])] };
   if (next.best) place(p, next.best, "ready");
   for (const g of next.groups) for (const it of g.items) place(p, it, g.type);
   return finish(p);

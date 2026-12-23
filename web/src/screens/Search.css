@@ -162,6 +162,9 @@
 .sr-tile {
   flex: none;
 }
+.sr-tile .poster {
+  display: block;
+}
 .sr-tile .poster,
 .sr .card-skeleton {
   border-radius: 10px;
@@ -387,18 +390,26 @@
   color: var(--vanilla);
   font-size: 15px;
 }
+.sr-results {
+  outline: none;
+}
 .sr-helper .sr-head {
   align-items: center;
+  flex-wrap: nowrap;
 }
 .sr .sr-close {
   padding: 0 14px;
 }
 .sr-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 4px var(--pad) 8px;
   color: var(--sr-faint);
   font-size: 13px;
 }
 .sr-notice .link {
+  flex: none;
   text-decoration: underline;
 }
 .sr-describe {

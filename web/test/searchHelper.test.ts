@@ -112,3 +112,16 @@ test("kept for Back: a turn that was out becomes a Retry", async (t) => {
   const s = helper.snapshot();
   assert.deepEqual([s.open, s.chat.pending, s.chat.error], [true, null, "unreachable"]);
 });
+
+test("in the page: chat is reached through the helper only, and only from what is tapped or sent there", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const page = readFileSync("src/screens/Search.tsx", "utf8");
+  const calls = page.match(/helper\.(tap|describe|change|retry)\(/g) ?? [];
+  assert.deepEqual(calls.sort(), ["helper.change(", "helper.describe(", "helper.retry(", "helper.tap("]);
+  const helperPart = page.slice(page.indexOf("function Helper("));
+  assert.equal((helperPart.match(/helper\.(tap|describe|change|retry)\(/g) ?? []).length, 4, "all four sit in the helper's own block");
+  assert.ok(!/useEffect/.test(helperPart), "which has no effect that could start it");
+  assert.equal((page.match(/chatCall/g) ?? []).length, 2, "the call is imported and given to the helper, nothing else");
+  const users = readdirSync("src", { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f) && /v1\/(find|ask\/warm)|chatCall/.test(readFileSync(`src/${f}`, "utf8")));
+  assert.deepEqual(users.sort(), ["api/chat.ts", "screens/Search.tsx"]);
+});

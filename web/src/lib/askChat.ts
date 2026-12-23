@@ -374,11 +374,6 @@ export class ChatSender {
       this.cur = null;
     }
   }
-
-  /** Fire and forget: tells the server a chat is starting so it can warm up. Never throws. */
-  warm(): void {
-    void this.call("POST", "v1/ask/chat/warm", {}, {}).catch(() => {});
-  }
 }
 
 // ---------- cards ----------
