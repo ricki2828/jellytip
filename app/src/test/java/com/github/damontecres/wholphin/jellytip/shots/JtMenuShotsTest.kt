@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -134,8 +135,12 @@ class JtMenuShotsTest {
     private var selected by mutableIntStateOf(TONIGHT)
     private val clicked = mutableListOf<Int>()
 
+    /** OK is noted but the page stays: opening another room moves the rows, and in the app the new page then takes focus. */
+    private var stay = false
+
     private fun pick(index: Int) {
         clicked += index
+        if (stay) return
         selected = index
     }
 
@@ -256,15 +261,13 @@ class JtMenuShotsTest {
 
     /** Down from Tonight to the end: every row it stops on. OK on each: what it opens. */
     private fun walk(): List<Pair<String, Int>> {
+        stay = true
         val stops = mutableListOf<Pair<String, Int>>()
         while (stops.size < 30) {
             val label = focusedLabel()
             if (stops.lastOrNull()?.first == label) break
-            // The room holding the page opens its pages under it, so the page he is on must stay the same during the walk
-            val was = selected
             press(Key.DirectionCenter)
             stops += label to clicked.last()
-            selected = was
             advance(400)
             press(Key.DirectionDown)
             advance(400)
@@ -321,6 +324,22 @@ class JtMenuShotsTest {
             advance(400)
         }
         shoot("jtmenu-7-settings")
+    }
+
+    /** Right goes back to the page: the cream goes at once, with no other block in its place. */
+    @Test
+    fun rightLeavesTheMenu() {
+        setMenu()
+        press(Key.DirectionDown)
+        advance(400)
+        press(Key.DirectionRight)
+        repeat(3) {
+            compose.mainClock.advanceTimeByFrame()
+            shoot("jtmenu-9-right-frame-${it + 1}")
+        }
+        advance(600)
+        compose.onNodeWithTag("page").assertIsFocused()
+        shoot("jtmenu-9-right-settled")
     }
 
     @Test

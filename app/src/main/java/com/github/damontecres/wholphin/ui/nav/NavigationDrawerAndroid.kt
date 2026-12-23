@@ -363,16 +363,17 @@ internal val CollapsedDrawerItemWidth = 64.dp
 internal val ExpandedDrawerItemWidth = 224.dp
 internal val DrawerIconSize = 24.dp
 internal val JellytipDrawerNight = Color(0xFF0A0A0A)
-internal val JellytipDrawerFocus = Color(0xFF1C1C1C)
 internal val JellytipDrawerText = Color(0xFFF2F2F0)
 internal val JellytipDrawerAccent = Color(0xFFE2264D)
 
 /** Text and icon on the focused row's cream fill. */
 internal val JellytipDrawerFocusInk = JellytipPalette.Night
 
-/** [JellytipDrawerText] at 65% (open) and 60% (closed) over [JellytipDrawerNight], made opaque. */
+/** [JellytipDrawerText] at 65% over [JellytipDrawerNight], made opaque. */
 internal val JellytipDrawerQuiet = Color(0xFFA1A19F)
-internal val JellytipDrawerQuietClosed = Color(0xFF959594)
+
+/** The closed rail lies over the page's picture, so its icons are lighter. */
+internal val JellytipDrawerQuietClosed = Color(0xFFB5B5B3)
 private val DrawerItemShape = RoundedCornerShape(10.dp)
 internal val DrawerIconPadding = (ListItemDefaults.IconSize - DrawerIconSize) / 2
 internal val DrawerAnimationStiffness = Spring.StiffnessMedium
@@ -396,13 +397,15 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
     tonalElevation: Dp = NavigationDrawerItemDefaults.NavigationDrawerItemElevation,
     colors: NavigationDrawerItemColors = jellytipDrawerColors(drawerOpen = hasFocus),
     interactionSource: MutableInteractionSource? = null,
+    /** An indented row is narrower by its indent, so the fill of every row ends at the panel's edge. */
+    expandedWidth: Dp = ExpandedDrawerItemWidth,
     content: @Composable () -> Unit,
 ) {
     val animatedWidth by
         animateDpAsState(
             targetValue =
                 if (hasFocus) {
-                    ExpandedDrawerItemWidth
+                    expandedWidth
                 } else {
                     CollapsedDrawerItemWidth
                 },
@@ -486,12 +489,12 @@ private fun NavigationDrawerItemColors.toToggleableListItemColors(doesNavigation
     )
 
 /**
- * Transparent at rest. Focused in the open drawer: dark text, and no container of its own, because [jtFocusFill] draws the
- * cream. Focused on the closed rail (passing through): a quiet #1C1C1C, as before.
+ * No container of its own: [jtFocusFill] draws the cream of the focused row in the open drawer, under dark text. On the closed
+ * rail focus is passing through or on its way out, and a block there would flash.
  */
 @Composable
 internal fun jellytipDrawerColors(drawerOpen: Boolean): NavigationDrawerItemColors {
-    val container = if (drawerOpen) Color.Transparent else JellytipDrawerFocus
+    val container = Color.Transparent
     val content = if (drawerOpen) JellytipDrawerFocusInk else Color.White
     return NavigationDrawerItemDefaults.colors(
         containerColor = Color.Transparent,

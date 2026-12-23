@@ -839,6 +839,7 @@ fun NavigationDrawerScope.NavItem(
         leadingContent = {
             RailIcon(icon, selected = selected, focused = focused, drawerOpen = drawerOpen)
         },
+        expandedWidth = if (indent) ExpandedDrawerItemWidth - ROOM_INDENT else ExpandedDrawerItemWidth,
         trailingContent =
             if (library is NavDrawerItem.More) {
                 {
