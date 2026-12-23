@@ -1,13 +1,16 @@
 package com.github.damontecres.wholphin.ui.playback
 
 import android.view.Gravity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -36,11 +39,14 @@ class SubtitleMenuFocusTest {
 
     private val top = listOf("Get subtitles", "Auto-match timing", "Subtitle timing")
 
+    /** Opened as in the player: the page is up first, then the menu is switched on. */
     private fun open(
         tracks: Int,
         current: Int?,
     ) {
+        var shown by mutableStateOf(false)
         compose.setContent {
+            if (!shown) return@setContent
             SubtitleChoiceBottomDialog(
                 choices = List(tracks) { SimpleMediaStream(index = it + 2, streamTitle = null, displayTitle = "Track ${it + 1}") },
                 currentChoice = current,
@@ -54,6 +60,8 @@ class SubtitleMenuFocusTest {
                 gravity = Gravity.END,
             )
         }
+        compose.waitForIdle()
+        compose.runOnIdle { shown = true }
         compose.waitForIdle()
     }
 
