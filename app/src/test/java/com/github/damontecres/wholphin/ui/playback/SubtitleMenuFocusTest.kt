@@ -116,6 +116,42 @@ class SubtitleMenuFocusTest {
         assertEquals(top.first(), focused())
     }
 
+    @Test
+    fun `Holding Down stops at the last row`() {
+        open(tracks = 3, current = 3)
+        start("Track 2")
+        compose.onNode(isFocused()).performKeyInput {
+            keyDown(Key.DirectionDown)
+            advanceEventTime(3_000)
+            keyUp(Key.DirectionDown)
+        }
+        compose.waitForIdle()
+        assertEquals("More subtitles…", focused())
+    }
+
+    /** The far end is not drawn yet when the jump starts. */
+    @Test
+    fun `Both jumps work on a list longer than the screen`() {
+        open(tracks = 14, current = TrackIndex.DISABLED)
+        start("None")
+        repeat(2) { press(Key.DirectionUp) }
+        assertEquals("Get subtitles", focused())
+        assertEquals("More subtitles…", press(Key.DirectionUp))
+        assertEquals("Get subtitles", press(Key.DirectionDown))
+    }
+
+    @Test
+    fun `Opens on the track that is on`() {
+        open(tracks = 14, current = 11)
+        assertEquals("Track 10", focused())
+    }
+
+    @Test
+    fun `Opens on None with no subtitle on`() {
+        open(tracks = 3, current = TrackIndex.DISABLED)
+        assertEquals("None", focused())
+    }
+
     /** With no subtitle on there is nothing to auto-match: two top rows. */
     @Test
     fun `No subtitle on, the two top rows are reachable`() {
