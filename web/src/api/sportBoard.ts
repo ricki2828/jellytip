@@ -143,7 +143,7 @@ export async function findByFid(fid: string): Promise<BoardGame | "missing" | "f
     const g = a.status === 200 ? parseGames((a.data as { items?: unknown } | null)?.items).find((x) => x.fid === fid) : null;
     if (g) return g;
   }
-  return all.some((a) => a.status !== 200) ? "failed" : "missing";
+  return b !== board || all.some((a) => a.status !== 200) ? "failed" : "missing";
 }
 
 function start() {
@@ -188,8 +188,10 @@ export interface BoardView {
   /** The last request failed (the board, if any, is the last good one). */
   failing: boolean;
   status: number;
+  /** The whole board is the newest answer (Home's short ones since then would leave it behind). */
+  current: boolean;
 }
-const view = (page = false): BoardView => ({ mode: boardMode({ hasBoard: !!board, outcome: outcome ?? (noLiveTv ? "refused" : null), status, remembered: remembered() }), board: page ? whole : board, receivedAt: page ? wholeAt : receivedAt, failing: failures > 0, status });
+const view = (page = false): BoardView => ({ mode: boardMode({ hasBoard: !!board, outcome: outcome ?? (noLiveTv ? "refused" : null), status, remembered: remembered() }), board: page ? whole : board, receivedAt: page ? wholeAt : receivedAt, failing: failures > 0, status, current: !!whole && whole === board });
 export const boardAge = (v: BoardView, nowMs: number): number => (v.board ? ageOf(v.board, v.receivedAt, nowMs) : 0);
 
 /** What is known now; follows the store without asking anything. `page`: the whole board, not Home's short one. */

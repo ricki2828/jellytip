@@ -73,7 +73,7 @@ function SportPage({ waiting }: { waiting: boolean }) {
 
   // ?fid=: that game's sheet, once per link; Back to this link keeps the saved place instead
   const done = useRef<string | null>(null);
-  const ready = !!b;
+  const ready = !!b && (v.current || v.failing); // not an old list from the last visit: the game may be new since
   useEffect(() => {
     if (!fid || !ready || done.current === fid) return;
     done.current = fid;
