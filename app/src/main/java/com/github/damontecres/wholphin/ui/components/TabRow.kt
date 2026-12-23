@@ -53,6 +53,8 @@ fun TabRow(
     tabs: List<TabDetails>,
     onClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** Jellytip: a tab's own key, for a strip that a tab can join later: the focus then stays on the tab it was on. */
+    tabKey: ((Int) -> Any)? = null,
 ) {
     val state = rememberLazyListState()
     LaunchedEffect(selectedTabIndex) {
@@ -92,7 +94,7 @@ fun TabRow(
                     }
                 },
     ) {
-        itemsIndexed(tabs) { index, tab ->
+        itemsIndexed(tabs, key = tabKey?.let { k -> { index, _ -> k(index) } }) { index, tab ->
             val interactionSource = remember { MutableInteractionSource() }
             val onTabClick =
                 remember(index) {

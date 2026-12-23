@@ -5,6 +5,8 @@
     <string name="jellytip_recordings" translatable="false">Recordings</string>
     <string name="jellytip_upcoming_sport" translatable="false">Game Centre</string>
     <string name="jellytip_collections" translatable="false">Collections</string>
+    <!-- The film library's own collections (Jellyfin box sets); "Collections" is the Jellytip page in the tab beside it -->
+    <string name="jellytip_box_sets" translatable="false">Box sets</string>
     <!-- t5n wow extras (21-Nov): sidebar entries -->
     <string name="jellytip_movie_night" translatable="false">Movie night</string>
     <string name="jellytip_journeys" translatable="false">Journeys</string>

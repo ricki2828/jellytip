@@ -366,6 +366,8 @@ internal val jvPlayBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 fun JellytipJourneysV1Page(
     modifier: Modifier = Modifier,
     viewModel: JellytipJourneysV1ViewModel = hiltViewModel(),
+    /** Drawn under the tabs of the Movies page, which already say Journeys. */
+    underTabs: Boolean = false,
 ) {
     val state by viewModel.state.collectAsState()
     // Each visit (open, back from the player / a journey) lands once, on what he left from (taken when the page was hidden:
@@ -383,7 +385,7 @@ fun JellytipJourneysV1Page(
         return
     }
     val isAdmin by rememberIsJellytipAdmin()
-    JourneysV1Content(state, viewModel, isAdmin, viewModel.landOn, modifier, visit)
+    JourneysV1Content(state, viewModel, isAdmin, viewModel.landOn, modifier, visit, underTabs)
 }
 
 /** The page itself (pure: the shots draw it with a fixture). */
@@ -395,7 +397,9 @@ internal fun JourneysV1Content(
     restoreId: String?,
     modifier: Modifier = Modifier,
     visit: Int = 0,
+    underTabs: Boolean = false,
 ) {
+    val top = if (underTabs) 0.dp else JellytipLayout.PageTop
     val home = (state.home as? JvLoad.Ok)?.value
     val hero = state.hero
     // Tonight in his order (the journey page's own order, same store)
@@ -415,15 +419,15 @@ internal fun JourneysV1Content(
         val restore = remember { FocusRequester() }
         when {
             state.home == null -> {
-                Column(Modifier.padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop)) {
-                    Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
+                Column(Modifier.padding(start = JellytipLayout.PageStart, top = top)) {
+                    if (!underTabs) Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
                     com.github.damontecres.wholphin.jellytip.JellytipSkeleton(tileW = 128.dp, tileH = 192.dp, rows = 1, perRow = 5)
                 }
             }
 
             home == null || home.isEmpty -> {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop)) {
-                    Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = JellytipLayout.PageStart, top = top)) {
+                    if (!underTabs) Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
                     val failed = home == null
                     Text(
                         if (failed) "Journeys aren't available right now. Trying again…" else "No journeys yet. They're built overnight from your lists and films.",
@@ -479,7 +483,7 @@ internal fun JourneysV1Content(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(JellytipLayout.RowGap),
-                    contentPadding = PaddingValues(top = JellytipLayout.PageTop, bottom = 48.dp),
+                    contentPadding = PaddingValues(top = top, bottom = 48.dp),
                     modifier =
                         Modifier
                             .fillMaxSize()

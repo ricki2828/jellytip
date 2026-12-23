@@ -3,7 +3,6 @@ package com.github.damontecres.wholphin.ui.nav
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.focusGroup
@@ -28,7 +27,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -37,8 +35,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -59,15 +57,16 @@ import com.github.damontecres.wholphin.jellytip.inbox.JellytipInboxNavItem
 import com.github.damontecres.wholphin.jellytip.kit.JtDipIcon
 import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtIcons
+import com.github.damontecres.wholphin.jellytip.nav.JellytipRooms
 import com.github.damontecres.wholphin.jellytip.nav.railIcon
 import com.github.damontecres.wholphin.jellytip.nav.rememberJellytipStorage
-import com.github.damontecres.wholphin.jellytip.nav.roomIcon
 import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
 import com.github.damontecres.wholphin.jellytip.search.JellytipSearchButton
 import com.github.damontecres.wholphin.jellytip.search.jellytipPressHold
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.MusicService
+import com.github.damontecres.wholphin.services.NavDrawerItemState
 import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SetupDestination
@@ -196,52 +195,10 @@ class NavDrawerViewModel
          */
         fun updateSelectedIndex() {
             viewModelScope.launchDefault {
-                val asDestinations =
-                    buildList {
-                        addAll(serviceState.value.items)
-                        addAll(serviceState.value.moreItems)
-                    }.map {
-                        when (it) {
-                            is ServerNavDrawerItem -> it.destination
-                            is NavDrawerItem.Favorites -> Destination.Favorites
-                            is NavDrawerItem.Discover -> Destination.Discover
-                            is NavDrawerItem.LiveTv -> Destination.JellytipLiveTv
-                            is NavDrawerItem.Recordings -> Destination.JellytipRecordings
-                            is NavDrawerItem.UpcomingSport -> Destination.JellytipUpcomingSport
-                            is NavDrawerItem.Collections -> Destination.JellytipCollections
-                            is NavDrawerItem.Journeys -> Destination.JellytipJourneys
-                            is NavDrawerItem.MovieNight -> Destination.JellytipMovieNight // t5n
-                            is NavDrawerItem.MyChannels -> Destination.JellytipMyChannels // t5n
-                            else -> null
-                        }
-                    }
-
-                val backstack = navigationManager.backStack.toList().reversed()
-                for (i in 0..<backstack.size) {
-                    val key = backstack[i]
-                    val index =
-                        if (key is Destination.Home) {
-                            HOME_INDEX
-                        } else if (key is Destination.Search) {
-                            SEARCH_INDEX
-                        } else if (key is Destination.NowPlaying) {
-                            NOW_PLAYING_INDEX
-                        } else if (key is Destination.JellytipInbox) {
-                            INBOX_INDEX
-                        } else {
-                            val idx = asDestinations.indexOf(key)
-                            if (idx >= 0) {
-                                idx
-                            } else {
-                                null
-                            }
-                        }
-                    Timber.v("Found $index => $key")
-                    if (index != null) {
-                        _state.update { it.copy(selectedIndex = index) }
-                        break
-                    }
-                }
+                val service = serviceState.value
+                val index = JellytipRooms.lit(navigationManager.backStack.toList(), service.items, service.moreItems)
+                Timber.v("Lit entry: %s", index)
+                if (index != null) setIndex(index)
             }
         }
 
@@ -367,10 +324,10 @@ data class ServerNavDrawerItem(
     }
 }
 
-private const val HOME_INDEX = -1
-private const val SEARCH_INDEX = -2
-private const val NOW_PLAYING_INDEX = -3
-private const val INBOX_INDEX = -4 // Jellytip lane B: Inbox in the rail
+private const val HOME_INDEX = JellytipRooms.HOME_INDEX
+private const val SEARCH_INDEX = JellytipRooms.SEARCH_INDEX
+private const val NOW_PLAYING_INDEX = JellytipRooms.NOW_PLAYING_INDEX
+private const val INBOX_INDEX = JellytipRooms.INBOX_INDEX
 
 /**
  * Display the left side navigation drawer with [DestinationContent] on the right
@@ -391,10 +348,6 @@ fun NavDrawer(
             key = "${server.id}_${user.id}", // Keyed to the server & user to ensure its reset when switching either
         ),
 ) {
-    LaunchedEffect(Unit) { viewModel.updateSelectedIndex() }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val density = LocalDensity.current
 
     val focusRequester = remember { FocusRequester() }
     // Hero ambient motion pauses while the drawer is open over Home
@@ -411,6 +364,8 @@ fun NavDrawer(
         focusRequester.requestFocus()
     }
     val serviceState by viewModel.serviceState.collectAsState()
+    // Again when the entries change: the lit one is a place in that list
+    LaunchedEffect(serviceState.items, serviceState.moreItems) { viewModel.updateSelectedIndex() }
     val state by viewModel.state.collectAsState()
     val moreExpanded = state.moreExpanded
     // A negative index is a built-in page, >=0 is a library
@@ -428,287 +383,69 @@ fun NavDrawer(
         // Back with the drawer open closes it (never quits the app); an expanded "More" takes Back first
         backCloses = !moreExpanded,
         drawerContent = { drawerValue ->
-            val drawerScope: NavigationDrawerScope = this
             val isOpen = drawerValue.isOpen
-            val spacedBy = 4.dp
-            val searchFocusRequester = remember { FocusRequester() }
-            // System 2030 5-Room drawer: Tonight is the first entry (Down from the profile lands there)
-            val topFocusRequester = remember { FocusRequester() }
-            val rooms = remember(serviceState.items) { com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.layout(serviceState.items) }
-
-            ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontSize = rememberJellytipSizes().sp(24))) {
-                Column(
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(spacedBy),
-                    modifier = Modifier.fillMaxHeight(),
-                ) {
-                    // Even though some must be clicked, focusing on it should clear other focused items
-                    val interactionSource = remember { MutableInteractionSource() }
+            DrawerMenu(
+                entries = serviceState,
+                selectedIndex = selectedIndex,
+                moreExpanded = moreExpanded,
+                isOpen = isOpen,
+                listState = navDrawerListState,
+                focusRequester = focusRequester,
+                onClick = { index, item -> viewModel.onClickDrawerItem(index, item) },
+                onHome = {
+                    viewModel.setIndex(HOME_INDEX)
+                    if (destination is Destination.Home) {
+                        viewModel.navigationManager.reloadHome()
+                        onClearBackdrop.invoke()
+                    } else {
+                        viewModel.navigationManager.goToHome()
+                    }
+                },
+                onSearch = {
+                    viewModel.setIndex(SEARCH_INDEX)
+                    JellytipSearchButton.short(viewModel.navigationManager, "rail", fromDrawer = true)
+                },
+                onSearchHold = {
+                    viewModel.setIndex(SEARCH_INDEX)
+                    JellytipSearchButton.hold(viewModel.navigationManager, "rail", fromDrawer = true)
+                },
+                onNowPlaying = {
+                    viewModel.setIndex(NOW_PLAYING_INDEX)
+                    viewModel.navigationManager.navigateTo(Destination.NowPlaying)
+                },
+                onSettings = { viewModel.navigationManager.navigateTo(Destination.Settings(PreferenceScreenOption.BASIC)) },
+                // Admin-only free space rides on the Settings row (no extra list item: the footer arrangement
+                // pins the last visible item, so extra rows can push the list out of place)
+                settingsLine = {
+                    val storage = rememberJellytipStorage(viewModel.jellytipApi, isOpen)
+                    storage?.let { if (it.low) it.label() + " (low)" else it.label() }
+                },
+                profile = {
                     val userImageUrl = remember(user) { viewModel.getUserImage(user) }
                     ProfileIcon(
                         user = user,
                         imageUrl = userImageUrl,
                         serverName = server.name ?: server.url,
                         drawerOpen = isOpen,
-                        interactionSource = interactionSource,
-                        onClick = {
-                            viewModel.navigateToSetup(
-                                SetupDestination.UserList(server),
-                            )
-                        },
-                        modifier = Modifier,
+                        // Even though some must be clicked, focusing on it should clear other focused items
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = { viewModel.navigateToSetup(SetupDestination.UserList(server)) },
                     )
-                    AnimatedVisibility(
-                        visible = serviceState.nowPlayingEnabled,
-                        enter = expandVertically(expandFrom = Alignment.Top),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top),
-                    ) {
-                        val interactionSource = remember { MutableInteractionSource() }
-                        IconNavItem(
-                            text = stringResource(R.string.now_playing),
-                            subtext = serviceState.nowPlayingTitle,
-                            icon = JtIcons.Play,
-                            selected = selectedIndex == NOW_PLAYING_INDEX,
-                            drawerOpen = isOpen,
-                            interactionSource = interactionSource,
-                            onClick = {
-                                viewModel.setIndex(NOW_PLAYING_INDEX)
-                                viewModel.navigationManager.navigateTo(Destination.NowPlaying)
-                            },
-                            modifier =
-                                Modifier
-                                    .ifElse(
-                                        selectedIndex == NOW_PLAYING_INDEX,
-                                        Modifier.focusRequester(focusRequester),
-                                    ),
-                        )
-                    }
-                    LazyColumn(
-                        state = navDrawerListState,
-                        contentPadding = PaddingValues(0.dp),
-                        horizontalAlignment = Alignment.Start,
-                        verticalArrangement = Arrangement.spacedByWithFooter(spacedBy),
-                        modifier =
-                            Modifier
-                                .focusGroup()
-                                .focusProperties {
-                                    onEnter = {
-                                        if (requestedFocusDirection == FocusDirection.Down) {
-                                            topFocusRequester.tryRequestFocus()
-                                        } else {
-                                            focusRequester.tryRequestFocus()
-                                        }
-                                    }
-                                }.fillMaxHeight(),
-                    ) {
-                        item {
-                            val interactionSource = remember { MutableInteractionSource() }
-                            IconNavItem(
-                                // Tonight = Home (System 2030 room)
-                                text = com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.TONIGHT,
-                                icon = JtIcons.Tonight,
-                                selected = selectedIndex == HOME_INDEX,
-                                drawerOpen = isOpen,
-                                interactionSource = interactionSource,
-                                onClick = {
-                                    viewModel.setIndex(HOME_INDEX)
-                                    if (destination is Destination.Home) {
-                                        viewModel.navigationManager.reloadHome()
-                                        onClearBackdrop.invoke()
-                                    } else {
-                                        viewModel.navigationManager.goToHome()
-                                    }
-                                },
-                                modifier =
-                                    Modifier
-                                        .focusRequester(topFocusRequester)
-                                        .ifElse(
-                                            selectedIndex == HOME_INDEX,
-                                            Modifier.focusRequester(focusRequester),
-                                        ),
-                            )
-                        }
-                        // Watch: opens its first page (Movies); its pages sit under it while the drawer is open
-                        roomItems(
-                            scope = drawerScope,
-                            room = rooms.watch,
-                            label = com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.WATCH,
-                            selectedIndex = selectedIndex,
-                            moreExpanded = moreExpanded,
-                            isOpen = isOpen,
-                            focusRequester = focusRequester,
-                            onClick = { index, item -> viewModel.onClickDrawerItem(index, item) },
-                        )
-                        // Live: Live TV (or the first live page there is), Game Centre, My Channels, Recordings under it
-                        roomItems(
-                            scope = drawerScope,
-                            room = rooms.live,
-                            label = com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.LIVE,
-                            selectedIndex = selectedIndex,
-                            moreExpanded = moreExpanded,
-                            isOpen = isOpen,
-                            focusRequester = focusRequester,
-                            onClick = { index, item -> viewModel.onClickDrawerItem(index, item) },
-                        )
-                        rooms.journeys?.let { (index, it) ->
-                            item(key = "room-journeys") {
-                                val interactionSource = remember { MutableInteractionSource() }
-                                NavItem(
-                                    library = it,
-                                    selected = selectedIndex == index,
-                                    moreExpanded = moreExpanded,
-                                    drawerOpen = isOpen,
-                                    interactionSource = interactionSource,
-                                    onClick = { viewModel.onClickDrawerItem(index, it) },
-                                    modifier = Modifier.ifElse(selectedIndex == index, Modifier.focusRequester(focusRequester)),
-                                )
-                            }
-                        }
-                        item {
-                            val interactionSource = remember { MutableInteractionSource() }
-                            IconNavItem(
-                                // Ask = Search (OK) / Chat (hold), System 2030 room
-                                text = com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.ASK,
-                                icon = JtIcons.Ask,
-                                selected = selectedIndex == SEARCH_INDEX,
-                                drawerOpen = isOpen,
-                                interactionSource = interactionSource,
-                                onClick = {
-                                    viewModel.setIndex(SEARCH_INDEX)
-                                    viewModel.navigationManager.navigateToFromDrawer(Destination.Search())
-                                },
-                                modifier =
-                                    Modifier
-                                        // Jellytip (23-Nov): OK = Search, hold OK = Chat (listening); replaces the separate Ask page
-                                        .jellytipPressHold(
-                                            onShort = {
-                                                viewModel.setIndex(SEARCH_INDEX)
-                                                JellytipSearchButton.short(viewModel.navigationManager, "rail", fromDrawer = true)
-                                            },
-                                            onHold = {
-                                                viewModel.setIndex(SEARCH_INDEX)
-                                                JellytipSearchButton.hold(viewModel.navigationManager, "rail", fromDrawer = true)
-                                            },
-                                        ).focusRequester(searchFocusRequester)
-                                        .ifElse(
-                                            selectedIndex == SEARCH_INDEX,
-                                            Modifier.focusRequester(focusRequester),
-                                        ),
-                            )
-                        }
-                        // Jellytip lane B: Inbox with its unread badge (web Nav.tsx), right under Home
-                        item {
-                            val interactionSource = remember { MutableInteractionSource() }
-                            JellytipInboxNavItem(
-                                service = viewModel.inbox,
-                                userId = user.id.toString(),
-                                selected = selectedIndex == INBOX_INDEX,
-                                drawerOpen = isOpen,
-                                interactionSource = interactionSource,
-                                onClick = {
-                                    viewModel.setIndex(INBOX_INDEX)
-                                    viewModel.navigationManager.navigateToFromDrawer(Destination.JellytipInbox)
-                                },
-                                modifier =
-                                    Modifier.ifElse(
-                                        selectedIndex == INBOX_INDEX,
-                                        Modifier.focusRequester(focusRequester),
-                                    ),
-                            )
-                        }
-                        // Everything in no room (Home Movies, Movie Night, Discover, other libraries), in the drawer's order
-                        items(rooms.others, key = { "other-" + it.index }) { (index, it) ->
-                            val interactionSource = remember { MutableInteractionSource() }
-                            NavItem(
-                                library = it,
-                                selected = selectedIndex == index,
-                                moreExpanded = moreExpanded,
-                                drawerOpen = isOpen,
-                                interactionSource = interactionSource,
-                                onClick = {
-                                    viewModel.onClickDrawerItem(index, it)
-                                },
-                                modifier =
-                                    Modifier
-                                        .ifElse(
-                                            selectedIndex == index,
-                                            Modifier.focusRequester(focusRequester),
-                                        ),
-                            )
-                        }
-                        if (serviceState.moreItems.isNotEmpty()) {
-                            item {
-                                val index = serviceState.items.size
-                                val interactionSource = remember { MutableInteractionSource() }
-                                NavItem(
-                                    library = NavDrawerItem.More,
-                                    selected = false,
-                                    moreExpanded = moreExpanded,
-                                    drawerOpen = isOpen,
-                                    interactionSource = interactionSource,
-                                    onClick = {
-                                        viewModel.onClickDrawerItem(index, NavDrawerItem.More)
-                                    },
-                                    modifier =
-                                        Modifier
-                                            .ifElse(
-                                                selectedIndex == index,
-                                                Modifier.focusRequester(focusRequester),
-                                            ),
-                                )
-                            }
-                        }
-                        if (moreExpanded) {
-                            itemsIndexed(serviceState.moreItems) { index, it ->
-                                val adjustedIndex =
-                                    remember(serviceState) { (index + serviceState.items.size) }
-                                val interactionSource = remember { MutableInteractionSource() }
-                                NavItem(
-                                    library = it,
-                                    selected = selectedIndex == adjustedIndex,
-                                    moreExpanded = moreExpanded,
-                                    drawerOpen = isOpen,
-                                    onClick = {
-                                        viewModel.onClickDrawerItem(
-                                            adjustedIndex,
-                                            it,
-                                        )
-                                    },
-                                    interactionSource = interactionSource,
-                                    modifier =
-                                        Modifier
-                                            .ifElse(
-                                                selectedIndex == adjustedIndex,
-                                                Modifier.focusRequester(focusRequester),
-                                            ),
-                                )
-                            }
-                        }
-                        item {
-                            val interactionSource = remember { MutableInteractionSource() }
-                            // Admin-only free space rides on the Settings row (no extra list item: the footer arrangement
-                            // pins the last visible item, so extra rows can push the list out of place)
-                            val storage = rememberJellytipStorage(viewModel.jellytipApi, isOpen)
-                            IconNavItem(
-                                subtext = storage?.let { if (it.low) it.label() + " (low)" else it.label() },
-                                text = stringResource(R.string.settings),
-                                icon = JtIcons.Settings,
-                                selected = false,
-                                drawerOpen = isOpen,
-                                interactionSource = interactionSource,
-                                onClick = {
-                                    viewModel.navigationManager.navigateTo(
-                                        Destination.Settings(
-                                            PreferenceScreenOption.BASIC,
-                                        ),
-                                    )
-                                },
-                                modifier = Modifier,
-                            )
-                        }
-                    }
-                }
-            }
+                },
+                inbox = { selected, modifier ->
+                    JellytipInboxNavItem(
+                        service = viewModel.inbox,
+                        userId = user.id.toString(),
+                        selected = selected,
+                        drawerOpen = isOpen,
+                        onClick = {
+                            viewModel.setIndex(INBOX_INDEX)
+                            viewModel.navigationManager.navigateToFromDrawer(Destination.JellytipInbox)
+                        },
+                        modifier = modifier,
+                    )
+                },
+            )
         },
     ) {
         Box(
@@ -727,6 +464,176 @@ fun NavDrawer(
             )
             if (preferences.appPreferences.interfacePreferences.showClock) {
                 TimeDisplay()
+            }
+        }
+    }
+}
+
+/**
+ * The rows of the side menu (the tests walk this one): profile, Now playing, then a list of Tonight · Movies · Shows · Live · Search,
+ * every other entry in the person's order, More and Settings. [focusRequester] goes to the lit row. Every row of the list has a key
+ * of its own, so a row that joins late (Live TV, an answer from the server) never moves the focus.
+ */
+@Composable
+internal fun NavigationDrawerScope.DrawerMenu(
+    entries: NavDrawerItemState,
+    selectedIndex: Int,
+    moreExpanded: Boolean,
+    isOpen: Boolean,
+    listState: LazyListState,
+    focusRequester: FocusRequester,
+    onClick: (Int, NavDrawerItem) -> Unit,
+    onHome: () -> Unit,
+    onSearch: () -> Unit,
+    onSearchHold: () -> Unit,
+    onNowPlaying: () -> Unit,
+    onSettings: () -> Unit,
+    settingsLine: @Composable () -> String?,
+    profile: @Composable () -> Unit,
+    inbox: @Composable (selected: Boolean, modifier: Modifier) -> Unit,
+) {
+    val drawerScope: NavigationDrawerScope = this
+    val spacedBy = 4.dp
+    // Tonight is the first entry (Down from the profile lands there)
+    val topFocusRequester = remember { FocusRequester() }
+    val rooms = remember(entries.items) { JellytipRooms.layout(entries.items) }
+
+    fun lit(index: Int): Modifier = if (selectedIndex == index) Modifier.focusRequester(focusRequester) else Modifier
+
+    ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontSize = rememberJellytipSizes().sp(24))) {
+        Column(
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(spacedBy),
+            modifier = Modifier.fillMaxHeight(),
+        ) {
+            profile()
+            AnimatedVisibility(
+                visible = entries.nowPlayingEnabled,
+                enter = expandVertically(expandFrom = Alignment.Top),
+                exit = shrinkVertically(shrinkTowards = Alignment.Top),
+            ) {
+                IconNavItem(
+                    text = stringResource(R.string.now_playing),
+                    subtext = entries.nowPlayingTitle,
+                    icon = JtIcons.Play,
+                    selected = selectedIndex == NOW_PLAYING_INDEX,
+                    drawerOpen = isOpen,
+                    onClick = onNowPlaying,
+                    modifier = lit(NOW_PLAYING_INDEX),
+                )
+            }
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(0.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedByWithFooter(spacedBy),
+                modifier =
+                    Modifier
+                        .focusGroup()
+                        .focusProperties {
+                            onEnter = {
+                                if (requestedFocusDirection == FocusDirection.Down) {
+                                    topFocusRequester.tryRequestFocus()
+                                } else {
+                                    focusRequester.tryRequestFocus()
+                                }
+                            }
+                        }.fillMaxHeight()
+                        .testTag("drawer-list"),
+            ) {
+                item(key = "home") {
+                    IconNavItem(
+                        text = JellytipRooms.TONIGHT,
+                        icon = JtIcons.Tonight,
+                        selected = selectedIndex == HOME_INDEX,
+                        drawerOpen = isOpen,
+                        onClick = onHome,
+                        modifier = Modifier.focusRequester(topFocusRequester).then(lit(HOME_INDEX)),
+                    )
+                }
+                // Movies and Shows: no list under them, their pages are tabs across the top of the page
+                listOf(rooms.movies to JellytipRooms.MOVIES, rooms.shows to JellytipRooms.SHOWS).forEach { (entry, label) ->
+                    if (entry == null) return@forEach
+                    item(key = "room-$label") {
+                        NavItem(
+                            library = entry.value,
+                            label = label,
+                            selected = selectedIndex == entry.index,
+                            moreExpanded = moreExpanded,
+                            drawerOpen = isOpen,
+                            onClick = { onClick(entry.index, entry.value) },
+                            modifier = lit(entry.index),
+                        )
+                    }
+                }
+                // Live: Live TV (or the first live page there is), Game Centre, My Channels, Recordings under it
+                roomItems(
+                    scope = drawerScope,
+                    room = rooms.live,
+                    label = JellytipRooms.LIVE,
+                    selectedIndex = selectedIndex,
+                    moreExpanded = moreExpanded,
+                    isOpen = isOpen,
+                    focusRequester = focusRequester,
+                    onClick = onClick,
+                )
+                item(key = "search") {
+                    IconNavItem(
+                        text = JellytipRooms.SEARCH,
+                        icon = JtIcons.Ask,
+                        selected = selectedIndex == SEARCH_INDEX,
+                        drawerOpen = isOpen,
+                        onClick = onSearch,
+                        // OK = Search, hold OK = Search listening: the words go in its box
+                        modifier = Modifier.jellytipPressHold(onShort = onSearch, onHold = onSearchHold).then(lit(SEARCH_INDEX)),
+                    )
+                }
+                item(key = "inbox") { inbox(selectedIndex == INBOX_INDEX, lit(INBOX_INDEX)) }
+                // Everything else (Home Movies, Movie Night, Discover, other libraries), in the drawer's order
+                items(rooms.others, key = { "other-" + it.value.id }) { (index, it) ->
+                    NavItem(
+                        library = it,
+                        selected = selectedIndex == index,
+                        moreExpanded = moreExpanded,
+                        drawerOpen = isOpen,
+                        onClick = { onClick(index, it) },
+                        modifier = lit(index),
+                    )
+                }
+                if (entries.moreItems.isNotEmpty()) {
+                    item(key = "more") {
+                        NavItem(
+                            library = NavDrawerItem.More,
+                            selected = false,
+                            moreExpanded = moreExpanded,
+                            drawerOpen = isOpen,
+                            onClick = { onClick(entries.items.size, NavDrawerItem.More) },
+                        )
+                    }
+                }
+                if (moreExpanded) {
+                    itemsIndexed(entries.moreItems, key = { _, it -> "more-" + it.id }) { i, it ->
+                        val index = i + entries.items.size
+                        NavItem(
+                            library = it,
+                            selected = selectedIndex == index,
+                            moreExpanded = moreExpanded,
+                            drawerOpen = isOpen,
+                            onClick = { onClick(index, it) },
+                            modifier = lit(index),
+                        )
+                    }
+                }
+                item(key = "settings") {
+                    IconNavItem(
+                        subtext = settingsLine(),
+                        text = stringResource(R.string.settings),
+                        icon = JtIcons.Settings,
+                        selected = false,
+                        drawerOpen = isOpen,
+                        onClick = onSettings,
+                    )
+                }
             }
         }
     }
@@ -824,7 +731,7 @@ fun NavigationDrawerScope.NavItem(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     containerColor: Color = Color.Unspecified,
-    /** System 2030 rooms: the room's name in place of the entry's own (the room opens this entry). */
+    /** The menu's word in place of the entry's own (Movies, Shows, Live). */
     label: String? = null,
     /** A page under its room (drawn indented). */
     indent: Boolean = false,
@@ -888,10 +795,10 @@ internal fun RailIcon(
 private val ROOM_INDENT = 14.dp
 
 /**
- * System 2030 room (Watch / Live): one primary entry named after the room that opens its first page, then (drawer open, and
- * only for the room holding the current page) every page of the room indented under it. Indexes are the drawer's own, so selection and clicks are unchanged. The
- * selected-item focus requester sits on the primary while the drawer is closed (the pages are not drawn then) and on the
- * selected page once it is open. Nothing is drawn for an empty room.
+ * Live: one entry named after the room that opens its first page, then (drawer open, and only while one of its pages is on screen)
+ * every page of the room indented under it. Indexes are the drawer's own, so selection and clicks are unchanged. The selected-item
+ * focus requester sits on the entry while the drawer is closed (the pages are not drawn then) and on the selected page once it is
+ * open. Nothing is drawn for an empty room.
  */
 internal fun LazyListScope.roomItems(
     scope: NavigationDrawerScope,
@@ -904,14 +811,14 @@ internal fun LazyListScope.roomItems(
     onClick: (Int, NavDrawerItem) -> Unit,
 ) {
     val first = room.firstOrNull() ?: return
-    val lit = com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.selected(room, selectedIndex)
+    val lit = JellytipRooms.selected(room, selectedIndex)
     item(key = "room-$label") {
         val interactionSource = remember { MutableInteractionSource() }
         with(scope) {
             NavItem(
                 library = first.value,
                 label = label,
-                icon = roomIcon(first.value) ?: railIcon(first.value),
+                icon = JtIcons.Live,
                 selected = lit,
                 moreExpanded = moreExpanded,
                 drawerOpen = isOpen,
@@ -921,10 +828,9 @@ internal fun LazyListScope.roomItems(
             )
         }
     }
-    // Only the room holding the current page lists its pages: with every room expanded the open drawer ran past one
-    // screen and Journeys / Ask fell below the fold. Another room's pages are one step away (open the room, then pick).
+    // Only on a page of the room: otherwise the open drawer runs past one screen and Search falls below the fold
     if (isOpen && lit) {
-        items(room, key = { "room-$label-" + it.index }) { (index, page) ->
+        items(room, key = { "room-$label-" + it.value.id }) { (index, page) ->
             val interactionSource = remember { MutableInteractionSource() }
             with(scope) {
                 NavItem(

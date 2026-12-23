@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -104,6 +103,9 @@ object HubTabs {
     private const val PREFS = "jellytip_hub"
     private const val KEY = "tab"
 
+    /** Opened from Shows: its own memory, so a choice there leaves the one under Movies alone. */
+    private const val KEY_SHOWS = "tab_shows"
+
     fun inTab(
         c: HubCollection,
         tab: String,
@@ -120,13 +122,18 @@ object HubTabs {
             sections.mapNotNull { s -> s.items.filter { inTab(it, tab) }.takeIf { it.isNotEmpty() }?.let { s.copy(items = it) } }
         }
 
-    fun load(context: android.content.Context): String =
-        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(KEY, MOVIE).takeIf { it == MOVIE || it == TV || it == ALL } ?: MOVIE
+    fun load(
+        context: android.content.Context,
+        onShows: Boolean = false,
+    ): String =
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).getString(if (onShows) KEY_SHOWS else KEY, null).takeIf { it == MOVIE || it == TV || it == ALL }
+            ?: if (onShows) TV else MOVIE
 
     fun save(
         context: android.content.Context,
         tab: String,
-    ) = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString(KEY, tab).apply()
+        onShows: Boolean = false,
+    ) = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit().putString(if (onShows) KEY_SHOWS else KEY, tab).apply()
 }
 
 object HubParse {
@@ -206,7 +213,22 @@ internal fun SeeAllCard(
 }
 
 /** null = no answer / no route (older server); empty = nothing to show. */
-private suspend fun loadSections(): List<HubSection>? {
+internal suspend fun loadSections(): List<HubSection>? {
+    val user = JellytipApi.shared?.currentUserKey() ?: return null
+    val got = fetchSections()
+    com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.note(
+        user,
+        com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.Tab.COLLECTIONS,
+        when {
+            got == null -> com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.Has.FAILED
+            got.isEmpty() -> com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.Has.NO
+            else -> com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.Has.YES
+        },
+    )
+    return got
+}
+
+private suspend fun fetchSections(): List<HubSection>? {
     val api = JellytipApi.shared ?: return null
     val (code, body) = api.userCall("v1/collections", timeoutMs = 10_000) ?: return null
     if (code != 200) return null
@@ -241,6 +263,10 @@ private suspend fun loadCollection(id: String): JellytipServerRow? {
 @Composable
 fun JellytipCollectionsHubPage(
     modifier: Modifier = Modifier,
+    /** Opened from Shows: starts on TV Shows. */
+    onShows: Boolean = false,
+    /** Drawn under the page's tabs, which already say Collections. */
+    underTabs: Boolean = false,
     viewModel: JellytipHomeViewModel = hiltViewModel(),
 ) {
     // null = loading; empty = none or unavailable
@@ -262,6 +288,8 @@ fun JellytipCollectionsHubPage(
             viewModel.navigationManager.navigateTo(Destination.JellytipHubCollection(c.id, c.title), "collections hub OK")
         },
         modifier = modifier,
+        onShows = onShows,
+        underTabs = underTabs,
     )
 }
 
@@ -273,11 +301,13 @@ internal fun JellytipCollectionsHubContent(
     onJourneys: () -> Unit,
     onOpen: (HubCollection) -> Unit,
     modifier: Modifier = Modifier,
+    onShows: Boolean = false,
+    underTabs: Boolean = false,
 ) {
     var selected by remember { mutableIntStateOf(0) }
     val firstChip = remember { FocusRequester() }
     val context = androidx.compose.ui.platform.LocalContext.current
-    var tab by remember { mutableStateOf(HubTabs.load(context)) }
+    var tab by remember { mutableStateOf(HubTabs.load(context, onShows)) }
     val all = sections
     val list = remember(all, tab) { all?.let { HubTabs.filter(it, tab) } }
     LaunchedEffect(list?.isNotEmpty() == true) {
@@ -287,9 +317,9 @@ internal fun JellytipCollectionsHubContent(
         }
     }
     // Title, chips, section row and grid all carry their own 8 dp: the extra RowPageStart puts them on the 96 dp left line
-    Column(verticalArrangement = Arrangement.spacedBy(com.github.damontecres.wholphin.jellytip.JellytipLayout.TitleGap), modifier = modifier.fillMaxSize().padding(start = com.github.damontecres.wholphin.jellytip.JellytipLayout.RowPageStart, end = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageEnd, top = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTop)) {
+    Column(verticalArrangement = Arrangement.spacedBy(com.github.damontecres.wholphin.jellytip.JellytipLayout.TitleGap), modifier = modifier.fillMaxSize().padding(start = com.github.damontecres.wholphin.jellytip.JellytipLayout.RowPageStart, end = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageEnd, top = if (underTabs) 0.dp else com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTop)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Collections", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTitle, modifier = Modifier.padding(start = 8.dp))
+            if (!underTabs) Text("Collections", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTitle, modifier = Modifier.padding(start = 8.dp))
             // t5n (21-Nov): web 7cc13de9 "Start a journey", beside the title so it shows even when the hub is empty or failed
             val journeyChip = remember { FocusRequester() }
             // Nothing else to focus while loading / failed / empty: land here rather than on the drawer
@@ -299,7 +329,7 @@ internal fun JellytipCollectionsHubContent(
                     journeyChip.tryRequestFocus()
                 }
             }
-            HubChip("Start a journey  ›", selected = false, modifier = Modifier.focusRequester(journeyChip), onClick = onJourneys)
+            HubChip("Start a journey  ›", selected = false, modifier = Modifier.padding(start = if (underTabs) 8.dp else 0.dp).focusRequester(journeyChip), onClick = onJourneys)
         }
         when {
             list == null -> com.github.damontecres.wholphin.jellytip.JellytipSkeleton(tileW = 220.dp, tileH = 124.dp, rows = 2, perRow = 4, modifier = Modifier.padding(8.dp))
@@ -314,17 +344,20 @@ internal fun JellytipCollectionsHubContent(
                 // Movies | TV Shows | All: remembered across visits; Up from the section chips reaches it
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 8.dp).focusGroup()) {
                     HubTabs.ORDER.forEach { (key, label) ->
-                        HubChip(
-                            label,
-                            selected = key == tab,
-                            onClick = {
-                                if (key != tab) {
-                                    tab = key
-                                    selected = 0
-                                    HubTabs.save(context, key)
-                                }
-                            },
-                        )
+                        // Its own key: coming back from the side menu finds the chip he left
+                        androidx.compose.runtime.key(key) {
+                            HubChip(
+                                label,
+                                selected = key == tab,
+                                onClick = {
+                                    if (key != tab) {
+                                        tab = key
+                                        selected = 0
+                                        HubTabs.save(context, key, onShows)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
                 if (list.isEmpty()) {

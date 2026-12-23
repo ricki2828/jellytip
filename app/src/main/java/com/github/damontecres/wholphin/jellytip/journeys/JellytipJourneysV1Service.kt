@@ -82,6 +82,21 @@ class JellytipJourneysV1Service
 
         suspend fun home(): JvLoad<JvHome> {
             val user = api.currentUserKey()
+            val r = fetchHome(user)
+            // The Movies page has a Journeys tab only when there are any (a server without this route has the older page)
+            com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.note(
+                user,
+                com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.Tab.JOURNEYS,
+                when {
+                    r is JvLoad.Ok -> if (r.value.isEmpty) com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.Has.NO else com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.Has.YES
+                    r is JvLoad.Failed -> com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.Has.FAILED
+                    else -> com.github.damontecres.wholphin.jellytip.nav.JellytipRoomStock.Has.YES
+                },
+            )
+            return r
+        }
+
+        private suspend fun fetchHome(user: String): JvLoad<JvHome> {
             val r = api.userCall("v1/journeys", timeoutMs = 12_000) ?: return JvLoad.Failed(null)
             if (JourneysV1.isRouteMissing(r.first, r.second)) return JvLoad.NoRoute
             if (r.first != 200) {
