@@ -1,9 +1,8 @@
 package com.github.damontecres.wholphin.jellytip.shots
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -37,6 +36,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.R
@@ -67,6 +67,8 @@ import com.github.damontecres.wholphin.jellytip.tonighttl.JellytipDayPart
 import com.github.damontecres.wholphin.services.NavDrawerItemState
 import com.github.damontecres.wholphin.ui.components.TabDetails
 import com.github.damontecres.wholphin.ui.data.RowColumn
+import com.github.damontecres.wholphin.ui.detail.CardGrid
+import com.github.damontecres.wholphin.ui.detail.CardGridItem
 import com.github.damontecres.wholphin.ui.main.HomePageContent
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
@@ -89,8 +91,8 @@ import java.util.UUID
 
 /**
  * Menu A on the TV: the open menu over Movies, Live and Home (evening, morning, a limited profile), and the Movies and Shows pages on
- * each tab. The menu, the tabs, Collections, Journeys and the rows are the app's; the art, and what is under Library, Box sets,
- * Genres and Studios, stand in. Invented titles.
+ * each tab. The menu, the tabs, Collections, Journeys, the rows and the grids are the app's; the art and the cards of the grids stand
+ * in. Invented titles.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -174,24 +176,41 @@ class TvMenuShotsTest {
         }
     }
 
-    /** What stands in for the pages that did not change. */
+    private class Card(
+        val name: String,
+    ) : CardGridItem {
+        override val gridId = name
+        override val playable = false
+        override val sortName = name
+    }
+
+    /** Library, Box sets, Genres and Studios: the app's grid with plain cards. Live's page: the same, as a stand-in. */
     @Composable
     private fun Grid(
         names: List<String>,
         wide: Boolean,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(start = 24.dp)) {
-            (names + names.reversed()).chunked(if (wide) 4 else 6).take(2).forEachIndexed { r, line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    line.forEachIndexed { c, n ->
-                        Column(Modifier.testTag("grid$r$c").focusable()) {
-                            AsyncImage("x://$n", n, contentScale = ContentScale.Crop, modifier = if (wide) Modifier.size(190.dp, 107.dp) else Modifier.size(124.dp, 186.dp))
-                            Text(n, color = JellytipPalette.Vanilla, fontSize = 13.sp)
-                        }
+        CardGrid(
+            pager = (names + names.map { "$it II" }).map { Card(it) },
+            onClickItem = { _, _ -> },
+            onLongClickItem = { _, _ -> },
+            onClickPlay = { _, _ -> },
+            letterPosition = { 0 },
+            gridFocusRequester = remember { FocusRequester() },
+            showJumpButtons = false,
+            showLetterButtons = false,
+            columns = if (wide) 4 else 6,
+            modifier = Modifier.fillMaxSize().padding(start = 24.dp),
+            cardContent = { (item, index, onClick, _, _, mod) ->
+                val n = item?.name.orEmpty()
+                Column {
+                    Surface(onClick = onClick, modifier = mod.testTag("grid$index")) {
+                        AsyncImage("x://$n", n, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9 else 2f / 3))
                     }
+                    Text(n, color = JellytipPalette.Vanilla, fontSize = 13.sp, maxLines = 1)
                 }
-            }
-        }
+            },
+        )
     }
 
     private fun hub(
@@ -353,6 +372,9 @@ class TvMenuShotsTest {
         tab("Collections")
         compose.onNodeWithTag("hub-tile3").requestFocus()
         thereAndBack("Collections")
+        tab("Library")
+        compose.onNodeWithTag("grid6").requestFocus()
+        thereAndBack("Library")
         tab("Journeys")
         compose.onNode(hasTestTag("jv-play")).requestFocus()
         thereAndBack("Journeys, Play")
@@ -383,7 +405,7 @@ class TvMenuShotsTest {
     @Test
     fun menuOpenOnLive() {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), Destination.JellytipLiveTv))) { Grid(listOf("Harbour News", "Channel Nine and a Half", "The Weather Room", "Old Films"), wide = true) }
-        compose.onNodeWithTag("grid10").requestFocus()
+        compose.onNodeWithTag("grid4").requestFocus()
         openMenu("Live")
         shoot("open-on-live")
     }

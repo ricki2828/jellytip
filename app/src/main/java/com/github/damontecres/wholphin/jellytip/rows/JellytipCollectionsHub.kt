@@ -342,7 +342,7 @@ internal fun JellytipCollectionsHubContent(
                 )
             else -> {
                 // Movies | TV Shows | All: remembered across visits; Up from the section chips reaches it
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 8.dp).focusGroup()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 8.dp).focusRestorer().focusGroup()) {
                     HubTabs.ORDER.forEach { (key, label) ->
                         // Its own key: coming back from the side menu finds the chip he left
                         androidx.compose.runtime.key(key) {
@@ -368,7 +368,8 @@ internal fun JellytipCollectionsHubContent(
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.focusGroup().focusRestorer(firstChip),
+                    // The list is a focus group itself: through a second one around it the page could not find the chip again
+                    modifier = Modifier.focusRestorer(firstChip),
                 ) {
                     itemsIndexed(list, key = { _, s -> s.key }) { i, s ->
                         HubChip("${s.title}  ${s.items.size}", selected = i == sel, onClick = { selected = i }, modifier = if (i == 0) Modifier.focusRequester(firstChip) else Modifier)
@@ -380,7 +381,7 @@ internal fun JellytipCollectionsHubContent(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 48.dp),
-                    modifier = Modifier.fillMaxSize().focusGroup().focusRestorer(),
+                    modifier = Modifier.fillMaxSize().focusRestorer(),
                 ) {
                     items(section.items.size, key = { "${section.key}:${section.items[it].id}" }) { i ->
                         val c = section.items[i]

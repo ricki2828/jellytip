@@ -509,7 +509,7 @@ internal fun JourneysV1Content(
                                     state = rowState,
                                     horizontalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap),
                                     contentPadding = PaddingValues(start = JellytipLayout.FocusRoom, end = JellytipLayout.PageEnd, top = 6.dp, bottom = 6.dp),
-                                    modifier = Modifier.jellytipFocusRoom().focusGroup().focusRestorer(),
+                                    modifier = Modifier.jellytipFocusRoom().focusRestorer(),
                                 ) {
                                     items(row, key = { it.id }) { s ->
                                         val m = if (s.id == restoreId) Modifier.focusRequester(restore) else Modifier
@@ -583,7 +583,7 @@ internal fun JvHero(
         } else {
             Text("Every step seen.", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 30.sp)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp).focusGroup()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp).focusRestorer().focusGroup()) {
             val playM = Modifier.focusRequester(first).then(if (restore != null) Modifier.focusRequester(restore) else Modifier)
             val pathM = (if (restorePath != null) Modifier.focusRequester(restorePath) else Modifier).onFocusChanged { if (it.isFocused) actions.focused("hero:path") }
             if (step != null) {

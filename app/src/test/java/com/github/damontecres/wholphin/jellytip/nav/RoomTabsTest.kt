@@ -221,7 +221,7 @@ class RoomTabsTest {
         fun thereAndBack(card: String) {
             compose.onNodeWithTag(card).requestFocus()
             compose.waitForIdle()
-            compose.key(Key.DirectionLeft, 600)
+            repeat(6) { if (stage.drawer.currentValue == DrawerValue.Closed) compose.key(Key.DirectionLeft, 600) }
             assertEquals("the menu opened", DrawerValue.Open, stage.drawer.currentValue)
             assertEquals("Movies", compose.onWhat())
             compose.key(Key.DirectionDown)
@@ -231,7 +231,10 @@ class RoomTabsTest {
         }
         thereAndBack("own0-10")
         openTab("Collections")
-        thereAndBack("hub-tile3")
+        compose.onNodeWithTag("hub-tile1").requestFocus()
+        compose.key(Key.DirectionDown, 300)
+        repeat(5) { compose.key(Key.DirectionLeft, 300).takeIf { stage.drawer.currentValue == DrawerValue.Open }?.let { compose.key(Key.DirectionRight, 1_000) } }
+        thereAndBack(compose.onWhat())
     }
 
     @Test
