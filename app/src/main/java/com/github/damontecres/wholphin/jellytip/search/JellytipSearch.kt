@@ -134,6 +134,12 @@ data class SearchResult(
     val originalLang: Boolean? = null,
     /** Phase 1b: request status on Discover items ("requested" | "downloading" | "in_library" | null). */
     val requested: String? = null,
+    /** How far a download has come (percent), with [requested]. */
+    val progress: Int? = null,
+    /** On a Discover item: what can be played of this title is a foreign dub, this is the original. */
+    val original: Boolean = false,
+    /** Found through a "person" or a "topic" instead of its own name; null = by name. */
+    val via: String? = null,
 ) {
     val isTitle get() = kind == "film" || kind == "series"
 
@@ -180,6 +186,14 @@ data class SearchAnswer(
     val qFixed: String? = null,
     /** Search fix 2: nothing found, so ask Chat with this text by itself (submit only); null = none / older server. */
     val escalate: SearchEscalate? = null,
+    /** The page's groups as the server made them, in its order; null = this server doesn't, they are built in the app. */
+    val sections: List<PageGroup>? = null,
+    /** With [sections]: the strong match that can be played. */
+    val best: SearchResult? = null,
+    /** This person may use Get it; null = the server doesn't say. */
+    val canGet: Boolean? = null,
+    /** Every film, series, person and collection of an answer, in rank order (what [sections] are built from when the server sends none). */
+    val found: List<SearchResult> = emptyList(),
 ) {
     val isEmpty
         get() =
@@ -431,7 +445,82 @@ object SearchParse {
                 }.take(2),
             qFixed = SearchFix.parseQFixed(root),
             escalate = SearchFix.parseEscalate(root),
+            sections = sections(root, resolve),
+            best = result(root.optJSONObject("best")),
+            canGet = root.opt("canGet") as? Boolean,
+            found = found(root, results),
         )
+    }
+
+    private fun sections(
+        root: JSONObject,
+        resolve: (String) -> String?,
+    ): List<PageGroup>? {
+        if (root.optJSONArray("sections") == null) return null
+        return root.objects("sections").mapNotNull { s ->
+            val type = GroupType.of(s.str("type")) ?: return@mapNotNull null
+            PageGroup(type, s.objects("items").mapNotNull { pageItem(it, resolve) })
+        }
+    }
+
+    /** One entry of a section; null when it lacks what it needs to open. */
+    private fun pageItem(
+        o: JSONObject,
+        resolve: (String) -> String?,
+    ): PageItem? =
+        when (o.str("kind")) {
+            "programme" -> live(JSONArray().put(o), resolve).firstOrNull()?.let { PageItem.Programme(it) }
+            "channel" -> channels(JSONArray().put(o), resolve).firstOrNull()?.let { PageItem.Channel(it) }
+            "list" -> o.str("slug")?.let { slug -> o.str("name")?.let { PageItem.Listed(SearchList(slug, it, o.optInt("count", 0))) } }
+            "episode" -> episode(o)
+            "person" -> result(o)?.let { PageItem.Person(it) }
+            "collection" -> result(o)?.let { PageItem.Collection(it) }
+            "film", "series" -> result(o)?.let { PageItem.Title(it) }
+            else -> null
+        }
+
+    private fun episode(o: JSONObject): PageItem.Episode? {
+        val showId = o.str("iptvId")?.takeIf { it.split(':').getOrNull(1) == "s" } ?: return null // the server finds episodes on IPTV only
+        val season = o.optInt("season", -1).takeIf { it >= 0 } ?: return null
+        return PageItem.Episode(
+            SearchEpisode(
+                showId = showId,
+                title = o.str("title") ?: return null,
+                show = o.str("show"),
+                season = season,
+                episode = o.optInt("episode", -1).takeIf { it >= 0 },
+                poster = o.str("poster"),
+            ),
+        )
+    }
+
+    /** Titles that are not here come in a group of their own; before `results` there were only groups. */
+    private fun found(
+        root: JSONObject,
+        results: List<SearchResult>?,
+    ): List<SearchResult> {
+        fun of(
+            type: String,
+            source: String,
+            kind: (JSONObject) -> String,
+        ): List<SearchResult> =
+            root
+                .objects("groups")
+                .filter { it.str("type") == type }
+                .flatMap { it.objects("items") }
+                .mapNotNull { o ->
+                    val x = JSONObject(o.toString()).put("source", source).put("kind", kind(o))
+                    if (source == "iptv" && o.str("iptvId") == null) x.put("iptvId", o.str("id"))
+                    result(x)
+                }
+        val more = of("discover", "discover") { if (it.str("mediaType") == "tv") "series" else "film" }
+        if (results != null) return results + more
+        return of("films", "library") { "film" } +
+            of("shows", "library") { "series" } +
+            of("iptv", "iptv") { if (it.str("kind") == "series") "series" else "film" } +
+            of("people", "library") { "person" } +
+            of("collections", "library") { "collection" } +
+            more
     }
 
     /** `live` / `channels` are top-level arrays; an older build sent them as groups. */
@@ -534,6 +623,9 @@ object SearchParse {
                 lang = o.str("lang"),
                 originalLang = o.opt("originalLang") as? Boolean,
                 requested = o.requestedState(),
+                progress = o.optJSONObject("requested")?.let { q -> if (q.isNull("progress")) null else q.optInt("progress", -1).takeIf { it in 0..100 } },
+                original = o.optBoolean("original", false),
+                via = o.str("via"),
             )
         // An entry the client can't open is dropped
         val openable =
@@ -894,7 +986,37 @@ class JellytipSearchService
                     },
                 results = a.results?.map { it.resolved() },
                 top = a.top?.resolved(),
+                best = a.best?.resolved(),
+                found = a.found.map { it.resolved() },
+                sections =
+                    a.sections?.map { g ->
+                        g.copy(
+                            items =
+                                g.items.map { it ->
+                                    when (it) {
+                                        is PageItem.Title -> it.copy(r = it.r.resolved())
+                                        is PageItem.Collection -> it.copy(r = it.r.resolved())
+                                        is PageItem.Episode -> it.copy(e = it.e.copy(poster = img(it.e.poster)))
+                                        else -> it
+                                    }
+                                },
+                        )
+                    },
             )
+        }
+
+        /** [search] as the Search page's run asks it (SearchRun). */
+        suspend fun ask(
+            q: String,
+            types: String?,
+            submit: Boolean,
+        ): Asked {
+            val a = search(q, types, submit)
+            return when {
+                a != null -> Asked.Ok(a)
+                available == false -> Asked.Missing
+                else -> Asked.Failed
+            }
         }
 
         /** One box: false once /v1/find answered 404 (an older server): submits then search plainly. */
