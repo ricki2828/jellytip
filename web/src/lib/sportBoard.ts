@@ -334,7 +334,7 @@ export function subLine(g: BoardGame, nowMs: number): string {
   let bits: (string | null)[];
   if (g.gone) bits = [what(g), "no longer listed"];
   else if (g.state === "replay") bits = g.start > nowMs / 1000 ? [g.note ?? "Replay", dayTime(g.start, nowMs), ch] : [g.note ?? "Replay", ch ?? "result hidden"];
-  else if (isOn(g, nowMs / 1000)) bits = [what(g), nowMs / 1000 - g.start < 60 ? "just started" : `started ${at}`, isSure(g) ? null : "from the TV guide"];
+  else if (isOn(g, nowMs / 1000)) bits = [what(g), nowMs / 1000 - g.start < 60 ? "just started" : isSure(g) ? `started ${at}` : `on now, since ${at}`];
   else {
     const m = minutesTo(g.start, nowMs);
     const today = new Date(g.start * 1000).toDateString() === new Date(nowMs).toDateString();

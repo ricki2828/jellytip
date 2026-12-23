@@ -113,6 +113,7 @@ test("tags and lines come from the device clock; unconfirmed is never 'Live now'
   assert.equal(B.tagOf(game({ state: "replay", note: "Highlights", start: s(10), stop: s(12), sure: true }), at(11)), "Highlights");
   assert.equal(B.subLine(game(), at(10, 42)), "NBA · 11:00 am, in 18 min");
   assert.equal(B.subLine(game({ state: "live", sure: true, start: s(9) }), at(10, 42)), "NBA · started 9:00 am");
+  assert.equal(B.subLine(game({ state: "live", start: s(9) }), at(10, 42)), "NBA · on now, since 9:00 am");
   assert.equal(B.subLine(game({ start: s(16, 15), state: "later" }), at(10, 42)), "NBA · 4:15 pm");
   assert.equal(B.subLine(game({ start: s(6, 30, 26), state: "later", stage: "Third Test, day 1", channels: [chan("p1:9", { name: "Sky Sport 1" })] }), at(10, 42)), "Third Test, day 1 · Sat 6:30 am · Sky Sport 1");
   assert.equal(B.subLine(game({ start: s(16, 15), state: "later", channels: [] }), at(10, 42)), "NBA · 4:15 pm · no channel yet");

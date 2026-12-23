@@ -327,7 +327,7 @@ export function GameLine({ g, nowMs, onOpen }: { g: BoardGame; nowMs: number; on
             {g.yours && <span className="sb-gold">★ </span>}
             {shortTitle(g)}
           </span>
-          <span className="sb-sub">{sub}</span>
+          <span className="sb-sub">{sub.replace(/ (am|pm|min)\b/g, "\u00a0$1")}</span>
         </span>
       </MuteButton>
       <ActButton g={g} nowMs={nowMs} />

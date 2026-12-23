@@ -28,7 +28,6 @@ import { Crests, logGame, useGameReminder, watchGame } from "./SportBoard";
 import { openSportMenu } from "./SportMute";
 import { flashNote } from "./TasteButtons";
 import { RemindControl } from "./TeamRemind";
-import "../screens/iptv/gameCentre.css";
 
 /** The two sides with their team ids, for "every <team> game": from the board, else the fixture list, else the match record. */
 function useSides(g: BoardGame, fx: TeamSide[] | null): TeamSide[] {

@@ -62,7 +62,7 @@
   overflow: hidden;
   background: #33333d;
   color: #fff;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
   line-height: 1;
 }
@@ -231,7 +231,7 @@
 }
 .sb-chips {
   position: sticky;
-  top: var(--sb-top, var(--nav-h));
+  top: calc(var(--nav-h) + env(safe-area-inset-top, 0px)); /* under the nav bar, notch included */
   z-index: 5;
   display: flex;
   gap: 7px;
@@ -262,7 +262,7 @@
   color: var(--ink-on-focus);
 }
 .sb-sec {
-  scroll-margin-top: calc(var(--sb-top, var(--nav-h)) + 62px);
+  scroll-margin-top: calc(72px + env(safe-area-inset-top, 0px)); /* the chips; the page's own scroll padding covers the nav bar */
 }
 .sb-h {
   margin: 0;
@@ -403,6 +403,41 @@
 }
 .sb-sheet .btn {
   min-height: 44px;
+}
+/* The reminder menu and score as on Game Centre's cards. Its own stylesheet is not imported here: Home would load it early and
+   change the order the old screens' styles apply in. */
+.sb-sheet .remind-ctl {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 100%;
+}
+.sb-sheet .remind-ctl > .btn,
+.sb-sheet .remind-menu .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.sb-sheet .remind-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 100%;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.sb-sheet .gc-score {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.sb-sheet .gc-reveal[aria-disabled="true"] {
+  opacity: 1;
+  color: var(--ink-secondary);
+}
+.sb-sheet .buttons {
+  align-items: flex-start; /* an open reminder menu must not stretch the button beside it */
 }
 .sb-sheet .iptv-hint,
 .sb-sheet .gc-score {
