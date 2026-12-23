@@ -1377,7 +1377,7 @@ internal fun FocusInfo(
 }
 
 @Composable
-private fun TimeRuler(
+internal fun TimeRuler(
     ws: Long,
     dpPerSec: Dp,
     modifier: Modifier,

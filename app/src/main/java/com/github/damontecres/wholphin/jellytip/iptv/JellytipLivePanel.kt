@@ -1189,7 +1189,7 @@ private fun ContextBlock(
 
 /** RedZone scoreboard row: two compact slabs (team colour, short name, score), the clock, red-zone flag, down & distance. */
 @Composable
-private fun GameRow(g: MultiGame) {
+internal fun GameRow(g: MultiGame) {
     val p = remember(g.home?.color, g.away?.color) { matchPalette(IptvMatch(g.matchId, null, "nfl", g.home, g.away, null, null, null, false, null)) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1306,7 +1306,7 @@ private fun SetGrid(
 
 /** Golf: favourites pinned at the top (gold star), then the leaderboard: position, flag, player, to par, thru. */
 @Composable
-private fun Leaderboard(s: LiveSituation) {
+internal fun Leaderboard(s: LiveSituation) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row {
             Cond("Pos", 12.sp, Broadcast.Secondary, modifier = Modifier.width(26.dp), weight = FontWeight.SemiBold)
