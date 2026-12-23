@@ -94,8 +94,8 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
   let run: Run | null = null;
 
   const start = (button: Element | null, onCovered: () => void, old: Run | null) => {
-    const box = host.getBoundingClientRect();
-    const shape = playShape(box.width, box.height);
+    let box = host.getBoundingClientRect();
+    let shape = playShape(box.width, box.height);
     const from = old ? old.top() : shape.below;
     old?.clear();
 
@@ -128,6 +128,7 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
           a.cancel();
         }
         timers.forEach(clearTimeout);
+        resizes.disconnect();
         cancelAnimationFrame(frame);
         layer.remove();
         if (hidden) hidden.style.opacity = "";
@@ -139,59 +140,99 @@ export function createPlayMoment(host: HTMLElement, { plainCut = false } = {}): 
         onCovered();
       },
     };
-    /** Then `next`, once: when the animation ends, or soon after it should have if the page was not being drawn. */
+    /**
+     * Then `next`, once: when the animation ends. A busy page starts it late, so the timer behind it waits for as long as it
+     * still gets anywhere. If it does not (the page is not being drawn), everything jumps to its end first: `next` never finds
+     * the sheet half way.
+     */
     const then = (a: Animation, ms: number, next: () => void) => {
       let called = false;
+      let late: ReturnType<typeof setTimeout>;
       const go = () => {
         if (called) return;
         called = true;
         clearTimeout(late);
         next();
       };
-      const late = setTimeout(go, ms + 400);
-      timers.push(late);
+      const wait = (after: number, seen: number) => {
+        late = setTimeout(() => {
+          const now = Number(a.currentTime ?? 0);
+          if (now > seen && now < ms) return wait(ms - now, now);
+          for (const each of animations) each.cancel(); // what is left is the inline style, which is the end
+          go();
+        }, after + 400);
+        timers.push(late);
+      };
+      wait(ms, 0);
       animations.push(a);
       a.onfinish = go;
     };
 
+    let leaving = false;
     const leave = () => {
+      leaving = true;
       all.style.transform = y(shape.gone - shape.cover);
       const a = all.animate([{ transform: y(0) }, { transform: y(shape.gone - shape.cover) }], { duration: PLAY.leaveMs, easing: PLAY.leaveEasing });
       then(a, PLAY.leaveMs, me.clear);
     };
     const covered = () => {
+      fit();
       timers.push(setTimeout(leave, PLAY.holdMs)); // first, so the sheet leaves even if the swap throws
       me.swap();
     };
 
-    const middle = `translate(${box.width / 2 - size / 2}px, ${box.height / 2 - size / 2}px)`;
-    sheet.style.transform = y(shape.cover);
-    mark.style.transform = middle;
+    const b = button?.getBoundingClientRect();
+    const middle = () => `translate(${box.width / 2 - size / 2}px, ${box.height / 2 - size / 2}px)`;
+    const begin = b
+      ? `translate(${b.left - box.left + b.width / 2 - size / 2}px, ${b.top - box.top + b.height / 2 - size / 2}px) scale(${b.height / size})`
+      : null;
+    /** One that starts from an earlier sheet comes back down with its triangle; any other rises from below, the triangle by itself. */
+    const riseFrames = () =>
+      old ? [{ transform: y(from - shape.cover) }, { transform: y(0) }] : [{ transform: y(shape.below) }, { transform: y(shape.cover) }];
+    const markFrames = () => [
+      { transform: begin ?? `${middle()} scale(0)` },
+      { transform: `${middle()} scale(${PLAY.markOver})`, offset: PLAY.markAt },
+      { transform: `${middle()} scale(1)` },
+    ];
+    const place = () => {
+      sheet.style.transform = y(shape.cover);
+      mark.style.transform = middle();
+    };
+    let rising: Animation | null = null;
+    let growing: Animation | null = null;
+    /** The surface has another size: the sheet and what is left of its moves follow, at the same moment of their time. */
+    const fit = () => {
+      const now = host.getBoundingClientRect();
+      if (leaving || !now.width || !now.height || (now.width === box.width && now.height === box.height)) return;
+      box = now;
+      shape = playShape(box.width, box.height);
+      sheet.setAttribute("width", String(box.width));
+      sheet.setAttribute("height", String(shape.height));
+      sheet.setAttribute("viewBox", `0 0 ${box.width} ${shape.height}`);
+      sheet.firstElementChild!.setAttribute("d", shape.d);
+      place();
+      (rising?.effect as KeyframeEffect | null | undefined)?.setKeyframes(riseFrames());
+      (growing?.effect as KeyframeEffect | null | undefined)?.setKeyframes(markFrames());
+    };
+    const resizes = new ResizeObserver(fit); // called after layout and before that frame is drawn
+
+    place();
     host.append(layer);
+    resizes.observe(host);
     run = me;
     const ms = riseMs(shape, from);
     if (old) {
-      // The earlier sheet comes back down, triangle and all
-      then(all.animate([{ transform: y(from - shape.cover) }, { transform: y(0) }], { duration: ms, easing: PLAY.riseEasing }), ms, covered);
+      rising = all.animate(riseFrames(), { duration: ms, easing: PLAY.riseEasing });
+      then(rising, ms, covered);
       return;
     }
-    const b = button?.getBoundingClientRect();
-    const scale = b ? b.height / size : 0;
-    const begin = b
-      ? `translate(${b.left - box.left + b.width / 2 - size / 2}px, ${b.top - box.top + b.height / 2 - size / 2}px) scale(${scale})`
-      : `${middle} scale(0)`;
     if (hidden) hidden.style.opacity = "0";
     mark.classList.add("jt-play-ink");
-    then(sheet.animate([{ transform: y(from) }, { transform: y(shape.cover) }], { duration: ms, easing: PLAY.riseEasing }), ms, covered);
-    animations.push(
-      // The easing is over the whole of the move and not between its frames, as in the drawing the owner picked
-      mark.animate([{ transform: begin }, { transform: `${middle} scale(${PLAY.markOver})`, offset: PLAY.markAt }, { transform: `${middle} scale(1)` }], {
-        delay: PLAY.markDelayMs,
-        duration: PLAY.markMs,
-        easing: PLAY.riseEasing,
-        fill: "backwards",
-      }),
-    );
+    rising = sheet.animate(riseFrames(), { duration: ms, easing: PLAY.riseEasing });
+    then(rising, ms, covered);
+    // The easing is over the whole of the move and not between its frames, as in the drawing the owner picked
+    growing = mark.animate(markFrames(), { delay: PLAY.markDelayMs, duration: PLAY.markMs, easing: PLAY.riseEasing, fill: "backwards" });
+    animations.push(growing);
     // In ink while it is still on the cream button, in cream from the frame the sheet has passed it
     const flip = () => {
       if (sheet.getBoundingClientRect().top + 2 * shape.rise < mark.getBoundingClientRect().top) mark.classList.remove("jt-play-ink");

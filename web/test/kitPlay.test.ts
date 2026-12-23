@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { createPlayMoment, playShape, riseMs } from "../src/kit/play.ts";
 
 const g = globalThis as Record<string, any>;
-const NAMES = ["document", "matchMedia", "getComputedStyle", "DOMMatrixReadOnly", "requestAnimationFrame", "cancelAnimationFrame"];
+const NAMES = ["document", "matchMedia", "getComputedStyle", "DOMMatrixReadOnly", "requestAnimationFrame", "cancelAnimationFrame", "ResizeObserver"];
 const saved = NAMES.map((k) => g[k]);
 let reduced = false;
+let resized: (() => void)[] = [];
 
 class Fake {
   style: Record<string, string> = {};
@@ -19,7 +20,13 @@ class Fake {
   classList = { add: (c: string) => this.classes.add(c), remove: (c: string) => this.classes.delete(c) };
   plays: any[] = [];
   box = { left: 0, top: 0, width: 960, height: 540 };
-  setAttribute() {}
+  attributes: Record<string, string> = {};
+  get firstElementChild() {
+    return this.children[0];
+  }
+  setAttribute(k: string, v: string) {
+    this.attributes[k] = v;
+  }
   append(...all: Fake[]) {
     for (const c of all) c.parent = this;
     this.children.push(...all);
@@ -32,7 +39,7 @@ class Fake {
     return this.box;
   }
   animate(frames: any[], options: any) {
-    const play = { frames, options, cancelled: false, onfinish: null as null | (() => void), cancel: () => void (play.cancelled = true) };
+    const play: any = { frames, options, currentTime: null as null | number, effect: { setKeyframes: (f: any[]) => void (play.frames = f) }, cancelled: false, onfinish: null as null | (() => void), cancel: () => void (play.cancelled = true) };
     this.plays.push(play);
     return play;
   }
@@ -52,6 +59,19 @@ beforeEach(() => {
   };
   g.requestAnimationFrame = () => 1;
   g.cancelAnimationFrame = () => {};
+  resized = [];
+  g.ResizeObserver = class {
+    fire: () => void;
+    constructor(fire: () => void) {
+      this.fire = fire;
+    }
+    observe() {
+      resized.push(this.fire);
+    }
+    disconnect() {
+      resized = resized.filter((f) => f !== this.fire);
+    }
+  };
 });
 afterEach(() => {
   mock.timers.reset();
@@ -195,4 +215,67 @@ test("if the page is not being drawn and no animation ever ends, it still swaps 
   mock.timers.tick(90);
   mock.timers.tick(480 + 400);
   assert.deepEqual([s.swaps, s.host.children.length, s.moment.running], [1, 0, false]);
+});
+
+const wide = { left: 0, top: 0, width: 1200, height: 600 };
+const fits = (s: ReturnType<typeof stage>) => {
+  const shape = playShape(1200, 600);
+  assert.deepEqual(
+    [s.sheet().attributes.width, s.sheet().attributes.height, s.sheet().children[0].attributes.d, s.sheet().style.transform, s.mark().style.transform],
+    ["1200", String(shape.height), shape.d, `translateY(${shape.cover}px)`, "translate(552px, 252px)"],
+  );
+};
+
+test("the surface changes size on the way up: the sheet follows and covers the new size at the swap", () => {
+  const s = stage();
+  s.press();
+  s.host.box = wide;
+  resized.forEach((f) => f());
+  fits(s);
+  const shape = playShape(1200, 600);
+  assert.deepEqual(s.sheet().plays[0].frames.map((f: any) => f.transform), ["translateY(602px)", `translateY(${shape.cover}px)`]);
+  assert.equal(s.mark().plays[0].frames[2].transform, "translate(552px, 252px) scale(1)");
+  assert.deepEqual([s.sheet().plays.length, s.swaps], [1, 0], "the same rise goes on");
+  s.sheet().plays[0].onfinish();
+  mock.timers.tick(90);
+  assert.equal(s.all().plays[0].frames[1].transform, `translateY(${shape.gone - shape.cover}px)`);
+  s.all().plays[0].onfinish();
+  assert.deepEqual([s.swaps, s.host.children.length, resized.length], [1, 0, 0]);
+});
+
+test("a new size in the very frame the rise ends is covered before the swap", () => {
+  const s = stage();
+  s.moment.play(null, () => fits(s));
+  s.host.box = wide;
+  s.sheet().plays[0].onfinish();
+  fits(s);
+});
+
+test("a busy page starts the rise late: the timer waits for it and does not swap half way", () => {
+  const s = stage();
+  s.press();
+  const [rise] = s.sheet().plays;
+  rise.currentTime = 200;
+  mock.timers.tick(520 + 400);
+  assert.deepEqual([s.swaps, rise.cancelled], [0, false]);
+  mock.timers.tick(320);
+  rise.onfinish();
+  assert.equal(s.swaps, 1);
+  mock.timers.tick(5000);
+  assert.equal(s.swaps, 1);
+});
+
+test("a rise that stops half way jumps to full cover and only then swaps", () => {
+  const s = stage();
+  let atSwap: boolean[] = [];
+  s.moment.play(s.icon as unknown as Element, () => {
+    atSwap = [s.sheet().plays[0].cancelled, s.mark().plays[0].cancelled];
+    s.swaps++;
+  });
+  s.sheet().plays[0].currentTime = 200;
+  mock.timers.tick(920);
+  assert.equal(s.swaps, 0);
+  mock.timers.tick(720);
+  assert.deepEqual([s.swaps, ...atSwap], [1, true, true]);
+  assert.equal(s.sheet().style.transform, `translateY(${playShape(960, 540).cover}px)`);
 });
