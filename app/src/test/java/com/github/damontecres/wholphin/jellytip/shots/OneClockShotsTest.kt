@@ -18,9 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -53,6 +55,7 @@ import com.github.damontecres.wholphin.ui.formatTime
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -207,6 +210,9 @@ class OneClockShotsTest {
                 UpcomingTile(game("2", "Northside v Southside", tomorrow).copy(league = "NRL", favourite = true, channel = wide), tomorrow - 20 * 3600, {})
             }
         }
+        // Displayed is not enough: the tile merges its texts, so a league squeezed to no width still counts. Read the text itself
+        val league = compose.onNodeWithText("★ NRL", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("league and star are ${league.right - league.left} wide", league.right - league.left >= 28.dp)
     }
 
     private fun side(

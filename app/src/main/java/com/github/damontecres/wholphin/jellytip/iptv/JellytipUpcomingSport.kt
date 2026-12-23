@@ -454,10 +454,14 @@ internal fun UpcomingTile(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
                 val pre = u.phase == "pre" && (u.startsAt == null || now < u.startsAt)
                 val label = if (countdown) countdownLabel(u.start, now) else whenLabel(u.start)
-                // Only "Tomorrow 10:40 pm" is too wide for both chips (the sound chip was already cut to "A"); every shorter day keeps them
-                val tomorrow = !pre && !u.isLive(now) && !countdown && label.startsWith("Tomorrow ")
-                // No room at all for the league beside a wide chip: it shrank to a stray dot. Its star goes to the title
-                val noLeague = tomorrow && u.channel.quality?.let { it.slow || it.label == "1080 50fps" } == true
+                // The row is 300 dp less the logo: a day and time, the league and the picture chip. The sound chip goes first, beside a
+                // wide picture chip or after "Tomorrow" (it was cut to "A"); left in, it takes the league's room
+                val dayShown = !pre && !u.isLive(now) && !countdown
+                val wideChip = u.channel.quality?.let { it.slow || it.label == "1080 50fps" } == true
+                val tomorrow = dayShown && label.startsWith("Tomorrow ")
+                val noSound = tomorrow || (dayShown && wideChip)
+                // Both wide: no room at all for the league, it shrank to a stray dot. Its star goes to the title
+                val noLeague = tomorrow && wideChip
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (pre) {
                         PreGamePill()
@@ -487,7 +491,7 @@ internal fun UpcomingTile(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    QualityChips(u.channel.quality?.let { if (tomorrow) it.copy(audio = null) else it })
+                    QualityChips(u.channel.quality?.let { if (noSound) it.copy(audio = null) else it })
                 }
                 // (audit 22-Nov) the 84 dp tile holds the pill row plus two more lines at the 12 sp floor: a two-line title only when
                 // nothing follows it, and one trailing line at most ("LA Clippers at Dallas / Mavericks" was cut at the tile's edge)
