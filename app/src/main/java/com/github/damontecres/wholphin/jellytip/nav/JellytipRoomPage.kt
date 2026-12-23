@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.jellytip.nav
 
 import android.os.SystemClock
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -12,10 +13,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -39,6 +40,7 @@ import com.github.damontecres.wholphin.ui.components.TabbedPage
 import com.github.damontecres.wholphin.ui.components.UNSET
 import com.github.damontecres.wholphin.ui.detail.FavoritesPage
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -164,6 +166,8 @@ internal fun RoomTabs(
     open?.let { seen += it }
     val slots = own.indices.take(OWN_FIRST).map { Slot(own = it) } + Tab.entries.filter { it in seen }.map { Slot(extra = it) } + own.indices.drop(OWN_FIRST).map { Slot(own = it) }
     val selected = slots.indexOfFirst { if (open != null) it.extra == open else it.own == saved }
+    val content = remember { FocusRequester() }
+    val inContent = remember { booleanArrayOf(false) }
     TabbedPage(
         selectedTabIndex = if (selected >= 0) selected else UNSET,
         tabs = slots.map { s -> s.own?.let { own[it] } ?: details.getValue(s.extra!!) },
@@ -179,13 +183,15 @@ internal fun RoomTabs(
             }
         },
         isShowClock = isShowClock,
-        modifier = modifier.returnsToFocus(),
+        modifier = modifier.returnsToFocus(content) { inContent[0] },
         showTabs = showTabs,
         // The first tab's label (+16 dp of its own) lands on the 96 dp left line
         tabsStartPadding = JellytipLayout.PageStart - 16.dp,
     ) { i, tab ->
         val slot = slots[i]
-        if (slot.extra != null) extraContent(slot.extra) else ownContent(slot.own!!, tab)
+        Box(Modifier.focusRequester(content).onFocusChanged { inContent[0] = it.hasFocus }) {
+            if (slot.extra != null) extraContent(slot.extra) else ownContent(slot.own!!, tab)
+        }
     }
 }
 
@@ -207,24 +213,36 @@ private val Tab.label: Int
 
 /**
  * Right from the side menu comes back to the part of the page he left, not to the tabs above it (each part then finds its own card).
- * Unlike focusRestorer this forgets when the page is built again: after Back from a film the page picks its own card.
+ * A part that keeps no card of its own is entered as the page alone would be ([content]). Unlike focusRestorer this forgets when the
+ * page is built again: after Back from a film the page picks its own card.
  */
 @OptIn(ExperimentalComposeUiApi::class)
-private fun Modifier.returnsToFocus(): Modifier =
-    composed {
-        val here = remember { FocusRequester() }
-        val left = remember { booleanArrayOf(false) }
-        focusProperties {
+@Composable
+private fun Modifier.returnsToFocus(
+    content: FocusRequester,
+    inContent: () -> Boolean,
+): Modifier {
+    val here = remember { FocusRequester() }
+    val left = remember { Left() }
+    return this
+        .focusProperties {
             onExit = {
-                left[0] = here.saveFocusedChild()
-                JellytipTrace.focus("room page: left (saved=${left[0]})")
+                left.saved = here.saveFocusedChild()
+                left.inContent = inContent()
             }
             onEnter = {
-                if (left[0]) {
-                    left[0] = false
-                    val back = here.restoreFocusedChild()
-                    JellytipTrace.focus("room page: back where he was = $back")
-                }
+                val was = left.copy()
+                left.saved = false
+                left.inContent = false
+                val back = was.saved && here.restoreFocusedChild()
+                if (!back && was.inContent) content.tryRequestFocus()
+                if (was.saved) JellytipTrace.focus("room page: back to what he left=$back content=${was.inContent}")
             }
-        }.focusRequester(here).focusGroup()
-    }
+        }.focusRequester(here)
+        .focusGroup()
+}
+
+private data class Left(
+    var saved: Boolean = false,
+    var inContent: Boolean = false,
+)

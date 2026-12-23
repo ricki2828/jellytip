@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onFirst
@@ -329,6 +330,35 @@ class TvMenuShotsTest {
             tab(name)
             shoot("movies-${i + 2}-${name.lowercase().replace(' ', '-')}")
         }
+    }
+
+    /** On the app's own pages: Left to the menu and Right again is the same card, on every kind of tab. */
+    @Test
+    fun rightReturnsToTheCardOnEachPage() {
+        show(MenuStage(MenuStage.full, listOf(Destination.Home(), MenuStage.movies.destination))) { RoomPage(shows = false) }
+
+        fun where() = compose.onWhat() + " " + compose.onNode(isFocused()).fetchSemanticsNode().positionInRoot
+
+        fun thereAndBack(page: String) {
+            advance(800)
+            val card = where()
+            openMenu("Movies")
+            compose.key(Key.DirectionDown)
+            compose.key(Key.DirectionRight, 1_000)
+            assertEquals(page, card, where())
+        }
+        firstCard()
+        compose.key(Key.DirectionDown, 800)
+        thereAndBack("Recommended, second row")
+        tab("Collections")
+        compose.onNodeWithTag("hub-tile3").requestFocus()
+        thereAndBack("Collections")
+        tab("Journeys")
+        compose.onNode(hasTestTag("jv-play")).requestFocus()
+        thereAndBack("Journeys, Play")
+        compose.key(Key.DirectionDown, 600)
+        compose.key(Key.DirectionDown, 600)
+        thereAndBack("Journeys, further down")
     }
 
     @Test

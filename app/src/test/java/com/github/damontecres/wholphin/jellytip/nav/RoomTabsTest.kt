@@ -4,10 +4,10 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,8 +67,8 @@ class RoomTabsTest {
 
     @Composable
     private fun Cards(name: String) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 24.dp)) {
-            repeat(3) { r ->
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(start = 24.dp).focusRestorer()) {
+            items(3) { r ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusRestorer().focusGroup()) {
                     repeat(4) { c -> Box(Modifier.size(150.dp, 90.dp).testTag("$name$r$c").focusable()) }
                 }
