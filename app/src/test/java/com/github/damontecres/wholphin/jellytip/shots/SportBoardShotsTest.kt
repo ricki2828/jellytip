@@ -477,15 +477,18 @@ class SportBoardShotsTest {
     fun comingBackTakesTheNewOrderAndKeepsTheGame() {
         tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
         val old = board.row
-        compose.onNodeWithTag("sport-card-${old[1].key}").requestFocus()
+        // Focus enters the row at its restore point (the first card), so walk to the second
+        compose.onNodeWithTag("sport-card-${old[0].key}").requestFocus()
         advance()
+        press(Key.DirectionRight)
+        focused("sport-card-${old[1].key}")
         val next = SportBoardFixtures.board("thu-1100")
         board = next
         release++
         advance(1500)
         sees("19 games on now")
-        val want = old[1].key.takeIf { k -> next.row.any { it.key == k } }
-        if (want != null) focused("sport-card-$want") else assertEquals(1, compose.onAllNodes(isFocused()).fetchSemanticsNodes().size)
+        assertTrue("it moved in the order", next.row.indexOfFirst { it.key == old[1].key } > 1)
+        focused("sport-card-${old[1].key}")
         assertEquals(0, compose.onAllNodes(hasText("No longer listed"), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 }
