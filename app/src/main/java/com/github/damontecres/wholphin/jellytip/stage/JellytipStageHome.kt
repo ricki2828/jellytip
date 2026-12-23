@@ -338,8 +338,9 @@ fun JellytipNightRibbon(
     var shown by remember { mutableStateOf(cand) }
     var shownUser by remember { mutableStateOf(user) }
     val focusManager = LocalFocusManager.current
-    DisposableEffect(focusedKey) {
-        NightRibbonFocus.held = focusedKey != null
+    DisposableEffect(focusedKey, shown) {
+        // Only a slot that is still drawn counts: one removed under the focus may never report losing it
+        NightRibbonFocus.held = focusedKey != null && shown.any { it.key == focusedKey }
         onDispose { NightRibbonFocus.held = false }
     }
     LaunchedEffect(cand, focusedKey, user) {
