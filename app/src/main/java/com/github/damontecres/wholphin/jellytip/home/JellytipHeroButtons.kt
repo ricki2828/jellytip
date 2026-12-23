@@ -4,6 +4,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +36,8 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipFocus
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
+import com.github.damontecres.wholphin.jellytip.kit.rememberJtPress
 import com.github.damontecres.wholphin.ui.playback.playable
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
@@ -80,10 +84,14 @@ fun heroPlayButtons(
     onInfo: () -> Unit,
     /** The slide's trailer with sound (an explicit OK); null = no trailer found. */
     onTrailer: (() -> Unit)? = null,
-): List<Pair<String, () -> Unit>> {
-    val label = if (!item.type.playable) "\u25B6  Watch" else if (item.resumeMs > 0) "\u25B6  Resume" else "\u25B6  Play"
+): List<HeroAction> {
+    val label = if (!item.type.playable) "Watch" else if (item.resumeMs > 0) "Resume" else "Play"
     // Trailer last: it appears ~2.5 s into a slide, and must not take the place of the button that has focus
-    return listOfNotNull(label to onPlay, "More info" to onInfo, onTrailer?.let { "Trailer" to it })
+    return listOfNotNull(
+        HeroAction(label, JtIcons.Play, onPlay),
+        HeroAction("More info", JtIcons.Info, onInfo),
+        onTrailer?.let { HeroAction("Trailer", JtIcons.Trailer, it) },
+    )
 }
 
 /**
@@ -92,7 +100,7 @@ fun heroPlayButtons(
  */
 @Composable
 fun JellytipHeroActionButtons(
-    buttons: List<Pair<String, () -> Unit>>,
+    buttons: List<HeroAction>,
     modifier: Modifier = Modifier,
     soundOn: Boolean? = null,
     onSound: () -> Unit = {},
@@ -123,10 +131,10 @@ fun JellytipHeroActionButtons(
         buttons +
             listOfNotNull(
                 // Sound for the trailer playing now, or for the next ones when none is playing; again mutes
-                soundOn?.let { on -> (if (on) "\uD83D\uDD0A  Sound on" else "\uD83D\uDD07  Sound off") to onSound },
+                soundOn?.let { on -> HeroAction(if (on) "Sound on" else "Sound off", if (on) JtIcons.Sound else JtIcons.SoundOff, onSound) },
             )
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        all.forEachIndexed { i, (label, action) ->
+        all.forEachIndexed { i, action ->
             val first = i == 0
             val last = i == all.lastIndex
             val isSound = soundOn != null && i == all.lastIndex
@@ -139,11 +147,13 @@ fun JellytipHeroActionButtons(
                     }
                 }
                 HeroButton(
-                    label,
+                    action,
                     primary = first,
-                    onClick = action,
+                    isSound = isSound,
+                    on = isSound && soundOn == true,
                     modifier =
                         canFocus
+                            .testTag(if (isSound) "home-sound" else "home-action-$i")
                             .let { m -> if (isSound) m else m.focusRequester(requesterAt(i)) }
                             .onFocusChanged {
                                 if (it.isFocused) {
@@ -177,15 +187,22 @@ fun JellytipHeroActionButtons(
 
 @Composable
 private fun HeroButton(
-    label: String,
+    action: HeroAction,
     primary: Boolean,
-    onClick: () -> Unit,
+    isSound: Boolean,
+    on: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val cream = Color(0xFFF2F2F0)
     val ink = Color(0xFF0A0A0A)
+    val source = remember { MutableInteractionSource() }
+    val press = rememberJtPress()
     Button(
-        onClick = onClick,
+        onClick = {
+            press.play()
+            action.run()
+        },
+        interactionSource = source,
         modifier = modifier,
         shape = ButtonDefaults.shape(RoundedCornerShape(4.dp)),
         scale = ButtonDefaults.scale(focusedScale = JellytipFocus.SCALE),
@@ -199,7 +216,13 @@ private fun HeroButton(
                 focusedContentColor = ink,
             ),
     ) {
-        Text(label, fontFamily = JellytipFontFamily, fontSize = 15.sp, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        action.icon?.let {
+            // Another slide's button in the same place is a new icon, standing still; only Sound's own change moves
+            androidx.compose.runtime.key(if (isSound) null else it) {
+                JellytipActionIcon(it, source, press, Modifier.padding(end = 8.dp), on = on, size = 20.dp)
+            }
+        }
+        Text(action.label, fontFamily = JellytipFontFamily, fontSize = 15.sp, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
 }
 

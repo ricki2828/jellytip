@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -47,6 +48,11 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.kit.JtDipIcon
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
+import com.github.damontecres.wholphin.jellytip.kit.JtTurnOn
+import com.github.damontecres.wholphin.jellytip.kit.jtBadgeDip
+import com.github.damontecres.wholphin.jellytip.kit.rememberJtBadgeDip
 import com.github.damontecres.wholphin.jellytip.jellytipRowBleed
 import com.github.damontecres.wholphin.ui.cards.ItemRowTitle
 import com.github.damontecres.wholphin.ui.components.ConfirmDialog
@@ -211,6 +217,9 @@ fun JellytipDiscoverDetails(
     }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // This visit's request went through: the button's icon dips then, not when OK is pressed (a confirm comes in between)
+    var requested by remember { mutableStateOf(false) }
+    val badge = rememberJtBadgeDip()
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(title.key) {
@@ -320,6 +329,16 @@ fun JellytipDiscoverDetails(
                     },
                     modifier = Modifier.focusRequester(focus),
                 ) {
+                    // Asked for on an earlier visit: a new icon, so it stands dipped instead of playing the dip as the answer arrives
+                    key(label != null && !requested) {
+                        JtDipIcon(
+                            icon = if (state?.state == "in_library") JtIcons.Check else JtIcons.Get,
+                            on = label != null || requested,
+                            turnOn = JtTurnOn.Get,
+                            size = 20.dp,
+                            modifier = Modifier.padding(end = 8.dp).jtBadgeDip(badge),
+                        )
+                    }
                     Text(text = label ?: if (busy) "Checking…" else "Get it")
                 }
                 message?.let { Text(text = it, fontSize = 14.sp, color = JellytipPalette.Vanilla) }
@@ -341,6 +360,10 @@ fun JellytipDiscoverDetails(
                     val r = service.request(title, seasons)
                     busy = false
                     requests++
+                    if (r.status == "added") {
+                        requested = true
+                        badge.play()
+                    }
                     message =
                         when (r.status) {
                             "added" -> "Requested. It will appear here once downloaded."

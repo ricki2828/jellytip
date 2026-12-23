@@ -81,6 +81,7 @@ import com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.jellytip.home.TrailerOk
+import com.github.damontecres.wholphin.jellytip.rows.GetItBadge
 import com.github.damontecres.wholphin.jellytip.jellytipSiblingDim
 import com.github.damontecres.wholphin.jellytip.rememberIsJellytipAdmin
 import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
@@ -1190,7 +1191,6 @@ private fun BoxScope.FadedPick(
     pick: JellytipSpecial.ClosetPicks.Pick,
     showGetIt: Boolean,
 ) {
-    val sizes = rememberJellytipSizes()
     var failed by remember(pick.posterUrl) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().alpha(SpecialTokens.FADED_ALPHA)) {
         if (pick.posterUrl != null && !failed) {
@@ -1211,19 +1211,7 @@ private fun BoxScope.FadedPick(
         }
     }
     if (showGetIt) {
-        Text(
-            text = "Get it",
-            color = Color.White,
-            fontFamily = JellytipFontFamily,
-            fontWeight = FontWeight.Medium,
-            fontSize = sizes.sp(com.github.damontecres.wholphin.jellytip.JellytipLayout.MIN_TEXT_PX),
-            modifier =
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-                    .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-        )
+        GetItBadge(Modifier.align(Alignment.BottomCenter))
     }
 }
 

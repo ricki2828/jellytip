@@ -62,7 +62,9 @@ import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.fillFullBleed
+import com.github.damontecres.wholphin.jellytip.home.HeroAction
 import com.github.damontecres.wholphin.jellytip.home.JellytipHeroActionButtons
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroBackdrop
@@ -430,7 +432,7 @@ class JourneysShotsTest {
                         Box {
                             JourneyHeroHeader(s)
                             JellytipHeroActionButtons(
-                                buttons = listOf("▶  Play Thief" to {}, "See the path" to {}),
+                                buttons = listOf(HeroAction("Play Thief", JtIcons.Play) {}, HeroAction("See the path", JtIcons.Journeys) {}),
                                 soundOn = false,
                                 pager = "‹  2 / 6  ›",
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 6.dp),
@@ -441,7 +443,7 @@ class JourneysShotsTest {
             }
         }
         advance(1200)
-        compose.onAllNodes(hasText("▶  Play Thief")).onFirst().requestFocus()
+        compose.onAllNodes(hasText("Play Thief")).onFirst().requestFocus()
         advance(1200)
         logFocus("jv-5-home-slide")
         inSafe("jv-5-home-slide", "slide text", hasTestTag("journey-slide"))
