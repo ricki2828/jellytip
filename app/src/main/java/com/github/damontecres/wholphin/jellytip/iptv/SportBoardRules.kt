@@ -273,6 +273,7 @@ object SportBoardRules {
     fun groupText(line: BoardLine.Group): String {
         val n = (line.group.count - line.shown).coerceAtLeast(1)
         val word = if (line.section == BoardSectionId.Replays) "replay" else "game"
+        if (line.group.key == BOARD_REST) return plural(n.toLong(), "more $word")
         return "${line.group.label}: ${plural(n.toLong(), "more $word")}${if (line.section == BoardSectionId.Live) " on" else ""}"
     }
 
@@ -328,6 +329,20 @@ object SportBoardRules {
         }
     }
 
+    /** An opened line's list. The rest of the replays leaves out the leagues that have a line of their own, and what is [hidden]. */
+    fun openGames(
+        open: OpenLeague,
+        board: SportBoard?,
+        now: Long,
+        ageS: Long,
+        hidden: (BoardGame) -> Boolean = { false },
+    ): List<BoardGame>? {
+        val games = open.games?.filterNot { isOver(it, now, ageS) } ?: return null
+        if (open.key != BOARD_REST) return games
+        val folded = board?.section(open.section)?.groups.orEmpty().map { it.key }
+        return games.filterNot { it.leagueKey in folded || hidden(it) }
+    }
+
     /** The server's cap on Home's row: a game missing from a full row may only have been pushed out of it. */
     private const val ROW_MAX = 12
 
@@ -343,7 +358,7 @@ object SportBoardRules {
         board ?: return false
         if (!g.full && now >= g.stop) return true
         if (board.sections == null) return board.row.size < ROW_MAX
-        return board.sections.values.none { s -> s.groups.any { it.key == g.leagueKey } }
+        return board.sections.values.none { s -> s.groups.any { it.key == g.leagueKey || (it.key == BOARD_REST && g.replay) } }
     }
 
     /**

@@ -35,12 +35,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,6 +74,7 @@ import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.playback.SimpleMediaStream
 import com.github.damontecres.wholphin.ui.roundMinutes
+import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,6 +111,8 @@ data class DialogItem(
     val enabled: Boolean = true,
     val selected: Boolean = false,
     val dismissOnClick: Boolean = false,
+    /** Set (and unique) in a list whose lines come and go while it is open: focus then stays on the line, not on its place. */
+    val key: Any? = null,
 ) : DialogItemEntry {
     constructor(
         @StringRes text: Int,
@@ -267,6 +272,29 @@ fun DialogPopup(
     }
 }
 
+/** The dialog's last focused line. Plain, not snapshot state: nothing is redrawn for it. */
+private class DialogFocus {
+    private var key: Any? = null
+    private var place = 0
+
+    fun on(
+        key: Any,
+        place: Int,
+    ) {
+        this.key = key
+        this.place = place
+    }
+
+    /** Null while the focused line (if any) is in the new list; else where it stood. */
+    fun lostAt(keys: List<Any>): Int? {
+        val k = key ?: return null
+        val at = keys.indexOf(k)
+        if (at < 0) return place
+        place = at
+        return null
+    }
+}
+
 @Composable
 fun DialogPopupContent(
     title: String,
@@ -287,12 +315,28 @@ fun DialogPopupContent(
         )
         val scope = rememberCoroutineScope()
         val listState = rememberLazyListState()
-        val focusRequesters = remember { List(dialogItems.size) { FocusRequester() } }
+        // Follows the list: its lines can come and go while the dialog is open
+        val focusRequesters = remember(dialogItems.size) { List(dialogItems.size) { FocusRequester() } }
+        val keyed = dialogItems.any { it is DialogItem && it.key != null }
+        val keys = dialogItems.mapIndexed { index, item -> (item as? DialogItem)?.key ?: index }
+        val focus = remember { DialogFocus() }
+        // Where the focused line stood, when it is not in the list any more (read before it leaves the screen)
+        val lostAt = remember(keys) { focus.lostAt(keys) }
+        LaunchedEffect(keys) {
+            val at = lostAt ?: return@LaunchedEffect
+            val to =
+                (at.coerceAtMost(dialogItems.lastIndex) downTo 0).firstOrNull { dialogItems[it] is DialogItem }
+                    ?: dialogItems.indexOfFirst { it is DialogItem }
+            if (to < 0) return@LaunchedEffect
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == to }) listState.scrollToItem(to)
+            withFrameNanos { }
+            focusRequesters[to].tryRequestFocus()
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier,
         ) {
-            itemsIndexed(dialogItems) { index, item ->
+            itemsIndexed(dialogItems, key = if (keyed) ({ index, _ -> keys[index] }) else null) { index, item ->
                 when (item) {
                     is DialogItemDivider -> {
                         HorizontalDivider(Modifier.height(16.dp))
@@ -321,6 +365,7 @@ fun DialogPopupContent(
                             modifier =
                                 Modifier
                                     .focusRequester(focusRequesters[index])
+                                    .onFocusChanged { if (it.hasFocus) focus.on(keys[index], index) }
                                     .lazyListWrapScrolling(
                                         listState,
                                         focused,

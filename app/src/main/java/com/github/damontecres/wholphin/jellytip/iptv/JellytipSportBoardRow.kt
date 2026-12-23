@@ -132,7 +132,7 @@ fun JellytipSportBoardRow(
         onFocus = onFocus,
         modifier = modifier,
     )
-    sheet?.let { g -> SportGameSheet(board?.byKey?.get(g.key) ?: g, SportEventRules.HOME_ROW, onDismiss = { sheet = null }, viewModel) }
+    sheet?.let { g -> SportGameSheet(board?.byKey?.get(g.key) ?: g.copy(gone = SportBoardRules.left(g, board, now)), SportEventRules.HOME_ROW, onDismiss = { sheet = null }, viewModel) }
     SportEventsFlushOnLeave()
 }
 

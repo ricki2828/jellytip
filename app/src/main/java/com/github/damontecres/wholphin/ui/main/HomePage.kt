@@ -612,7 +612,7 @@ fun HomePageContent(
             liveSport = liveSportNow
         }
     }
-    LaunchedEffect(sportNow, focusedKey) {
+    LaunchedEffect(sportNow, focusedKey, hasFocus) {
         if (sportNow == sport) return@LaunchedEffect
         // Same rule, looked at again on every focus move (as the specials below): the old rows are swapped for the Sport row as
         // soon as that does not move or remove the focused row

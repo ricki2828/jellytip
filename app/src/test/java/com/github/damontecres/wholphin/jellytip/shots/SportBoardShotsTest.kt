@@ -63,6 +63,8 @@ import com.github.damontecres.wholphin.jellytip.iptv.SportBoardRules
 import com.github.damontecres.wholphin.jellytip.iptv.SportPageContent
 import com.github.damontecres.wholphin.jellytip.iptv.gameSheetItems
 import com.github.damontecres.wholphin.jellytip.iptv.gameSheetTitle
+import com.github.damontecres.wholphin.ui.components.DialogItem
+import com.github.damontecres.wholphin.ui.components.DialogPopupContent
 import com.github.damontecres.wholphin.ui.nav.CollapsedDrawerItemWidth
 import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
 import com.github.damontecres.wholphin.ui.tryRequestFocus
@@ -376,6 +378,112 @@ class SportBoardShotsTest {
     fun sheetFullGame() {
         board = SportBoardFixtures.board("full-games")
         sheetShot("sport-sheet-full-game", board.section(BoardSectionId.Replays).items.first().copy(matchId = "m1"), board.now, score = "Reveal score")
+    }
+
+    // ---------- a sheet whose lines come and go while it is open (the same content as every dialog of the app) ----------
+
+    private fun openSheet(items: () -> List<DialogItem>) = tv { DialogPopupContent(title = "Sheet", dialogItems = items(), waiting = false, onDismissRequest = {}) }
+
+    private fun onText(text: String) {
+        assertEquals("focus on $text", 1, compose.onAllNodes(hasText(text, substring = true).and(isFocused())).fetchSemanticsNodes().size)
+        assertEquals("focus went to the menu before $text", 0, menuVisits)
+    }
+
+    private fun game(on: Boolean): List<DialogItem> {
+        val g = board.row.first { it.state == "live" }
+        val now = if (on) g.start + 60 else g.start - 600
+        val home = g.home!!.copy(teamId = "nba:1")
+        val shown = g.copy(home = home, away = g.away!!.copy(teamId = "nba:2"), state = if (on) "live" else "soon", fid = "f1", recordable = true, startOver = true, slotStart = g.start, slotStop = g.stop)
+        return gameSheetItems(shown, now, reminderOn = true, recordPaused = null, hasRecording = false, matchInfo = true, teams = if (on) emptyList() else null, score = "Reveal score".takeIf { on }, muteItems = emptyList(), actions = GameSheetActions())
+    }
+
+    @Test
+    fun anOpenSheetGrowsWithFocusOnItsFirstLine() {
+        var on by mutableStateOf(false)
+        openSheet { game(on) }
+        compose.onNode(hasText("Turn it off", substring = true)).requestFocus()
+        advance()
+        onText("Turn it off")
+        on = true
+        advance()
+        sees("Reveal score")
+        onText("Turn it off") // the line, not its place: the channels now stand above it
+        press(Key.DirectionUp)
+        press(Key.DirectionDown)
+        onText("Turn it off")
+        on = false
+        advance()
+        onText("Turn it off")
+    }
+
+    @Test
+    fun anOpenSheetGrowsAndShrinksWithFocusOnItsLastLine() {
+        var on by mutableStateOf(false)
+        openSheet { game(on) }
+        compose.onNode(hasText("Match info", substring = true)).requestFocus()
+        advance()
+        onText("Match info")
+        on = true
+        advance()
+        onText("Match info")
+        // To the new last line, round to the first and back
+        repeat(game(true).size - 1 - game(true).indexOfFirst { it.key == "info" }) { press(Key.DirectionDown) }
+        onText("Reveal score")
+        press(Key.DirectionDown)
+        onText("Watch on")
+        press(Key.DirectionUp)
+        onText("Reveal score")
+        // That line goes: the nearest one left has the focus
+        on = false
+        advance()
+        assertEquals(0, compose.onAllNodes(hasText("Reveal score")).fetchSemanticsNodes().size)
+        onText("Match info")
+    }
+
+    /** Every other dialog: lines without a key keep their place. */
+    @Test
+    fun aDialogWithoutKeysGrowsAndShrinks() {
+        var n by mutableIntStateOf(3)
+        openSheet { List(n) { DialogItem("Line $it") {} } }
+        compose.onNode(hasText("Line 0")).requestFocus()
+        advance()
+        press(Key.DirectionUp)
+        onText("Line 2")
+        n = 5
+        advance()
+        onText("Line 2")
+        press(Key.DirectionDown)
+        press(Key.DirectionDown)
+        onText("Line 4")
+        press(Key.DirectionDown)
+        onText("Line 0")
+        press(Key.DirectionUp)
+        onText("Line 4")
+        n = 2
+        advance()
+        onText("Line 1")
+        press(Key.DirectionUp)
+        onText("Line 0")
+        n = 4
+        advance()
+        onText("Line 0")
+    }
+
+    @Test
+    fun pageMoreReplays() {
+        board = SportBoardFixtures.board("full-games")
+        var asked: BoardLine.Group? = null
+        tv { Page(board, onShow = { asked = it }) }
+        val lines = SportBoardRules.page(board, board.now, 0)[3].lines
+        press(Key.DirectionUp)
+        repeat(3) { press(Key.DirectionRight) }
+        press(Key.DirectionCenter)
+        repeat(lines.size - 1) { press(Key.DirectionDown) }
+        focused("sport-line-group:replays:*")
+        sees("21 more replays")
+        compose.onRoot().captureRoboImage(out("sport-page-more-replays"))
+        press(Key.DirectionCenter)
+        assertEquals("*", asked?.group?.key)
     }
 
     // ---------- focus walks ----------

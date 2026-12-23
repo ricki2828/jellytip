@@ -67,6 +67,11 @@ class JellytipSportBoardViewModel
         val reminders: JellytipReminders,
         val teamReminders: JellytipTeamReminders,
     ) : ViewModel() {
+        init {
+            // Before a sheet opens: from a launcher card no other screen has asked for them
+            if (teamReminders.items.value == null) teamReminders.refresh()
+        }
+
         /** The line last focused on the page: focus returns to it from the player and from an opened league. */
         var lastKey: String? = null
 
@@ -197,14 +202,15 @@ private fun channelItems(
                     onClick = { if (on) actions.onWatch(c.id, false) },
                     enabled = on,
                     dismissOnClick = true,
+                    key = "channel:${c.id}",
                 ),
             )
             if (i == 0 && SportBoardRules.fromStart(g, now)) {
                 val first = g.channels.first()
-                add(DialogItem("From the start on ${SportBoardRules.cleanChannel(first.name)}", dismissOnClick = true) { actions.onWatch(first.id, true) })
+                add(DialogItem("From the start on ${SportBoardRules.cleanChannel(first.name)}", dismissOnClick = true) { actions.onWatch(first.id, true) }.copy(key = "start"))
             }
         }
-        if (order.isEmpty()) add(DialogItem("No stream found yet", dismissOnClick = true) {})
+        if (order.isEmpty()) add(DialogItem("No stream found yet", dismissOnClick = true) {}.copy(key = "none"))
     }
 
 /** Play, record, remind, more about it, teams, the score, not interested (Game Centre's menu; for a later game the channels stand after what can be done now). */
@@ -226,49 +232,49 @@ internal fun gameSheetItems(
 ): List<DialogItem> =
     buildList {
         val on = SportBoardRules.isOn(g, now)
-        if (hasRecording) add(DialogItem("Your recording, from the start", dismissOnClick = true) { actions.onRecording() })
+        if (hasRecording) add(DialogItem("Your recording, from the start", dismissOnClick = true) { actions.onRecording() }.copy(key = "recording"))
         // On now: the channels first. Later: what can be done now first, then where it will be on (not playable yet)
         if (on) addAll(channelItems(g, now, on, actions))
         if (g.full) {
             val ch = g.channels.firstOrNull()
             if (ch != null && SportBoardRules.fromStart(g, now)) {
-                add(DialogItem("Watch from the start on ${SportBoardRules.cleanChannel(ch.name)}", dismissOnClick = true) { actions.onWatch(ch.id, true) })
+                add(DialogItem("Watch from the start on ${SportBoardRules.cleanChannel(ch.name)}", dismissOnClick = true) { actions.onWatch(ch.id, true) }.copy(key = "start"))
             } else if (!hasRecording) {
-                add(DialogItem("Not available to watch", dismissOnClick = true) {})
+                add(DialogItem("Not available to watch", dismissOnClick = true) {}.copy(key = "none"))
             }
         }
         // Later: Remind me first (it is what most people want then, and a second OK by accident must not record)
         val remind = {
             // A game already on can still switch its reminder off
             if (reminderOn == true || (reminderOn == false && !g.gone && !g.replay && !on && SportBoardRules.canRemind(g))) {
-                add(DialogItem(if (reminderOn) "Reminder on. Turn it off" else "Remind me", dismissOnClick = true) { actions.onRemind() })
+                add(DialogItem(if (reminderOn) "Reminder on. Turn it off" else "Remind me", dismissOnClick = true) { actions.onRemind() }.copy(key = "remind"))
             }
         }
         if (!on) remind()
         when {
-            g.recordingId != null && !hasRecording -> add(DialogItem("Recording scheduled", dismissOnClick = true) {})
+            g.recordingId != null && !hasRecording -> add(DialogItem("Recording scheduled", dismissOnClick = true) {}.copy(key = "record"))
             g.recordingId == null && !g.gone && !g.replay && now < g.stop && g.channels.isNotEmpty() ->
                 if (recordPaused != null) {
-                    add(DialogItem(recordPaused, dismissOnClick = true) {})
+                    add(DialogItem(recordPaused, dismissOnClick = true) {}.copy(key = "record"))
                 } else if (g.recordable) {
-                    add(DialogItem("Record", dismissOnClick = true) { actions.onRecord() })
+                    add(DialogItem("Record", dismissOnClick = true) { actions.onRecord() }.copy(key = "record"))
                 }
         }
         if (on) remind()
         if (!on && !g.full) addAll(channelItems(g, now, on, actions))
-        if (matchInfo) add(DialogItem("ⓘ  Match info", dismissOnClick = false) { actions.onMatchInfo() })
+        if (matchInfo) add(DialogItem("ⓘ  Match info", dismissOnClick = false) { actions.onMatchInfo() }.copy(key = "info"))
         if (teams != null) {
             val sides = listOfNotNull(g.home, g.away).map { TeamSide(it.teamId, it.name, it.short, g.sportName ?: g.sport, g.league) }
             TeamReminderLogic.offerSides(sides).forEach { side ->
                 val known = teams.any { it.teamId == side.teamId }
                 val name = TeamReminderLogic.shortTeam(side)
-                add(DialogItem(if (known) TeamReminderLogic.remindingText(name) else TeamReminderLogic.remindEveryText(name), dismissOnClick = true) { actions.onTeam(side, !known) })
+                add(DialogItem(if (known) TeamReminderLogic.remindingText(name) else TeamReminderLogic.remindEveryText(name), dismissOnClick = true) { actions.onTeam(side, !known) }.copy(key = "team:${side.teamId}"))
             }
         }
         if (score != null) {
-            add(DialogItem(score, dismissOnClick = false) { actions.onReveal() })
+            add(DialogItem(score, dismissOnClick = false) { actions.onReveal() }.copy(key = "score"))
         }
-        addAll(muteItems)
+        addAll(muteItems.mapIndexed { i, item -> item.copy(key = "mute:$i") })
     }
 
 internal fun gameSheetTitle(

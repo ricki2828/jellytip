@@ -85,6 +85,9 @@ data class BoardGroup(
     val count: Int,
 )
 
+/** The key of the line for replays past the few the board sends, of leagues without a line of their own (as the web). */
+const val BOARD_REST = "*"
+
 data class BoardSection(
     val total: Int,
     val items: List<BoardGame>,
@@ -190,6 +193,7 @@ object SportBoardParse {
     }
 
     private fun section(
+        id: BoardSectionId,
         o: JSONObject?,
         img: (String) -> String?,
     ): BoardSection? {
@@ -203,7 +207,10 @@ object SportBoardParse {
                     val count = g.l("count")?.toInt()?.takeIf { it > 0 } ?: return@mapNotNull null
                     BoardGroup(key, g.s("label") ?: key.uppercase(), count)
                 }.distinctBy { it.key }
-        return BoardSection(o.l("total")?.toInt() ?: items.size, items, groups)
+        val total = o.l("total")?.toInt() ?: items.size
+        val folded = groups.map { it.key }.toSet()
+        val rest = if (id == BoardSectionId.Replays) total - groups.sumOf { it.count } - items.count { it.leagueKey !in folded } else 0
+        return BoardSection(total, items, if (rest > 0) groups + BoardGroup(BOARD_REST, "Replays", rest) else groups)
     }
 
     /** Null = not a board: a 200 that is something else is a failed answer, never "no games". */
@@ -214,7 +221,7 @@ object SportBoardParse {
         val o = JSONObject(body)
         val now = o.l("now") ?: return null
         val row = o.optJSONArray("row") ?: return null
-        val sections = BoardSectionId.entries.mapNotNull { id -> section(o.optJSONObject(id.key), img)?.let { id to it } }.toMap()
+        val sections = BoardSectionId.entries.mapNotNull { id -> section(id, o.optJSONObject(id.key), img)?.let { id to it } }.toMap()
         return SportBoard(
             now = now,
             updatedAt = o.l("updatedAt") ?: now,

@@ -183,7 +183,7 @@ class JellytipSportBoardStore
 
         private suspend fun loadOpen(who: String) {
             val o = _state.value.open ?: return
-            val got = service.boardGames(o.section, o.key)
+            val got = service.boardGames(o.section, o.key.takeIf { it != BOARD_REST })
             val now = _state.value.open
             if (!own.still(who) || now?.key != o.key || now.section != o.section) return
             _state.value = _state.value.copy(open = if (got != null) now.copy(games = got, failed = false) else now.copy(failed = now.games == null))
@@ -194,7 +194,7 @@ class JellytipSportBoardStore
             val b = _state.value.board ?: return null
             b.byKey.values.firstOrNull { it.fid == fid }?.let { return it }
             val who = own.start()
-            for (id in listOf(BoardSectionId.Live, BoardSectionId.Later, BoardSectionId.Week)) {
+            for (id in BoardSectionId.entries) {
                 if (b.section(id).groups.isEmpty()) continue
                 val g = service.boardGames(id, null)?.firstOrNull { it.fid == fid } ?: continue
                 return g.takeIf { own.still(who) }

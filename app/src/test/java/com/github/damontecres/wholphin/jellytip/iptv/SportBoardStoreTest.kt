@@ -241,6 +241,18 @@ class SportBoardStoreTest {
     }
 
     @Test
+    fun moreReplaysAsksForTheWholeSection() {
+        answer = 200 to board("a")
+        coEvery { service.boardGames(BoardSectionId.Replays, null) } answers { listOf(game("r1")) }
+        store.resume(page, full = true)
+        run()
+        store.open(BoardLine.Group(BoardSectionId.Replays, BoardGroup(BOARD_REST, "Replays", 1), 0))
+        run()
+        assertEquals("r1", store.state.value.open?.games?.single()?.key)
+        store.pause(page)
+    }
+
+    @Test
     fun aLinkedGameIsFoundOnTheBoardOrInAFoldedLeague() {
         val nba = BoardSection(9, emptyList(), listOf(BoardGroup("nba", "NBA", 9)))
         val b = board("a").copy(row = listOf(game("a").copy(fid = "f-a")))

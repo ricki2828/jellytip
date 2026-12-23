@@ -108,6 +108,32 @@ class SportBoardRulesTest {
         assertEquals("NBA: ${12 - g.shown} more games on", r.groupText(g))
     }
 
+    /** Every replay the heading counts can be reached: sent, in a league's line, or in "N more replays". */
+    @Test
+    fun theReplaysThatWereNotSentHaveALine() {
+        for (name in listOf("thu-1042", "thu-1100", "thu-1930", "wed-now", "full-games")) {
+            val b = SportBoardFixtures.board(name)
+            val s = b.section(BoardSectionId.Replays)
+            val folded = s.groups.map { it.key }.toSet()
+            assertEquals(name, s.total, s.groups.sumOf { it.count } + s.items.count { it.leagueKey !in folded })
+            val last = r.page(b, b.now, 0)[3].lines.last() as BoardLine.Group
+            assertEquals(BOARD_REST, last.group.key)
+            assertEquals("${s.groups.last().count} more replays", r.groupText(last))
+            assertTrue(BoardSectionId.entries.minus(BoardSectionId.Replays).none { id -> b.section(id).groups.any { it.key == BOARD_REST } })
+        }
+        val b = SportBoardFixtures.board("full-games")
+        val s = b.section(BoardSectionId.Replays)
+        val nba = s.items.first().copy(key = "x1", leagueKey = s.groups.first().key)
+        val other = nba.copy(key = "x2", leagueKey = "other")
+        val none = nba.copy(key = "x3", leagueKey = null)
+        val open = OpenLeague(BoardSectionId.Replays, BOARD_REST, "Replays", listOf(nba, other, none))
+        assertEquals(listOf("x2", "x3"), r.openGames(open, b, b.now, 0)?.map { it.key })
+        assertEquals(listOf("x3"), r.openGames(open, b, b.now, 0) { it.key == "x2" }?.map { it.key })
+        assertEquals(3, r.openGames(open.copy(key = "nba"), b, b.now, 0)?.size)
+        assertNull(r.openGames(open.copy(games = null), b, b.now, 0))
+        assertFalse("it can be one of the rest", r.left(other, b, b.now))
+    }
+
     @Test
     fun aLiveGameRunsOverItsGuideTimeWhileTheListIsFresh() {
         val g = b1042.row.first { it.state == "live" }

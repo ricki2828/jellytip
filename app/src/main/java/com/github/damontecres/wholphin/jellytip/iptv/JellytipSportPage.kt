@@ -101,9 +101,9 @@ fun JellytipSportPage(
     val sections = remember(board, now, muted) { board?.let { SportBoardRules.page(it, now, age, hidden) } }
     val open = state.open
     val openSections =
-        remember(open, now) {
-            open?.games?.let { games ->
-                listOf(BoardPageSection(open.section, games.filterNot { SportBoardRules.isOver(it, now, age) }.map { BoardLine.Game(it) }, games.size))
+        remember(open, board, now, muted) {
+            open?.let { o ->
+                SportBoardRules.openGames(o, board, now, age, hidden)?.let { games -> listOf(BoardPageSection(o.section, games.map { BoardLine.Game(it) }, games.size)) }
             }
         }
     val anywhere = remember(board, open?.games) { board?.byKey.orEmpty() + open?.games.orEmpty().associateBy { it.key } }
@@ -128,7 +128,7 @@ fun JellytipSportPage(
             left = { SportBoardRules.left(it, board, now) },
             now = now,
             zone = zone,
-            title = open?.let { "${it.label}: ${SportBoardRules.sectionTitle(it.section, now, zone).lowercase()}" } ?: "Sport",
+            title = open?.let { if (it.key == BOARD_REST) "More replays" else "${it.label}: ${SportBoardRules.sectionTitle(it.section, now, zone).lowercase()}" } ?: "Sport",
             freshness = board?.let { SportBoardRules.freshness(SportBoardRules.liveCount(it, now), age) },
             partial = board?.partial == true,
             emptyLive = board?.takeIf { open == null }?.let { SportBoardRules.emptyText(BoardSectionId.Live, it, now, zone) },
@@ -149,7 +149,7 @@ fun JellytipSportPage(
         )
     }
     BackHandler(enabled = open != null) { viewModel.store.closeOpen() }
-    sheet?.let { g -> SportGameSheet(anywhere[g.key] ?: g, SportEventRules.GAMECENTRE, onDismiss = { sheet = null }, viewModel) }
+    sheet?.let { g -> SportGameSheet(anywhere[g.key] ?: g.copy(gone = SportBoardRules.left(g, board, now)), SportEventRules.GAMECENTRE, onDismiss = { sheet = null }, viewModel) }
     SportEventsFlushOnLeave()
 }
 
