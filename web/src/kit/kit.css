@@ -1,6 +1,11 @@
 /* jtkit runtime styles. Import once where the kit is used (KitGallery does). */
 @import "./tokens.gen.css";
 
+/* --ink-secondary over the page, made opaque: a see-through icon shows a seam where its coat runs under the outline */
+:root {
+  --jt-ink-quiet: #a1a09e;
+}
+
 .jt-icon {
   display: block;
   flex: none;

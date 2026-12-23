@@ -9,6 +9,9 @@ import { parseHash } from "../lib/routeParse";
 import { AvatarMenu } from "./AvatarMenu";
 import { useLiveFlags } from "./navFlags";
 import { useHomeMovieEntries } from "../api/homeVideos";
+import { JtDipIcon } from "../kit/JtDipIcon.tsx";
+import { JtIcon } from "../kit/JtIcon.tsx";
+import { jtPress } from "../kit/press.ts";
 
 export function Logo({ large = false }: { large?: boolean }) {
   return (
@@ -27,36 +30,7 @@ export function Logo({ large = false }: { large?: boolean }) {
   );
 }
 
-const ICONS: Record<RoomKey, React.ReactNode> = {
-  tonight: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
-  watch: (
-    <>
-      <rect x="3" y="5" width="18" height="14" rx="2.5" />
-      <path d="M8 5v14M16 5v14" />
-    </>
-  ),
-  live: (
-    <>
-      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
-      <path d="M7.5 7.5a6.4 6.4 0 0 0 0 9M16.5 7.5a6.4 6.4 0 0 1 0 9" />
-    </>
-  ),
-  journeys: (
-    <>
-      <circle cx="6" cy="18" r="2.2" />
-      <circle cx="18" cy="6" r="2.2" />
-      <path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8" />
-    </>
-  ),
-  ask: (
-    <>
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m16 16 4.5 4.5" />
-    </>
-  ),
-};
-
-/** System 2030 5-Room Spatial IA: Tonight · Watch · Live · Journeys · Ask. */
+/** System 2030 5-Room Spatial IA: Tonight · Watch · Live · Journeys · Ask. Each key is also the name of the room's kit icon. */
 const ROOMS: { key: RoomKey; href: string; label: string }[] = [
   { key: "tonight", href: "home", label: "Tonight" },
   { key: "watch", href: "movies", label: "Watch" },
@@ -64,13 +38,6 @@ const ROOMS: { key: RoomKey; href: string; label: string }[] = [
   { key: "journeys", href: "journeys", label: "Journeys" },
   { key: "ask", href: "search", label: "Ask" },
 ];
-
-const BELL = (
-  <svg viewBox="0 0 24 24" aria-hidden>
-    <path d="M4 13.5 6.5 5.5h11L20 13.5V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />
-    <path d="M4 13.5h4.5a3.5 3.5 0 0 0 7 0H20" />
-  </svg>
-);
 
 export function Nav({ current }: { current: string }) {
   const { hasRecs, ready } = useLiveFlags();
@@ -143,9 +110,7 @@ export function Nav({ current }: { current: string }) {
     <nav className={`nav${scrolled ? " solid" : ""}${root ? "" : " has-back"}`}>
       {!root && (
         <button className="nav-back" onClick={systemBack} aria-label="Back" title="Back">
-          <svg viewBox="0 0 24 24" aria-hidden>
-            <path d="M14.5 5.5 8 12l6.5 6.5" />
-          </svg>
+          <JtIcon name="back" />
         </button>
       )}
       <button className="nav-logo" onClick={() => go("/home")} tabIndex={-1} aria-label="Tonight">
@@ -177,12 +142,10 @@ export function Nav({ current }: { current: string }) {
       </div>
       <div className="nav-user">
         <a href="#/search" className={`nav-icon nav-search${active === "search" ? " active" : ""}`} aria-label="Ask Jellytip (Cmd+K)" title="Ask (⌘K)" data-nav>
-          <svg viewBox="0 0 24 24" aria-hidden>
-            {ICONS.ask}
-          </svg>
+          <JtDipIcon name="ask" on={active === "search"} offAtOnce />
         </a>
         <a href="#/inbox" className={`nav-icon nav-inbox${active === "inbox" ? " active" : ""}`} aria-label={unreadN > 0 ? `Inbox, ${unreadN} unread` : "Inbox"} title="Inbox" data-nav>
-          {BELL}
+          <JtDipIcon name="inbox" on={active === "inbox"} offAtOnce />
           {unreadN > 0 && <span className="nav-badge">{unreadN}</span>}
         </a>
         <AvatarMenu active={active === "you" || (active === "homevideos" && phone)} />
@@ -196,13 +159,14 @@ export function Nav({ current }: { current: string }) {
             href={`#/${r.href}`}
             role="tab"
             aria-label={r.key === "live" && dot ? `Live, ${ready} recordings ready` : undefined}
-            onClick={again(r.href, r.key)}
+            onClick={(e) => {
+              if (activeRoom !== r.key) jtPress(e.currentTarget.querySelector(".jt-icon")!);
+              again(r.href, r.key)(e);
+            }}
             aria-selected={activeRoom === r.key}
             className={activeRoom === r.key ? "active" : ""}
           >
-            <svg viewBox="0 0 24 24" aria-hidden>
-              {ICONS[r.key]}
-            </svg>
+            <JtDipIcon name={r.key} size={26} on={activeRoom === r.key} offAtOnce />
             <span>{r.label}</span>
             {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
           </a>

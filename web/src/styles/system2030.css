@@ -297,14 +297,11 @@ body::before {
   .tabbar a {
     font-size: 0.6875rem;
     font-weight: 500;
-    color: var(--ink-muted);
+    color: var(--jt-ink-quiet);
     border-top: 0;
   }
   .tabbar a.active {
     color: var(--ink-primary);
-  }
-  .tabbar a.active svg {
-    color: var(--accent-jelly);
   }
   .tabbar a.active::before {
     display: none;
