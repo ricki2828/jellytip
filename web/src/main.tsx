@@ -5,6 +5,7 @@ import { isNative } from "./lib/native";
 import { onRootBack, systemBack } from "./lib/router";
 import { UpdateToast } from "./components/UpdateToast";
 import "./styles/tokens.css";
+import "./kit/kit.css";
 import "./styles.css";
 import "./styles/system2030.css";
 

@@ -1,0 +1,99 @@
+/* jtkit runtime styles. Import once where the kit is used (KitGallery does). */
+@import "./tokens.gen.css";
+
+/* --ink-secondary over the page, made opaque: a see-through icon shows a seam where its coat runs under the outline */
+:root {
+  --jt-ink-quiet: #a1a09e;
+}
+
+.jt-icon {
+  display: block;
+  flex: none;
+  overflow: visible; /* a part may travel past the drawing's edge */
+}
+
+/* Parts animate in grid units: 1px here = 1 unit of the viewBox. Scale turns about the middle of the drawing. */
+.jt-p {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+
+/* The Play moment's own layer, over the whole of its host */
+.jt-play {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.jt-play > div,
+.jt-play svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.jt-play svg {
+  color: var(--ink-primary);
+  transform-origin: 50% 50%;
+}
+.jt-play .jt-play-ink {
+  color: var(--focus-ink);
+}
+
+.jt-gallery {
+  padding: 24px;
+  background: var(--bg-void);
+  color: var(--ink-primary);
+  font-family: var(--font-cinema);
+}
+.jt-gallery h2 {
+  margin: 0 0 16px;
+  font-size: var(--text-section);
+}
+.jt-gallery ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  gap: 16px;
+  margin: 0 0 32px;
+  padding: 0;
+  list-style: none;
+}
+.jt-gallery-pair {
+  display: flex;
+}
+.jt-gallery-pair > div {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+}
+.jt-gallery-pair span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.jt-gallery-pair > .cream {
+  border-radius: var(--jt-radius-md);
+  background: var(--focus-fill);
+  color: var(--focus-ink);
+}
+.jt-gallery-name {
+  margin-top: 4px;
+  color: var(--ink-secondary);
+  font-size: var(--text-meta);
+}
+.jt-gallery dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: var(--text-meta);
+}
+.jt-gallery dl > div {
+  display: contents;
+}
+.jt-gallery dt {
+  color: var(--ink-secondary);
+}
+.jt-gallery dd {
+  margin: 0;
+}
