@@ -108,11 +108,20 @@ internal class JtPlayShape(
 /** One playing of the moment. [from] is where the sheet starts; one that starts from an earlier sheet keeps its triangle. */
 @Stable
 internal class JtPlayRun(
-    val shape: JtPlayShape,
-    val from: Float,
+    shape: JtPlayShape,
+    private val from: Float,
     val markDone: Boolean,
     private val onCovered: () -> Unit,
 ) {
+    /** Another one when the surface changes size: the sheet and the triangle follow, at the same moment of their time. */
+    var shape by mutableStateOf(shape)
+        private set
+
+    fun fit(surface: Size) {
+        if (surface.width <= 0f || surface.height <= 0f || surface == shape.surface) return
+        shape = JtPlayShape(surface, shape.button, shape.mark)
+    }
+
     /** The rise is shorter when there is less of it to do. */
     val riseMillis: Int =
         (JtMoves.Play.RISE_MS * (abs(shape.cover - from) / (shape.below - shape.cover)).coerceAtMost(1f)).roundToInt()
@@ -134,7 +143,7 @@ internal class JtPlayRun(
         get() {
             val ms = clock.value
             return when {
-                ms < riseMillis -> shape.coatUp(from, ms / riseMillis)
+                ms < riseMillis -> shape.coatUp(if (markDone) from else shape.below, ms / riseMillis)
                 ms <= leaveAt -> shape.cover
                 else -> shape.coatAway(((ms - leaveAt) / JtMoves.Play.LEAVE_MS).coerceAtMost(1f))
             }
@@ -183,6 +192,10 @@ class JtPlayMoment internal constructor(
 
     /** The layer's size and place in the root, set by it. Without a layer on screen the moment is a plain cut. */
     internal var surface: Size = Size.Zero
+        set(value) {
+            field = value
+            run?.fit(value)
+        }
     internal var origin: Offset = Offset.Zero
     internal var markSize: Float = 0f
 

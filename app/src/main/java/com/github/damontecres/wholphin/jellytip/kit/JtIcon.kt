@@ -221,11 +221,25 @@ internal fun DrawScope.drawParts(
     for (i in parts.indices) {
         val part = parts[i]
         val o = art.overrides[i]
-        val alpha = if (!o.alpha.isNaN()) o.alpha.coerceIn(0f, 1f) else if (on) part.onAlpha else part.alpha
+        val alpha =
+            if (!o.alpha.isNaN()) {
+                o.alpha.coerceIn(0f, 1f)
+            } else if (on) {
+                part.onAlpha
+            } else {
+                part.alpha
+            }
         val trim = if (part.stroke) o.trim else 1f
         if (alpha <= 0f || trim <= 0f) continue
         val accented = part.accent == JtAccent.Always || (on && part.accent == JtAccent.WhenOn)
-        val color = if (o.tint != Color.Unspecified) o.tint else if (accented) accent else tint
+        val color =
+            if (o.tint != Color.Unspecified) {
+                o.tint
+            } else if (accented) {
+                accent
+            } else {
+                tint
+            }
         val path = if (trim < 1f) art.trimmed(i, trim) else art.paths[i]
         if (o.moved) {
             withTransform({

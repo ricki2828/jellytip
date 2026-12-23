@@ -327,6 +327,44 @@ class JtMovePlanTest {
     }
 
     @Test
+    fun aSurfaceThatChangesSizeOnTheWayUpIsCoveredAtTheSwap() {
+        val s = Stage()
+        s.press()
+        s.run(300)
+        val wide = Size(1200f, 600f)
+        s.moment.surface = wide
+        var seen = false
+        s.run(1000) {
+            val run = s.moment.run
+            if (s.swaps == 1 && !seen && run != null) {
+                seen = true
+                assertEquals(wide, run.shape.surface)
+                assertEquals(JtPlayShape(wide, null, 96f).cover, run.coatY, 0.001f)
+                assertEquals(Offset(600f, 300f), run.mark.centre)
+            }
+        }
+        assertTrue(seen)
+        assertEquals(1, s.swaps)
+        assertFalse(s.moment.running)
+    }
+
+    @Test
+    fun aStalledFrameClockNeverSwapsHalfWay() {
+        val s = Stage()
+        s.press()
+        s.run(200)
+        assertEquals("no frames, no swap", 0, s.swaps)
+        s.now += 5000
+        s.run(20) {
+            val run = requireNotNull(s.moment.run)
+            if (s.swaps == 1) assertEquals(run.shape.cover, run.coatY, 0.001f)
+        }
+        assertEquals(1, s.swaps)
+        s.run(1500)
+        assertFalse(s.moment.running)
+    }
+
+    @Test
     fun cancelledOnTheWayOutItDoesNotSwapAgain() {
         val s = Stage()
         s.press()

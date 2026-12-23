@@ -118,6 +118,11 @@ middle; behind full cover the content is swapped; the sheet leaves upwards. 520 
 - Each accepted play calls the swap exactly once and the sheet always goes: also when cancelled, when its screen goes away and
   when the swap throws. A press while the sheet is still rising is refused (false); once it has covered, a new press takes over
   from where the sheet is.
+- **Going away on the way up still swaps.** If the screen unmounts (or leaves the composition) before the sheet has covered, the
+  swap is called at that moment. A screen the user can back out of must therefore ignore it once it is gone, or Back would lead
+  to the player.
+- The sheet follows a surface that changes size, and the swap only ever happens behind full cover. When no frames are drawn the
+  web gives up waiting, covers at once and swaps; the TV waits for its next frame.
 - The wave keeps the logo's proportion on every screen: three and a half waves across, each eight times as long as it is high from
   its middle line. On the 960 x 540 dp TV that is 274 dp long, 34 dp to each side.
 - The sheet is one flat-colour path moved by translation only. **What it costs on the Chromecast is not measured.** `plainCut`
