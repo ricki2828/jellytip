@@ -8,9 +8,11 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -42,6 +44,7 @@ import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipStorage
+import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.jellytip.rememberIsJellytipAdmin
 import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
 
@@ -84,7 +87,7 @@ fun JellytipBreadcrumb(
                 overflow = TextOverflow.Ellipsis,
                 color =
                     when {
-                        focused -> Color.White
+                        focused -> JellytipSurfaceFocus.Ink
                         last -> Cream
                         else -> Cream.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA)
                     },
@@ -92,7 +95,7 @@ fun JellytipBreadcrumb(
                     Modifier
                         .then(if (crumb.focusRequester != null) Modifier.focusRequester(crumb.focusRequester) else Modifier)
                         .clip(RoundedCornerShape(sizes.px(4f)))
-                        .background(if (focused) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                        .background(if (focused) JellytipSurfaceFocus.Pastel else Color.Transparent)
                         .clickable(interactionSource = source, indication = null, onClick = crumb.onClick)
                         .padding(horizontal = sizes.px(8f), vertical = sizes.px(4f)),
             )
@@ -141,7 +144,7 @@ fun JellytipSeasonChips(
                         .testTag("jellytip-season-chip-$index")
                         .then(if (selected) Modifier.focusRequester(selectedRequester) else Modifier)
                         .clip(RoundedCornerShape(sizes.px(4f)))
-                        .background(if (focused) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                        .background(if (focused) JellytipSurfaceFocus.Pastel else Color.Transparent)
                         .clickable(
                             interactionSource = source,
                             indication = null,
@@ -149,7 +152,9 @@ fun JellytipSeasonChips(
                                 currentOnSelect(index)
                                 currentOnConfirm()
                             },
-                        ).padding(horizontal = sizes.px(10f), vertical = sizes.px(4f)),
+                        ).padding(horizontal = sizes.px(10f), vertical = sizes.px(4f))
+                        // As wide as the label: a LazyRow gives no width to fill, so the red line below was 0 wide
+                        .width(IntrinsicSize.Max),
             ) {
                 Text(
                     text = label,
@@ -157,7 +162,7 @@ fun JellytipSeasonChips(
                     maxLines = 1,
                     color =
                         when {
-                            focused -> Color.White
+                            focused -> JellytipSurfaceFocus.Ink
                             selected -> Cream
                             else -> Cream.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA)
                         },
