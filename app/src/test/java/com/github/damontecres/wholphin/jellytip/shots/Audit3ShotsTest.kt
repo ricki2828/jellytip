@@ -107,9 +107,6 @@ import com.github.damontecres.wholphin.jellytip.movienight.VotePoster
 import com.github.damontecres.wholphin.jellytip.rows.HubCollection
 import com.github.damontecres.wholphin.jellytip.rows.HubSection
 import com.github.damontecres.wholphin.jellytip.rows.JellytipCollectionsHubContent
-import com.github.damontecres.wholphin.jellytip.search.SearchResult
-import com.github.damontecres.wholphin.jellytip.search.SearchLiveCard
-import com.github.damontecres.wholphin.jellytip.search.TopHit
 import com.github.damontecres.wholphin.jellytip.specials.TrailerBreakBand
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
@@ -647,41 +644,6 @@ class Audit3ShotsTest {
                 "shared style: chip / button (JellytipSurfaceFocus.border + scale() + colors())",
             ),
         ) { m -> MnButton("Details & trailer", modifier = m) {} }
-
-    @Test
-    fun focusSearchTopHit() {
-        val r = SearchResult(kind = "movie", source = "discover", title = "The Italian Job", year = 1969, rating = 7.2, tmdbId = 1, posterUrl = "https://h/p/top")
-        focusShot(
-            "audit3-focus-search-tophit",
-            listOf(
-                "TopHit (JellytipSearchPage.kt:655-700), 520 x 190: scale 1.03, border 2 dp Color.White, fill 141414 both, no glow",
-                "shared style: card (JellytipFocus: 1.04 for a wide tile, 3 dp cream, glow)",
-            ),
-            vertical = true,
-        ) { m -> TopHit(r) {} }
-    }
-
-    @Test
-    fun focusSearchLive() {
-        val o =
-            IptvOnNow(
-                channel = ch("c1", "Sky Sport 1"),
-                title = "Warriors v Sharks",
-                start = now - 1800,
-                stop = now + 3600,
-                sport = true,
-                kind = "live",
-                league = "NRL",
-            )
-        focusShot(
-            "audit3-focus-search-live",
-            listOf(
-                "SearchLiveCard (JellytipSearchLive.kt:158-175; liveTileColors / liveTileBorder JellytipLiveBadges.kt:195-222), 300 x 84: scale 1.0 (none), fill 7% white -> Pastel, no border (fanart variant: black + 2 dp white outline)",
-                "shared style: row / chip (JellytipSurfaceFocus: 1.04 (1.01 for a row), 2 dp cream border); the Channels row tile at :244 has scale 1.0 too",
-            ),
-            vertical = true,
-        ) { m -> SearchLiveCard(o, now, onClick = {}, onLongClick = {}) }
-    }
 
     @Test
     fun focusWaysToWatch() =

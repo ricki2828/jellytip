@@ -73,6 +73,8 @@ data class RequestOutcome(
     val freeGbAfter: Double?,
     /** Series: episodes the request covers (only the missing ones when it extends a series Sonarr has). */
     val episodes: Int? = null,
+    /** The HTTP code of the answer; 0 = the server could not be reached. */
+    val code: Int = 200,
 )
 
 object JellytipDiscoverParser {
@@ -161,6 +163,7 @@ object JellytipDiscoverParser {
             freeGbNow = num("freeGbNow"),
             freeGbAfter = num("freeGbAfter"),
             episodes = o?.takeUnless { it.isNull("episodes") }?.optInt("episodes", 0)?.takeIf { it > 0 },
+            code = code,
         )
     }
 }
@@ -263,7 +266,7 @@ class JellytipDiscoverService
                     .toString()
             val res =
                 api.postJson("/v1/request" + if (dryRun) "?dryRun=1" else "", body)
-                    ?: return RequestOutcome("error", "Could not reach the server", null, null, null, null)
+                    ?: return RequestOutcome("error", "Could not reach the server", null, null, null, null, code = 0)
             return JellytipDiscoverParser.outcome(res.first, res.second)
         }
 

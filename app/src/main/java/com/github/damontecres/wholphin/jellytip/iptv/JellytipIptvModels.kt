@@ -256,6 +256,9 @@ data class IptvOnNow(
     val startsAt: Long? = null,
     /** The fixture (plan "Match info"); null = unknown. */
     val match: IptvMatch? = null,
+    /** The event's key and the fixture's id, what a reminder is filed under; only search sends them here. */
+    val eventKey: String? = null,
+    val fid: String? = null,
 ) {
     fun isPre(now: Long) = phase == "pre" && (startsAt == null || now < startsAt)
 

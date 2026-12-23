@@ -124,11 +124,12 @@ class JellytipReminders
             if (loop?.isActive == true) scope.launch { refresh() } else start()
         }
 
-        suspend fun refresh() {
+        /** True when the list on hand is now the server's. */
+        suspend fun refresh(): Boolean {
             val who = own.start()
             val ask = ++asks
-            val got = service.reminders() ?: return
-            if (!own.still(who) || ask != asks) return
+            val got = service.reminders() ?: return false
+            if (!own.still(who) || ask != asks) return false
             lastFetch = System.currentTimeMillis()
             when (got.first) {
                 200 -> {
@@ -147,6 +148,7 @@ class JellytipReminders
                     _items.value = null
                 }
             }
+            return got.first == 200
         }
 
         private fun check() {
@@ -221,17 +223,36 @@ class JellytipReminders
         ) {
             scope.launch {
                 val who = own.start()
-                // Fixture path first when the game is known (web a9b66910): one row per game, whoever sets it
-                val fixtureId = u.fid
-                val matchId = u.matchId ?: u.matchInfo?.id
-                val id =
-                    (if (fixtureId != null || matchId != null) service.addFixtureReminder(fixtureId, matchId)?.takeIf { it.isNotBlank() } else null)
-                        ?: service.addReminder(u)
+                val id = post(u)
                 if (id != null && own.still(who)) {
                     _items.value = (_items.value.orEmpty().filter { it.key != u.key } + u.copy(reminderId = id)).sortedBy { it.start }
                     refresh()
                 }
                 onDone(id != null)
+            }
+        }
+
+        /** Fixture path first when the game is known (web a9b66910): one row per game, whoever sets it. Null = refused. */
+        private suspend fun post(u: IptvUpcoming): String? {
+            val fixtureId = u.fid
+            val matchId = u.matchId ?: u.matchInfo?.id
+            return (if (fixtureId != null || matchId != null) service.addFixtureReminder(fixtureId, matchId)?.takeIf { it.isNotBlank() } else null)
+                ?: service.addReminder(u)
+        }
+
+        /**
+         * [add] for a page that says "on" only when the server's own list has it (the server may answer "you have one" for another game):
+         * nothing is put in the list by hand. False = refused; null = taken, but the list couldn't be read again.
+         */
+        fun addThenRead(
+            u: IptvUpcoming,
+            onDone: (Boolean?) -> Unit,
+        ) {
+            scope.launch {
+                if (post(u) == null) return@launch onDone(false)
+                if (refresh()) return@launch onDone(true)
+                delay(REREAD_MS)
+                onDone(if (refresh()) true else null)
             }
         }
 
@@ -281,6 +302,7 @@ class JellytipReminders
         companion object {
             private const val TICK_MS = 15_000L
             private const val POLL_MS = 60_000L
+            private const val REREAD_MS = 1_500L
 
             /** Well inside the 15 minutes before a start, so the first banner is not missed. */
             private const val IDLE_POLL_MS = 5 * 60_000L

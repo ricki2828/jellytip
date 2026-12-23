@@ -359,7 +359,7 @@ private val SEASON_CHOICES = listOf("first" to "First season", "latest" to "Late
 private fun seasonLine(e: RequestOutcome?): String =
     when {
         e == null -> "Checking size…"
-        e.status == "exists" -> (e.label?.let { "$it: " } ?: "") + "already requested or in the library."
+        e.status == "exists" -> (e.label?.let { "$it: " } ?: "") + "already in the library or on its way."
         e.status == "added" ->
             listOfNotNull(
                 e.label,
@@ -372,7 +372,6 @@ private fun seasonLine(e: RequestOutcome?): String =
 
 private fun blockedText(r: RequestOutcome): String =
     when (r.status) {
-        "exists" -> "Already requested or in the library."
-        "blocked" -> "Not requested: ${r.reason}."
-        else -> "Request failed: ${r.reason}."
+        "exists" -> "Already in the library or on its way."
+        else -> RequestWords.refusal(r.code, r.reason)
     }

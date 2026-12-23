@@ -134,6 +134,12 @@ data class SearchResult(
     val originalLang: Boolean? = null,
     /** Phase 1b: request status on Discover items ("requested" | "downloading" | "in_library" | null). */
     val requested: String? = null,
+    /** How far a download has come (percent), with [requested]. */
+    val progress: Int? = null,
+    /** On a Discover item: what can be played of this title is a foreign dub, this is the original. */
+    val original: Boolean = false,
+    /** Found through a "person" or a "topic" instead of its own name; null = by name. */
+    val via: String? = null,
 ) {
     val isTitle get() = kind == "film" || kind == "series"
 
@@ -180,6 +186,14 @@ data class SearchAnswer(
     val qFixed: String? = null,
     /** Search fix 2: nothing found, so ask Chat with this text by itself (submit only); null = none / older server. */
     val escalate: SearchEscalate? = null,
+    /** The page's groups as the server made them, in its order; null = this server doesn't, they are built in the app. */
+    val sections: List<PageGroup>? = null,
+    /** With [sections]: the strong match that can be played. */
+    val best: SearchResult? = null,
+    /** This person may use Get it; null = the server doesn't say. */
+    val canGet: Boolean? = null,
+    /** Every film, series, person and collection of an answer, in rank order (what [sections] are built from when the server sends none). */
+    val found: List<SearchResult> = emptyList(),
 ) {
     val isEmpty
         get() =
@@ -431,7 +445,82 @@ object SearchParse {
                 }.take(2),
             qFixed = SearchFix.parseQFixed(root),
             escalate = SearchFix.parseEscalate(root),
+            sections = sections(root, resolve),
+            best = result(root.optJSONObject("best")),
+            canGet = root.opt("canGet") as? Boolean,
+            found = found(root, results),
         )
+    }
+
+    private fun sections(
+        root: JSONObject,
+        resolve: (String) -> String?,
+    ): List<PageGroup>? {
+        if (root.optJSONArray("sections") == null) return null
+        return root.objects("sections").mapNotNull { s ->
+            val type = GroupType.of(s.str("type")) ?: return@mapNotNull null
+            PageGroup(type, s.objects("items").mapNotNull { pageItem(it, resolve) })
+        }
+    }
+
+    /** One entry of a section; null when it lacks what it needs to open. */
+    private fun pageItem(
+        o: JSONObject,
+        resolve: (String) -> String?,
+    ): PageItem? =
+        when (o.str("kind")) {
+            "programme" -> live(JSONArray().put(o), resolve).firstOrNull()?.let { PageItem.Programme(it) }
+            "channel" -> channels(JSONArray().put(o), resolve).firstOrNull()?.let { PageItem.Channel(it) }
+            "list" -> o.str("slug")?.let { slug -> o.str("name")?.let { PageItem.Listed(SearchList(slug, it, o.optInt("count", 0))) } }
+            "episode" -> episode(o)
+            "person" -> result(o)?.let { PageItem.Person(it) }
+            "collection" -> result(o)?.let { PageItem.Collection(it) }
+            "film", "series" -> result(o)?.let { PageItem.Title(it) }
+            else -> null
+        }
+
+    private fun episode(o: JSONObject): PageItem.Episode? {
+        val showId = o.str("iptvId")?.takeIf { it.split(':').getOrNull(1) == "s" } ?: return null // the server finds episodes on IPTV only
+        val season = o.optInt("season", -1).takeIf { it >= 0 } ?: return null
+        return PageItem.Episode(
+            SearchEpisode(
+                showId = showId,
+                title = o.str("title") ?: return null,
+                show = o.str("show"),
+                season = season,
+                episode = o.optInt("episode", -1).takeIf { it >= 0 },
+                poster = o.str("poster"),
+            ),
+        )
+    }
+
+    /** Titles that are not here come in a group of their own; before `results` there were only groups. */
+    private fun found(
+        root: JSONObject,
+        results: List<SearchResult>?,
+    ): List<SearchResult> {
+        fun of(
+            type: String,
+            source: String,
+            kind: (JSONObject) -> String,
+        ): List<SearchResult> =
+            root
+                .objects("groups")
+                .filter { it.str("type") == type }
+                .flatMap { it.objects("items") }
+                .mapNotNull { o ->
+                    val x = JSONObject(o.toString()).put("source", source).put("kind", kind(o))
+                    if (source == "iptv" && o.str("iptvId") == null) x.put("iptvId", o.str("id"))
+                    result(x)
+                }
+        val more = of("discover", "discover") { if (it.str("mediaType") == "tv") "series" else "film" }
+        if (results != null) return results + more
+        return of("films", "library") { "film" } +
+            of("shows", "library") { "series" } +
+            of("iptv", "iptv") { if (it.str("kind") == "series") "series" else "film" } +
+            of("people", "library") { "person" } +
+            of("collections", "library") { "collection" } +
+            more
     }
 
     /** `live` / `channels` are top-level arrays; an older build sent them as groups. */
@@ -478,6 +567,8 @@ object SearchParse {
                     phase = phase?.takeIf { it == "pre" },
                     startsAt = IptvParse.isoSeconds(o.str("startsAt")),
                     match = match,
+                    eventKey = o.str("eventKey"),
+                    fid = o.str("fid"),
                 )
             }.take(30)
     }
@@ -534,6 +625,9 @@ object SearchParse {
                 lang = o.str("lang"),
                 originalLang = o.opt("originalLang") as? Boolean,
                 requested = o.requestedState(),
+                progress = o.optJSONObject("requested")?.let { q -> if (q.isNull("progress")) null else q.optInt("progress", -1).takeIf { it in 0..100 } },
+                original = o.optBoolean("original", false),
+                via = o.str("via"),
             )
         // An entry the client can't open is dropped
         val openable =
@@ -551,43 +645,6 @@ object SearchParse {
     fun suggest(json: String): SearchSuggest {
         val root = JSONObject(json)
         return SearchSuggest(strings(root.optJSONArray("recent")), strings(root.optJSONArray("suggested")))
-    }
-}
-
-/**
- * One focusable card in the zero-result / fallback [RecoveryRow] (spec-1b §3.2 & §4.3).
- * Strict order: NonEnIptv -> AskChat -> NearMiss -> GetIt -> Clear (first focus NEVER lands on GetIt).
- */
-sealed interface SearchRecoveryItem {
-    val key: String
-
-    data class NonEnIptv(
-        val result: SearchResult,
-    ) : SearchRecoveryItem {
-        override val key: String get() = "recovery:iptv:${result.iptvId ?: result.title}"
-    }
-
-    data class AskChat(
-        val query: String,
-    ) : SearchRecoveryItem {
-        override val key: String get() = "recovery:ask"
-    }
-
-    data class NearMiss(
-        val item: SearchNearMiss,
-    ) : SearchRecoveryItem {
-        override val key: String get() = "recovery:near:${item.kind}:${item.title}:${item.year ?: 0}"
-    }
-
-    data class GetIt(
-        val title: DiscoverTitle,
-        val requested: String? = null,
-    ) : SearchRecoveryItem {
-        override val key: String get() = "recovery:getit:${title.key}"
-    }
-
-    data object Clear : SearchRecoveryItem {
-        override val key: String get() = "recovery:clear"
     }
 }
 
@@ -609,146 +666,6 @@ object SearchRules {
         val c = code.trim().lowercase(Locale.ROOT)
         return if (c.length == 2) Locale(c).getDisplayLanguage(Locale.ENGLISH).ifBlank { c.uppercase(Locale.ROOT) } else c.uppercase(Locale.ROOT)
     }
-
-    /** Subtitle for a verified non-English IPTV fallback card: never claims English subtitles. */
-    fun nonEnIptvSubtitle(r: SearchResult): String {
-        val langName = r.lang?.trim()?.takeIf { it.isNotEmpty() }?.let { languageName(it) }
-        return when {
-            langName != null && r.originalLang == true -> "On IPTV · $langName original"
-            langName != null -> "On IPTV · $langName"
-            else -> "On IPTV"
-        }
-    }
-
-    /**
-     * Single badge slot priority for search cards (spec-1b §4.3): Get it / Requested > language (DE) > IPTV > 4K.
-     * Always returns at most ONE badge.
-     */
-    fun resultBadge(
-        r: SearchResult,
-        tech: Set<String> = emptySet(),
-    ): String? =
-        when (r.source) {
-            "discover" ->
-                when (r.requested) {
-                    "requested" -> "Requested"
-                    "downloading" -> "Downloading"
-                    "in_library" -> "In library"
-                    else -> "Get it"
-                }
-
-            "iptv" -> r.lang?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT) ?: "IPTV"
-
-            "library" -> {
-                val is4k =
-                    JellytipTech.UHD in tech ||
-                        tech.any { it.equals("4k", ignoreCase = true) || it.equals("uhd", ignoreCase = true) || it.equals("2160p", ignoreCase = true) }
-                if (is4k) "4K" else null
-            }
-
-            else -> null
-        }
-
-    /**
-     * True when the search answer has no normal library / English IPTV / live hits and should render the focusable
-     * [RecoveryRow] (empty, non-English IPTV fallback only, or discover-only so first focus never lands on Get it).
-     */
-    fun isRecoveryAnswer(a: SearchAnswer): Boolean {
-        if (a.isEmpty) return a.pending.isEmpty()
-        if (a.live.isNotEmpty() || a.channels.isNotEmpty()) return false
-        val r = a.results
-        if (r != null) {
-            if (a.nonEnFallback && r.none { it.source == "library" }) return true
-            return r.all { it.source == "discover" }
-        }
-        val nonEmpty = a.groups.filter { it.ids.isNotEmpty() || it.people.isNotEmpty() || it.collections.isNotEmpty() || it.iptv.isNotEmpty() || it.discover.isNotEmpty() || it.lists.isNotEmpty() }
-        if (a.nonEnFallback && nonEmpty.none { it.type in setOf("films", "shows", "people", "collections", "lists") }) return true
-        return nonEmpty.isNotEmpty() && nonEmpty.all { it.type == "discover" }
-    }
-
-    /**
-     * Focusable recovery items in strict spec-1b §4.3 order:
-     * non-EN IPTV -> Ask Chat -> nearMiss -> Get it -> Clear.
-     * First item is ALWAYS NonEnIptv or AskChat, NEVER GetIt.
-     */
-    fun recoveryItems(
-        a: SearchAnswer,
-        query: String,
-    ): List<SearchRecoveryItem> {
-        val q = query.trim().ifBlank { a.q }
-        val nonEnIptv: List<SearchResult> =
-            if (a.results != null) {
-                a.results.filter { it.source == "iptv" && !it.lang.isNullOrBlank() }
-            } else {
-                a.groups
-                    .filter { it.type == "iptv" }
-                    .flatMap { it.iptv }
-                    .filter { !it.lang.isNullOrBlank() }
-                    .map { i ->
-                        SearchResult(
-                            kind = if (i.kind == "series") "series" else "film",
-                            source = "iptv",
-                            title = i.name,
-                            year = i.year,
-                            tmdbId = i.tmdbId,
-                            rating = i.rating,
-                            iptvId = i.id,
-                            poster = i.poster,
-                            backdrop = i.backdrop,
-                            quality = i.quality,
-                            tech = i.tech,
-                            audio = i.audio,
-                            libraryId = i.libraryId,
-                            sources = i.sources,
-                            lang = i.lang,
-                            originalLang = i.originalLang,
-                        )
-                    }
-            }
-        val discoverItems: List<SearchRecoveryItem.GetIt> =
-            if (a.results != null) {
-                a.results
-                    .filter { it.source == "discover" && (it.tmdbId ?: 0) > 0 }
-                    .map { r ->
-                        SearchRecoveryItem.GetIt(
-                            title =
-                                DiscoverTitle(
-                                    tmdbId = r.tmdbId!!,
-                                    mediaType = if (r.kind == "series") "tv" else "movie",
-                                    title = r.title,
-                                    year = r.year,
-                                    rating = r.rating,
-                                    posterUrl = r.posterUrl,
-                                ),
-                            requested = r.requested,
-                        )
-                    }
-            } else {
-                a.groups
-                    .filter { it.type == "discover" }
-                    .flatMap { g -> g.discover.map { SearchRecoveryItem.GetIt(title = it, requested = g.discoverRequested[it.key]) } }
-            }
-        return buildList {
-            nonEnIptv.forEach { add(SearchRecoveryItem.NonEnIptv(it)) }
-            add(SearchRecoveryItem.AskChat(q))
-            a.nearMiss.forEach { add(SearchRecoveryItem.NearMiss(it)) }
-            discoverItems.forEach { add(it) }
-            add(SearchRecoveryItem.Clear)
-        }
-    }
-
-    /**
-     * Display order (Ricki 30-Oct: "iptv content should be in search below standard stuff"): library groups in the
-     * server's order, then "On your IPTV", then "Not in the library". Stable, so server order holds within a band.
-     */
-    fun displayOrder(groups: List<SearchGroup>): List<SearchGroup> =
-        groups.sortedBy {
-            when (it.type) {
-                "iptv" -> 1
-                "discover" -> 2
-                else -> 0
-            }
-        }
 
     /** A title result as the merge sees it: library (Jellyfin id) or IPTV; anything else is not mergeable (null). */
     private fun SearchResult.mergeEntry(): JellytipSourceMerge.Entry<SearchResult>? {
@@ -894,58 +811,36 @@ class JellytipSearchService
                     },
                 results = a.results?.map { it.resolved() },
                 top = a.top?.resolved(),
+                best = a.best?.resolved(),
+                found = a.found.map { it.resolved() },
+                sections =
+                    a.sections?.map { g ->
+                        g.copy(
+                            items =
+                                g.items.map { it ->
+                                    when (it) {
+                                        is PageItem.Title -> it.copy(r = it.r.resolved())
+                                        is PageItem.Collection -> it.copy(r = it.r.resolved())
+                                        is PageItem.Episode -> it.copy(e = it.e.copy(poster = img(it.e.poster)))
+                                        else -> it
+                                    }
+                                },
+                        )
+                    },
             )
         }
 
-        /** One box: false once /v1/find answered 404 (an older server): submits then search plainly. */
-        @Volatile
-        var findAvailable: Boolean? = null
-
-        @Volatile
-        private var findAbsentAt = 0L
-        private val FIND_RETRY_MS = 15 * 60_000L
-
-        /**
-         * One box (FindFlow): the server's search / chat / both decision for a submitted [q], with the search body resolved like
-         * [search]. Null = no route (404, remembered) or a failure; the caller searches plainly. Only a 404 means "absent".
-         */
-        suspend fun find(q: String): FindDecision? {
-            // A 404 is remembered for 15 min (not for the life of the app): a server upgrade is picked up without a restart
-            if (findAvailable == false && android.os.SystemClock.elapsedRealtime() - findAbsentAt < FIND_RETRY_MS) return null
-            val (code, body) = api.userCall("v1/find?q=${enc(q)}&limit=$LIMIT", timeoutMs = 8_000) ?: return null
-            if (code == 404) {
-                findAvailable = false
-                findAbsentAt = android.os.SystemClock.elapsedRealtime()
-                return null
-            }
-            if (code != 200) return null
-            findAvailable = true
-            val base = runCatching { api.companionBase() }.getOrNull()
-            val logo: (String) -> String? = { rel ->
-                if (base == null || Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(rel) || rel.startsWith("//")) null else "$base/${rel.trimStart('/')}"
-            }
-            val d = FindParse.decision(body) { runCatching { SearchParse.answer(it, logo) }.getOrNull() } ?: return null
-            val a = d.search ?: return d
-            suspend fun img(u: String?) = u?.let { api.resolveUrl(it) }
-            suspend fun SearchResult.resolved() = if (source == "iptv" || kind == "collection") copy(poster = img(poster), backdrop = img(backdrop)) else this
-            return d.copy(
-                search =
-                    a.copy(
-                        groups = a.groups.map { g -> if (g.iptv.none { it.poster != null }) g else g.copy(iptv = g.iptv.map { it.copy(poster = img(it.poster)) }) },
-                        results = a.results?.map { it.resolved() },
-                        top = a.top?.resolved(),
-                    ),
-            )
-        }
-
-        /** Best effort, once per decision id (FindFlow decides when). */
-        fun findFeedback(
-            id: String,
-            switched: FindSwitch,
-        ) {
-            clickScope.launch {
-                val res = runCatching { api.userCall("v1/find/feedback", JSONObject().put("id", id).put("switched", switched.wire).toString(), timeoutMs = 5_000) }.getOrNull()
-                com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.log("search", "find feedback ${switched.wire} -> ${res?.first}")
+        /** [search] as the Search page's run asks it (SearchRun). */
+        suspend fun ask(
+            q: String,
+            types: String?,
+            submit: Boolean,
+        ): Asked {
+            val a = search(q, types, submit)
+            return when {
+                a != null -> Asked.Ok(a)
+                available == false -> Asked.Missing
+                else -> Asked.Failed
             }
         }
 
