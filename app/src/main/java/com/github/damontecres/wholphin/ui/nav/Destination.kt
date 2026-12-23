@@ -315,6 +315,8 @@ sealed class Destination(
         val seriesId: String? = null,
         val episodeId: String? = null,
         val resumeMs: Long = 0,
+        /** My Channels is showing it: it follows the channel's clock, so its position is never saved as the person's place. */
+        val channel: Boolean = false,
     ) : Destination(true)
 
     /** Jellytip: a franchise (TMDB collection) page: series hero, blurb, progress, films in series order. */
