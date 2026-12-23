@@ -77,6 +77,7 @@ export function Nav({ current }: { current: string }) {
   const { hasRecs, ready } = useLiveFlags();
   const active = navActive(current);
   const dayPart = useDayPart(); // the Home room is called Today, and Tonight from 5 pm
+  const rooms = ROOMS.map((r) => (r.key === "tonight" ? { ...r, label: dayPart } : r));
   const activeRoom = roomFor(current);
   const dot = hasRecs && ready > 0;
   const unreadN = unreadCount(useInbox({ soon: true, refresh: true })) + useRecUnread();
@@ -154,7 +155,7 @@ export function Nav({ current }: { current: string }) {
         <Logo />
       </button>
       <div className="nav-links">
-        {ROOMS.map((r) => (
+        {rooms.map((r) => (
           <a
             key={r.key}
             href={`#/${r.href}`}
@@ -165,7 +166,7 @@ export function Nav({ current }: { current: string }) {
             aria-current={activeRoom === r.key ? "page" : undefined}
           >
             {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
-            {r.key === "tonight" ? dayPart : r.label}
+            {r.label}
           </a>
         ))}
         {homeMovies.map((e) => {
@@ -192,7 +193,7 @@ export function Nav({ current }: { current: string }) {
       {/* Phone: clean 5-Room bottom bar */}
       <div className="tabbar" role="tablist" ref={bar}>
         <span className="tab-pill" ref={barPill} aria-hidden />
-        {ROOMS.map((r) => (
+        {rooms.map((r) => (
           <a
             key={r.key}
             href={`#/${r.href}`}
@@ -205,7 +206,7 @@ export function Nav({ current }: { current: string }) {
             <svg viewBox="0 0 24 24" aria-hidden>
               {ICONS[r.key]}
             </svg>
-            <span>{r.key === "tonight" ? dayPart : r.label}</span>
+            <span>{r.label}</span>
             {r.key === "live" && dot && <span className="nav-dot" aria-hidden />}
           </a>
         ))}
