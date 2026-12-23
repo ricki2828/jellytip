@@ -22,13 +22,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,13 +36,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -57,7 +47,6 @@ import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.DrawerState
 import androidx.tv.material3.DrawerValue
-import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.NavigationDrawerScope
 import androidx.tv.material3.ProvideTextStyle
@@ -67,7 +56,12 @@ import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.inbox.JellytipInboxNavItem
+import com.github.damontecres.wholphin.jellytip.kit.JtDipIcon
+import com.github.damontecres.wholphin.jellytip.kit.JtIconData
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
+import com.github.damontecres.wholphin.jellytip.nav.railIcon
 import com.github.damontecres.wholphin.jellytip.nav.rememberJellytipStorage
+import com.github.damontecres.wholphin.jellytip.nav.roomIcon
 import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
 import com.github.damontecres.wholphin.jellytip.search.JellytipSearchButton
 import com.github.damontecres.wholphin.jellytip.search.jellytipPressHold
@@ -78,7 +72,6 @@ import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.SetupNavigationManager
-import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.components.TimeDisplay
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -474,7 +467,7 @@ fun NavDrawer(
                         IconNavItem(
                             text = stringResource(R.string.now_playing),
                             subtext = serviceState.nowPlayingTitle,
-                            icon = Icons.Default.PlayArrow,
+                            icon = JtIcons.Play,
                             selected = selectedIndex == NOW_PLAYING_INDEX,
                             drawerOpen = isOpen,
                             interactionSource = interactionSource,
@@ -513,7 +506,7 @@ fun NavDrawer(
                             IconNavItem(
                                 // Tonight = Home (System 2030 room)
                                 text = com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.TONIGHT,
-                                icon = Icons.Default.Home,
+                                icon = JtIcons.Tonight,
                                 selected = selectedIndex == HOME_INDEX,
                                 drawerOpen = isOpen,
                                 interactionSource = interactionSource,
@@ -576,7 +569,7 @@ fun NavDrawer(
                             IconNavItem(
                                 // Ask = Search (OK) / Chat (hold), System 2030 room
                                 text = com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.ASK,
-                                icon = Icons.Default.Search,
+                                icon = JtIcons.Ask,
                                 selected = selectedIndex == SEARCH_INDEX,
                                 drawerOpen = isOpen,
                                 interactionSource = interactionSource,
@@ -699,7 +692,7 @@ fun NavDrawer(
                             IconNavItem(
                                 subtext = storage?.let { if (it.low) it.label() + " (low)" else it.label() },
                                 text = stringResource(R.string.settings),
-                                icon = Icons.Default.Settings,
+                                icon = JtIcons.Settings,
                                 selected = false,
                                 drawerOpen = isOpen,
                                 interactionSource = interactionSource,
@@ -759,7 +752,7 @@ fun NavigationDrawerScope.ProfileIcon(
                 name = user.name,
                 imageUrl = imageUrl,
                 alpha = if (drawerOpen) 1f else .5f,
-                modifier = Modifier.size(rememberJellytipSizes().px(JELLYTIP_RAIL_ICON_PX)),
+                modifier = Modifier.size(DrawerIconSize),
             )
         },
         supportingContent = {
@@ -783,7 +776,7 @@ fun NavigationDrawerScope.ProfileIcon(
 @Composable
 fun NavigationDrawerScope.IconNavItem(
     text: String,
-    icon: ImageVector,
+    icon: JtIconData,
     onClick: () -> Unit,
     selected: Boolean,
     drawerOpen: Boolean,
@@ -793,17 +786,11 @@ fun NavigationDrawerScope.IconNavItem(
 ) {
     val focused by interactionSource.collectIsFocusedAsState()
     NavigationDrawerItem(
-        modifier = modifier.jellytipSelectedBar(selected),
+        modifier = modifier.jellytipSelectedBar(selected && !(focused && drawerOpen)),
         selected = false,
         onClick = onClick,
         leadingContent = {
-            val color = navItemColor(selected, focused, drawerOpen)
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(rememberJellytipSizes().px(JELLYTIP_RAIL_ICON_PX)),
-            )
+            RailIcon(icon, selected = selected, focused = focused, drawerOpen = drawerOpen)
         },
         supportingContent =
             subtext?.let {
@@ -841,93 +828,25 @@ fun NavigationDrawerScope.NavItem(
     label: String? = null,
     /** A page under its room (drawn indented). */
     indent: Boolean = false,
+    icon: JtIconData = railIcon(library),
 ) {
     val context = LocalContext.current
-    val useFont = library !is NavDrawerItem.LiveTv && (library !is ServerNavDrawerItem || library.type != CollectionType.LIVETV)
-    val icon =
-        remember(library) {
-            when (library) {
-                NavDrawerItem.Favorites -> {
-                    R.string.fa_heart
-                }
-
-                NavDrawerItem.More -> {
-                    R.string.fa_ellipsis
-                }
-
-                NavDrawerItem.Discover -> {
-                    R.string.fa_magnifying_glass_plus
-                }
-
-                NavDrawerItem.LiveTv -> {
-                    R.drawable.gf_dvr
-                }
-
-                NavDrawerItem.Recordings -> {
-                    R.string.fa_video
-                }
-
-                NavDrawerItem.UpcomingSport -> {
-                    R.string.fa_clock
-                }
-
-                NavDrawerItem.Collections -> {
-                    R.string.fa_open_folder
-                }
-
-                NavDrawerItem.MovieNight -> R.string.fa_circle_play // t5n
-
-                NavDrawerItem.Journeys -> R.string.fa_compass
-
-                NavDrawerItem.MyChannels -> R.string.fa_tv // t5n
-
-                is ServerNavDrawerItem -> {
-                    when (library.type) {
-                        CollectionType.MOVIES -> R.string.fa_film
-                        CollectionType.TVSHOWS -> R.string.fa_tv
-                        CollectionType.HOMEVIDEOS -> R.string.fa_video
-                        CollectionType.LIVETV -> R.drawable.gf_dvr
-                        CollectionType.MUSIC -> R.string.fa_music
-                        CollectionType.BOXSETS -> R.string.fa_open_folder
-                        CollectionType.PLAYLISTS -> R.string.fa_list_ul
-                        else -> R.string.fa_film
-                    }
-                }
-            }
-        }
     val focused by interactionSource.collectIsFocusedAsState()
     NavigationDrawerItem(
-        modifier = modifier.ifElse(indent, Modifier.padding(start = ROOM_INDENT)).jellytipSelectedBar(selected),
+        modifier = modifier.ifElse(indent, Modifier.padding(start = ROOM_INDENT)).jellytipSelectedBar(selected && !(focused && drawerOpen)),
         selected = false,
         onClick = onClick,
         leadingContent = {
-            val color = navItemColor(selected, focused, drawerOpen)
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (useFont) {
-                    Text(
-                        text = stringResource(icon),
-                        textAlign = TextAlign.Center,
-                        fontSize = rememberJellytipSizes().sp(JELLYTIP_RAIL_ICON_PX),
-                        fontFamily = FontAwesome,
-                        color = color,
-                        modifier = Modifier,
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(icon),
-                        contentDescription = null,
-                        tint = color,
-                        modifier = Modifier.size(rememberJellytipSizes().px(JELLYTIP_RAIL_ICON_PX)),
-                    )
-                }
-            }
+            RailIcon(icon, selected = selected, focused = focused, drawerOpen = drawerOpen)
         },
+        expandedWidth = if (indent) ExpandedDrawerItemWidth - ROOM_INDENT else ExpandedDrawerItemWidth,
         trailingContent =
             if (library is NavDrawerItem.More) {
                 {
-                    Icon(
-                        imageVector = if (moreExpanded) Icons.Default.ArrowDropDown else Icons.Default.KeyboardArrowLeft,
-                        contentDescription = null,
+                    JtDipIcon(
+                        icon = if (moreExpanded) JtIcons.ChevronDown else JtIcons.ChevronLeft,
+                        on = false,
+                        tint = navItemColor(selected, focused, drawerOpen),
                     )
                 }
             } else {
@@ -945,7 +864,26 @@ fun NavigationDrawerScope.NavItem(
     }
 }
 
-private const val JELLYTIP_RAIL_ICON_PX = 28
+/**
+ * A rail row's icon: dipped on the page he is on, and its coat follows when focus reaches the row of the open drawer. Another
+ * row taking over lets go at once.
+ */
+@Composable
+internal fun RailIcon(
+    icon: JtIconData,
+    selected: Boolean,
+    focused: Boolean,
+    drawerOpen: Boolean,
+) {
+    JtDipIcon(
+        icon = icon,
+        on = selected,
+        tint = navItemColor(selected, focused, drawerOpen),
+        size = DrawerIconSize,
+        offAtOnce = true,
+        focused = focused && drawerOpen,
+    )
+}
 
 private val ROOM_INDENT = 14.dp
 
@@ -973,6 +911,7 @@ internal fun LazyListScope.roomItems(
             NavItem(
                 library = first.value,
                 label = label,
+                icon = roomIcon(first.value) ?: railIcon(first.value),
                 selected = lit,
                 moreExpanded = moreExpanded,
                 drawerOpen = isOpen,
@@ -1003,17 +942,21 @@ internal fun LazyListScope.roomItems(
     }
 }
 
-/** Mubi-style: focused = white, selected = off-white, everything else quiet. */
+/**
+ * Dark on the cream fill of the focused row; else selected = off-white, everything else quiet. Opaque, because a see-through
+ * icon shows a seam where its coat runs under the outline. Focus on the closed rail is only passing through: no fill there.
+ */
 fun navItemColor(
     selected: Boolean,
     focused: Boolean,
     drawerOpen: Boolean,
 ): Color =
     when {
+        focused && drawerOpen -> JellytipDrawerFocusInk
         focused -> Color.White
         selected -> JellytipDrawerText
-        drawerOpen -> JellytipDrawerText.copy(alpha = .65f)
-        else -> JellytipDrawerText.copy(alpha = .6f)
+        drawerOpen -> JellytipDrawerQuiet
+        else -> JellytipDrawerQuietClosed
     }
 
 val DrawerState.isOpen: Boolean get() = this.currentValue.isOpen

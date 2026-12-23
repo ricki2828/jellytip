@@ -14,10 +14,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -62,6 +58,7 @@ import com.github.damontecres.wholphin.jellytip.askchat.chatTitle
 import com.github.damontecres.wholphin.jellytip.askchat.CHAT_HOLD_HINT
 import com.github.damontecres.wholphin.jellytip.askchat.ChatVoiceUi
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.search.Chip
 import com.github.damontecres.wholphin.jellytip.search.FindText
 import com.github.damontecres.wholphin.jellytip.search.ONE_BOX_PLACEHOLDER
@@ -231,17 +228,17 @@ class ChatButtonShotsTest {
                     item {
                         IconNavItem(
                             text = stringResource(R.string.search),
-                            icon = Icons.Default.Search,
+                            icon = JtIcons.Ask,
                             selected = false,
                             drawerOpen = isOpen,
                             onClick = onClick,
                             modifier = Modifier.jellytipPressHold(onShort = onShort, onHold = onHold).testTag("rail-search"),
                         )
                     }
-                    item { IconNavItem(text = stringResource(R.string.home), icon = Icons.Default.Home, selected = true, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.home), icon = JtIcons.Tonight, selected = true, drawerOpen = isOpen, onClick = {}) }
                     item { NavItem(library = NavDrawerItem.Collections, selected = false, moreExpanded = false, drawerOpen = isOpen, onClick = {}) }
                     item { NavItem(library = NavDrawerItem.Favorites, selected = false, moreExpanded = false, drawerOpen = isOpen, onClick = {}) }
-                    item { IconNavItem(text = stringResource(R.string.settings), icon = Icons.Default.Settings, selected = false, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.settings), icon = JtIcons.Settings, selected = false, drawerOpen = isOpen, onClick = {}) }
                 }
             }
         }
