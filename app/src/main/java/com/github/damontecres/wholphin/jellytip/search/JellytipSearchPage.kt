@@ -180,16 +180,18 @@ class JellytipSearchViewModel
          * The page is back on screen: what is on now may have changed while he was away. The card he is on ([focused], or the one he is
          * coming back to) keeps its place even when it is over, so the focus doesn't move. No answer: the cards there are stay.
          */
-        suspend fun refreshOnNow(focused: () -> String?) {
+        fun refreshOnNow(focused: () -> String?) {
             if (!idleLoaded || rights().limited) return
-            val on = guarded("On now") { iptv.peekOnNow() ?: iptv.onNow() }.orEmpty()
-            if (on.isEmpty() || rights().limited) return
-            val key = focused() ?: returnTo
-            _idle.update { s ->
-                val next = on.take(IDLE_CARDS).map { o -> PageItem.Programme(o) }.toMutableList<PageItem>()
-                val at = s.onNow.indexOfFirst { key == "idle|now/${it.key}" }
-                if (at >= 0 && next.none { it.key == s.onNow[at].key }) next.add(at.coerceAtMost(next.size), s.onNow[at])
-                s.copy(onNow = next)
+            viewModelScope.launch {
+                val on = guarded("On now") { iptv.peekOnNow() ?: iptv.onNow() }.orEmpty()
+                if (on.isEmpty() || rights().limited) return@launch
+                val key = focused() ?: returnTo
+                _idle.update { s ->
+                    val next = on.take(IDLE_CARDS).map { o -> PageItem.Programme(o) }.toMutableList<PageItem>()
+                    val at = s.onNow.indexOfFirst { key == "idle|now/${it.key}" }
+                    if (at >= 0 && next.none { it.key == s.onNow[at].key }) next.add(at.coerceAtMost(next.size), s.onNow[at])
+                    s.copy(onNow = next)
+                }
             }
         }
 
