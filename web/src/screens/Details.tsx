@@ -54,6 +54,7 @@ import { seriesNextFor } from "../api/iptv";
 import { iptvSeriesFor } from "../api/seasonIptv";
 import type { VodDetail } from "../lib/iptvVod";
 import { targetPath } from "../lib/iptvPlay";
+import { playIptvFilm } from "./filmPlay";
 import { EpisodePlaceholder } from "../components/EpisodePlaceholder";
 import { GetItSheet } from "../components/GetItSheet";
 import { WaysToWatch, useDownloaded } from "../components/WaysToWatch";
@@ -661,7 +662,10 @@ export function Details({ id }: { id: string }) {
             ways={ways}
             onAct={(w) => {
               if (w.kind === "request") setGetIt(true);
-              else if (w.kind === "iptv" && w.iptvId) go(item.Type === "Series" ? vodPath(w.iptvId) : `${targetPath({ vod: w.iptvId })}&t=${encodeURIComponent(item.Name)}`);
+              else if (w.kind === "iptv" && w.iptvId) {
+                if (item.Type === "Series") go(vodPath(w.iptvId));
+                else playIptvFilm(w.iptvId, item.Name);
+              }
               else if (item.Type === "Series") primary && playSlot(primary.ep);
               else go(`/play/${item.Id}`);
             }}

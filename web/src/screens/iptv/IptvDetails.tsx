@@ -31,6 +31,8 @@ import { RecommendSubjectButton } from "../../components/RecommendSheet";
 import { seedTaste, setIptvPlayed, type IptvTasteSubject } from "../../api/iptvTaste";
 import { failedLately, failOf, pickPlayable, skippedNote } from "../../lib/streamFail";
 import { alternateEpisode } from "../../lib/streamCopies";
+import { savedPlace } from "../../lib/filmPlace";
+import { stillHere } from "../filmPlay";
 import { pickKey, recallPick, rememberedTarget, rememberPick } from "../../lib/copyPick";
 import { askedSeason, DetailsHero, DetailsLoading, EpisodeList, HeroLogo, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry, type Person } from "../../components/DetailsScaffold";
 import { EpisodeStill } from "../../components/EpisodeStill";
@@ -213,7 +215,8 @@ export function IptvDetails({ id }: { id: string }) {
       );
       if (alt) {
         flashNote(skippedNote(d.providerName ?? d.title));
-        return go(playPath({ series: alt.copy.id, episode: alt.episode.id }, title, from));
+        // The other copy has a saved place of its own: the further of the two, so neither is moved back
+        return go(playPath({ series: alt.copy.id, episode: alt.episode.id }, title, Math.max(from, resumeAt(alt.episode.progress))));
       }
     }
     go(playPath({ series: d.id, episode: e.id }, title, from));
@@ -225,10 +228,18 @@ export function IptvDetails({ id }: { id: string }) {
     const now = d?.seasons?.flatMap((x) => x.episodes ?? []).find((x) => x.id === want.id) ?? want;
     playEp(primary.ep.season, now);
   };
-  const playFilm = (from: number) => {
+  const playFilm = async (from: number, fromStart = false) => {
     const first = { id: d.id, name: d.providerName ?? d.title, lastFail: d.lastFail };
     if (manual) return go(playPath({ vod: d.id }, d.title, from));
     const p = pickPlayable(first, (d.copies ?? []).map((c) => ({ id: c.id, name: c.providerTitle ?? "another copy", lastFail: c.lastFail })), Date.now() / 1000);
+    if (p.chosen.id !== d.id && !fromStart) {
+      // The other copy has a saved place of its own, not on this page: the further of the two, so neither is moved back
+      const here = stillHere();
+      const own = await savedPlace(p.chosen.id, vodItem);
+      if (!here()) return;
+      if (own == null) return flashNote("Couldn't check where you stopped. Try again.");
+      from = Math.max(from, own);
+    }
     if (p.skipped) flashNote(skippedNote(p.skipped));
     go(playPath({ vod: p.chosen.id }, d.title, from));
   };
@@ -336,7 +347,7 @@ export function IptvDetails({ id }: { id: string }) {
             </button>
           )}
           {!series && resume > 0 && (
-            <button className="btn" data-nav onClick={() => playFilm(0)}>
+            <button className="btn" data-nav onClick={() => playFilm(0, true)}>
               From start
             </button>
           )}

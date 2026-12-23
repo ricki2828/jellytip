@@ -1,14 +1,15 @@
 // Which episode of another provider copy of a series is "the same" episode (season + episode number). Pure.
+import type { VodProgress } from "./iptvVod.ts";
 import type { LastFail } from "./streamFail.ts";
 
 export interface EpLoc { season: number; episode: number }
-export interface CopyEpisode { id: string; lastFail?: LastFail | null }
+export interface CopyEpisode { id: string; lastFail?: LastFail | null; /** This copy's own saved place. */ progress?: VodProgress | null }
 
 /** The episode of `seasons` (a copy's seasons) with the same season and episode number; null when that copy lacks it. */
 export function findEpisodeCopy(here: EpLoc, seasons: readonly { season: number; episodes: readonly (CopyEpisode & { episode: number })[] }[] | undefined): CopyEpisode | null {
   const s = seasons?.find((x) => x.season === here.season);
   const e = s?.episodes.find((x) => x.episode === here.episode);
-  return e ? { id: e.id, lastFail: e.lastFail } : null;
+  return e ? { id: e.id, lastFail: e.lastFail, ...(e.progress ? { progress: e.progress } : {}) } : null;
 }
 
 export interface CopyRef { id: string; name: string; lastFail?: LastFail | null }

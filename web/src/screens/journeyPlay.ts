@@ -11,6 +11,9 @@ import { NativePlayer, nativeIptvPlayer } from "../lib/native";
 import { isPlayable, journeyPath, nowIndex, oneAtATime, sayWhenSaved, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
 import { fetchJourney, freshJourney, journeyAction, journeyEvent, peekJourney, statusForPlay } from "../api/journeysV1";
 import { vodItem } from "../api/iptv";
+import { filmPath } from "../lib/filmPlace";
+import { vodPath } from "../lib/iptvVod";
+import { stillHere } from "./filmPlay";
 
 const gate = oneAtATime();
 /** Home / hero Play has its own: its (short) fetch must not swallow a step's Play on the path page. */
@@ -32,7 +35,8 @@ const routeChangeOr = (ms: number) =>
 
 // ---------- IPTV resume ----------
 // A journey's IPTV step is often just {id, kind}: no progress. The film's own IPTV answer (as IptvDetails reads it) has it, so
-// the pages warm it in the background; a play uses it when it is there and never waits for it.
+// the pages warm it in the background for the word on the button (Play / Resume). A play asks again and waits for the answer: the
+// player saves over the film's place, so it never starts one from 0:00 on a guess (lib/filmPlace).
 const iptvResume = new Map<string, number>();
 // Dropped on a session change and whenever playback saved progress ("jellytip-watched"): a film watched further must not
 // restart from the old point
@@ -107,8 +111,6 @@ export function useResumable(steps: JvStep[]): (st: JvStep | null) => boolean {
   useEffect(() => warmIptvResume(steps), [steps, gen]);
   return (st) => !!st && partWatched(st);
 }
-const withResume = (st: JvStep): JvStep =>
-  st.source === "iptv" && st.iptv && !st.iptv.resume && iptvResume.get(st.iptv.id) ? { ...st, iptv: { ...st.iptv, resume: iptvResume.get(st.iptv.id)! } } : st;
 
 /** The toast shows over the player: the web player's own note, or the phone's native IPTV player (it covers the page). */
 function toastOverPlayer(text: string, nativeIptv: boolean) {
@@ -122,9 +124,9 @@ function toastOverPlayer(text: string, nativeIptv: boolean) {
 }
 
 /** Opens the player for step `index`, then (not blocking) start + skip + play. False when the step can't play. */
-function playNow(j: JvJourney, index: number): boolean {
-  const st = j.steps[index] ? withResume(j.steps[index]) : undefined;
-  const path = st && isPlayable(st.source) ? stepPlayPath(st) : null;
+async function playNow(j: JvJourney, index: number): Promise<boolean> {
+  const st = j.steps[index];
+  let path = st && isPlayable(st.source) ? stepPlayPath(st) : null;
   if (!st || !path) return false;
   if (st.source === "iptv" && st.iptv?.kind === "series") {
     go(path); // its page: nothing is playing yet, so no start / play
@@ -135,6 +137,15 @@ function playNow(j: JvJourney, index: number): boolean {
   const settled = statusForPlay(id, j.summary.status);
   const user = uid();
   const skip = skipFor(j.steps, index);
+  if (st.source === "iptv" && st.iptv) {
+    const here = stillHere();
+    path = await filmPath(st.iptv.id, st.title, vodItem);
+    if (!here()) return true;
+    if (path === vodPath(st.iptv.id)) {
+      go(path); // the place could not be read: its page, and nothing is playing, so no start / play
+      return true;
+    }
+  }
   go(path);
   const native = nativeIptvPlayer && st.source === "iptv" && st.iptv?.kind !== "series";
   void (async () => {
@@ -153,8 +164,9 @@ function playNow(j: JvJourney, index: number): boolean {
 export function playStep(j: JvJourney, index: number): boolean {
   const st = j.steps[index];
   if (!st || !isPlayable(st.source) || !stepPlayPath(st)) return false;
-  return gate.run(() => {
-    if (playNow(j, index)) return routeChangeOr(HOLD_MS);
+  return gate.run(async () => {
+    const from = location.hash;
+    if ((await playNow(j, index)) && location.hash === from) return routeChangeOr(HOLD_MS);
   });
 }
 
@@ -177,6 +189,6 @@ export function playTonight(id: string): void {
     if (now == null) return go(journeyPath(id));
     const found = j;
     // the step gate too, so a Play tap on the path page right after this one can't send a second start
-    gate.run(() => (playNow(found, now) ? routeChangeOr(HOLD_MS) : go(journeyPath(id))));
+    gate.run(async () => ((await playNow(found, now)) ? routeChangeOr(HOLD_MS) : go(journeyPath(id))));
   });
 }
