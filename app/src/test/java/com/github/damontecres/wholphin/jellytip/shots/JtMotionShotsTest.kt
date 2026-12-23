@@ -134,7 +134,9 @@ class JtMotionShotsTest {
     ) {
         listOf(72.dp, 18.dp).forEach { size ->
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { row.forEach { moving(it, size) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { row.forEach { JtIcon(it, tint = tint, size = size, on = settledOn) } }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+            ) { row.forEach { JtIcon(it, tint = tint, size = size, on = settledOn) } }
         }
     }
 
@@ -223,7 +225,13 @@ class JtMotionShotsTest {
                         val place = if (moves) Modifier.padding(12.dp).jtBadgeDip(dip) else Modifier.padding(12.dp)
                         Box(place.size(48.dp).background(JellytipPalette.Night, RoundedCornerShape(24.dp)), Alignment.Center) {
                             if (moves) {
-                                JtDipIcon(JtIcons.Get, on = requested, tint = JellytipPalette.Vanilla, turnOn = JtTurnOn.Get, reduced = false)
+                                JtDipIcon(
+                                    JtIcons.Get,
+                                    on = requested,
+                                    tint = JellytipPalette.Vanilla,
+                                    turnOn = JtTurnOn.Get,
+                                    reduced = false,
+                                )
                             } else {
                                 JtIcon(JtIcons.Get, on = requested, tint = JellytipPalette.Vanilla)
                             }

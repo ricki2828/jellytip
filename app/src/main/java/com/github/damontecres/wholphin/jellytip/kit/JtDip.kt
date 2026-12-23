@@ -72,8 +72,14 @@ private class JtDipState(
             iconChanged || on != want.on -> {
                 planDip(form, iconChanged, want.on, want.offAtOnce, reduced, y ?: form.still(on), x, want.turnOn, length)
             }
-            ticks != want.ticks -> planTick(form, want.on, reduced, y ?: form.still(on), x, length)
-            else -> planSurge(form, want.on, reduced, y, x, length)
+
+            ticks != want.ticks -> {
+                planTick(form, want.on, reduced, y ?: form.still(on), x, length)
+            }
+
+            else -> {
+                planSurge(form, want.on, reduced, y, x, length)
+            }
         }
     }
 

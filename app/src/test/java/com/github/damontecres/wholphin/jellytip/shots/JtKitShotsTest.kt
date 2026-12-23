@@ -169,7 +169,13 @@ class JtKitShotsTest {
                         }
                     }
                     Row(Modifier.background(JellytipFocus.Cream), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                        JtDipIcon(JtIcons.Heart, on = if (changed) toOn else fromOn, tint = JellytipPalette.Night, size = 72.dp, offAtOnce = offAtOnce)
+                        JtDipIcon(
+                            JtIcons.Heart,
+                            on = if (changed) toOn else fromOn,
+                            tint = JellytipPalette.Night,
+                            size = 72.dp,
+                            offAtOnce = offAtOnce,
+                        )
                         JtIcon(JtIcons.Heart, on = if (changed) toOn else fromOn, tint = JellytipPalette.Night, size = 72.dp)
                     }
                 }
