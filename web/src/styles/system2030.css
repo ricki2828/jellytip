@@ -296,13 +296,10 @@ body::before {
   }
   /* Four tabs fit across 320 px; with larger text the strip scrolls */
   .watch-tabs {
-    width: auto;
     gap: 0;
   }
   .watch-tabs a {
-    flex: 1 0 auto;
-    justify-content: center;
-    padding: 0 4px;
+    padding: 0 clamp(4px, calc((100vw - 290px) / 8), 14px);
   }
   .tabbar {
     height: calc(var(--tabbar-h) + var(--safe-b, 0px));
