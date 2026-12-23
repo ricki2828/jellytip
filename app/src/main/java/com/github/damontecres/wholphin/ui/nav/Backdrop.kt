@@ -33,6 +33,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.useExistingImageAsPlaceholder
 import coil3.request.ImageRequest
 import coil3.request.transitionFactory
+import com.github.damontecres.wholphin.jellytip.JellytipBackdropCover
 import com.github.damontecres.wholphin.preferences.BackdropStyle
 import com.github.damontecres.wholphin.services.BackdropResult
 import com.github.damontecres.wholphin.ui.CrossFadeFactory
@@ -102,6 +103,7 @@ fun Backdrop(
                 modifier
                     .fillMaxSize()
                     .drawBehind {
+                        if (JellytipBackdropCover.hidden) return@drawBehind
                         drawRect(color = baseBackgroundColor)
                         val start = if (isRtl) size.width else 0f
                         val end = if (isRtl) 0f else size.width
@@ -150,7 +152,7 @@ fun Backdrop(
     }
     if (backdropStyle != BackdropStyle.BACKDROP_NONE) {
         Box(
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize().drawWithContent { if (!JellytipBackdropCover.hidden) drawContent() },
         ) {
             AsyncImage(
                 model =
