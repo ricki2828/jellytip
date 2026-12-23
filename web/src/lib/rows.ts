@@ -1,5 +1,6 @@
 // Rows v1 manifest parsing (pure; tested in web/test/rows.test.ts). Contract: ~/ai/plans/jellytip-10x.md.
 import { parseVodItems, type VodItem } from "./iptvVod.ts";
+import { listRowTitle } from "./listWords.ts";
 
 export type RowLayout = "standard" | "poster" | "franchise";
 
@@ -134,9 +135,6 @@ export const rowReason = (v: unknown): string | null => {
   return t ? (t.length > 140 ? `${t.slice(0, 139)}…` : t) : null;
 };
 
-/** The server still calls the person's favorites "My list"; on screen they are Favorites everywhere. */
-const shownTitle = (family: unknown, title: string): string => (family === "mylist" ? title.replace(/^my list/i, "Favorites").replace(/ · films$/i, " · Movies") : title);
-
 export function parseRows(raw: unknown): ServerRow[] | null {
   if (!Array.isArray(raw)) return null;
   const out: ServerRow[] = [];
@@ -153,7 +151,7 @@ export function parseRows(raw: unknown): ServerRow[] | null {
       id: r.id,
       source: r.source ?? "jellytip",
       family: r.family ?? "",
-      title: shownTitle(r.family, r.title),
+      title: r.family === "mylist" ? listRowTitle(r.title) : r.title,
       layout,
       mediaType: r.mediaType === "tv" ? "tv" : "movie",
       itemIds,

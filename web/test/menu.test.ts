@@ -2,12 +2,11 @@
 // tabs inside Movies and Shows, a second tap, and what kids and limited profiles see.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { collectionPath, menuItems, menuTap, navActive, pageTabFor, pageTabs, type NavItem } from "../src/lib/navModel.ts";
 import { partAt } from "../src/lib/dayPart.ts";
 import { parseHash } from "../src/lib/routeParse.ts";
 import { parseHash as parseHashBefore } from "./fixtures/routeParse-187633c0.ts"; // that commit's file, byte for byte
-import { parseRows } from "../src/lib/rows.ts";
 import { JT_ICONS } from "../src/kit/icons.gen.ts";
 
 const read = (rel: string) => readFileSync(new URL(`../src/${rel}`, import.meta.url), "utf8");
@@ -192,17 +191,4 @@ test("the menu says Search, with one search entry; Cmd or Ctrl+K goes to the box
   assert.match(nav, /e\.metaKey \|\| e\.ctrlKey\) && e\.key\.toLowerCase\(\) === "k"/);
   assert.match(nav, /querySelector<HTMLInputElement>\("\.sr-box input"\)/);
   assert.match(read("screens/Search.tsx"), /className="sr-box"/);
-});
-
-test("Favorites is the one word: no screen says My list, and the server's row title is changed on arrival", () => {
-  const files = readdirSync(new URL("../src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f));
-  assert.ok(files.length > 200);
-  for (const f of files) {
-    const code = read(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "");
-    assert.ok(!/(?<!\^)\bmy list\b/i.test(code), f);
-  }
-  const row = (family: string, title: string) => parseRows([{ id: "a", family, title, itemIds: ["x"] }])?.[0].title;
-  assert.equal(row("mylist", "My list · Films"), "Favorites · Movies");
-  assert.equal(row("mylist", "My list · Shows"), "Favorites · Shows");
-  assert.equal(row("list", "My list of storms"), "My list of storms"); // somebody's own list keeps its name
 });

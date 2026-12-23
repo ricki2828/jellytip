@@ -14,6 +14,7 @@ import { LiveHome } from "./components/LiveHome";
 import { LIVE_ROUTES, navActive, pageTabFor } from "./lib/navModel";
 import { Login } from "./screens/Login";
 import { Home } from "./screens/Home";
+import { LIST_WORDS } from "./lib/listWords";
 import { myListRow } from "./lib/myList";
 import { TileMenuHost } from "./components/TasteButtons";
 import { parseLiveExtras, parseTarget } from "./lib/iptvPlay";
@@ -135,8 +136,8 @@ export function App() {
           {route.name === "shows" && <Library key="tv" kind="tv" />}
           {route.name === "moviesall" && <Browse key="movie" kind="movie" query={route.query} />}
           {route.name === "showsall" && <Browse key="tv" kind="tv" query={route.query} />}
-          {route.name === "mylistmovies" && <CollectionRow key="my-movies" id="my-movies" load={() => myListRow("movie")} missingText="No favorites yet. Add movies with + Favorites." />}
-          {route.name === "mylistshows" && <CollectionRow key="my-shows" id="my-shows" load={() => myListRow("tv")} missingText="No favorites yet. Add shows with + Favorites." />}
+          {route.name === "mylistmovies" && <CollectionRow key="my-movies" id="my-movies" load={() => myListRow("movie")} missingText={`No favorites yet. Add movies with ${LIST_WORDS.add}.`} />}
+          {route.name === "mylistshows" && <CollectionRow key="my-shows" id="my-shows" load={() => myListRow("tv")} missingText={`No favorites yet. Add shows with ${LIST_WORDS.add}.`} />}
           {route.name === "search" && <Search key={session.userId} initial={route.query.get("q") ?? ""} />}
           {route.name === "tonight" && <Tonight key={session.userId} />}
           {route.name === "channels" && <Channels key={session.userId} />}

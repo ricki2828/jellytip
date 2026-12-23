@@ -1,6 +1,7 @@
 // Movies / Shows: the companion carousels for this media type (Movies also gets the Letterboxd lists), then a sortable grid.
 import { useEffect, useState } from "react";
 import { getItems, uid } from "../api/jellyfin";
+import { LIST_WORDS } from "../lib/listWords";
 import { go } from "../lib/router";
 import { pickMyList } from "../lib/myList";
 import { useHubTick } from "../api/collections";
@@ -103,9 +104,9 @@ export function Library({ kind }: { kind: "movie" | "tv" }) {
         />
       )}
       {myList ? (
-        <div className="my-list-row">{serverRowElement({ ...myList, title: "Favorites" }, { autoFocusFirst: true })}</div>
+        <div className="my-list-row">{serverRowElement({ ...myList, title: LIST_WORDS.name }, { autoFocusFirst: true })}</div>
       ) : (
-        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "movies" : "shows"} with + Favorites</p>
+        myList === null && <p className="dim my-list-hint">Add {kind === "movie" ? "films" : "shows"} with {LIST_WORDS.add}</p>
       )}
       {!rowsFailed && withSpecials(
         rows

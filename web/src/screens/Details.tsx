@@ -1,5 +1,6 @@
 // Details for movies, series and episodes. Backdrop = companion detailsIndex (≠ hero, ≠ tile), info block bottom-left only;
 // series get season chips + episodes, episodes get prev/next; cast and more-like-this sit further down.
+import { LIST_WORDS } from "../lib/listWords";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getSession,
@@ -423,7 +424,7 @@ export function Details({ id }: { id: string }) {
       if (tg && !ud?.IsFavorite) emitSignal({ ...tg, type: "mylist", at: Date.now() });
       setItem({ ...item, UserData: { ...ud, IsFavorite: !ud?.IsFavorite } });
     } catch {
-      flash("Couldn't update Favorites. Try again.");
+      flash(LIST_WORDS.failed);
     }
   };
   const searchSeasonSubtitles = async (ids: string[]) => {
@@ -510,8 +511,8 @@ export function Details({ id }: { id: string }) {
               className={`btn icon-btn${ud?.IsFavorite ? " is-active" : ""}`}
               data-nav
               onClick={toggleFav}
-              aria-label={ud?.IsFavorite ? "In Favorites" : "Add to Favorites"}
-              title={ud?.IsFavorite ? "In Favorites" : "Add to Favorites"}
+              aria-label={ud?.IsFavorite ? LIST_WORDS.isIn : LIST_WORDS.addTo}
+              title={ud?.IsFavorite ? LIST_WORDS.isIn : LIST_WORDS.addTo}
             >
               {ud?.IsFavorite ? (
                 <svg viewBox="0 0 24 24" aria-hidden><path d="M5 12.5 9.5 17 19 7.5" /></svg>

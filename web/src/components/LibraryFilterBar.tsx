@@ -1,5 +1,6 @@
 // Sort row + active-filter chips + the filter sheet (bottom sheet on phones, centred panel on desktop) for the All movies / All shows grid.
 // Facets come from Jellyfin's /Items/Filters; studios and people are searched live (/Studios, /Persons).
+import { LIST_WORDS } from "../lib/listWords";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { jf, qs, uid } from "../api/jellyfin";
@@ -140,7 +141,7 @@ function FilterSheet({ kind, value, onChange, onClose }: { kind: Kind; value: Li
               </button>
             ))}
             <button data-nav className={`chip${value.favorite ? " on" : ""}`} onClick={() => set({ favorite: !value.favorite })}>
-              Favorites
+              {LIST_WORDS.name}
             </button>
           </FilterGroup>
           <FilterGroup label="Quality">
