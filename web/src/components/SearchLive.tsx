@@ -76,10 +76,9 @@ export function ProgrammeLine({ h, itemKey, onOpened }: { h: LiveHit; itemKey: s
 function AheadSheet({ h, title, onClose }: { h: LiveHit; title: string; onClose: () => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   useEscapeClose(onClose, true);
-  useEffect(() => {
-    const from = document.activeElement as HTMLElement | null;
-    return () => from?.focus?.({ preventScroll: true });
-  }, []);
+  // Read while rendering: the button below takes the focus as soon as it is there
+  const [from] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => () => from?.focus?.({ preventScroll: true }), [from]);
   return (
     <div className="livetv-sheet-back" onClick={onClose}>
       <div className="livetv-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
