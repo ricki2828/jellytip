@@ -1,3 +1,4 @@
+import { useDayPart } from "./useDayPart";
 import { useEffect, useRef, useState } from "react";
 import { useSlidingPill } from "../lib/slidingPill";
 import { go, isRootRoute, systemBack } from "../lib/router";
@@ -75,6 +76,8 @@ const BELL = (
 export function Nav({ current }: { current: string }) {
   const { hasRecs, ready } = useLiveFlags();
   const active = navActive(current);
+  const dayPart = useDayPart(); // the Home room is called Today, and Tonight from 5 pm
+  const rooms = ROOMS.map((r) => (r.key === "tonight" ? { ...r, label: dayPart } : r));
   const activeRoom = roomFor(current);
   const dot = hasRecs && ready > 0;
   const unreadN = unreadCount(useInbox({ soon: true, refresh: true })) + useRecUnread();
@@ -148,11 +151,11 @@ export function Nav({ current }: { current: string }) {
           </svg>
         </button>
       )}
-      <button className="nav-logo" onClick={() => go("/home")} tabIndex={-1} aria-label="Tonight">
+      <button className="nav-logo" onClick={() => go("/home")} tabIndex={-1} aria-label={dayPart}>
         <Logo />
       </button>
       <div className="nav-links">
-        {ROOMS.map((r) => (
+        {rooms.map((r) => (
           <a
             key={r.key}
             href={`#/${r.href}`}
@@ -190,7 +193,7 @@ export function Nav({ current }: { current: string }) {
       {/* Phone: clean 5-Room bottom bar */}
       <div className="tabbar" role="tablist" ref={bar}>
         <span className="tab-pill" ref={barPill} aria-hidden />
-        {ROOMS.map((r) => (
+        {rooms.map((r) => (
           <a
             key={r.key}
             href={`#/${r.href}`}

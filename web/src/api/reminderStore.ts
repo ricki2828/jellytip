@@ -1,37 +1,48 @@
 // The person's reminders for upcoming sport, shared by the overlay toggle, the Home row and the nudge toast. A 404
-// (server without the route) marks it unavailable and everything stays hidden. Polled every minute, but only while
-// there are any.
+// (server without the route) marks it unavailable and everything stays hidden. Polled every minute while
+// there are any, every 5 min while there are none (one can be set on the TV or the phone).
 import { useEffect, useState } from "react";
 import { iptvGet, iptvPost } from "./iptv";
 import { afterStartup } from "../lib/startup";
-import { hasStream, parseReminders, sameGame, type Reminder } from "../lib/reminders";
+import { hasStream, parseReminders, pollEvery, sameGame, type Reminder } from "../lib/reminders";
 import { isNative, NativeReminders } from "../lib/native";
 import type { UpEvent } from "../lib/upcoming";
 import { startVisiblePoll } from "../lib/visiblePoll";
 
 const EVENT = "jellytip-reminders";
-const POLL_MS = 60_000;
 let state: Reminder[] | null = null;
 let unavailable = false;
+let refused = false; // 401 / 403: no live TV for this person, so nothing to ask again for
+let asked = false;
 let inflight: Promise<void> | null = null;
+let followUp: Promise<void> | null = null;
+let every = 0;
 let timer: (() => void) | null = null; // stops the visible-only poll
 
 const emit = () => window.dispatchEvent(new Event(EVENT));
 
 function schedule() {
-  const want = !!state?.length;
-  if (want && !timer) timer = startVisiblePoll(() => void refreshReminders(true), POLL_MS);
-  else if (!want && timer) {
-    timer();
-    timer = null;
-  }
+  const want = pollEvery({ count: state?.length ?? 0, asked, off: unavailable || refused });
+  if (want === every) return;
+  timer?.();
+  every = want;
+  timer = want ? startVisiblePoll(() => void refreshReminders(true), want) : null;
 }
 
 export function refreshReminders(force = false): Promise<void> {
-  if (inflight) return inflight;
+  // A forced ask while one is already out: that answer may predate the change just made, so ask once more after it
+  if (inflight)
+    return force
+      ? (followUp ??= inflight.then(() => {
+          followUp = null;
+          return refreshReminders(true);
+        }))
+      : inflight;
   if (unavailable || (!force && state)) return Promise.resolve();
   inflight = iptvGet<unknown>("v1/iptv/reminders")
     .then((a) => {
+      asked = true;
+      refused = a.status === 401 || a.status === 403;
       if (a.status === 404) unavailable = true;
       else if (a.status === 200) state = parseReminders(a.data);
       schedule();
@@ -44,6 +55,8 @@ export function refreshReminders(force = false): Promise<void> {
 window.addEventListener("jellytip-session", () => {
   state = null;
   unavailable = false;
+  refused = false;
+  asked = false;
   schedule();
   emit();
 });
