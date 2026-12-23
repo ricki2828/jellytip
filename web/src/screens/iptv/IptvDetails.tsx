@@ -228,10 +228,11 @@ export function IptvDetails({ id }: { id: string }) {
     const now = d?.seasons?.flatMap((x) => x.episodes ?? []).find((x) => x.id === want.id) ?? want;
     playEp(primary.ep.season, now);
   };
-  const playFilm = async (from: number, fromStart = false) => {
+  const playFilm = async (from: number) => {
     const first = { id: d.id, name: d.providerName ?? d.title, lastFail: d.lastFail };
     if (manual) return go(playPath({ vod: d.id }, d.title, from));
     const p = pickPlayable(first, (d.copies ?? []).map((c) => ({ id: c.id, name: c.providerTitle ?? "another copy", lastFail: c.lastFail })), Date.now() / 1000);
+    const fromStart = from === 0 && resume > 0; // From start is offered only when there is a place
     if (p.chosen.id !== d.id && !fromStart) {
       // The other copy has a saved place of its own, not on this page: the further of the two, so neither is moved back
       const here = stillHere();
@@ -347,7 +348,7 @@ export function IptvDetails({ id }: { id: string }) {
             </button>
           )}
           {!series && resume > 0 && (
-            <button className="btn" data-nav onClick={() => playFilm(0, true)}>
+            <button className="btn" data-nav onClick={() => playFilm(0)}>
               From start
             </button>
           )}
