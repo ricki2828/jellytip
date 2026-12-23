@@ -28,6 +28,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.LocalContentColor
 import com.github.damontecres.wholphin.data.model.Person
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
@@ -82,7 +83,9 @@ class DetailsLineShotsTest {
         compose.setContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
                 WholphinTheme {
-                    Box(Modifier.fillMaxSize().background(JellytipPalette.Night).padding(start = 72.dp, end = 16.dp, top = 80.dp)) { content() }
+                    CompositionLocalProvider(LocalContentColor provides JellytipPalette.Vanilla) {
+                        Box(Modifier.fillMaxSize().background(JellytipPalette.Night).padding(start = 72.dp, end = 16.dp, top = 80.dp)) { content() }
+                    }
                 }
             }
         }
@@ -186,12 +189,15 @@ class DetailsLineShotsTest {
         }
         val chips = (0..3).map { hasTestTag("jellytip-season-chip-$it") }
         val rest = chips.map(::bounds)
-        compose.onNode(chips[focusIndex]).requestFocus()
+        // Entering the row lands on the selected season (focusRestorer); from there focus moves along it
+        compose.onNode(chips[1]).requestFocus()
+        compose.waitForIdle()
+        if (focusIndex != 1) compose.onNode(chips[focusIndex]).requestFocus()
         val shot = picture(name)
         compose.onNode(chips[focusIndex]).assertIsFocused()
         assertEquals("focus moves nothing", rest, chips.map(::bounds))
-        assertTrue("the red line stays under the selected season", shot.has(rest[1], JellytipPalette.Jelly))
         assertSharedFocus(shot, rest[focusIndex])
+        assertTrue("the red line stays under the selected season", shot.has(rest[1], JellytipPalette.Jelly))
     }
 
     @Test
