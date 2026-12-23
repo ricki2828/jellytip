@@ -79,6 +79,28 @@ class SubtitleMenuFocusTest {
         assertEquals(row, focused())
     }
 
+    /** The focused row every 100 ms while [key] is held for 3 s: a jump past the end shows up even if focus comes back round. */
+    private fun hold(key: Key): List<String> {
+        compose.onNode(isFocused()).performKeyInput { keyDown(key) }
+        compose.waitForIdle()
+        val seen =
+            List(30) {
+                compose.onNode(isFocused()).performKeyInput { advanceEventTime(100) }
+                compose.waitForIdle()
+                focused()
+            }
+        compose.onNode(isFocused()).performKeyInput { keyUp(key) }
+        return seen
+    }
+
+    private fun assertStaysAtEnd(
+        seen: List<String>,
+        end: String,
+    ) {
+        assertEquals("reaches the end: $seen", true, end in seen)
+        assertEquals("never leaves it: $seen", setOf(end), seen.dropWhile { it != end }.toSet())
+    }
+
     @Test
     fun `Up from None walks through every top row, then wraps to the end`() {
         open(tracks = 3, current = 3)
@@ -107,26 +129,14 @@ class SubtitleMenuFocusTest {
     fun `Holding Up stops at the first row`() {
         open(tracks = 3, current = 3)
         start("Track 2")
-        compose.onNode(isFocused()).performKeyInput {
-            keyDown(Key.DirectionUp)
-            advanceEventTime(3_000)
-            keyUp(Key.DirectionUp)
-        }
-        compose.waitForIdle()
-        assertEquals(top.first(), focused())
+        assertStaysAtEnd(hold(Key.DirectionUp), top.first())
     }
 
     @Test
     fun `Holding Down stops at the last row`() {
         open(tracks = 3, current = 3)
         start("Track 2")
-        compose.onNode(isFocused()).performKeyInput {
-            keyDown(Key.DirectionDown)
-            advanceEventTime(3_000)
-            keyUp(Key.DirectionDown)
-        }
-        compose.waitForIdle()
-        assertEquals("More subtitles…", focused())
+        assertStaysAtEnd(hold(Key.DirectionDown), "More subtitles…")
     }
 
     /** The far end is not drawn yet when the jump starts. */
