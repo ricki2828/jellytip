@@ -28,7 +28,7 @@ import { ChannelsRow, LiveRow } from "../components/SearchLive";
 import { IptvCard, IptvPoster, safeArt } from "../components/IptvTile";
 import { Backdrop } from "../components/Backdrop";
 import { imageUrl } from "../api/jellyfin";
-import { targetPath } from "../lib/iptvPlay";
+import { playIptvFilm } from "./filmPlay";
 import { vodPath } from "../lib/iptvVod";
 import { itemsByIds } from "../components/ServerRow";
 import { CollTabs, useCollTab } from "../components/CollTabs";
@@ -146,7 +146,8 @@ function TopHit({ e, item, intent, onGetIt }: { e: SearchEntry; item: Item | und
         .catch(() => setNote("Couldn't look that up. Try again."));
       return;
     }
-    if (playable) go(e.source === "library" ? `/play/${e.id}` : `${targetPath({ vod: e.iptvId })}&t=${encodeURIComponent(e.title)}`);
+    if (playable && e.source === "iptv") playIptvFilm(e.iptvId!, e.title);
+    else if (playable) go(`/play/${e.id}`);
     else {
       const p = openPath(e);
       if (p) go(p);

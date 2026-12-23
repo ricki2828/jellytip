@@ -4,7 +4,7 @@
 // thin). Constraint chips reuse lib/askParse.ts (parseAsk + filterItems + the kids rule); nothing is invented.
 import type { Item } from "../api/jellyfin.ts";
 import type { RowEntry } from "./continueRow.ts";
-import type { VodItem } from "./iptvVod.ts";
+import { vodPath, type VodItem } from "./iptvVod.ts";
 import { continuePath } from "./continue.ts";
 import { filterItems, parseAsk, type Chip } from "./askParse.ts";
 import { playWord } from "./playLabel.ts";
@@ -28,6 +28,8 @@ export interface Cand {
   reason: string;
   /** Route to play it (resumes where it was). */
   play: string;
+  /** An IPTV film not started as far as this list knows: Play asks for its saved place first (screens/filmPlay). */
+  iptvFilm?: string;
   /** "Play", "Resume" or "Resume S2 E4". */
   playLabel: string;
   /** Library id for the poster, or an IPTV poster url. */
@@ -150,7 +152,8 @@ export function candidates(pool: Pool): Cand[] {
           title: v.title,
           sub: v.year ? String(v.year) : null,
           reason: v.rating ? `Rated ${v.rating.toFixed(1)} on ${v.providerName ?? "your IPTV"}` : `On ${v.providerName ?? "your IPTV"}`,
-          play: `/iptv/play?vod=${encodeURIComponent(v.id)}&t=${encodeURIComponent(v.title)}`,
+          play: vodPath(v.id), // its saved place is not known here: Tonight asks before it plays (iptvFilm)
+          iptvFilm: v.id,
           playLabel: "Play",
           artId: null,
           poster: v.poster ?? v.backdrop ?? null,
