@@ -396,10 +396,8 @@ class SportBoardShotsTest {
         focused("sport-card-${board.row[0].key}")
         press(Key.DirectionLeft)
         compose.onNodeWithTag("menu").assertIsFocused()
+        // The way back is the real drawer's own code (SidebarFocusTest), not this stand-in's
         assertEquals(1, menuVisits)
-        menuVisits = 0
-        press(Key.DirectionRight)
-        focused("sport-card-${board.row[0].key}")
     }
 
     @Test
