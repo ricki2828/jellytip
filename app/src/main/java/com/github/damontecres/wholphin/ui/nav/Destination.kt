@@ -304,6 +304,8 @@ sealed class Destination(
         val title: String,
         /** The person picked this IPTV copy on purpose (library "Ways to watch"): never redirected to the library page. */
         val pick: Boolean = false,
+        /** The season to open on (an episode found in Search); null = the one the person is up to. */
+        val season: Int? = null,
     ) : Destination(false)
 
     /** Jellytip: an IPTV recording, film or series episode full screen. */

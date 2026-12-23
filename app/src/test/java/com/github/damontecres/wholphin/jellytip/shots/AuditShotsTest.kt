@@ -97,7 +97,6 @@ import com.github.damontecres.wholphin.jellytip.jellytipFocusRoom
 import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
 import com.github.damontecres.wholphin.jellytip.rows.JellytipCollection
 import com.github.damontecres.wholphin.jellytip.rows.MissingPoster
-import com.github.damontecres.wholphin.jellytip.search.PosterCard
 import com.github.damontecres.wholphin.jellytip.specials.Caption
 import com.github.damontecres.wholphin.jellytip.specials.Kicker
 import com.github.damontecres.wholphin.jellytip.specials.SpecialCard
@@ -454,27 +453,6 @@ class AuditShotsTest {
             }
         }
     }
-
-    @Test
-    fun searchPostersFocused() =
-        shot("audit-search-posters-focused", focused = true) {
-            val posters =
-                listOf(
-                    Triple("1", "https://h/p/1", "$longTitle · 2021"),
-                    Triple("2", "https://h/p/2", "Heat · 1995"),
-                    Triple("3", null, "No Poster · 2020"),
-                    Triple("4", "https://h/p/4", "Collateral · 2004"),
-                    Triple("5", null, "$longTitle · 1999"),
-                )
-            // As JellytipSearchPage builds it: spacedBy(12), contentPadding 8/8
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                modifier = Modifier.padding(start = 88.dp, top = 160.dp).fillMaxWidth(),
-            ) {
-                itemsIndexed(posters, key = { _, p -> p.first }) { _, p -> PosterCard(p.second, p.third) {} }
-            }
-        }
 
     @Test
     fun eventTiles() {

@@ -1,27 +1,12 @@
 package com.github.damontecres.wholphin.jellytip.search
 
-import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,402 +14,516 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
-import com.github.damontecres.wholphin.jellytip.JellytipLayout
+import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipAdmin
+import com.github.damontecres.wholphin.jellytip.JellytipInputGuard
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
-import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
+import com.github.damontecres.wholphin.jellytip.askchat.AskChat
+import com.github.damontecres.wholphin.jellytip.askchat.AskChatUi
+import com.github.damontecres.wholphin.jellytip.askchat.ChatError
+import com.github.damontecres.wholphin.jellytip.askchat.ChatTitle
+import com.github.damontecres.wholphin.jellytip.askchat.JellytipAskChatPage
+import com.github.damontecres.wholphin.jellytip.askchat.JellytipAskChatViewModel
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
+import com.github.damontecres.wholphin.jellytip.details.resolveIptvSeriesPlay
 import com.github.damontecres.wholphin.jellytip.discover.DiscoverTitle
+import com.github.damontecres.wholphin.jellytip.discover.JellytipDiscoverService
+import com.github.damontecres.wholphin.jellytip.discover.RequestState
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
-import com.github.damontecres.wholphin.jellytip.jellytipTileBorder
-import com.github.damontecres.wholphin.jellytip.jellytipTileGlow
-import com.github.damontecres.wholphin.jellytip.jellytipTileScale
-import com.github.damontecres.wholphin.jellytip.rows.JellytipServerRow
-import com.github.damontecres.wholphin.jellytip.rows.JellytipServerRowView
+import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
+import com.github.damontecres.wholphin.jellytip.iptv.IptvChannel
+import com.github.damontecres.wholphin.jellytip.iptv.IptvOnNow
+import com.github.damontecres.wholphin.jellytip.iptv.IptvStreamFail
+import com.github.damontecres.wholphin.jellytip.iptv.IptvTarget
+import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvPlayback
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvService
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvState
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodService
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipReminders
+import com.github.damontecres.wholphin.jellytip.iptv.nowSec
+import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+import com.github.damontecres.wholphin.jellytip.kids.KidsLibraryService
+import com.github.damontecres.wholphin.jellytip.kids.KidsRules
+import com.github.damontecres.wholphin.jellytip.rows.JellytipRowsService
 import com.github.damontecres.wholphin.services.NavigationManager
-import com.github.damontecres.wholphin.ui.LocalImageUrlService
-import com.github.damontecres.wholphin.ui.cards.ItemRowTitle
-import com.github.damontecres.wholphin.ui.components.SearchEditTextBox
 import com.github.damontecres.wholphin.ui.components.VoiceInputManager
+import com.github.damontecres.wholphin.ui.components.VoiceInputState
 import com.github.damontecres.wholphin.ui.components.VoiceSearchButton
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
-import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
-import org.jellyfin.sdk.model.api.ImageType
-import java.util.Locale
-import javax.inject.Inject
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
+import timber.log.Timber
 
-data class JellytipSearchState(
-    val query: String = "",
-    val answer: SearchAnswer? = null,
-    val searching: Boolean = false,
-    val suggest: SearchSuggest? = null,
-    /** null = asking the server; false = no 10x search (404): the app's own page is used. */
-    val available: Boolean? = null,
-    val failed: Boolean = false,
-)
-
+/**
+ * The Search page: one box, one route (/v1/search, asked by [SearchRun]), the groups of [SearchPages]. The chat is asked only when the
+ * person presses OK on the helper row. Everything here survives Back, so a title's page returns to the same card and results.
+ */
 @HiltViewModel
 class JellytipSearchViewModel
     @Inject
     constructor(
-        val service: JellytipSearchService,
+        private val service: JellytipSearchService,
         val voiceInputManager: VoiceInputManager,
-        val navigationManager: NavigationManager,
+        private val navigationManager: NavigationManager,
+        private val iptv: JellytipIptvService,
+        private val playback: JellytipIptvPlayback,
+        private val vod: JellytipIptvVodService,
+        private val library: KidsLibraryService,
+        private val rows: JellytipRowsService,
+        discover: JellytipDiscoverService,
+        private val api: ApiClient,
+        val reminders: JellytipReminders,
     ) : ViewModel() {
-        private val _state = MutableStateFlow(JellytipSearchState(available = service.available))
-        val state: StateFlow<JellytipSearchState> = _state
-        private var job: Job? = null
-        private var findJob: Job? = null
-        private val latest = LatestRequest()
+        val run = SearchRun(viewModelScope, { q, types, submit -> service.ask(q, types, submit) }, ::rights)
+        val play = SearchPlay<Destination>(viewModelScope, { navigationManager.backStack.lastOrNull() }) { navigationManager.navigateTo(it, "search play") }
+        val requests: StateFlow<Map<String, RequestState>> = discover.statuses
 
-        /** Search fix 2: a submitted search found nothing and the server said to ask Chat: the page sends these words to the chat. */
-        private val _escalations = MutableSharedFlow<String>(extraBufferCapacity = 4)
-        val escalations: SharedFlow<String> = _escalations
+        private val _text = MutableStateFlow("")
+
+        /** What the box shows, as typed. */
+        val text: StateFlow<String> = _text.asStateFlow()
+
+        private val _idle = MutableStateFlow(SearchIdle())
+        val idle: StateFlow<SearchIdle> = _idle.asStateFlow()
+
+        /** null = asking the server; false = it has no search of its own (404): the app's older page is used. */
+        private val _available = MutableStateFlow(service.available)
+        val available: StateFlow<Boolean?> = _available.asStateFlow()
+
+        private val _help = MutableStateFlow(false)
+
+        /** The suggestions are open, for the words in the box. */
+        val help: StateFlow<Boolean> = _help.asStateFlow()
+
+        /** The card a page was opened from: Back lands on it. */
+        var returnTo: String? = null
+            private set
         private var started = false
-        private var lastSubmitAnswerQ: String? = null
+        private var recorded: String? = null
 
-        fun start(initial: String) {
-            if (started) return
-            started = true
+        fun rights() = SearchRights(limited = JellytipKids.rulesFlow.value != KidsRules.Adult, admin = JellytipAdmin.isAdmin)
+
+        /** The page is on screen: the first time, or again after Back. */
+        fun shown(initial: String) {
             viewModelScope.launch {
                 val s = service.suggest()
-                _state.update { it.copy(suggest = s ?: it.suggest, available = service.available ?: (s != null)) }
-                if (initial.isNotBlank() && service.available == true) setQuery(initial, immediate = true)
+                _available.value = service.available ?: (s != null)
+                if (s != null) _idle.update { it.copy(recent = s.recent) }
             }
-        }
-
-        fun setQuery(
-            q: String,
-            immediate: Boolean = false,
-            submit: Boolean = false,
-        ) {
-            _state.update { it.copy(query = q) }
-            job?.cancel()
-            if (!immediate && !submit) dropFindInFlight()
-            val reqId = latest.next()
-            if (q.trim().length < 2) {
-                lastSubmitAnswerQ = null
-                _state.update { it.copy(answer = null, searching = false, failed = false) }
-                return
-            }
-            val qTrim = q.trim()
-            if (!lastSubmitAnswerQ.equals(qTrim, ignoreCase = true)) lastSubmitAnswerQ = null
-            job =
-                viewModelScope.launch {
-                    val wait = SearchFix.debounceMs(immediate, submit)
-                    if (wait > 0) delay(wait)
-                    _state.update { it.copy(searching = true) }
-                    val a = service.search(qTrim, submit = submit)
-                    // A newer query took over while this one was out: drop the stale answer
-                    if (!latest.isCurrent(reqId) || _state.value.query.trim() != qTrim) return@launch
-                    if (service.available == false) {
-                        _state.update { it.copy(available = false) }
-                        return@launch
-                    }
-                    if (a != null && submit) lastSubmitAnswerQ = qTrim
-                    _state.update { it.copy(answer = a ?: it.answer, searching = false, failed = a == null) }
-                    JellytipTrace.log("search", "q='$qTrim' submit=$submit groups=${a?.groups?.map { "${it.type}:${it.total}" }} pending=${a?.pending} qFixed=${a?.qFixed} escalate=${a?.escalate?.q}")
-                    SearchFix.escalationFor(a, submit)?.let { _escalations.tryEmit(it) }
-                    if (a != null && a.pending.isNotEmpty()) {
-                        runPendingFollowup(qTrim, a, submit = submit)
-                    }
-                }
-        }
-
-        /** A typing edit: a /v1/find still out is stale (its decision must not switch the view or send the old words to Chat). */
-        private fun dropFindInFlight() {
-            if (findJob?.isActive != true) return
-            findJob?.cancel()
-            findJob = null
-            _find.update { it.copy(deciding = false, seq = it.seq + 1) }
-        }
-
-        /** Apply the `submit=1` search answer embedded inside `/v1/find` (carries nonEnFallback / nearMiss / submit discover). */
-        private fun applySubmitAnswer(
-            q: String,
-            a: SearchAnswer,
-        ) {
-            val qTrim = q.trim()
-            val curQ = _state.value.query.trim()
-            if (curQ.isNotEmpty() && !curQ.equals(qTrim, ignoreCase = true)) return
-            job?.cancel()
-            latest.invalidate() // the authoritative submit answer: an older typeahead answer must not land after it
-            lastSubmitAnswerQ = qTrim
-            _state.update { it.copy(query = if (it.query.isBlank()) qTrim else it.query, answer = a, searching = false, failed = false) }
-            SearchFix.escalationFor(a, submit = true)?.let { _escalations.tryEmit(it) }
-            if (a.pending.isNotEmpty()) {
-                job = viewModelScope.launch { runPendingFollowup(qTrim, a, submit = true) }
-            }
-        }
-
-        private suspend fun runPendingFollowup(
-            qTrim: String,
-            a: SearchAnswer,
-            submit: Boolean,
-        ) {
-            // Discover (admins), live while the caller's index builds, or IPTV copies being verified come a moment later:
-            // ask again for those. IPTV (search-api: 6/7 titles at +1 s, 7/7 at +2 s): at ~1 s, then once more at ~2.5 s
-            // if still pending. The verified IPTV titles are appended (keys stable: focus stays where it is).
-            var pending = a.pending
-            var waited = 0L
-            var tries = 0
-            while (pending.isNotEmpty() && tries < 2) {
-                val iptvAgain = "iptv" in pending
-                if (tries == 1 && !iptvAgain) break
-                val wait = if (iptvAgain) (if (tries == 0) PENDING_IPTV_MS else PENDING_IPTV_LAST_MS - waited) else PENDING_MS
-                delay(wait)
-                waited += wait
-                tries++
-                val types = (pending + if ("live" in pending) listOf("channels") else emptyList()).distinct()
-                val more = service.search(qTrim, types = types.joinToString(","), submit = submit) ?: return
-                if (_state.value.query.trim() != qTrim) return
-                _state.update { st ->
-                    val cur = st.answer ?: return@update st
-                    if (cur.q != a.q) return@update st
-                    // The IPTV group is replaced by the verified one; other groups only fill in what was missing
-                    val known = cur.groups.map { it.type }.filter { !(iptvAgain && it == "iptv") }.toSet()
-                    val mergedResults =
-                        if (iptvAgain && cur.results != null && more.results != null) {
-                            val have = cur.results.map { it.key }.toSet()
-                            cur.results + more.results.filter { it.source == "iptv" && it.key !in have }
-                        } else if ("discover" in pending && cur.results != null && more.results != null) {
-                            val have = cur.results.map { it.key }.toSet()
-                            cur.results + more.results.filter { it.source == "discover" && it.key !in have }
-                        } else {
-                            cur.results
-                        }
-                    st.copy(
-                        answer =
-                            cur.copy(
-                                groups = cur.groups.filter { it.type in known } + more.groups.filter { it.type !in known },
-                                results = mergedResults,
-                                pending = emptyList(),
-                                live = cur.live.ifEmpty { more.live },
-                                channels = cur.channels.ifEmpty { more.channels },
-                                liveFirst = cur.liveFirst || more.liveFirst,
-                                nonEnFallback = cur.nonEnFallback || more.nonEnFallback,
-                                nearMiss = if (mergedResults.isNullOrEmpty()) more.nearMiss.ifEmpty { cur.nearMiss } else emptyList(),
-                            ),
-                    )
-                }
-                JellytipTrace.log("search", "pending re-ask ${types.joinToString(",")} #$tries -> pending=${more.pending}")
-                pending = more.pending.filter { it == "iptv" }
-            }
-        }
-
-        fun removeChip(chip: SearchChip) {
-            val a = _state.value.answer ?: return
-            val q = SearchRules.removeChip(_state.value.query, a.text, chip, a.chips)
-            JellytipTrace.log("search", "chip off ${chip.kind}:${chip.label} -> '$q'")
-            setQuery(q, immediate = true)
-        }
-
-        /**
-         * A ranked result was opened: log its 1-based position in `results` ([match] picks the entry). Nothing when
-         * the answer has no `results` (older server) or the entry isn't in it.
-         */
-        fun clicked(match: (SearchResult) -> Boolean) {
-            val a = _state.value.answer ?: return
-            val results = a.results ?: return
-            val i = results.indexOfFirst(match)
-            if (i < 0) return
-            service.logClick(a.q.ifBlank { _state.value.query.trim() }, results[i], i + 1)
-        }
-
-        /** By any id the rows know (library id with or without dashes, IPTV id, person id, collection or TMDB id). */
-        fun clickedId(id: String) {
-            val k = id.replace("-", "").lowercase()
-            clicked { r ->
-                listOfNotNull(r.id?.toString(), r.iptvId, r.personId?.toString(), r.collectionId?.toString(), r.tmdbId?.toString())
-                    .any { it.replace("-", "").lowercase() == k }
-            }
-        }
-
-        // ---- one box (FindFlow): a submit asks /v1/find whether the words are a search, a chat ask, or both ----
-
-        /** What the one box needs from the chat it hosts (the chat view model). */
-        interface ChatBridge {
-            fun send(text: String)
-
-            fun reset()
-
-            fun hasTurns(): Boolean
-
-            fun warm()
-        }
-
-        private val _find = MutableStateFlow(FindUi())
-        val find: StateFlow<FindUi> = _find
-
-        /** OK / Enter in the box, or a final voice result: a follow-up when the chat on screen has turns, else a new question. */
-        fun submitFind(
-            q: String,
-            chat: ChatBridge,
-        ) {
-            val inChat = _find.value.view == FindMode.CHAT && chat.hasTurns()
-            val (s, e) = FindFlow.submit(_find.value, q, System.currentTimeMillis(), inChat)
-            _find.value = s
-            applyFind(e, chat)
-        }
-
-        /** "Ask Chat about this" (BOTH, or a plain search answer). */
-        fun askChip(chat: ChatBridge) {
-            val (s, e) = FindFlow.askChip(_find.value, _state.value.query)
-            _find.value = s
-            applyFind(e, chat)
-        }
-
-        /** Search fix 2: the server said nothing was found and to ask Chat with [q]: do it by itself, results stay on screen. */
-        fun escalate(
-            q: String,
-            chat: ChatBridge,
-        ) {
-            val (s, e) = FindFlow.escalate(_find.value, q)
-            _find.value = s
-            JellytipTrace.log("search", "escalate '$q' -> chat=${e.chat != null}")
-            applyFind(e, chat)
-        }
-
-        /** Start over in the chat: an empty box, plain search. */
-        fun findStartOver(chat: ChatBridge) {
-            val (s, e) = FindFlow.startOver(_find.value)
-            _find.value = s
-            applyFind(e, chat)
-            setQuery("")
-        }
-
-        /** Hold Search: the chat view with its mic (the words go through find when they land, see JellytipAskChatViewModel.voiceRoute). */
-        fun enterChatForVoice(chat: ChatBridge) {
-            val (s, e) = FindFlow.holdToTalk(_find.value)
-            _find.value = s
-            applyFind(e, chat)
-        }
-
-        /** The chat is off on this server: the results stay. */
-        fun leaveChat() {
-            _find.value = FindFlow.chatOff(_find.value).first
-        }
-
-        /** "Just search for this" / Back in the chat: the plain results for the words that were decided (or typed). */
-        fun searchChip(
-            chat: ChatBridge,
-            viaBack: Boolean = false,
-        ) {
-            val q = _find.value.decidedQ ?: _state.value.query
-            val (s, e) = FindFlow.searchChip(_find.value, q, viaBack)
-            _find.value = s
-            applyFind(e, chat)
-        }
-
-        fun findPlayed() {
-            val (s, e) = FindFlow.played(_find.value)
-            _find.value = s
-            e.feedback?.let { service.findFeedback(it.first, it.second) }
-        }
-
-        private fun applyFind(
-            e: FindEffects,
-            chat: ChatBridge,
-        ) {
-            e.feedback?.let { service.findFeedback(it.first, it.second) }
-            if (e.resetChat) chat.reset()
-            e.chat?.let { chat.send(it) }
-            // Submit fallback (/v1/find 404/failed or "Just search"): pass submit=1 only when not already loaded with submit=1
-            e.search?.let { q ->
-                val qTrim = q.trim()
-                if (_state.value.query.trim() != qTrim || _state.value.answer == null || !lastSubmitAnswerQ.equals(qTrim, ignoreCase = true)) {
-                    setQuery(q, immediate = true, submit = true)
-                }
-            }
-            val q = e.find ?: return
-            val seq = _find.value.seq
-            // Preview results if not already loaded for these words (typing path, submit=0); /v1/find returns authoritative submit=1 search.
-            if (_state.value.query.trim() != q || _state.value.failed) setQuery(q, immediate = true, submit = false)
-            findJob?.cancel()
-            findJob = viewModelScope.launch {
-                val d = service.find(q)
-                JellytipTrace.log("search", "find '$q' -> ${d?.mode} p=${d?.p} why=${d?.why}")
-                val curSeq = _find.value.seq
-                val (s2, e2) = FindFlow.decided(_find.value, seq, q, d, System.currentTimeMillis())
-                _find.value = s2
-                if (seq == curSeq && d?.search != null) {
-                    // top-level qFixed / escalate on /v1/find win over (or fill in) the nested search body's
-                    applySubmitAnswer(q, d.search.copy(qFixed = d.qFixed ?: d.search.qFixed, escalate = d.escalate ?: d.search.escalate))
-                }
-                applyFind(e2, chat)
-            }
-        }
-
-        /** "Client calls on result open." */
-        fun opened(
-            reason: String,
-            /** false: the page is leaving with results touched, not a result opened (no "played" for the find decision). */
-            played: Boolean = true,
-        ) {
-            if (played) findPlayed()
-            val q = _state.value.query.trim()
-            if (q.length < 2) return
-            viewModelScope.launch { service.recordRecent(q) }
-            JellytipTrace.log("search", "open result ($reason) for '$q'")
-        }
-
-        fun clearRecent() {
+            if (started) return
+            started = true
+            if (initial.isNotBlank()) setText(initial, now = true)
+            viewModelScope.launch { loadIdle() }
             viewModelScope.launch {
-                service.clearRecent()
-                _state.update { it.copy(suggest = it.suggest?.copy(recent = emptyList())) }
+                combine(JellytipKids.rulesFlow, JellytipAdmin.isAdminFlow) { k, a -> k to a }.distinctUntilChanged().drop(1).collect {
+                    play.cancel()
+                    closeHelp()
+                    run.rightsChanged()
+                    loadIdle()
+                }
+            }
+            viewModelScope.launch { run.state.collect { if (it.missing) _available.value = false } }
+        }
+
+        private suspend fun loadIdle() {
+            val limited = rights().limited
+            val fresh = guarded("New to watch") { newToWatch() }.orEmpty()
+            _idle.update { it.copy(fresh = fresh, onNow = if (limited) emptyList() else it.onNow) }
+            if (limited) return
+            val on = guarded("On now") { iptv.peekOnNow() ?: iptv.onNow() }.orEmpty()
+            if (rights().limited) return // changed while that was out
+            _idle.update { it.copy(onNow = on.take(IDLE_CARDS).map { o -> PageItem.Programme(o) }) }
+        }
+
+        /** Home's own row of new titles, in its order. */
+        private suspend fun newToWatch(): List<PageItem> {
+            val row = (rows.peek("home") ?: rows.load("home"))?.rows?.firstOrNull { it.family == "new" } ?: return emptyList()
+            val here = (rows.peekItems(row) ?: rows.items(row)).orEmpty().mapNotNull { it.toResult() }
+            val tv = row.iptvItems.map { it.toResult() }
+            val order = row.order.map(::plainId)
+            val all = here + tv
+            val sorted = if (order.isEmpty()) all else all.sortedBy { r -> order.indexOf(plainId(r.id?.toString() ?: r.iptvId.orEmpty())).let { if (it < 0) Int.MAX_VALUE else it } }
+            return sorted.take(IDLE_CARDS).map { PageItem.Title(it) }
+        }
+
+        private suspend fun <T> guarded(
+            what: String,
+            load: suspend () -> T,
+        ): T? =
+            try {
+                load()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Search: %s", what)
+                null
+            }
+
+        /** [now]: said or picked, not typed. */
+        fun setText(
+            t: String,
+            now: Boolean = false,
+        ) {
+            _text.value = t
+            if (SearchRun.tidy(t) != run.state.value.words) {
+                play.cancel()
+                closeHelp()
+                returnTo = null
+            }
+            run.setWords(t, now)
+        }
+
+        /** Enter: the words are complete. Typing has asked for them already; a failed search is asked again. */
+        fun submit() {
+            val s = run.state.value
+            if (s.failed || s.partial) run.retry()
+        }
+
+        fun word(w: WordAct) {
+            when (w) {
+                is WordAct.Search -> setText(w.words, now = true)
+                is WordAct.DropFilter -> {
+                    val p = run.state.value.page ?: return
+                    setText(SearchRules.removeChip(_text.value, p.text, w.chip, p.chips), now = true)
+                }
+                WordAct.ClearRecent -> {
+                    _idle.update { it.copy(recent = emptyList()) }
+                    viewModelScope.launch { service.clearRecent() }
+                }
+                WordAct.AskAgain -> Unit // the page's: it owns the chat
             }
         }
 
-        companion object {
-            private const val PENDING_MS = 300L
-            private const val PENDING_IPTV_MS = 1_000L
-            private const val PENDING_IPTV_LAST_MS = 2_500L
+        fun openHelp() {
+            _help.value = true
+        }
+
+        fun closeHelp() {
+            _help.value = false
+        }
+
+        /** Results were reached or opened: these words go into Recent, once. */
+        fun touched() {
+            val q = run.state.value.shown
+            if (q.length < SearchRun.MIN_LETTERS || q == recorded) return
+            recorded = q
+            viewModelScope.launch { service.recordRecent(q) }
+        }
+
+        /** The page is being left, or something opened over it: a Play still being looked up does not start any more. */
+        fun left() = play.cancel()
+
+        // ---- Remind me ----
+
+        private val _reminding = MutableStateFlow<String?>(null)
+
+        /** The programme card whose reminder is being set or removed. */
+        val reminding: StateFlow<String?> = _reminding.asStateFlow()
+
+        private val _notice = MutableStateFlow<String?>(null)
+
+        /** What went wrong with it, for a few seconds. */
+        val notice: StateFlow<String?> = _notice.asStateFlow()
+        private var noticeJob: Job? = null
+
+        private fun say(t: String?) {
+            noticeJob?.cancel()
+            _notice.value = t
+            if (t != null) {
+                noticeJob =
+                    viewModelScope.launch {
+                        delay(NOTICE_MS)
+                        _notice.value = null
+                    }
+            }
+        }
+
+        /** Sets the reminder, or removes the one there is (wherever it was set). The card says "on" only once the server's list has it. */
+        fun remind(item: PageItem.Programme) {
+            if (_reminding.value != null) return
+            val list = reminders.items.value ?: return
+            play.cancel()
+            touched()
+            say(null)
+            _reminding.value = item.key
+            val mine = reminderOf(list, item.o)?.reminderId
+            if (mine != null) {
+                reminders.remove(mine) { ok ->
+                    _reminding.value = null
+                    if (!ok) say(RemindWords.NOT_REMOVED)
+                }
+            } else {
+                reminders.addThenRead(upcomingOf(item.o)) { ok ->
+                    _reminding.value = null
+                    when {
+                        ok == false -> say(RemindWords.REFUSED)
+                        reminderOf(reminders.items.value, item.o) == null || ok == null -> say(RemindWords.NOT_SURE)
+                    }
+                }
+            }
+        }
+
+        /** How long until a card on the page starts or ends (its button changes then); half a minute at most. */
+        fun untilNextChange(): Long {
+            val ms = System.currentTimeMillis()
+            val cards = run.state.value.page?.groups?.flatMap { it.items } ?: _idle.value.onNow
+            val next = cards.filterIsInstance<PageItem.Programme>().flatMap { listOf(it.o.start, it.o.stop) }.map { it * 1000 - ms }.filter { it > 0 }.minOrNull()
+            return minOf(30_000L, (next ?: 30_000L) + 50)
+        }
+
+        fun open(
+            item: PageItem,
+            from: String,
+        ) {
+            opened(item, from)
+            when (item) {
+                is PageItem.Programme -> openLive(item.o)
+                is PageItem.Channel -> openChannel(item.c)
+                else -> pageOf(item)?.let { go(it, "search ${from.substringAfter('|')}") }
+            }
+        }
+
+        private fun opened(
+            item: PageItem,
+            from: String,
+        ) {
+            returnTo = from
+            play.cancel()
+            touched()
+            val s = run.state.value
+            val page = s.page ?: return
+            val r = (item as? PageItem.Title)?.r ?: (item as? PageItem.Person)?.r ?: (item as? PageItem.Collection)?.r ?: return
+            val at = SearchPages.positionOf(page, item.key)
+            if (at > 0) service.logClick(s.shown, r, at)
+        }
+
+        private fun go(
+            to: Destination,
+            why: String,
+        ) {
+            JellytipTrailerControl.stop()
+            navigationManager.navigateTo(to, why)
+        }
+
+        private fun pageOf(item: PageItem): Destination? =
+            when (item) {
+                is PageItem.Title -> {
+                    val r = item.r
+                    when {
+                        r.source == "library" && r.id != null -> Destination.MediaItem(r.id, if (r.kind == "series") BaseItemKind.SERIES else BaseItemKind.MOVIE)
+                        r.source == "iptv" && r.iptvId != null -> JellytipTitleOpen.detailsFor(r.iptvId, r.title, if (r.kind == "film") "movie" else r.kind, r.libraryId, r.sources)
+                        r.source == "discover" && r.tmdbId != null ->
+                            Destination.JellytipDiscover(DiscoverTitle(tmdbId = r.tmdbId, mediaType = if (r.kind == "series") "tv" else "movie", title = r.title, year = r.year, rating = r.rating, posterUrl = r.posterUrl))
+                        else -> null
+                    }
+                }
+                is PageItem.Episode -> Destination.JellytipIptvDetails(item.e.showId, item.e.show ?: item.e.title, season = item.e.season)
+                is PageItem.Person -> item.r.personId?.let { Destination.MediaItem(it, BaseItemKind.PERSON) }
+                is PageItem.Collection ->
+                    when {
+                        item.r.hubId != null -> Destination.JellytipHubCollection(item.r.hubId, item.r.title)
+                        item.r.collectionId != null -> Destination.JellytipCollection(item.r.collectionId, item.r.title)
+                        else -> null
+                    }
+                is PageItem.Listed -> Destination.JellytipList(item.l.slug, item.l.name)
+                is PageItem.Programme, is PageItem.Channel -> null
+            }
+
+        // ---- Play ----
+
+        fun playBest(
+            item: PageItem.Title,
+            from: String,
+        ) {
+            val page = pageOf(item) ?: return
+            if (play.starting.value == item.key) return
+            opened(item, from)
+            JellytipTrailerControl.stop()
+            play.play(item.key, page) { target(item.r) }
+        }
+
+        /** Where it starts: a film where it stopped, a series at the episode the person is up to. Null = not known, its page opens. */
+        private suspend fun target(r: SearchResult): Destination? {
+            if (r.source == "library") {
+                val id = r.id ?: return null
+                if (r.kind == "film") return library.resumeMsOrNull(id)?.let { Destination.Playback(id, it) }
+                val t = library.seriesPlayTarget(id) ?: return null
+                return t.itemId.toUUIDOrNull()?.let { Destination.Playback(it, t.resumeMs) }
+            }
+            val id = r.iptvId ?: return null
+            val d = vod.detail(id) ?: return null
+            if (r.kind == "film") {
+                // This copy failed lately: its page knows the other copies
+                if (IptvStreamFail.failedLately(IptvStreamFail.failOf(id, d.copies.firstOrNull { it.id == id }?.lastFail), nowSec())) return null
+                val at = d.item.progress?.takeIf { it.resumable }?.let { (it.positionSecs * 1000).toLong() } ?: 0L
+                return Destination.JellytipIptvPlay(title = d.item.title, vodId = id, resumeMs = at)
+            }
+            val e = resolveIptvSeriesPlay(d.seasons) ?: return null
+            val at = e.episode.progress?.takeIf { e.resumable }?.let { (it.positionSecs * 1000).toLong() } ?: 0L
+            return Destination.JellytipIptvPlay(title = "${d.item.title} · ${e.episode.title}", seriesId = id, episodeId = e.episode.id, resumeMs = at)
+        }
+
+        // ---- live TV ----
+
+        /** Every programme on the page that is on now (Up and Down in the player go through them). */
+        private fun airing(): List<IptvOnNow> {
+            val now = nowSec()
+            val cards = run.state.value.page?.groups?.flatMap { it.items } ?: _idle.value.onNow
+            return cards.filterIsInstance<PageItem.Programme>().map { it.o }.filter { now in it.start until it.stop }
+        }
+
+        /** On screen first: a refused navigation must not leave a stream playing with no picture. */
+        fun openLive(
+            o: IptvOnNow,
+            channel: IptvChannel = o.channel,
+        ) {
+            JellytipTrailerControl.stop()
+            if (navigationManager.navigateToChecked(Destination.JellytipLiveTvPlayer(channel.id), "search live OK")) {
+                playback.openOnNow(o, airing(), channel, "search live OK")
+            }
+        }
+
+        private fun openChannel(c: SearchChannel) {
+            JellytipTrailerControl.stop()
+            if (!navigationManager.navigateToChecked(Destination.JellytipLiveTvPlayer(c.channel.id), "search channel OK")) return
+            playback.lineup = run.state.value.page?.groups?.flatMap { it.items }.orEmpty().filterIsInstance<PageItem.Channel>().map { it.c.channel }
+            playback.alternates = emptyMap()
+            playback.play(IptvTarget(c.channel.id, c.channel.name), "search channel OK")
+        }
+
+        /** A library title's own menu needs the whole item. */
+        suspend fun libraryItem(r: SearchResult): BaseItem? = r.id?.let { id -> guarded("menu") { BaseItem(api.userLibraryApi.getItem(id).content, false) } }
+
+        private companion object {
+            const val IDLE_CARDS = 20
+            const val NOTICE_MS = 8_000L
+
+            fun plainId(id: String) = id.replace("-", "").lowercase()
         }
     }
 
+private fun BaseItem.toResult(): SearchResult? {
+    val kind =
+        when (type) {
+            BaseItemKind.MOVIE -> "film"
+            BaseItemKind.SERIES -> "series"
+            else -> return null
+        }
+    return SearchResult(kind = kind, source = "library", title = name ?: return null, year = data.productionYear, id = id)
+}
+
+private fun IptvVodItem.toResult() =
+    SearchResult(
+        kind = if (isSeries) "series" else "film",
+        source = "iptv",
+        title = title,
+        year = year,
+        tmdbId = tmdbId,
+        rating = rating,
+        iptvId = id,
+        poster = poster,
+        backdrop = backdrop,
+        quality = quality,
+        tech = tech,
+        audio = audio,
+        libraryId = libraryId,
+        sources = sources,
+    )
+
+/** What the chat found, as the page's own cards. Library titles only once Jellyfin has shown them to this person. */
+internal fun helpOf(
+    open: Boolean,
+    ui: AskChatUi,
+    canGet: Boolean,
+): SearchHelp {
+    if (!open) return SearchHelp()
+    val c = ui.chat
+    val here = ui.fetched?.items.orEmpty().associateBy { AskChat.normId(it.id.toString()) }
+    val cards =
+        c.cards.mapNotNull { t ->
+            when (t) {
+                is ChatTitle.Library -> here[AskChat.normId(t.id)]?.toResult()
+                is ChatTitle.Iptv ->
+                    SearchResult(
+                        kind = if (t.kind == "series") "series" else "film",
+                        source = "iptv",
+                        title = t.title ?: return@mapNotNull null,
+                        year = t.year,
+                        tmdbId = t.tmdbId,
+                        iptvId = t.iptvId,
+                        poster = t.poster,
+                        backdrop = t.backdrop,
+                        libraryId = t.libraryId,
+                        sources = t.sources,
+                    )
+                is ChatTitle.Discover ->
+                    if (!canGet) {
+                        null
+                    } else {
+                        SearchResult(kind = if (t.kind == "series") "series" else "film", source = "discover", title = t.title, year = t.year, tmdbId = t.tmdbId, posterUrl = t.posterUrl, requested = t.requested)
+                    }
+            }
+        }
+    val busy = c.pending != null || c.refining != null || (c.cards.isNotEmpty() && ui.fetched == null)
+    return SearchHelp(
+        open = true,
+        busy = busy,
+        reply = c.reply,
+        cards = cards.map { PageItem.Title(it) },
+        failed =
+            when (c.error) {
+                null, ChatError.Off -> null
+                ChatError.SignedOut -> "You're signed out. Sign in again to get suggestions."
+                ChatError.Busy -> "Suggestions are busy right now."
+                ChatError.TooLong -> "That's too long. Use fewer words."
+                ChatError.Unreachable -> "Suggestions aren't answering."
+            }.takeIf { c.pending == null },
+        off = c.error == ChatError.Off,
+    )
+}
+
 /**
- * Search: the companion's 10x search when the server has it, else [fallback] (the app's own page). Voice: the mic
- * button, the remote's Search key, and Google TV's mic (ACTION_SEARCH arrives as [initialQuery]).
+ * Search: the companion's when the server has it, else [fallback] (the app's own page). Voice: the mic button, the remote's Search key,
+ * holding Search in the side menu, and Google TV's mic (ACTION_SEARCH arrives as [initialQuery]); the words always go into the box.
  */
 @Composable
 fun JellytipSearchPage(
@@ -435,642 +534,228 @@ fun JellytipSearchPage(
     chatEntry: Boolean = false,
     fallback: @Composable () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
-    LaunchedEffect(Unit) { viewModel.start(initialQuery) }
-    // A hold that just asked to listen (the token is still unclaimed) on a server without the companion's search: the chat page
-    // takes it, as before the one box, so Chat stays reachable
+    val available by viewModel.available.collectAsState()
+    LaunchedEffect(Unit) { viewModel.shown(initialQuery) }
+    // A hold that just asked to listen (the token is still unclaimed) on a server without the companion's search: the chat page takes it
     val listenPending = JellytipSearchButton.listen.collectAsState().value != 0L
     var oldServerChat by remember { mutableStateOf(chatEntry) }
     if (listenPending && !oldServerChat) oldServerChat = true // latched: the chat page claims the token (it goes back to 0)
-    when (state.available) {
-        false -> if (oldServerChat) com.github.damontecres.wholphin.jellytip.askchat.JellytipAskChatPage(modifier = modifier) else fallback()
+    when (available) {
+        false -> if (oldServerChat) JellytipAskChatPage(modifier = modifier) else fallback()
         null -> Box(modifier.fillMaxSize().background(JellytipPalette.Night))
-        true -> FindHost(state, viewModel, modifier)
+        true -> SearchHost(viewModel, hiltViewModel(), modifier)
     }
 }
 
-/**
- * One box (Ricki 23-Nov): Search and Chat are one destination. The box searches as you type; a submit asks /v1/find, which picks the
- * plain results (SEARCH), the chat (CHAT) or the results with the chat answer under an "Ask Chat about this" chip (BOTH). Hold
- * Search = the chat's push-to-talk; the words go through /v1/find too while the chat is empty. Follow-ups continue the chat.
- */
+/** The page with its view models: the search, and the chat that is asked from the helper row (and hears a held Search button). */
 @Composable
-private fun FindHost(
-    state: JellytipSearchState,
+internal fun SearchHost(
     viewModel: JellytipSearchViewModel,
-    modifier: Modifier,
+    chat: JellytipAskChatViewModel,
+    modifier: Modifier = Modifier,
+    menus: @Composable (SearchMenus) -> Unit = { SearchMenusHost(it, viewModel) },
 ) {
-    val chatVm: com.github.damontecres.wholphin.jellytip.askchat.JellytipAskChatViewModel = hiltViewModel()
-    val find by viewModel.find.collectAsState()
-    val chatUi by chatVm.ui.collectAsState()
-    val bridge =
-        remember(chatVm) {
-            object : JellytipSearchViewModel.ChatBridge {
-                override fun send(text: String) = chatVm.submit(text)
-
-                override fun reset() = chatVm.startOver()
-
-                override fun hasTurns() = chatVm.hasTurns()
-
-                override fun warm() = chatVm.warmOnce()
-            }
+    val text by viewModel.text.collectAsState()
+    val run by viewModel.run.state.collectAsState()
+    val idle by viewModel.idle.collectAsState()
+    val help by viewModel.help.collectAsState()
+    val requests by viewModel.requests.collectAsState()
+    val starting by viewModel.play.starting.collectAsState()
+    val rules by JellytipKids.rulesFlow.collectAsState()
+    val admin by JellytipAdmin.isAdminFlow.collectAsState()
+    val chatUi by chat.ui.collectAsState()
+    val limited = rules != KidsRules.Adult
+    val focus = remember { SearchFocus() }
+    val scope = rememberCoroutineScope()
+    val menu = remember { SearchMenus() }
+    val now by produceState(nowSec(), run.page, idle) {
+        while (true) {
+            value = nowSec()
+            delay(viewModel.untilNextChange())
         }
-    LaunchedEffect(viewModel, bridge) { viewModel.escalations.collect { q -> viewModel.escalate(q, bridge) } }
-    DisposableEffect(chatVm, bridge) {
-        chatVm.voiceRoute = { t ->
-            if (chatVm.hasTurns()) {
-                false
-            } else {
-                viewModel.submitFind(t, bridge)
-                true
-            }
-        }
-        chatVm.onPicked = { viewModel.findPlayed() }
+    }
+    val hasIptv = JellytipIptvState.rememberHasIptv()
+    val canRemind by viewModel.reminders.available.collectAsState()
+    val reminderList by viewModel.reminders.items.collectAsState()
+    val reminding by viewModel.reminding.collectAsState()
+    val notice by viewModel.notice.collectAsState()
+    LaunchedEffect(limited, hasIptv) { if (!limited && hasIptv) viewModel.reminders.start() }
+    val reminders = reminderList.takeIf { canRemind == true && !limited && hasIptv }
+    // A sheet or the microphone over the page: a Play still being looked up must not start under it
+    val mic by viewModel.voiceInputManager.state.collectAsState()
+    LaunchedEffect(menu.open, mic) { if (menu.open || mic is VoiceInputState.Starting || mic is VoiceInputState.Listening) viewModel.left() }
+
+    // Closed, or other words: what was asked is dropped
+    LaunchedEffect(help) { if (!help && chat.hasTurns()) chat.startOver() }
+
+    fun said(words: String) {
+        JellytipTrace.log("search", "voice result (${words.length} letters)")
+        viewModel.setText(words, now = true)
+        scope.launch { focus.go(emptyList(), SearchRows.BOX) }
+    }
+
+    HoldToTalk(chat, onStart = {
+        viewModel.left()
+        viewModel.closeHelp()
+        if (chat.hasTurns()) chat.startOver()
+        chat.setText("")
+        scope.launch { focus.go(emptyList(), SearchRows.BOX) }
+    }, onWords = ::said)
+
+    DisposableEffect(viewModel) {
+        val listen: () -> Unit = { if (viewModel.voiceInputManager.isAvailable) viewModel.voiceInputManager.startListening() }
+        JellytipSearchButton.pageVoice = listen
         onDispose {
-            chatVm.voiceRoute = null
-            chatVm.onPicked = null
+            if (JellytipSearchButton.pageVoice === listen) JellytipSearchButton.pageVoice = null
+            viewModel.left()
         }
     }
-    // Hold Search (sidebar item or the remote's key): the chat view, listening (push-to-talk while OK is held), as on the old Chat page
-    val micPermission =
-        androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted) chatVm.micPermissionDenied() else chatVm.micTap()
-        }
-    val listenToken by JellytipSearchButton.listen.collectAsState()
-    LaunchedEffect(listenToken) {
-        if (!JellytipSearchButton.takeListen(listenToken)) return@LaunchedEffect
-        viewModel.enterChatForVoice(bridge)
-        when {
-            !chatVm.chatVoice.isAvailable -> JellytipTrace.log("search", "hold: no recognizer, not listening")
-            chatVm.chatVoice.hasPermission && com.github.damontecres.wholphin.jellytip.JellytipInputGuard.isHeld() -> {
-                JellytipTrace.log("search", "hold: listening while OK is held")
-                chatVm.micDown()
-                com.github.damontecres.wholphin.jellytip.JellytipInputGuard.holdUntilRelease { chatVm.micUp() }
-            }
-            chatVm.ui.value.voice.listening -> JellytipTrace.log("search", "hold: already listening")
-            chatVm.chatVoice.hasPermission -> chatVm.micTap()
-            else -> micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-        }
-    }
-    // A short press on the remote's Search key: listen with whichever voice the view on screen uses
-    DisposableEffect(viewModel, chatVm, find.view) {
-        val voice: () -> Unit =
-            if (find.view == FindMode.CHAT) {
-                {
-                    when {
-                        !chatVm.chatVoice.isAvailable || chatVm.ui.value.chat.pending != null -> Unit
-                        chatVm.chatVoice.hasPermission -> chatVm.micTap()
-                        else -> micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                    }
-                }
-            } else {
-                { if (viewModel.voiceInputManager.isAvailable) viewModel.voiceInputManager.startListening() }
-            }
-        JellytipSearchButton.pageVoice = voice
-        onDispose { if (JellytipSearchButton.pageVoice === voice) JellytipSearchButton.pageVoice = null }
-    }
-    androidx.activity.compose.BackHandler(enabled = find.view == FindMode.CHAT) { viewModel.searchChip(bridge, viaBack = true) }
-    if (find.view == FindMode.CHAT) {
-        val embed =
-            remember(viewModel, bridge) {
-                com.github.damontecres.wholphin.jellytip.askchat.ChatEmbed(
-                    startOver = { viewModel.findStartOver(bridge) },
-                    off = { viewModel.leaveChat() },
-                    firstTurn = { t ->
-                        if (chatVm.hasTurns() || t.isBlank()) {
-                            false
-                        } else {
-                            chatVm.setText("")
-                            viewModel.submitFind(t, bridge)
-                            true
-                        }
-                    },
-                    justSearch = { viewModel.searchChip(bridge) },
-                )
-            }
-        Column(modifier.fillMaxSize().background(JellytipPalette.Night)) {
-            // Over the chat: the way back to plain results for the same words, and "working out" while /v1/find decides a spoken question
-            val q = find.decidedQ
-            if (find.deciding || q != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 24.dp, top = 8.dp),
-                ) {
-                    if (find.deciding) {
-                        Text(FindText.DECIDING, color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily, fontSize = 13.sp)
-                    } else if (q != null) {
-                        Chip(FindText.justSearch(q), modifier = Modifier.testTag("find-just-search")) { viewModel.searchChip(bridge) }
-                    }
-                }
-            }
-            com.github.damontecres.wholphin.jellytip.askchat.JellytipAskChatPage(modifier = Modifier.weight(1f), viewModel = chatVm, embedded = embed)
-        }
-    } else {
-        SearchContent(
-            state,
-            viewModel,
-            modifier,
-            onSubmit = { q -> viewModel.submitFind(q, bridge) },
-            onChat = { viewModel.askChip(bridge) },
-            chatLine =
-                if (find.view == FindMode.BOTH || find.deciding) {
-                    { BothChatChip(find, chatUi.chat) { viewModel.askChip(bridge) } }
-                } else {
-                    null
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.left() }
+
+    val voice = chatUi.voice
+    val canTalk = remember { chat.chatVoice.isAvailable }
+    val view =
+        SearchView(
+            text = if (voice.listening) chatUi.text else text,
+            run = run,
+            idle = idle,
+            help = helpOf(help, chatUi, canGet = run.page?.canGet ?: (admin && !limited)),
+            limited = limited,
+            hasIptv = hasIptv,
+            reminders = reminders,
+            reminding = reminding,
+            notice = notice,
+            requests = requests,
+            starting = starting,
+            voiceLine =
+                when {
+                    voice.listening -> if (voice.tap) "Listening…" else "Listening… let go when you're done"
+                    voice.errorRes != null -> stringResource(voice.errorRes)
+                    else -> null
                 },
+            canTalk = canTalk,
         )
-    }
-}
 
-/** BOTH: under the box, the way into the chat answer, with what it found so far (it never takes focus by itself). */
-@Composable
-private fun BothChatChip(
-    find: FindUi,
-    chat: com.github.damontecres.wholphin.jellytip.askchat.ChatState,
-    onClick: () -> Unit,
-) {
-    // While /v1/find decides: plain text, never a focus target that could vanish under the person
-    if (find.deciding) {
-        Text(FindText.DECIDING, color = JellytipPalette.Vanilla.copy(alpha = 0.6f), fontFamily = JellytipFontFamily, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
-        return
+    BackHandler(enabled = view.help.open && !limited) {
+        viewModel.closeHelp()
+        scope.launch { focus.go(SearchRows.of(view), SearchRows.HELPER) }
     }
-    val waiting = !find.chatSent
-    val working = chat.pending != null || chat.refining != null
-    Chip(
-        if (waiting) FindText.bothChip(false, false, null, 0) else FindText.bothChip(find.deciding, working, chat.reply.takeIf { it.isNotBlank() }, chat.cards.size, busy = chat.error == com.github.damontecres.wholphin.jellytip.askchat.ChatError.Busy),
-        onClick = onClick,
-    )
-}
 
-@Composable
-private fun SearchContent(
-    state: JellytipSearchState,
-    viewModel: JellytipSearchViewModel,
-    modifier: Modifier,
-    /** One box: OK / Enter / a voice result (asks /v1/find). */
-    onSubmit: (String) -> Unit = { viewModel.setQuery(it, immediate = true) },
-    /** One box BOTH: the chat answer's chip, under the box. */
-    chatLine: (@Composable () -> Unit)? = null,
-    /** The header's Chat button: into the chat with the words in the box. */
-    onChat: () -> Unit = {},
-) {
-    val hasIptv = com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvState.rememberHasIptv()
-    val boxFocus = remember { FocusRequester() }
-    var typing by remember { mutableStateOf(false) }
-    var resultsTouched by remember { mutableStateOf(false) }
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { boxFocus.tryRequestFocus() }
-    DisposableEffect(Unit) {
-        onDispose { if (resultsTouched) viewModel.opened("left page from results", played = false) }
+    fun ask() {
+        val words = run.words
+        if (limited || words.length < SearchRun.MIN_LETTERS) return
+        if (help && chat.hasTurns()) {
+            if (view.help.failed != null) chat.retry()
+            return
+        }
+        viewModel.left()
+        viewModel.openHelp()
+        chat.submit(words)
     }
-    // (The remote's Search key short press: FindHost registers the page voice for whichever view is on screen.)
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(JellytipPalette.Night)
-                .padding(start = 24.dp, top = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageTop, end = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageEnd)
-                .onPreviewKeyEvent { e ->
-                    // The remote's Search / mic key: listen right away
-                    if (e.type == KeyEventType.KeyUp && (e.key == Key.Search || e.key == Key.VoiceAssist) && viewModel.voiceInputManager.isAvailable) {
-                        JellytipTrace.log("search", "voice key")
-                        viewModel.voiceInputManager.startListening()
-                        true
-                    } else {
-                        false
+
+    val actions =
+        SearchActions(
+            onText = {
+                if (voice.errorRes != null) chat.setText("")
+                viewModel.setText(it)
+            },
+            onSubmit = viewModel::submit,
+            onRetry = viewModel.run::retry,
+            onOpen = { item, from ->
+                val act = (item as? PageItem.Programme)?.let { liveAct(it.o, nowSec(), has = reminders != null) }
+                when {
+                    item !is PageItem.Programme || act == LiveAct.WATCH -> viewModel.open(item, from)
+                    act == LiveAct.REMIND -> viewModel.remind(item)
+                    else -> {
+                        viewModel.left()
+                        menu.ahead(item.o, reminders)
                     }
-                },
-    ) {
-        SearchHeaderRow(
-            query = state.query,
-            searching = state.searching,
-            voice = viewModel.voiceInputManager,
-            onSpeech = { spoken ->
-                JellytipTrace.log("search", "voice result '$spoken'")
-                viewModel.setQuery(spoken, immediate = true)
-                onSubmit(spoken)
+                }
             },
-            onQueryChange = {
-                typing = true
-                viewModel.setQuery(it)
-            },
-            onSubmit = { onSubmit(state.query) },
-            readOnly = !typing,
-            boxModifier =
-                Modifier
-                    .focusRequester(boxFocus)
-                    .onFocusChanged { if (!it.isFocused) typing = false }
-                    .onPreviewKeyEvent { event ->
-                        val ok = event.key == Key.DirectionCenter || event.key == Key.Enter
-                        if (event.type == KeyEventType.KeyUp && ok && !typing) {
-                            typing = true
-                            keyboard?.show()
-                            true
+            onHold = { item ->
+                viewModel.left()
+                when (item) {
+                    is PageItem.Title ->
+                        if (item.r.source == "library") {
+                            scope.launch { viewModel.libraryItem(item.r)?.let { menu.library = it } }
                         } else {
-                            false
+                            menu.title = item.r
                         }
-                    },
-            onChat = onChat,
+                    is PageItem.Programme -> if (nowSec() in item.o.start until item.o.stop) menu.live = item.o else menu.ahead(item.o, reminders)
+                    else -> Unit
+                }
+            },
+            onPlay = viewModel::playBest,
+            onWord = { if (it == WordAct.AskAgain) ask() else viewModel.word(it) },
+            onHelp = ::ask,
+            onTouched = viewModel::touched,
+            onHelpFocused = chat::setGridFocused,
         )
-        val answer = state.answer?.takeIf { state.query.trim().length >= 2 }
-        val isRecovery = answer != null && SearchRules.isRecoveryAnswer(answer)
-        // Search fix 2: the server normalised the words (voice garble, "20-26"): say what it searched for
-        val fixed = answer?.let { SearchFix.fixedFor(state.query, it.qFixed) }
-        val statusShown = answer?.let { !isRecovery && !(it.isEmpty && it.pending.isNotEmpty()) } == true
-        if (fixed != null && statusShown) {
-            Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    SearchFix.statusLine(state.query, fixed),
-                    color = JellytipPalette.Vanilla.copy(alpha = 0.8f),
-                    fontFamily = JellytipFontFamily,
-                    fontSize = JellytipLayout.Body,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("search-fixed-line"),
-                )
-            }
-        }
-        if (chatLine != null) {
-            chatLine.invoke()
-        } else if (statusShown && fixed == null) {
-            Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    "Showing matches for \"${state.query.trim()}\"",
-                    color = JellytipPalette.Vanilla.copy(alpha = 0.8f),
-                    fontFamily = JellytipFontFamily,
-                    fontSize = JellytipLayout.Body,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("search-status-line"),
-                )
-            }
-        }
-        if (answer != null && answer.chips.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.focusGroup().focusRestorer()) {
-                items(answer.chips, key = { "${it.kind}:${it.value}" }) { chip ->
-                    Chip("${chip.label}  ✕") { viewModel.removeChip(chip) }
-                }
-            }
-        }
-        when {
-            answer == null -> Suggestions(state, viewModel)
-            isRecovery ->
-                RecoveryRow(
-                    query = state.query.trim(),
-                    answer = answer,
-                    onOpenIptv = { r ->
-                        viewModel.opened("recovery iptv")
-                        viewModel.clicked { it.key == r.key }
-                        r.iptvId?.let { id ->
-                            viewModel.navigationManager.navigateTo(
-                                JellytipTitleOpen.detailsFor(id, r.title, if (r.kind == "film") "movie" else r.kind, r.libraryId, r.sources),
-                                "search recovery iptv OK",
-                            )
-                        }
-                    },
-                    onAskChat = onChat,
-                    onPickNearMiss = { title ->
-                        viewModel.setQuery(title, immediate = true)
-                        onSubmit(title)
-                    },
-                    onOpenDiscover = { title ->
-                        viewModel.opened("recovery discover")
-                        viewModel.clicked { it.source == "discover" && it.tmdbId == title.tmdbId }
-                        viewModel.navigationManager.navigateTo(Destination.JellytipDiscover(title), "search recovery discover OK")
-                    },
-                    onClear = {
-                        viewModel.setQuery("")
-                        boxFocus.tryRequestFocus()
-                    },
-                )
-            else ->
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(bottom = 48.dp),
-                    modifier = Modifier.fillMaxSize().focusRestorer().onFocusChanged { if (it.hasFocus) resultsTouched = true },
-                ) {
-                    // Live TV (plan "E"): "Live & upcoming" first for a sport / league / team query, else after the top hit and
-                    // library rows; "Channels" right after it
-                    fun liveRows() {
-                        if (answer.live.isNotEmpty() && hasIptv) item(key = "${answer.q}:live") { SearchLiveRow(answer.live, onOpened = { viewModel.opened("live") }) }
-                        if (answer.channels.isNotEmpty() && hasIptv) item(key = "${answer.q}:channels") { SearchChannelsRow(answer.channels, onOpened = { viewModel.opened("channel") }) }
-                    }
-                    if (answer.liveFirst) liveRows()
-                    if (answer.results != null) {
-                        // Newer server: the top hit (never a Discover "Get it" card), one ranked row of films and shows, then people, collections, not available
-                        answer.top?.takeIf { it.source != "discover" }?.let { top -> item(key = "${answer.q}:top") { TopHit(top) { openResult(top, viewModel) } } }
-                        val ranked = answer.rankedGroups
-                        val libraryRows = ranked.takeWhile { it.type == "results" }
-                        libraryRows.forEach { g -> item(key = "${answer.q}:r:${g.type}") { ResultGroup(answer.q, g, viewModel) } }
-                        if (!answer.liveFirst) liveRows()
-                        ranked.drop(libraryRows.size).forEach { g -> item(key = "${answer.q}:r:${g.type}") { ResultGroup(answer.q, g, viewModel) } }
-                    } else {
-                        SearchRules.displayOrder(answer.groups).forEach { g -> item(key = "${answer.q}:${g.type}") { ResultGroup(answer.q, g, viewModel) } }
-                        if (!answer.liveFirst) liveRows()
-                    }
-                }
-        }
-    }
-}
 
-/**
- * Search's top row: mic, the box, then the way to Chat. 23-Nov: the "Not sure? Ask" chip became "Chat" (there is no Ask page any
- * more), with the hint that holding Search opens it too (hidden while "Searching…" needs the room). Internal for the shots.
- */
-@Composable
-internal fun SearchHeaderRow(
-    query: String,
-    searching: Boolean,
-    voice: com.github.damontecres.wholphin.ui.components.VoiceInputManager?,
-    onSpeech: (String) -> Unit,
-    onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    readOnly: Boolean,
-    boxModifier: Modifier,
-    onChat: () -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        VoiceSearchButton(onSpeechResult = onSpeech, voiceInputManager = voice)
-        SearchEditTextBox(
-            value = query,
-            onValueChange = onQueryChange,
-            onSearchClick = onSubmit,
-            readOnly = readOnly,
-            modifier = Modifier.width(480.dp).testTag("search-input").then(boxModifier),
-            placeholder = { Text(ONE_BOX_PLACEHOLDER, fontFamily = JellytipFontFamily, fontSize = 15.sp, color = JellytipPalette.Vanilla.copy(alpha = 0.5f), maxLines = 1) },
-        )
-        Chip("Chat", modifier = Modifier.testTag("search-chat")) { onChat() }
-        if (searching) {
-            Text("Searching…", color = JellytipPalette.Vanilla.copy(alpha = 0.5f), fontFamily = JellytipFontFamily, fontSize = 13.sp)
-        } else {
-            Text(
-                SEARCH_CHAT_HINT,
-                color = JellytipPalette.Vanilla.copy(alpha = com.github.damontecres.wholphin.jellytip.JellytipLayout.TEXT_ALPHA),
-                fontFamily = JellytipFontFamily,
-                fontSize = com.github.damontecres.wholphin.jellytip.JellytipLayout.MinText,
-                maxLines = 1,
-                modifier = Modifier.testTag("search-chat-hint"),
-            )
-        }
-    }
-}
-
-/** The Search page's hint (and the shots' assert). */
-internal const val SEARCH_CHAT_HINT = "Hold Search to talk"
-
-/** One box (Ricki 23-Nov): the box says what it takes. */
-internal const val ONE_BOX_PLACEHOLDER = "Search or describe what you want"
-
-@Composable
-private fun Suggestions(
-    state: JellytipSearchState,
-    viewModel: JellytipSearchViewModel,
-) {
-    val s = state.suggest ?: return
-    SuggestionsContent(
-        recent = s.recent,
-        suggested = s.suggested,
-        onPick = { q -> viewModel.setQuery(q, immediate = true) },
-        onClearRecent = { viewModel.clearRecent() },
-    )
-}
-
-/** The Recent / Try chip rows with their data and actions passed in (extract-only: [Suggestions] above keeps the page's wiring; shots draw this). */
-@Composable
-internal fun SuggestionsContent(
-    recent: List<String>,
-    suggested: List<String>,
-    onPick: (String) -> Unit,
-    onClearRecent: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (recent.isNotEmpty()) {
-            ItemRowTitle("Recent")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = com.github.damontecres.wholphin.jellytip.JellytipLayout.RowInset), modifier = Modifier.focusGroup().focusRestorer()) {
-                items(recent) { q -> Chip(q) { onPick(q) } }
-                item { Chip("Clear") { onClearRecent() } }
-            }
-        }
-        if (suggested.isNotEmpty()) {
-            ItemRowTitle("Try")
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = com.github.damontecres.wholphin.jellytip.JellytipLayout.RowInset), modifier = Modifier.focusGroup().focusRestorer()) {
-                items(suggested) { q -> Chip(q) { onPick(q) } }
-            }
-        }
-    }
-}
-
-private fun groupTitle(g: SearchGroup): String {
-    val name =
-        when (g.type) {
-            "films" -> "Films"
-            "shows" -> "Shows"
-            "people" -> "People"
-            "collections" -> "Collections"
-            "iptv" -> "On your IPTV"
-            "results" -> "Results"
-            "discover" -> "Not in the library"
-            "lists" -> "Letterboxd lists"
-            else -> g.type
-        }
-    return name
-}
-
-@Composable
-private fun ResultGroup(
-    q: String,
-    g: SearchGroup,
-    viewModel: JellytipSearchViewModel,
-) {
-    when (g.type) {
-        "films", "shows" ->
-            if (g.ids.isNotEmpty()) {
-                // Library titles draw exactly like a server row (titled art, badges, OK = details)
-                val row =
-                    remember(q, g.type, g.ids) {
-                        JellytipServerRow(
-                            id = "search:${g.type}:${q.hashCode()}",
-                            source = "search",
-                            family = "search",
-                            title = groupTitle(g),
-                            layout = "standard",
-                            mediaType = if (g.type == "shows") "tv" else "movie",
-                            itemIds = g.ids,
-                            collection = null,
-                        )
-                    }
-                // Tiles only: LocalJellytipHome is what makes a library card the Jellytip tile (titled art, pills, the Jellytip bar) instead of the stock card
-                androidx.compose.runtime.CompositionLocalProvider(com.github.damontecres.wholphin.jellytip.home.LocalJellytipHome provides true) {
-                    JellytipServerRowView(
-                        row = row,
-                        onFocusItem = { _, _ -> },
-                        onLongClickItem = null,
-                        focusModifier = Modifier.focusGroup(),
-                    )
-                }
-            }
-
-        "people" -> PeopleRow(g, viewModel)
-
-        "results" -> {
-            // Films and shows in the server's rank order, library and IPTV tiles in ONE row (a title in both shows once)
-            val row =
-                remember(q, g.ids, g.iptv, g.order) {
-                    JellytipServerRow(
-                        id = "search:${g.type}:${q.hashCode()}",
-                        source = "search",
-                        family = "search",
-                        title = groupTitle(g),
-                        layout = "standard",
-                        mediaType = "movie",
-                        itemIds = g.ids,
-                        collection = null,
-                        iptvItems = g.iptv.map { it.toVodItem() },
-                        order = g.order,
-                    )
-                }
-            androidx.compose.runtime.CompositionLocalProvider(com.github.damontecres.wholphin.jellytip.home.LocalJellytipHome provides true) {
-                JellytipServerRowView(
-                    row = row,
-                    onFocusItem = { _, _ -> },
-                    onLongClickItem = null,
-                    focusModifier = Modifier.focusGroup(),
-                    onOpened = { id -> viewModel.clickedId(id) },
-                )
-            }
-        }
-
-        else ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ItemRowTitle(groupTitle(g))
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                    modifier = Modifier.fillMaxWidth().focusGroup().focusRestorer(),
-                ) {
-                    items(g.collections, key = { it.hubId?.let { h -> "h$h" } ?: "c${it.tmdbId}" }) { c ->
-                        TextCard(c.name, if (c.hubId != null) "${c.total} titles" else "${c.inLibrary} of ${c.total} in the library") {
-                            viewModel.opened("collection")
-                            viewModel.clicked { it.kind == "collection" && (if (c.hubId != null) it.hubId == c.hubId else it.collectionId == c.tmdbId) }
-                            val hub = c.hubId
-                            if (hub != null) {
-                                viewModel.navigationManager.navigateTo(Destination.JellytipHubCollection(hub, c.name), "search hub collection OK")
-                            } else {
-                                viewModel.navigationManager.navigateTo(Destination.JellytipCollection(c.tmdbId, c.name), "search collection OK")
-                            }
-                        }
-                    }
-                    items(g.lists, key = { "l${it.slug}" }) { l ->
-                        TextCard(l.name, "${l.count} films · Letterboxd") {
-                            viewModel.opened("list")
-                            viewModel.navigationManager.navigateTo(Destination.JellytipList(l.slug, l.name), "search list OK")
-                        }
-                    }
-                    items(g.iptv, key = { "i${it.id}" }) { i ->
-                        PosterCard(i.poster, listOfNotNull(i.name, i.year?.toString()).joinToString(" · ")) {
-                            viewModel.opened("iptv")
-                            viewModel.navigationManager.navigateTo(JellytipTitleOpen.detailsFor(i.id, i.name, i.kind, i.libraryId, i.sources), "search iptv OK")
-                        }
-                    }
-                    items(g.discover, key = { "d${it.key}" }) { t ->
-                        PosterCard(t.posterUrl, listOfNotNull(t.title, t.year?.toString()).joinToString(" · ")) {
-                            viewModel.opened("discover")
-                            viewModel.clicked { it.source == "discover" && it.tmdbId == t.tmdbId }
-                            viewModel.navigationManager.navigateTo(Destination.JellytipDiscover(t), "search discover OK")
-                        }
-                    }
-                }
-            }
-    }
-}
-
-@Composable
-private fun PeopleRow(
-    g: SearchGroup,
-    viewModel: JellytipSearchViewModel,
-) {
-    val images = LocalImageUrlService.current
-    val density = LocalDensity.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ItemRowTitle(groupTitle(g))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            modifier = Modifier.fillMaxWidth().focusGroup().focusRestorer(),
-        ) {
-            items(g.people, key = { it.personId.toString() }) { p ->
-                val url =
-                    remember(p.personId, p.imageTag) {
-                        with(density) {
-                            images.getItemImageUrl(itemId = p.personId, imageType = ImageType.PRIMARY, fillWidth = 120.dp.roundToPx(), fillHeight = 180.dp.roundToPx(), tag = p.imageTag)
-                        }
-                    }
-                PosterCard(url, "${p.name}" + if (p.filmCount > 0) " · ${p.filmCount}" else "") {
-                    viewModel.opened("person")
-                    viewModel.clicked { it.personId == p.personId }
-                    viewModel.navigationManager.navigateTo(Destination.MediaItem(p.personId, BaseItemKind.PERSON), "search person OK")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun PosterCard(
-    url: String?,
-    caption: String,
-    onClick: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.width(120.dp)) {
-        Surface(
-            onClick = onClick,
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF141414), focusedContainerColor = Color(0xFF141414)),
-            border = com.github.damontecres.wholphin.jellytip.jellytipTileBorder(RoundedCornerShape(8.dp)),
-            scale = com.github.damontecres.wholphin.jellytip.jellytipTileScale(120.dp),
-            modifier = Modifier.size(120.dp, 180.dp),
-        ) {
-            var failed by remember(url) { mutableStateOf(false) }
-            if (url != null && !failed) {
-                AsyncImage(model = url, contentDescription = caption, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
+    SearchContent(
+        view,
+        actions,
+        modifier.onPreviewKeyEvent { e ->
+            // The remote's Search / mic key: listen right away
+            if (e.type == KeyEventType.KeyUp && (e.key == Key.Search || e.key == Key.VoiceAssist) && viewModel.voiceInputManager.isAvailable) {
+                viewModel.voiceInputManager.startListening()
+                true
             } else {
-                Text(caption, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 4, modifier = Modifier.align(Alignment.Center).padding(8.dp))
+                false
             }
+        },
+        focus = focus,
+        returnTo = remember { viewModel.returnTo },
+        now = now,
+    ) {
+        VoiceSearchButton(onSpeechResult = ::said, voiceInputManager = viewModel.voiceInputManager)
+    }
+    menus(menu)
+}
+
+/** Search held (side menu or remote): listen while OK is down, with the chat's recognizer; the words go to the search box. */
+@Composable
+private fun HoldToTalk(
+    chat: JellytipAskChatViewModel,
+    onStart: () -> Unit,
+    onWords: (String) -> Unit,
+) {
+    val words by androidx.compose.runtime.rememberUpdatedState(onWords)
+    DisposableEffect(chat) {
+        // Always taken: nothing that is said reaches the chat by itself
+        chat.voiceRoute = { t ->
+            if (t.isNotBlank()) words(t)
+            true
         }
-        Text(caption, color = JellytipPalette.Vanilla.copy(alpha = 0.75f), fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        onDispose { chat.voiceRoute = null }
+    }
+    val permission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) chat.micTap() else chat.micPermissionDenied()
+        }
+    val token by JellytipSearchButton.listen.collectAsState()
+    LaunchedEffect(token) {
+        if (!JellytipSearchButton.takeListen(token)) return@LaunchedEffect
+        val v = chat.chatVoice
+        if (!v.isAvailable) {
+            JellytipTrace.log("search", "hold: no recognizer, not listening")
+            return@LaunchedEffect
+        }
+        if (chat.ui.value.voice.listening && !JellytipInputGuard.isHeld()) return@LaunchedEffect
+        onStart()
+        when {
+            !v.hasPermission -> permission.launch(android.Manifest.permission.RECORD_AUDIO)
+            JellytipInputGuard.isHeld() -> {
+                chat.micDown()
+                JellytipInputGuard.holdUntilRelease { chat.micUp() }
+            }
+            else -> chat.micTap()
+        }
     }
 }
 
-@Composable
-private fun TextCard(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        border = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.border(RoundedCornerShape(8.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = Color.White.copy(alpha = 0.07f),
-                focusedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
-                contentColor = JellytipPalette.Vanilla,
-                focusedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
-                pressedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
-                pressedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
-            ),
-        modifier = Modifier.size(240.dp, 135.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-            Text(title, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1)
-        }
-    }
-}
+/** One box (23-Nov): the box says what it takes. */
+internal const val ONE_BOX_PLACEHOLDER = "Films, shows, people, live TV"
 
 @Composable
 internal fun Chip(
@@ -1078,443 +763,15 @@ internal fun Chip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        border = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.border(RoundedCornerShape(16.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = JellytipPalette.Vanilla.copy(alpha = 0.12f),
-                focusedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
-                contentColor = JellytipPalette.Vanilla,
-                focusedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
-                pressedContainerColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Pastel,
-                pressedContentColor = com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus.Ink,
-            ),
-    ) {
-        Text(label, fontFamily = JellytipFontFamily, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp))
-    }
-}
-
-private fun SearchIptv.toVodItem() =
-    com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem(
-        id = id,
-        kind = kind,
-        tmdbId = tmdbId,
-        title = name,
-        year = year,
-        quality = quality,
-        poster = poster,
-        backdrop = backdrop,
-        overview = "",
-        rating = rating,
-        providerName = null,
-        progress = null,
-        tech = tech,
-        audio = audio,
-        libraryId = libraryId,
-        sources = sources,
-    )
-
-/** The best hit as a wide card: its art, title, facts (kind · year · seasons · rating · where), OK opens it. */
-@Composable
-internal fun TopHit(
-    r: SearchResult,
-    onOpen: () -> Unit,
-) {
-    val images = LocalImageUrlService.current
-    val density = LocalDensity.current
-    val image =
-        remember(r.key, density) {
-            with(density) {
-                val w = TOP_W.roundToPx()
-                val h = TOP_H.roundToPx()
-                when {
-                    r.kind == "person" && r.personId != null -> images.getItemImageUrl(itemId = r.personId, imageType = ImageType.PRIMARY, fillWidth = h * 2 / 3, fillHeight = h, tag = r.imageTag)
-                    r.source == "library" && r.id != null -> images.getItemImageUrl(itemId = r.id, imageType = ImageType.BACKDROP, fillWidth = w, fillHeight = h)
-                    r.source == "discover" -> r.posterUrl
-                    else -> r.backdrop ?: r.poster
-                }
-            }
-        }
-    val facts =
-        listOfNotNull(
-            when (r.kind) {
-                "series" -> "Series"
-                "person" -> r.role?.replaceFirstChar { it.uppercase() } ?: "Person"
-                "collection" -> "Collection"
-                else -> "Film"
-            },
-            r.year?.toString(),
-            r.seasons?.let { if (it == 1) "1 season" else "$it seasons" },
-            r.filmCount.takeIf { r.kind == "person" && it > 0 }?.let { "$it films" },
-            r.total.takeIf { r.kind == "collection" && it > 0 }?.let { if (r.hubId != null) "$it titles" else "${r.inLibrary} of $it in the library" },
-            r.rating?.let { String.format(java.util.Locale.US, "★ %.1f", it) },
-            when (r.source) {
-                "iptv" -> "via IPTV"
-                "discover" -> "Not in the library"
-                else -> null
-            },
-        ).joinToString("  ·  ")
-    val tech = if (r.source == "library" && r.id != null) JellytipTech.of(r.id) else emptySet()
-    val badge = SearchRules.resultBadge(r, tech)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 6.dp)) {
-        ItemRowTitle("Top hit")
-        Surface(
-            onClick = onOpen,
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            scale = jellytipTileScale(TOP_W),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF141414), focusedContainerColor = Color(0xFF141414)),
-            border = jellytipTileBorder(RoundedCornerShape(8.dp)),
-            glow = jellytipTileGlow(),
-            modifier = Modifier.size(TOP_W, TOP_H).testTag("top-hit-card"),
-        ) {
-            var failed by remember(image) { mutableStateOf(false) }
-            if (image != null && !failed) {
-                AsyncImage(
-                    model = image,
-                    contentDescription = r.title,
-                    contentScale = ContentScale.Crop,
-                    onError = { failed = true },
-                    modifier = if (r.kind == "person") Modifier.align(Alignment.CenterEnd).size(TOP_H * 2f / 3f, TOP_H) else Modifier.fillMaxSize(),
-                )
-            }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 0.85f),
-                            0.7f to Color.Black.copy(alpha = 0.2f),
-                        ),
-                    ),
-            )
-            if (badge != null) {
-                SearchBadgePill(
-                    text = badge,
-                    accent = badge == "Get it",
-                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).testTag("top-hit-badge"),
-                )
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp).width(TOP_W * 0.7f),
-            ) {
-                Text(r.title, color = Color.White, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(facts, color = JellytipPalette.Vanilla.copy(alpha = 0.8f), fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-/**
- * Focusable zero-result / non-English IPTV / discover-only recovery row (spec-1b §3.2 & §4.3, design.md Screen C).
- * Order: non-EN IPTV -> Ask Chat -> nearMiss -> Get it -> Clear. First focus NEVER lands on Get it; no subtitle claims.
- */
-@Composable
-internal fun RecoveryRow(
-    query: String,
-    answer: SearchAnswer,
-    onOpenIptv: (SearchResult) -> Unit,
-    onAskChat: () -> Unit,
-    onPickNearMiss: (String) -> Unit,
-    onOpenDiscover: (DiscoverTitle) -> Unit,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val q = query.trim().ifBlank { answer.q }
-    val items = remember(answer, q) { SearchRules.recoveryItems(answer, q) }
-    val firstEntryIndex = remember(items) { items.indexOfFirst { it !is SearchRecoveryItem.GetIt }.coerceAtLeast(0) }
-    val firstEntryFocus = remember { FocusRequester() }
-    val listState = rememberLazyListState()
-    var rowFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(firstEntryIndex, rowFocused) {
-        if (!rowFocused && firstEntryIndex in items.indices) listState.scrollToItem(firstEntryIndex)
-    }
-    val hasMediaRecovery = items.any { it is SearchRecoveryItem.NonEnIptv || it is SearchRecoveryItem.GetIt }
-    val headerText =
-        if (hasMediaRecovery) {
-            "“$q” isn't in your library"
-        } else {
-            "Nothing for “$q”. Try fewer words or ask Chat."
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text(
-            headerText,
-            color = JellytipPalette.Vanilla.copy(alpha = 0.85f),
-            fontFamily = JellytipFontFamily,
-            fontSize = JellytipLayout.Body,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 4.dp).testTag("recovery-header"),
-        )
-        LazyRow(
-            state = listState,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(horizontal = JellytipLayout.FocusRoom, vertical = JellytipLayout.FocusRoom),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { rowFocused = it.hasFocus }
-                    .focusProperties {
-                        onEnter = {
-                            firstEntryFocus.tryRequestFocus()
-                        }
-                    }.focusGroup()
-                    .testTag("recovery-row"),
-        ) {
-            itemsIndexed(items, key = { _, it -> it.key }) { index, item ->
-                val entryMod = if (index == firstEntryIndex) Modifier.focusRequester(firstEntryFocus) else Modifier
-                when (item) {
-                    is SearchRecoveryItem.NonEnIptv -> {
-                        val r = item.result
-                        val badge = SearchRules.resultBadge(r)
-                        val titleLine = listOfNotNull(r.title, r.year?.let { "($it)" }).joinToString(" ")
-                        RecoveryCard(
-                            width = 270.dp,
-                            title = titleLine,
-                            subtitle = SearchRules.nonEnIptvSubtitle(r),
-                            actionLabel = "Play",
-                            badge = badge,
-                            accentBadge = false,
-                            accentAction = true,
-                            stateKey = item.key,
-                            modifier = entryMod,
-                            onClick = { onOpenIptv(r) },
-                        )
-                    }
-
-                    is SearchRecoveryItem.AskChat ->
-                        RecoveryCard(
-                            width = 250.dp,
-                            title = if (item.query.isNotBlank()) "Ask Chat about “${item.query}”" else "Ask Chat",
-                            subtitle = "Describe it, or ask for similar",
-                            actionLabel = null,
-                            badge = null,
-                            accentBadge = false,
-                            accentAction = false,
-                            stateKey = item.key,
-                            modifier = entryMod,
-                            onClick = onAskChat,
-                        )
-
-                    is SearchRecoveryItem.NearMiss -> {
-                        val nm = item.item
-                        val sub = listOfNotNull(nm.year?.toString(), if (nm.kind == "series") "Series" else "Film").joinToString(" · ")
-                        RecoveryCard(
-                            width = 230.dp,
-                            title = "Try: ${nm.title}",
-                            subtitle = sub,
-                            actionLabel = null,
-                            badge = null,
-                            accentBadge = false,
-                            accentAction = false,
-                            stateKey = item.key,
-                            modifier = entryMod,
-                            onClick = { onPickNearMiss(nm.title) },
-                        )
-                    }
-
-                    is SearchRecoveryItem.GetIt -> {
-                        val badge =
-                            when (item.requested) {
-                                "requested" -> "Requested"
-                                "downloading" -> "Downloading"
-                                "in_library" -> "In library"
-                                else -> "Get it"
-                            }
-                        val sub =
-                            when (item.requested) {
-                                "requested" -> "Already requested"
-                                "downloading" -> "Downloading"
-                                "in_library" -> "In your library"
-                                else -> "Not in your library"
-                            }
-                        val titleLine = listOfNotNull(item.title.title, item.title.year?.let { "($it)" }).joinToString(" ")
-                        RecoveryCard(
-                            width = 250.dp,
-                            title = titleLine,
-                            subtitle = sub,
-                            actionLabel = badge,
-                            badge = badge,
-                            accentBadge = badge == "Get it",
-                            accentAction = false,
-                            stateKey = item.key,
-                            modifier = entryMod,
-                            onClick = { onOpenDiscover(item.title) },
-                        )
-                    }
-
-                    SearchRecoveryItem.Clear ->
-                        RecoveryCard(
-                            width = 160.dp,
-                            title = "Clear",
-                            subtitle = "Start a new search",
-                            actionLabel = null,
-                            badge = null,
-                            accentBadge = false,
-                            accentAction = false,
-                            stateKey = item.key,
-                            modifier = entryMod,
-                            onClick = onClear,
-                        )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecoveryCard(
-    width: androidx.compose.ui.unit.Dp,
-    title: String,
-    subtitle: String,
-    actionLabel: String?,
-    badge: String?,
-    accentBadge: Boolean,
-    accentAction: Boolean,
-    stateKey: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(10.dp)
-    Surface(
-        onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape),
-        border = jellytipTileBorder(shape),
-        scale = jellytipTileScale(width),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = Color.White.copy(alpha = 0.07f),
-                focusedContainerColor = Color(0xFF1E1E24),
-                contentColor = JellytipPalette.Vanilla,
-                focusedContentColor = Color.White,
-                pressedContainerColor = JellytipSurfaceFocus.Pastel,
-                pressedContentColor = JellytipSurfaceFocus.Ink,
-            ),
-        modifier =
-            modifier
-                .size(width, 152.dp)
-                .testTag(stateKey),
+        border = JellytipSurfaceFocus.border(shape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = JellytipSurfaceFocus.colors(container = JellytipPalette.Vanilla.copy(alpha = 0.12f)),
     ) {
-        Box(Modifier.fillMaxSize().padding(14.dp)) {
-            if (badge != null) {
-                SearchBadgePill(
-                    text = badge,
-                    accent = accentBadge,
-                    modifier = Modifier.align(Alignment.TopEnd).testTag("recovery-badge"),
-                )
-            }
-            Column(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
-            ) {
-                Text(
-                    title,
-                    fontFamily = JellytipFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        subtitle,
-                        color = JellytipPalette.Vanilla.copy(alpha = 0.78f),
-                        fontFamily = JellytipFontFamily,
-                        fontSize = JellytipLayout.Body,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (actionLabel != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Box(
-                        modifier =
-                            Modifier
-                                .background(
-                                    if (accentAction) JellytipPalette.Jelly else JellytipPalette.Vanilla.copy(alpha = 0.16f),
-                                    RoundedCornerShape(14.dp),
-                                ).padding(horizontal = 12.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            actionLabel,
-                            color = if (accentAction) Color.White else JellytipPalette.Vanilla,
-                            fontFamily = JellytipFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = JellytipLayout.MinText,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+        Text(label, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp))
     }
 }
-
-@Composable
-private fun SearchBadgePill(
-    text: String,
-    accent: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(4.dp)
-    val bg = if (accent) JellytipPalette.Jelly else Color(0xE0101014)
-    val borderMod =
-        if (accent) {
-            Modifier
-        } else {
-            Modifier.border(BorderStroke(1.dp, JellytipPalette.Vanilla.copy(alpha = 0.65f)), shape)
-        }
-    Box(
-        modifier =
-            modifier
-                .background(bg, shape)
-                .then(borderMod)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            color = if (accent) Color.White else JellytipPalette.Vanilla,
-            fontFamily = JellytipFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = JellytipLayout.MinText,
-            maxLines = 1,
-        )
-    }
-}
-
-private fun openResult(
-    r: SearchResult,
-    viewModel: JellytipSearchViewModel,
-) {
-    viewModel.opened("top ${r.kind}")
-    viewModel.clicked { it.key == r.key }
-    val nav = viewModel.navigationManager
-    when {
-        r.kind == "person" && r.personId != null -> nav.navigateTo(Destination.MediaItem(r.personId, BaseItemKind.PERSON), "search top person")
-        r.kind == "collection" && r.hubId != null -> nav.navigateTo(Destination.JellytipHubCollection(r.hubId, r.title), "search hub collection")
-        r.kind == "collection" && r.collectionId != null -> nav.navigateTo(Destination.JellytipCollection(r.collectionId, r.title), "search top collection")
-        r.source == "library" && r.id != null ->
-            nav.navigateTo(Destination.MediaItem(r.id, if (r.kind == "series") BaseItemKind.SERIES else BaseItemKind.MOVIE), "search top library")
-        r.source == "iptv" && r.iptvId != null -> nav.navigateTo(JellytipTitleOpen.detailsFor(r.iptvId, r.title, if (r.kind == "film") "movie" else r.kind, r.libraryId, r.sources), "search top iptv")
-        r.source == "discover" && r.tmdbId != null ->
-            nav.navigateTo(
-                Destination.JellytipDiscover(
-                    com.github.damontecres.wholphin.jellytip.discover.DiscoverTitle(
-                        tmdbId = r.tmdbId,
-                        mediaType = if (r.kind == "series") "tv" else "movie",
-                        title = r.title,
-                        year = r.year,
-                        posterUrl = r.posterUrl,
-                    ),
-                ),
-                "search top discover",
-            )
-    }
-}
-
-private val TOP_W = 520.dp
-private val TOP_H = 190.dp

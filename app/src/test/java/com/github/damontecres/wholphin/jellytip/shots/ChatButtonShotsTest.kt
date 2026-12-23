@@ -62,11 +62,10 @@ import com.github.damontecres.wholphin.jellytip.askchat.chatTitle
 import com.github.damontecres.wholphin.jellytip.askchat.CHAT_HOLD_HINT
 import com.github.damontecres.wholphin.jellytip.askchat.ChatVoiceUi
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
-import com.github.damontecres.wholphin.jellytip.search.Chip
-import com.github.damontecres.wholphin.jellytip.search.FindText
 import com.github.damontecres.wholphin.jellytip.search.ONE_BOX_PLACEHOLDER
-import com.github.damontecres.wholphin.jellytip.search.SEARCH_CHAT_HINT
-import com.github.damontecres.wholphin.jellytip.search.SearchHeaderRow
+import com.github.damontecres.wholphin.jellytip.search.SearchActions
+import com.github.damontecres.wholphin.jellytip.search.SearchContent
+import com.github.damontecres.wholphin.jellytip.search.SearchView
 import com.github.damontecres.wholphin.jellytip.search.jellytipPressHold
 import com.github.damontecres.wholphin.ui.nav.CollapsedDrawerItemWidth
 import com.github.damontecres.wholphin.ui.nav.IconNavItem
@@ -94,7 +93,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /*
  * One button for Search and Chat (23-Nov, brief jellytip-tv-chat-button-brief-20261123.md): the sidebar's Search item with no Ask
- * anywhere, the Search page's top row with its "Hold Search for Chat" hint, and Chat as a hold opens it (listening, tap mode). Harness
+ * anywhere, the empty Search page with its "Hold Search to talk" hint, and the chat page listening (listening, tap mode). Harness
  * as Audit3ShotsTest: 960x540 dp, page inset 72 / 16, magenta safe-area guides at x 48 / 912 and y 27 / 513, keyboard input mode.
  * The press / hold wiring is driven with real key input on the real IconNavItem + jellytipPressHold (as NavDrawer.kt builds the item).
  */
@@ -247,26 +246,9 @@ class ChatButtonShotsTest {
         }
     }
 
-    /** Search's column as SearchContent pads it (24 dp in page, PageTop, PageEnd) with the real top row. */
+    /** The Search page with an empty box, as the person first sees it. */
     @Composable
-    private fun SearchTop(searching: Boolean = false) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize().padding(start = 24.dp, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd),
-        ) {
-            SearchHeaderRow(
-                query = "",
-                searching = searching,
-                voice = null,
-                onSpeech = {},
-                onQueryChange = {},
-                onSubmit = {},
-                readOnly = true,
-                boxModifier = Modifier,
-                onChat = {},
-            )
-        }
-    }
+    private fun SearchTop() = SearchContent(SearchView(), SearchActions())
 
     // ---- shots ----
 
@@ -295,49 +277,11 @@ class ChatButtonShotsTest {
             name,
             steps = { focusNode(name, hasSetTextAction()) },
             measure = {
-                assertEquals("$name: the Ask chip is gone", 0, count(hasText("Not sure? Ask")))
-                inSafe(name, "Chat chip", hasTestTag("search-chat"))
-                inSafe(name, "hint", hasText(SEARCH_CHAT_HINT))
-                // voice = null here, so the mic (MinButtonSize 40 dp + the row's 12 dp gap) is not drawn: the device row is 52 dp wider
-                val hintRight = bounds(hasText(SEARCH_CHAT_HINT)).right.value
-                assertTrue("$name: hint right $hintRight + 52 dp of mic must stay <= 912", hintRight + 52f <= 912f)
+                assertEquals("$name: the Ask chip is gone", 0, count(hasText("Not sure? Ask")) + count(hasText("Chat")))
+                assertEquals("$name: placeholder shown", 1, count(hasText(ONE_BOX_PLACEHOLDER)))
+                inSafe(name, "hint", hasText("Hold Search to talk"))
             },
         ) { SearchTop() }
-    }
-
-    /** One box (Ricki 23-Nov): the empty box says what it takes, and BOTH's chip under it in its three states. */
-    @Test
-    fun oneBoxPlaceholderAndBothChip() {
-        val name = "onebox-1-placeholder-both"
-        shot(
-            name,
-            measure = {
-                assertEquals("$name: placeholder shown", 1, count(hasText(ONE_BOX_PLACEHOLDER)))
-                inSafe(name, "both chip", hasText(FindText.bothChip(false, false, "Comedy · 1990s", 24)))
-            },
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize().padding(start = 24.dp, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd),
-            ) {
-                SearchHeaderRow(query = "", searching = false, voice = null, onSpeech = {}, onQueryChange = {}, onSubmit = {}, readOnly = true, boxModifier = Modifier, onChat = {})
-                Chip(FindText.bothChip(true, false, null, 0)) {}
-                Chip(FindText.bothChip(false, true, null, 0)) {}
-                Chip(FindText.bothChip(false, false, "Comedy · 1990s", 24)) {}
-            }
-        }
-    }
-
-    @Test
-    fun searchPageSearchingHidesHint() {
-        val name = "chatbtn-2b-search-searching"
-        shot(
-            name,
-            measure = {
-                assertEquals("$name: the hint makes room for Searching…", 0, count(hasText(SEARCH_CHAT_HINT)))
-                inSafe(name, "Searching…", hasText("Searching…"))
-            },
-        ) { SearchTop(searching = true) }
     }
 
     @Test

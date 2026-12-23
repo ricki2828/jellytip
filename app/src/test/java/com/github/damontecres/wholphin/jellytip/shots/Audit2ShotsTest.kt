@@ -89,8 +89,6 @@ import com.github.damontecres.wholphin.jellytip.rows.HubSection
 import com.github.damontecres.wholphin.jellytip.rows.JellytipCollectionsHubContent
 import com.github.damontecres.wholphin.jellytip.rows.JellytipHubCollectionContent
 import com.github.damontecres.wholphin.jellytip.rows.JellytipServerRow
-import com.github.damontecres.wholphin.jellytip.search.Chip
-import com.github.damontecres.wholphin.jellytip.search.SuggestionsContent
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.components.ContextMenu
@@ -671,46 +669,6 @@ class Audit2ShotsTest {
     }
 
     // ---- 5. Search first screen (RECENT / TRY) ----
-
-    @Test
-    fun search() {
-        shot(
-            "audit2-search",
-            // second Recent chip focused: the first stays unscaled, so its left edge is the layout's
-            steps = { focusNode("audit2-search", hasText("heat")) },
-            measure = {
-                logBox("audit2-search", "RECENT title", hasText("RECENT"))
-                logBox("audit2-search", "TRY title", hasText("TRY"))
-                logBox("audit2-search", "first Recent chip", hasText("severance"))
-                logBox("audit2-search", "first Try chip", hasText("slow horses"))
-                // The chips are the clickable (merged) nodes; the labels are the Text nodes (ItemRowTitle's 8 dp is outside its bounds)
-                val chipLeft = { text: String -> compose.onAllNodes(hasText(text)).onFirst().getUnclippedBoundsInRoot().left.value }
-                assertEquals("audit2-search: first Recent chip vs RECENT label (dp)", leftOf(hasText("RECENT")), chipLeft("severance"), 0.5f)
-                assertEquals("audit2-search: first Try chip vs TRY label (dp)", leftOf(hasText("TRY")), chipLeft("slow horses"), 0.5f)
-            },
-        ) {
-            // Stand-in for the top row (VoiceSearchButton + SearchEditTextBox take a Hilt-provided voice manager); the column and
-            // padding are SearchContent's: start 24 (inside the 72 dp page inset), top PageTop, end PageEnd
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxSize().padding(start = 24.dp, top = JellytipLayout.PageTop, end = JellytipLayout.PageEnd),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(48.dp).background(Color.White.copy(alpha = 0.12f), CircleShape))
-                    Box(Modifier.width(480.dp).height(48.dp).background(Color.White.copy(alpha = 0.12f)), contentAlignment = Alignment.CenterStart) {
-                        Text("stand-in: search box", color = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(start = 12.dp))
-                    }
-                    Chip("Chat") {}
-                }
-                SuggestionsContent(
-                    recent = listOf("severance", "heat", "nrl", "the bear", "ghibli"),
-                    suggested = listOf("slow horses", "heist films", "studio ghibli", "warriors", "documentaries"),
-                    onPick = {},
-                    onClearRecent = {},
-                )
-            }
-        }
-    }
 
     // ---- 6. Nav drawer ----
 
