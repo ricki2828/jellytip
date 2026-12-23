@@ -68,8 +68,10 @@ import com.github.damontecres.wholphin.jellytip.iptv.IptvCastMember
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.jellytip.iptv.IptvCopy
 import com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode
+import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
 import com.github.damontecres.wholphin.jellytip.iptv.IptvProgress
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSeason
+import com.github.damontecres.wholphin.jellytip.iptv.IptvStreamFail
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodDetail
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvDetailsContent
@@ -1114,6 +1116,48 @@ class DetailsShotsTest {
             available.value = before
         }
     }
+
+    // The page's own copy failed lately, so Play takes the other one: that copy has its own saved place, which the player would
+    // save over from 0:00
+    private fun playOtherCopy(savedPlace: IptvFilmStart.Place?): List<Destination> {
+        val name = "details-iptv-other-copy"
+        val went = mutableListOf<Destination>()
+        val asked = mutableListOf<String>()
+        val real = IptvFilmStart.read
+        IptvFilmStart.read = { id, _ ->
+            asked += id
+            savedPlace
+        }
+        val film = iptvFilmDetail()
+        IptvStreamFail.rememberLocal(film.item.id, "open_failed", System.currentTimeMillis() / 1000)
+        try {
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                Tv { Frame { IptvPage(film.copy(item = film.item.copy(progress = IptvProgress(600.0, 7800.0, false))), onNavigate = { dest, _ -> went.add(dest) }) } }
+            }
+            advance(1200)
+            focusText(name, "Resume")
+            advance(300)
+            pressOk(name)
+            advance(300)
+        } finally {
+            IptvFilmStart.read = real
+            IptvStreamFail.forgetLocal(film.item.id)
+        }
+        assertEquals("the other copy's saved place was looked up (went to $went)", listOf("p2:m:77"), asked)
+        return went
+    }
+
+    private fun startOf(went: List<Destination>) = went.map { (it as Destination.JellytipIptvPlay).let { p -> p.vodId to p.resumeMs } }
+
+    @Test
+    fun iptvOtherCopyStartsAtItsOwnPlace() = assertEquals(listOf("p2:m:77" to 3_120_000L), startOf(playOtherCopy(IptvFilmStart.Place(3_120_000L))))
+
+    @Test
+    fun iptvOtherCopyWithoutAPlaceStartsWhereThePageSays() = assertEquals(listOf("p2:m:77" to 600_000L), startOf(playOtherCopy(IptvFilmStart.Place(0L))))
+
+    @Test
+    fun iptvOtherCopyDoesNotPlayWhenItsPlaceCannotBeRead() = assertEquals(emptyList<Destination>(), playOtherCopy(null))
 
     @Test
     fun iptvSeries() {
