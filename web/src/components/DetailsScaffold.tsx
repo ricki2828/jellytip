@@ -7,6 +7,7 @@ import { PreviewVideo } from "./PreviewVideo";
 import { logoClass } from "../lib/logoStyle";
 import "./EpisodePlaceholder.css"; // the "Next" pill: without this it is plain text when a provider show is the first page opened
 import { focusFirst } from "../lib/spatial";
+import { loadingWait } from "../lib/loadingWait";
 
 /** Backdrop + muted preview + scrims, the bottom-left text block (children) and anything beside it (the review quote). */
 export function DetailsHero({ url, focal, preview, aside, children }: { url: string | null; focal: Parameters<typeof Backdrop>[0]["focal"]; preview: string | null; aside?: ReactNode; children: ReactNode }) {
@@ -18,6 +19,33 @@ export function DetailsHero({ url, focal, preview, aside, children }: { url: str
       <div className="scrim-bottom" />
       <div className="details-text">{children}</div>
       {aside}
+    </div>
+  );
+}
+
+const wait = loadingWait();
+
+/** A title page while its answer is on the way: the page's own shapes, so opening a title never looks like a black screen.
+ * The wait for the page's code and the wait for its answer are two copies; the second goes on where the first one was. */
+export function DetailsLoading() {
+  const shapes = useRef<HTMLDivElement>(null);
+  // Set when it goes on the screen, not when it is drawn up: React may hold it back for a while in between
+  useLayoutEffect(() => {
+    if (shapes.current) shapes.current.style.animationDelay = `${200 - wait.elapsed(performance.now())}ms`;
+    wait.enter();
+    return () => wait.leave(performance.now());
+  }, []);
+  return (
+    <div className="details loading" role="status" aria-label="Loading this title" aria-busy="true">
+      <div ref={shapes} className="details-hero title-wait" aria-hidden="true">
+        <div className="backdrop title-wait-art" />
+        <div className="details-text">
+          <div className="title-wait-bar title-wait-title" />
+          <div className="title-wait-bar title-wait-line" />
+          <div className="title-wait-bar title-wait-line short" />
+          <div className="title-wait-bar title-wait-button" />
+        </div>
+      </div>
     </div>
   );
 }

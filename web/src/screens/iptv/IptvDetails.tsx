@@ -32,7 +32,7 @@ import { seedTaste, setIptvPlayed, type IptvTasteSubject } from "../../api/iptvT
 import { failedLately, failOf, pickPlayable, skippedNote } from "../../lib/streamFail";
 import { alternateEpisode } from "../../lib/streamCopies";
 import { pickKey, recallPick, rememberedTarget, rememberPick } from "../../lib/copyPick";
-import { askedSeason, DetailsHero, EpisodeList, HeroLogo, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry, type Person } from "../../components/DetailsScaffold";
+import { askedSeason, DetailsHero, DetailsLoading, EpisodeList, HeroLogo, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry, type Person } from "../../components/DetailsScaffold";
 import { EpisodeStill } from "../../components/EpisodeStill";
 import { episodeMeta, episodePct, epPlayed, iptvOpenSeason, iptvSeriesPrimary, loadRetryDelay, primaryLabel, resumeAt, seasonName, vodMins, type IptvPrimary } from "../../lib/iptvSeries";
 import { iptvResumeAt } from "../../lib/splitNext";
@@ -150,7 +150,7 @@ export function IptvDetails({ id }: { id: string }) {
         )}
       </div>
     );
-  if (!d) return <div className="details loading" />;
+  if (!d) return <DetailsLoading />;
 
   const series = d.kind === "series";
   const eps = d.seasons?.find((s) => s.season === season)?.episodes ?? [];

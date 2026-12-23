@@ -1,5 +1,6 @@
 // A franchise / collection as a real thing (#/collection/<tmdbId>): the series' backdrop, blurb, progress, every
 // film in series order. Parts not in the library are faded posters; admins can "Get it" (POST /v1/request).
+import { DetailsLoading } from "../components/DetailsScaffold";
 import { useEffect, useState } from "react";
 import { getItems, type Item } from "../api/jellyfin";
 import { collectionPageOrThrow, type CollectionPage } from "../api/companion";
@@ -51,7 +52,7 @@ export function Collection({ tmdbId }: { tmdbId: number }) {
       </div>
     );
 
-  if (c === undefined) return <div className="details loading" />;
+  if (c === undefined) return <DetailsLoading />;
   if (c === null)
     return (
       <div className="details collection-page">

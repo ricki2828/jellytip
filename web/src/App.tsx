@@ -2,6 +2,7 @@ import { vodIdKind } from "./lib/vodId";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { getSession } from "./api/jellyfin";
 import { useRoute } from "./lib/router";
+import { DetailsLoading } from "./components/DetailsScaffold";
 import { MatchInfoHost } from "./components/MatchInfo";
 import { SportSetup } from "./components/SportSetup";
 import { SportMuteHost } from "./components/SportMute";
@@ -129,7 +130,7 @@ export function App() {
         {liveHub && <LiveTabs current={route.name} />}
         {watchHub && <WatchTabs current={route.name} />}
         {route.name === "home" && <Home />}
-        <Suspense fallback={null}>
+        <Suspense fallback={route.name === "item" || route.name === "iptvitem" || route.name === "collection" ? <DetailsLoading /> : null}>
           {route.name === "fantasy" && <FantasyPage />}
           {route.name === "movies" && <Library key="movie" kind="movie" />}
           {route.name === "shows" && <Library key="tv" kind="tv" />}
