@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import android.os.Looper
 import androidx.navigation3.runtime.NavBackStack
 import com.github.damontecres.wholphin.ui.nav.Destination
 import org.acra.ACRA
@@ -40,6 +41,13 @@ class NavigationManager
         var backStack: MutableList<Destination> = NavBackStack(Destination.Home())
 
         /**
+         * Jellytip: the Play moment, set by the screen that draws it. A library film or episode opens through it: it calls what it
+         * is given once, when its sheet covers the screen (at once when there is nothing to show). Null = open at once.
+         */
+        @Volatile
+        var playMoment: ((open: () -> Unit) -> Unit)? = null
+
+        /**
          * Go to the specified [com.github.damontecres.wholphin.ui.nav.Destination]
          */
         fun navigateTo(
@@ -72,8 +80,17 @@ class NavigationManager
                 return false
             }
             JellytipTrace.nav("to", from, destination, reason)
-            backStack.add(destination)
-            log()
+            val open = {
+                backStack.add(destination)
+                log()
+            }
+            val moment = playMoment
+            val fromPlayer = from is Destination.Playback || from is Destination.PlaybackList
+            if (moment != null && destination is Destination.Playback && !fromPlayer && Looper.myLooper() == Looper.getMainLooper()) {
+                moment(open)
+            } else {
+                open()
+            }
             return true
         }
 

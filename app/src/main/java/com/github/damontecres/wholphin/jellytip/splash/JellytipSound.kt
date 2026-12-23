@@ -57,6 +57,10 @@ object JellytipSound {
     /** Start a prepared player; releases it when done. Must be called on the main thread. */
     fun start(player: MediaPlayer?) {
         if (player == null) return
+        if (com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active) {
+            release(player)
+            return
+        }
         try {
             current?.let { release(it) }
             current = player

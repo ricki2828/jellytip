@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -13,7 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
@@ -25,11 +28,15 @@ import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.jellytip.JellytipBackoff
+import com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipReminderBanner
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipReminderBannerViewModel
 import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.jellytip.kids.KidsRules
 import com.github.damontecres.wholphin.jellytip.kids.KidsRulesLoading
+import com.github.damontecres.wholphin.jellytip.kit.JtPlayLayer
+import com.github.damontecres.wholphin.jellytip.kit.JtPlayOrigin
+import com.github.damontecres.wholphin.jellytip.kit.rememberJtPlayMoment
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.MusicService
@@ -120,10 +127,40 @@ fun ApplicationContent(
     val kickoff: com.github.damontecres.wholphin.jellytip.iptv.JellytipKickoffViewModel = hiltViewModel()
     // Kids mode: no kick-off card, no reminder banner (sport takeovers are not for a kid's profile)
     androidx.compose.runtime.LaunchedEffect(adultOk) { if (adultOk) kickoff.kickoff.start() }
+    // Jellytip: the Play moment, above the pages it swaps. Adults only: the Kids shell opens its players as before
+    val play = rememberJtPlayMoment()
+    DisposableEffect(adultOk, play) {
+        val moment: (open: () -> Unit) -> Unit = { open ->
+            JtPlayMeasure.start()
+            if (JtPlayMeasure.plain) {
+                open()
+                JtPlayMeasure.mark("swap")
+            } else {
+                val icon = JtPlayOrigin.focused
+                play.play(JtPlayOrigin.bounds()) {
+                    open()
+                    JtPlayMeasure.mark("swap")
+                }
+                if (play.running) JtPlayOrigin.lifted = icon
+            }
+        }
+        if (adultOk) navigationManager.playMoment = moment
+        onDispose { if (navigationManager.playMoment === moment) navigationManager.playMoment = null }
+    }
+    LaunchedEffect(play.running) {
+        if (!play.running) {
+            if (JtPlayOrigin.lifted != null) JtPlayMeasure.mark("gone")
+            JtPlayOrigin.lifted = null
+        }
+    }
+    // Leaving the app during the rise: open now, so that coming back finds a player to step out of, as without the moment
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { play.cancel() }
     Box(
         modifier =
             modifier.onPreviewKeyEvent {
-                (adultOk && (reminderBanner.reminders.onKey(it.nativeKeyEvent) || kickoff.kickoff.onKey(it.nativeKeyEvent))) ||
+                // During the rise the page below is on its way out: no key may act on it
+                play.rising ||
+                    (adultOk && (reminderBanner.reminders.onKey(it.nativeKeyEvent) || kickoff.kickoff.onKey(it.nativeKeyEvent))) ||
                     com.github.damontecres.wholphin.jellytip.JellytipUndo.onKey(it.nativeKeyEvent)
             },
     ) {
@@ -194,5 +231,6 @@ fun ApplicationContent(
             com.github.damontecres.wholphin.jellytip.iptv.JellytipKickoffCard(kickoff.kickoff)
         }
         com.github.damontecres.wholphin.jellytip.JellytipUndoBar()
+        JtPlayLayer(play)
     }
 }

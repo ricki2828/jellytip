@@ -203,6 +203,10 @@ class JtPlayMoment internal constructor(
     val running: Boolean
         get() = run != null
 
+    /** The sheet is still on its way to cover the surface: what was pressed has not opened yet. */
+    val rising: Boolean
+        get() = run?.swapped == false
+
     /**
      * [button] is the play icon on the pressed button, from `boundsInRoot()`. [onCovered] swaps the content.
      *

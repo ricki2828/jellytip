@@ -3,12 +3,19 @@ package com.github.damontecres.wholphin.jellytip.home
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.damontecres.wholphin.jellytip.kit.JtDipIcon
 import com.github.damontecres.wholphin.jellytip.kit.JtIconData
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
+import com.github.damontecres.wholphin.jellytip.kit.JtPlayOrigin
+import com.github.damontecres.wholphin.jellytip.kit.JtPlaySpot
 import com.github.damontecres.wholphin.jellytip.kit.JtPress
 import com.github.damontecres.wholphin.jellytip.kit.jtPress
 
@@ -33,5 +40,25 @@ internal fun JellytipActionIcon(
     size: Dp = 22.dp,
 ) {
     val focused by source.collectIsFocusedAsState()
-    JtDipIcon(icon = icon, on = on, size = size, focused = focused, modifier = modifier.jtPress(press))
+    if (icon !== JtIcons.Play) {
+        JtDipIcon(icon = icon, on = on, size = size, focused = focused, modifier = modifier.jtPress(press))
+        return
+    }
+    // The Play moment's triangle starts here and takes this icon's place while it is out
+    val spot = remember { JtPlaySpot() }
+    DisposableEffect(focused) {
+        if (focused) JtPlayOrigin.focused = spot
+        onDispose { if (JtPlayOrigin.focused === spot) JtPlayOrigin.focused = null }
+    }
+    JtDipIcon(
+        icon = icon,
+        on = on,
+        size = size,
+        focused = focused,
+        modifier =
+            modifier
+                .onGloballyPositioned { spot.at = it }
+                .graphicsLayer { alpha = if (JtPlayOrigin.lifted === spot) 0f else 1f }
+                .jtPress(press),
+    )
 }

@@ -80,7 +80,7 @@ jobs:
 
   release-apk:
     name: Build release APK
-    needs: unit-tests
+    # tvmeasure branch: side by side with the tests to save time; nothing is installed until both are green
     runs-on: ubuntu-latest
     steps:
       - name: Checkout the code

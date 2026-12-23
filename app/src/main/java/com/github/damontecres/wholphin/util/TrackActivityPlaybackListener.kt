@@ -34,6 +34,9 @@ class TrackActivityPlaybackListener(
     private val getState: () -> PlaybackItemState?,
 ) : Player.Listener {
     private val coroutineScope = CoroutineScope(WholphinDispatchers.Main)
+
+    /** A measuring Play (test build): the server hears nothing of it, to the end of this playback. */
+    private val quiet = com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active
     private val task: TimerTask =
         object : TimerTask() {
             override fun run() {
@@ -154,6 +157,7 @@ class TrackActivityPlaybackListener(
         name: String,
         block: suspend CoroutineScope.() -> Unit,
     ) {
+        if (quiet) return
         coroutineScope.launchIO {
             try {
                 block.invoke(this)

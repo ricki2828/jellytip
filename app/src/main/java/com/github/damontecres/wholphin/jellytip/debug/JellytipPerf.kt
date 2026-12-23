@@ -56,7 +56,8 @@ object JellytipPerf {
     private var metricsThread: HandlerThread? = null
 
     private val listener =
-        Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        Window.OnFrameMetricsAvailableListener { _, metrics, missed ->
+            JtPlayMeasure.onFrame(metrics, missed)
             val ms = metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000f
             synchronized(frameMs) { frameMs += ms }
         }

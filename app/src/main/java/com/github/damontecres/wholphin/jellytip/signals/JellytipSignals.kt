@@ -280,6 +280,7 @@ object JellytipSignals {
 
     fun emit(s: TasteSignal?) {
         s ?: return
+        if (com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active) return
         val api = JellytipApi.shared ?: return
         if (off) return
         val who = api.currentUserKey()

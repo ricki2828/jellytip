@@ -300,6 +300,7 @@ class PlaybackViewModel
 
         private fun configurePlayer() {
             player.addListener(this)
+            if (com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.active) player.volume = 0f
             (player as? ExoPlayer)?.addAnalyticsListener(this)
             subscribeToWebSocket()
             jobs.add(listenForTranscodeReason())
@@ -1825,6 +1826,11 @@ class PlaybackViewModel
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             screensaverService.keepScreenOn(isPlaying)
+            if (isPlaying) com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.mark("playing")
+        }
+
+        override fun onRenderedFirstFrame() {
+            com.github.damontecres.wholphin.jellytip.debug.JtPlayMeasure.mark("firstFrame")
         }
 
         override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
