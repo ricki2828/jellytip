@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -196,6 +197,7 @@ internal fun SearchContent(
                                 .onFocusChanged { focus.changed(SearchRows.RETRY, it.isFocused) },
                         onClick = actions.onRetry,
                     )
+                    SearchRows.olderWords(view)?.let { Line(it) }
                 }
             }
         }
@@ -578,8 +580,9 @@ private fun PosterTile(
                         fontFamily = JellytipFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = JellytipLayout.MinText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         modifier =
                             Modifier
                                 .align(Alignment.BottomCenter)
@@ -607,7 +610,7 @@ private fun Poster(
     if (url != null && !failed) {
         AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize())
     } else {
-        Text(title, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
+        Text(title, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(8.dp))
     }
 }
 

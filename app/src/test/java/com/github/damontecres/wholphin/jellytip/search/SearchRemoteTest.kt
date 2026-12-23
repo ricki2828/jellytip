@@ -189,6 +189,10 @@ class SearchRemoteTest {
     fun `Try again is between the box and the last results, and gives way to the first result`() {
         open(results(full.run.page!!, failed = true))
         compose.onNode(hasText(SearchWords.FAILED)).assertExists()
+        compose.onNode(hasText("These are for", substring = true)).assertDoesNotExist()
+        compose.runOnIdle { view = view.copy(text = "harbour", run = view.run.copy(words = "harbour")) }
+        compose.waitForIdle()
+        compose.onNode(hasText("These are for \"salt\".")).assertExists()
         assertEquals("search-retry", compose.press(Key.DirectionDown))
         assertEquals("salt|best/play", compose.press(Key.DirectionDown))
         assertEquals("search-retry", compose.press(Key.DirectionUp))

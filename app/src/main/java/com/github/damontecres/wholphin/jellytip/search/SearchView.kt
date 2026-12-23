@@ -201,6 +201,9 @@ object SearchRows {
             else -> ""
         }
 
+    /** After a failure the last results stay: whose they are. */
+    fun olderWords(v: SearchView): String? = if (v.run.failed && v.run.shown != v.run.words && v.run.page?.isEmpty == false) "These are for \"${v.run.shown}\"." else null
+
     fun canRetry(v: SearchView): Boolean = v.voiceLine == null && (v.run.failed || v.run.partial)
 }
 
