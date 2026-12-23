@@ -21,3 +21,9 @@ test("nothing real left: null, and the tile says Episode 3 once", () => {
 test("a real title is never cut", () => {
   for (const t of ["The Harbour Watch Murders", "Harbour Watch Murders", "Harbour Watch: The Return", "Low Water", "Episode 12", "4x4", "3 Men", "...And Goodnight", "Se7en"]) assert.equal(n(t), t, t);
 });
+
+test("a title that ends in just a code is only the number again, as on the TV", () => {
+  for (const t of ["Hafenwache - S01E03", "EN - Harbour Watch (2026) - S01E03", "Harbour Watch US - S01E03", "Part 3 - S01E03"]) assert.equal(n(t), null, t);
+  assert.equal(n("4x4", 4), null);
+  assert.equal(n("The Crossing - Episode 3"), "The Crossing - Episode 3");
+});

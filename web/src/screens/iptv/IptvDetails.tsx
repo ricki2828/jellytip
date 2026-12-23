@@ -259,7 +259,7 @@ export function IptvDetails({ id }: { id: string }) {
   const isNext = (e: VodEpisode) => !!primary?.next && primary.ep.iptv?.id === e.id;
   const epEntries: EpisodeEntry[] = eps.map((e) => {
     const done = epPlayed(e);
-    const own = episodeName(e.title, e.episode, d.title, d.providerName);
+    const own = episodeName(e.title, e.episode, d.title);
     const line = episodeLine(own, e.episode, " · ");
     const still = tmdbSized(safeArt(e.still, 480), "w780");
     const toggle = (cls: string) => (
@@ -369,12 +369,12 @@ export function IptvDetails({ id }: { id: string }) {
       <CinemaSheet open={actionsOpen} title={d.title} subtitle={facts || null} onClose={() => setActionsOpen(false)}>
         <CinemaSheetGroup label="Viewer Actions">
           {!series && resume > 0 && (
-            <button className="cs-item" type="button" onClick={() => { setActionsOpen(false); playFilm(0); }}>
+            <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); playFilm(0); }}>
               <span>Play from beginning</span>
               <span className="cs-hint">0:00</span>
             </button>
           )}
-          <button className="cs-item" type="button" disabled={watchedBusy} aria-pressed={watched} onClick={() => { void toggleWatched(); setActionsOpen(false); }}>
+          <button className="cs-item" data-nav type="button" disabled={watchedBusy} aria-pressed={watched} onClick={() => { void toggleWatched(); setActionsOpen(false); }}>
             <span>{watched ? "Watched ✓" : "Mark as watched"}</span>
             <span className="cs-hint">Progress</span>
           </button>

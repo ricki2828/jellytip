@@ -134,7 +134,7 @@ export function CinemaSheet({ open, title, subtitle, onClose, children }: { open
             <h3 className="cs-title">{title}</h3>
             {subtitle && <div className="cs-sub">{subtitle}</div>}
           </div>
-          <button ref={closeRef} className="cs-close" type="button" onClick={onClose} aria-label="Close">
+          <button ref={closeRef} className="cs-close" type="button" data-nav onClick={onClose} aria-label="Close">
             <svg viewBox="0 0 24 24" aria-hidden>
               <path d="M6 6l12 12M18 6 6 18" />
             </svg>

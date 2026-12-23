@@ -15,7 +15,8 @@ const YEAR_END = /\s*[([](?:19|20)\d{2}[)\]]\s*$/;
 /** What a provider puts after the show's name. A colon belongs to a title. */
 const PART_SEP = /^(?:\s+[-–—]\s|\s*[|·•])/;
 const WORD = /&|[\p{L}\p{M}\p{N}]+(?:['’`][\p{L}\p{M}\p{N}]+)*/gu;
-const ONLY_NUMBER = /^(?:episode|ep\.?|e)\s*(\d+)$/i;
+/** The TV's own pattern (JellytipIptvTitleBlock.kt): nothing but the number, with or without words and a separator before it. */
+const GENERIC = /^(.*[-–·:|]\s*)?(?:(?:episode|ep\.?|e)\s*(\d+)|s\d+\s*e\d+|\d+x(\d+))$/i;
 
 const norm = (w: string) => (w === "&" ? "and" : w.normalize("NFD").replace(/[\p{M}'’`]/gu, "").toLowerCase());
 
@@ -28,6 +29,13 @@ function endOf(title: string, want: string): number | null {
     if (!want.startsWith(got)) return null;
   }
   return null;
+}
+/** "Anything - S01E03" is only the number again; "The Crossing - Episode 3", or "Episode 12" on episode 3, still says something. */
+function onlyNumber(t: string, number: number): boolean {
+  const m = GENERIC.exec(t);
+  if (!m) return false;
+  const said = m[2] ?? m[3];
+  return said == null || (!m[1] && Number(said) === number);
 }
 function codeEnd(t: string, number: number): number | null {
   const s = SEASON_CODE.exec(t);
@@ -58,7 +66,7 @@ export function episodeName(title: string | null | undefined, number: number, ..
   const whole = (title ?? "").trim();
   let t = stripCode(stripShow(whole, number, shows), number);
   if (t !== whole) t = stripCode(stripShow(t, number, shows), number); // "S01E03 - Show Name - Real Title"
-  return t && Number(ONLY_NUMBER.exec(t)?.[1]) !== number ? t : null;
+  return t && !onlyNumber(t, number) ? t : null;
 }
 /** "3 · Real Title" / "3. Real Title", or "Episode 3" once when the provider gave no name. */
 export const episodeLine = (name: string | null, number: number, sep: string): string => (name ? `${number}${sep}${name}` : `Episode ${number}`);
