@@ -387,6 +387,21 @@ class SportBoardShotsTest {
         focused("sport-card-${old[1].key}")
     }
 
+    /** The menu counter works: a walk that does go there is seen. */
+    @Test
+    fun leftFromTheFirstCardIsTheMenu() {
+        tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
+        compose.onNodeWithTag("sport-card-${board.row[0].key}").requestFocus()
+        advance()
+        focused("sport-card-${board.row[0].key}")
+        press(Key.DirectionLeft)
+        compose.onNodeWithTag("menu").assertIsFocused()
+        assertEquals(1, menuVisits)
+        menuVisits = 0
+        press(Key.DirectionRight)
+        focused("sport-card-${board.row[0].key}")
+    }
+
     @Test
     fun leavingTheRowTakesTheNewOrder() {
         var screen by mutableStateOf("home")
