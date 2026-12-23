@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import { iptvGet } from "./iptv";
 import { afterStartup } from "../lib/startup";
+import { startVisiblePoll } from "../lib/visiblePoll";
 import { parseUpcoming, type UpEvent } from "../lib/upcoming";
 
 const EVENT = "jellytip-upcoming";
 const FRESH_MS = 3 * 60_000;
+/** A screen left open looks again this often (only while visible), so finished games leave and new ones appear. */
+const POLL_MS = 5 * 60_000;
 let state: UpEvent[] | null = null;
 let unavailable = false;
 let at = 0;
@@ -46,8 +49,10 @@ export function useUpcoming(soon = true): UpEvent[] | null {
     const on = () => setEv(state);
     window.addEventListener(EVENT, on);
     void (soon ? afterStartup() : Promise.resolve()).then(() => (alive ? refreshUpcoming() : undefined));
+    const stop = startVisiblePoll(() => void refreshUpcoming(), POLL_MS);
     return () => {
       alive = false;
+      stop();
       window.removeEventListener(EVENT, on);
     };
   }, [soon]);
