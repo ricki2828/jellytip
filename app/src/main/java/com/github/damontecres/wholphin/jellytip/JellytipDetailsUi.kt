@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -203,19 +202,7 @@ fun JellytipDetailsStill(
     val reducedMotion = rememberReducedMotion()
     // The page content is inset by the collapsed nav drawer (+ padding); bleed back out so the still covers
     // the whole screen behind the drawer, whose icons sit on top of the left scrim.
-    var coversAll by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(coversAll) {
-        val counted = coversAll
-        if (counted) JellytipBackdropCover.add()
-        onPauseOrDispose { if (counted) JellytipBackdropCover.remove() }
-    }
-    Box(
-        modifier =
-            modifier
-                .fillFullBleed()
-                .onGloballyPositioned { coversAll = JellytipBackdropCover.coversAll(it) }
-                .background(Color.Black),
-    ) {
+    Box(modifier = modifier.fillFullBleed().background(Color.Black)) {
         url?.let { KenBurnsImage(it, focal) }
         underScrim()
         // Soft vignette from the bottom-left corner and one band along the whole bottom (text block, scores and the review all
