@@ -9,11 +9,11 @@ import { openMatchInfo } from "./MatchInfo";
 import { go } from "../lib/router";
 import "./TonightTimeline.css";
 
-export function TonightTimeline({ variant = "ribbon" }: { variant?: "ribbon" | "footer" }) {
+export function TonightTimeline({ variant = "ribbon", filmsOnly = false }: { variant?: "ribbon" | "footer"; /** Games are in the Sport row (or it is not known yet whether they will be). */ filmsOnly?: boolean }) {
   const t = useTonightTimeline();
   const part = useDayPart();
   if (!t) return null;
-  const items = chips(t, !!deviceZone()).filter((c) => c.kind !== "or");
+  const items = chips(t, !!deviceZone()).filter((c) => c.kind !== "or" && !(filmsOnly && c.kind === "game"));
   if (!items.length) return null;
 
   if (variant === "footer") {

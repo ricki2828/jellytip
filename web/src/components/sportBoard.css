@@ -1,0 +1,413 @@
+/* The Sport row on Home and the Sport page (components/SportBoard, screens/iptv/SportPage). Approved look: 23-Dec-2026. */
+.sb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 var(--pad);
+}
+.sb-head .row-title {
+  margin: 0;
+}
+.sb-all {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  margin-right: -10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sb-all:hover {
+  color: var(--ink-primary);
+}
+.sb-fresh {
+  margin: 0 var(--pad) 4px;
+  color: rgba(242, 240, 236, 0.56);
+  font-size: 12.5px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.sb-head + .sb-fresh {
+  margin-top: -6px;
+}
+.sb-fail {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sb-fail .btn,
+.sb-page-head .btn {
+  min-height: 44px;
+}
+.sb-gold {
+  color: var(--accent-gold);
+}
+
+/* ---- crests ---- */
+.sb-crest {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.sb-crest.blank {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #33333d;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.sb-pair {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+
+/* ---- Home cards ---- */
+.sb-cards {
+  position: relative;
+  margin: 0;
+  gap: 12px;
+  list-style: none;
+}
+.sb-slot {
+  flex: none;
+  width: 252px;
+}
+.sb-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  height: 172px;
+  padding: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--ink-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+}
+.sb-card > :not(.sb-fill):not(.sb-star):not(.sb-prog) {
+  position: relative;
+}
+.sb-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, #4c1322, #240d15);
+  transform: translateY(101%);
+  transition: transform 0.62s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.sb-card.live .sb-fill {
+  transform: none;
+}
+.sb-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.sb-tag i {
+  display: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-jelly);
+  animation: sb-pulse 1.6s infinite;
+}
+.sb-card.live .sb-tag {
+  color: #fff;
+}
+.sb-card.live .sb-tag i {
+  display: block;
+}
+@keyframes sb-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.sb-star {
+  position: absolute;
+  top: 16px;
+  right: 14px;
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sb-team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 9px;
+}
+.sb-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 600;
+}
+.sb-solo {
+  display: -webkit-box;
+  margin-top: 10px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.sb-meta {
+  max-width: 100%;
+  margin-top: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+}
+.sb-meta.set {
+  color: var(--accent-gold);
+}
+.sb-prog {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--accent-jelly);
+  transition: width 0.6s 0.3s;
+}
+.sb-card.gone,
+.sb-line.gone {
+  opacity: 0.55;
+}
+
+/* ---- focus: the same ivory ring everywhere (inside the edge, so a scrolling row never cuts it) ---- */
+.sb-card:focus-visible,
+.sb-main:focus-visible,
+.sb-act:focus-visible,
+.sb-chip:focus-visible,
+.sb-all:focus-visible {
+  outline: 3px solid var(--ink-primary);
+  outline-offset: -3px;
+}
+.sb-act.go:focus-visible,
+.sb-chip.on:focus-visible {
+  outline-offset: 2px;
+}
+
+/* ---- the Sport page ---- */
+.sb-page {
+  max-width: 860px;
+  padding-bottom: 60px;
+}
+.sb-page-head .page-title {
+  margin-bottom: 0;
+}
+.sb-chips {
+  position: sticky;
+  top: var(--sb-top, var(--nav-h));
+  z-index: 5;
+  display: flex;
+  gap: 7px;
+  padding: 10px var(--pad) 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--bg-void);
+}
+.sb-chips::-webkit-scrollbar {
+  display: none;
+}
+.sb-chip {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 13.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.sb-chip.on {
+  background: var(--ink-primary);
+  color: var(--ink-on-focus);
+}
+.sb-sec {
+  scroll-margin-top: calc(var(--sb-top, var(--nav-h)) + 62px);
+}
+.sb-h {
+  margin: 0;
+  padding: 12px var(--pad) 8px;
+  font-size: 17px;
+  font-weight: 650;
+}
+.sb-h small {
+  margin-left: 4px;
+  color: rgba(242, 240, 236, 0.56);
+  font-size: 13px;
+  font-weight: 400;
+}
+.sb-list {
+  margin: 0;
+  padding: 0 var(--pad);
+  list-style: none;
+}
+.sb-line {
+  display: flex;
+  align-items: center;
+  min-height: 68px;
+  margin-bottom: 8px;
+  padding-right: 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.sb-line.live {
+  background: linear-gradient(100deg, #4c1322, #240d15);
+}
+.sb-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: 12px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 12px 12px 12px 14px;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+}
+.sb-line:has(> .sb-group:only-child) {
+  padding-right: 0;
+}
+.sb-group {
+  padding-right: 14px;
+}
+.sb-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.sb-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.sb-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.sb-act {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.sb-act.go {
+  background: var(--ink-primary);
+  color: var(--ink-on-focus);
+}
+.sb-act.set {
+  background: rgba(232, 184, 56, 0.18);
+  color: var(--accent-gold);
+}
+.sb-act[aria-disabled="true"] {
+  opacity: 0.6;
+}
+.sb-empty,
+.sb-note {
+  margin: 0;
+  padding: 4px var(--pad) 8px;
+  color: var(--ink-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.sb-note {
+  color: var(--accent-gold);
+}
+
+/* ---- a game's sheet ---- */
+.sb-sheet {
+  max-height: calc(100dvh - var(--tabbar-h, 0px) - var(--safe-b, 0px) - 48px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sb-sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sb-when.live {
+  color: #ff8fa6;
+}
+.sb-sheet .btn {
+  min-height: 44px;
+}
+.sb-sheet .iptv-hint,
+.sb-sheet .gc-score {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-fill,
+  .sb-prog,
+  .sb-chip,
+  .sb-act {
+    transition: none;
+  }
+  .sb-tag i {
+    animation: none;
+  }
+}

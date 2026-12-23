@@ -15,6 +15,7 @@ import { liveExtrasQuery, targetPath, type LiveExtras, type PlayTarget } from ".
 import { useIsPhone } from "../../lib/device";
 import { OnNowStrip } from "../../components/OnNowStrip";
 import { scheduleRecording } from "../../api/recStore";
+import { useBoardOn } from "../../api/sportBoard";
 import { useUpcoming } from "../../api/upcomingStore";
 import { SportBadges } from "../../components/SportBadges";
 import { go } from "../../lib/router";
@@ -68,6 +69,7 @@ export function LiveTv() {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastView, setToastView] = useState(false);
+  const boardOn = useBoardOn();
   const upcoming = (useUpcoming(false)?.length ?? 0) > 0;
   // Hide this channel (owner only): the providers this person owns (null = not known yet), the channel just hidden (its Undo)
   const [owned, setOwned] = useState<ReadonlySet<string> | null>(null);
@@ -456,7 +458,7 @@ export function LiveTv() {
         <div className="livetv-window">
           {upcoming && (
             <button className="btn small" data-nav onClick={() => go("/upcoming")}>
-              Upcoming sport
+              {boardOn ? "Sport" : "Upcoming sport"}
             </button>
           )}
           <button className="btn small" data-nav onClick={() => setFrom((f) => f - 3600)} aria-label="Earlier">

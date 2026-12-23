@@ -91,9 +91,10 @@ export const subLine = (m: Pick<CardModel, "nowSub" | "nowEndMs">, nowMs: number
 export const nextLine = (next: CardModel["next"]): string => (next ? `Next ${hhmm(next.atMs)} · ${next.title}` : "");
 
 /** The rows Home draws before its own (server) rows, in order. My Channels sits directly under Continue watching, else first. */
-export type LeadRow = "continue" | "mychannels" | "reminders" | "recordings" | "livesport" | "upcoming";
-export function homeLeadRows(hasContinue: boolean): LeadRow[] {
-  const rest: LeadRow[] = ["reminders", "recordings", "livesport", "upcoming"];
+export type LeadRow = "continue" | "mychannels" | "reminders" | "recordings" | "livesport" | "upcoming" | "sport";
+/** `sport`: "board" = the one Sport row stands in for reminders, live sport and upcoming; "unknown" = not decided yet, so neither shows. */
+export function homeLeadRows(hasContinue: boolean, sport: "legacy" | "board" | "unknown" = "legacy"): LeadRow[] {
+  const rest: LeadRow[] = sport === "legacy" ? ["reminders", "recordings", "livesport", "upcoming"] : sport === "board" ? ["sport", "recordings"] : ["recordings"];
   return hasContinue ? ["continue", "mychannels", ...rest] : ["mychannels", ...rest];
 }
 

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { refreshReminders, removeReminder, useReminders } from "../../api/reminderStore";
 import { refreshTeamReminders, removeTeamReminder, useTeamReminders } from "../../api/teamReminderStore";
+import { useBoardOn } from "../../api/sportBoard";
 import { flashNote } from "../../components/TasteButtons";
 import { go } from "../../lib/router";
 import { stateOf } from "../../lib/reminders";
@@ -14,6 +15,7 @@ export function RemindersPage() {
   const { items: games } = useReminders();
   const { items: teams, available } = useTeamReminders();
   const [busy, setBusy] = useState<string | null>(null);
+  const board = useBoardOn();
   useEffect(() => {
     void refreshReminders(true);
     void refreshTeamReminders(true);
@@ -31,13 +33,13 @@ export function RemindersPage() {
     <div className="iptv-page up-page rem-page">
       <div className="page-head">
         <h1 className="page-title">Reminders</h1>
-        <button className="btn small" data-nav onClick={() => go("/games")}>Game Centre</button>
+        <button className="btn small" data-nav onClick={() => go("/games")}>{board ? "Sport" : "Game Centre"}</button>
       </div>
       {available && (
         <section className="row">
           <h2 className="row-title">Team reminders</h2>
           {teams === null && <p className="iptv-hint">Loading…</p>}
-          {teams && teams.length === 0 && <p className="iptv-hint">None yet. Open a game in Game Centre and pick "Remind me for every … game".</p>}
+          {teams && teams.length === 0 && <p className="iptv-hint">None yet. {board ? "Open a game on the Sport page, press Remind me and pick “Every … game”." : `Open a game in Game Centre and pick "Remind me for every … game".`}</p>}
           {teams && teams.length > 0 && (
             <ul className="rem-list">
               {teams.map((t) => (
