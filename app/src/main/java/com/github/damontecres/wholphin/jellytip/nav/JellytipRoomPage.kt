@@ -124,12 +124,11 @@ fun JellytipRoomPage(
             onShowTabs(true)
             viewModel.updateSelectedTabIndex(it)
         },
-        onExtra = {
-            onShowTabs(true)
-            room.clearBackdrop()
-        },
+        onExtra = { onShowTabs(true) },
         modifier = modifier,
         extraContent = { tab ->
+            // Each time the tab comes on screen, after Back from a film too: that film's picture must not stay behind it
+            LaunchedEffect(tab) { room.clearBackdrop() }
             when (tab) {
                 Tab.COLLECTIONS -> JellytipCollectionsHubPage(onShows = onShows, underTabs = true)
                 Tab.FAVORITES ->
