@@ -947,7 +947,34 @@ button.overview.open {
   padding-bottom: 60px;
 }
 .details.loading {
-  height: 100vh;
+  min-height: 100vh;
+}
+/* Shown only when the answer takes longer than a blink; one opacity fade, nothing moves */
+.title-wait {
+  animation: fade-in 0.3s 0.2s both;
+}
+.title-wait-art {
+  background: linear-gradient(#1b1a1f, #101013);
+}
+.title-wait-bar {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.09);
+}
+.title-wait-title {
+  width: min(320px, 70%);
+  height: 38px;
+}
+.title-wait-line {
+  width: min(460px, 90%);
+  height: 14px;
+}
+.title-wait-line.short {
+  width: min(260px, 60%);
+}
+.title-wait-button {
+  width: 148px;
+  height: 44px;
+  margin-top: 6px;
 }
 .person {
   position: relative;
