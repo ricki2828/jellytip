@@ -61,9 +61,7 @@ import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
-import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
-import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
 import com.github.damontecres.wholphin.jellytip.fillFullBleed
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
@@ -337,17 +335,12 @@ internal fun jvPlay(
         val dest =
             if (step.source == JvSource.IPTV) {
                 val v = step.iptv ?: return@launch
-                // A journey's IPTV object can be just {id, kind} (live payload 23-Nov): the saved place is asked for, never guessed
-                val here = IptvFilmStart.stillHere()
-                val place = IptvFilmStart.placeOf(v.id)
-                if (!here()) return@launch
-                JellytipNavGate.markOk() // the gate's window starts at the navigation, not before the wait
-                if (place == null) {
-                    // Its page; nothing plays, so no start / skip / play signals
-                    navigationManager.navigateToChecked(Destination.JellytipIptvDetails(v.id, step.title, pick = true), "journey step ${j.summary.id} #${step.n}: place not readable")
-                    return@launch
-                }
-                Destination.JellytipIptvPlay(title = step.title, vodId = v.id, resumeMs = place.ms)
+                Destination.JellytipIptvPlay(
+                    // The step's own title: a journey's IPTV object can be just {id, kind} (live payload 23-Nov)
+                    title = step.title,
+                    vodId = v.id,
+                    resumeMs = v.progress?.takeIf { it.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L,
+                )
             } else {
                 val uuid = step.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return@launch
                 val resume = withTimeoutOrNull(1_500) { api.libraryResumeMsOrNull(uuid) } ?: 0L
