@@ -467,7 +467,6 @@ internal fun UpcomingTile(
                             fontFamily = JellytipFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            letterSpacing = 0.6.sp,
                             maxLines = 1,
                             modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
                         )
@@ -481,7 +480,10 @@ internal fun UpcomingTile(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    QualityChips(u.channel.quality)
+                    // "Tomorrow 10:40 pm" leaves room for the picture chip only (the sound chip was already cut to "A");
+                    // "Sat 10:40 pm" keeps both
+                    val longDay = !pre && !u.isLive(now) && !countdown && whenLabel(u.start).length > "Sat 10:40 pm".length
+                    QualityChips(u.channel.quality?.let { if (longDay) it.copy(audio = null) else it })
                 }
                 // (audit 22-Nov) the 84 dp tile holds the pill row plus two more lines at the 12 sp floor: a two-line title only when
                 // nothing follows it, and one trailing line at most ("LA Clippers at Dallas / Mavericks" was cut at the tile's edge)
