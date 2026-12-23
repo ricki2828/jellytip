@@ -795,7 +795,9 @@ private const val EPISODES_SECTION = "episodes"
  * shared episode tile. Opens on the season of [resolved] with that tile as the focus target and scrolled to; OK plays.
  */
 @Composable
-private fun IptvEpisodesSection(
+internal fun IptvEpisodesSection(
+    /** BEFORE branch only: not used, so the new screenshot test compiles. */
+    show: String? = null,
     seasons: List<IptvSeason>,
     resolved: IptvPlayTarget?,
     season: Int,
