@@ -39,6 +39,7 @@ import com.github.damontecres.wholphin.jellytip.iptv.Head
 import com.github.damontecres.wholphin.jellytip.iptv.IptvChannel
 import com.github.damontecres.wholphin.jellytip.iptv.IptvPlayOverlay
 import com.github.damontecres.wholphin.jellytip.iptv.IptvProg
+import com.github.damontecres.wholphin.jellytip.iptv.IptvQuality
 import com.github.damontecres.wholphin.jellytip.iptv.IptvUpcoming
 import com.github.damontecres.wholphin.jellytip.iptv.Leaderboard
 import com.github.damontecres.wholphin.jellytip.iptv.LiveSituation
@@ -183,9 +184,13 @@ class OneClockShotsTest {
         // The tile says "Tomorrow" from the real date
         val tomorrow = LocalDate.now(zone).plusDays(1).atTime(LocalTime.of(22, 40)).atZone(zone).toEpochSecond()
         shot("oneclock-upcoming", listOf("Tomorrow 10:40 pm", "Starts 10:40 pm · in 35 min")) {
-            Row(Modifier.padding(48.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                UpcomingTile(game("1", "Harbour v Quayside", tomorrow), tomorrow - 20 * 3600, {})
-                UpcomingTile(game("2", "Northside v Southside", tomorrow, phase = "pre", startsAt = tomorrow), tomorrow - 35 * 60, {})
+            Column(Modifier.padding(48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    UpcomingTile(game("1", "Harbour v Quayside", tomorrow), tomorrow - 20 * 3600, {})
+                    UpcomingTile(game("2", "Northside v Southside", tomorrow, phase = "pre", startsAt = tomorrow), tomorrow - 35 * 60, {})
+                }
+                // The tightest row: the picture and sound chips after the league
+                UpcomingTile(game("3", "Harbour v Quayside", tomorrow).copy(channel = channel.copy(quality = IptvQuality("fhd50", 1080, 50.0, "atmos"))), tomorrow - 20 * 3600, {})
             }
         }
     }

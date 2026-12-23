@@ -53,6 +53,24 @@ class JellytipClockTest {
         assertEquals("11:30 pm – 12:30 am", JellytipClock.range(start, start.plusHours(1)))
     }
 
+    /** Jellyfin's own Live TV pages: the weekday only when it is not today, the date on a search result. */
+    @Test
+    fun anotherDayIsNamed() {
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.ENGLISH)
+            val start = LocalDateTime.parse("2026-12-26T23:30")
+            val end = start.plusHours(1)
+            assertEquals("11:30 pm", JellytipClock.onDay(start, start.toLocalDate()))
+            assertEquals("Sat 11:30 pm", JellytipClock.onDay(start, start.toLocalDate().minusDays(1)))
+            assertEquals("11:30 pm – 12:30 am", JellytipClock.range(start, end, start.toLocalDate()))
+            assertEquals("Sat 11:30 pm – 12:30 am", JellytipClock.range(start, end, start.toLocalDate().plusDays(1)))
+            assertEquals("Sat 26 Dec, 11:30 pm – 12:30 am", JellytipClock.dated(start, end))
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
     /** Lines set in capitals keep the lower case suffix, and only that. */
     @Test
     fun capitalsKeepTheSuffixLowerCase() {

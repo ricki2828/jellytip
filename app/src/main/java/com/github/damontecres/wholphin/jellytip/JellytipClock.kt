@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.jellytip
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -23,6 +24,22 @@ object JellytipClock {
         start: LocalDateTime,
         end: LocalDateTime,
     ): String = "${text(start.toLocalTime())} – ${text(end.toLocalTime())}"
+
+    fun range(
+        start: LocalDateTime,
+        end: LocalDateTime,
+        today: LocalDate,
+    ): String = range(start, end)
+
+    fun onDay(
+        at: LocalDateTime,
+        today: LocalDate,
+    ): String = text(at.toLocalTime())
+
+    fun dated(
+        start: LocalDateTime,
+        end: LocalDateTime,
+    ): String = range(start, end)
 
     fun lowerSuffix(capitals: String): String = capitals
 }
