@@ -9,25 +9,45 @@ import org.jellyfin.sdk.model.api.CollectionType
 /** The kit drawing of a rail entry. Tonight, Ask, Inbox, Settings and Now playing are named where they are drawn. */
 internal fun railIcon(item: NavDrawerItem): JtIconData =
     when (item) {
-        NavDrawerItem.Favorites -> JtIcons.Heart
+        NavDrawerItem.Favorites -> {
+            JtIcons.Heart
+        }
 
-        NavDrawerItem.More -> JtIcons.More
+        NavDrawerItem.More -> {
+            JtIcons.More
+        }
 
-        NavDrawerItem.Discover -> JtIcons.Discover
+        NavDrawerItem.Discover -> {
+            JtIcons.Discover
+        }
 
-        NavDrawerItem.LiveTv -> JtIcons.Live
+        NavDrawerItem.LiveTv -> {
+            JtIcons.Live
+        }
 
-        NavDrawerItem.Recordings -> JtIcons.Recordings
+        NavDrawerItem.Recordings -> {
+            JtIcons.Recordings
+        }
 
-        NavDrawerItem.UpcomingSport -> JtIcons.Sport
+        NavDrawerItem.UpcomingSport -> {
+            JtIcons.Sport
+        }
 
-        NavDrawerItem.Collections -> JtIcons.Collections
+        NavDrawerItem.Collections -> {
+            JtIcons.Collections
+        }
 
-        NavDrawerItem.Journeys -> JtIcons.Journeys
+        NavDrawerItem.Journeys -> {
+            JtIcons.Journeys
+        }
 
-        NavDrawerItem.MovieNight -> JtIcons.MovieNight
+        NavDrawerItem.MovieNight -> {
+            JtIcons.MovieNight
+        }
 
-        NavDrawerItem.MyChannels -> JtIcons.Channels
+        NavDrawerItem.MyChannels -> {
+            JtIcons.Channels
+        }
 
         is ServerNavDrawerItem -> {
             when (item.type) {

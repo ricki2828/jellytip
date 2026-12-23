@@ -158,7 +158,11 @@ class JtMenuShotsTest {
 
         fun at(index: Int) = Modifier.ifElse(selected == index, Modifier.focusRequester(here))
         ProvideTextStyle(MaterialTheme.typography.labelMedium.copy(fontSize = rememberJellytipSizes().sp(24))) {
-            Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxHeight()) {
+            Column(
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxHeight(),
+            ) {
                 LazyColumn(
                     contentPadding = PaddingValues(0.dp),
                     horizontalAlignment = Alignment.Start,
@@ -178,7 +182,16 @@ class JtMenuShotsTest {
                     roomItems(drawerScope, rooms.watch, JellytipRooms.WATCH, selected, false, isOpen, here) { i, _ -> pick(i) }
                     roomItems(drawerScope, rooms.live, JellytipRooms.LIVE, selected, false, isOpen, here) { i, _ -> pick(i) }
                     rooms.journeys?.let { (i, j) ->
-                        item { NavItem(library = j, selected = selected == i, moreExpanded = false, drawerOpen = isOpen, onClick = { pick(i) }, modifier = at(i)) }
+                        item {
+                            NavItem(
+                                library = j,
+                                selected = selected == i,
+                                moreExpanded = false,
+                                drawerOpen = isOpen,
+                                onClick = { pick(i) },
+                                modifier = at(i),
+                            )
+                        }
                     }
                     item {
                         IconNavItem(
@@ -190,11 +203,27 @@ class JtMenuShotsTest {
                             modifier = at(ASK),
                         )
                     }
-                    item { JellytipInboxNavItem(service = inbox, userId = "u1", selected = selected == INBOX, drawerOpen = isOpen, onClick = { pick(INBOX) }, modifier = at(INBOX)) }
-                    items(rooms.others) { (i, it) ->
-                        NavItem(library = it, selected = selected == i, moreExpanded = false, drawerOpen = isOpen, onClick = { pick(i) }, modifier = at(i))
+                    item {
+                        JellytipInboxNavItem(service = inbox, userId = "u1", selected = selected == INBOX, drawerOpen = isOpen, onClick = {
+                            pick(INBOX)
+                        }, modifier = at(INBOX))
                     }
-                    item { NavItem(library = NavDrawerItem.More, selected = false, moreExpanded = false, drawerOpen = isOpen, onClick = { clicked += MORE }) }
+                    items(rooms.others) { (i, it) ->
+                        NavItem(
+                            library = it,
+                            selected = selected == i,
+                            moreExpanded = false,
+                            drawerOpen = isOpen,
+                            onClick = { pick(i) },
+                            modifier = at(i),
+                        )
+                    }
+                    item {
+                        NavItem(library = NavDrawerItem.More, selected = false, moreExpanded = false, drawerOpen = isOpen, onClick = {
+                            clicked +=
+                                MORE
+                        })
+                    }
                     item {
                         IconNavItem(
                             text = "Settings",
@@ -216,9 +245,15 @@ class JtMenuShotsTest {
             CompositionLocalProvider(LocalInspectionMode provides true, LocalInputModeManager provides keyboardMode) {
                 MaterialTheme(colorScheme = PurpleThemeColors.darkScheme) {
                     Surface(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF35506B), Color(0xFF1B2433), JellytipPalette.Night)))) {
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.linearGradient(listOf(Color(0xFF35506B), Color(0xFF1B2433), JellytipPalette.Night)),
+                            ),
+                        ) {
                             val state = rememberDrawerState(if (open) DrawerValue.Open else DrawerValue.Closed)
-                            ModalNavigationDrawer(modifier = Modifier.fillMaxSize(), drawerState = state, drawerContent = { v -> Rail(v == DrawerValue.Open) }) {
+                            ModalNavigationDrawer(modifier = Modifier.fillMaxSize(), drawerState = state, drawerContent = { v ->
+                                Rail(v == DrawerValue.Open)
+                            }) {
                                 Box(Modifier.fillMaxSize().padding(start = CollapsedDrawerItemWidth + 32.dp, top = 330.dp)) {
                                     Column(Modifier.testTag("page").focusable().size(400.dp, 120.dp)) {
                                         Text("THE LONG HARBOUR", color = JellytipPalette.Vanilla, fontSize = 34.sp)
@@ -256,7 +291,11 @@ class JtMenuShotsTest {
     private fun focusedLabel(): String {
         val config = compose.onNode(isFocused()).fetchSemanticsNode().config
         // Inbox's badge is a text of its own, before the label
-        return config.getOrNull(SemanticsProperties.Text)?.map { it.text }?.firstOrNull { t -> t.any { it.isLetter() } }.orEmpty()
+        return config
+            .getOrNull(SemanticsProperties.Text)
+            ?.map { it.text }
+            ?.firstOrNull { t -> t.any { it.isLetter() } }
+            .orEmpty()
     }
 
     /** Down from Tonight to the end: every row it stops on. OK on each: what it opens. */
@@ -290,7 +329,16 @@ class JtMenuShotsTest {
         selected = 2
         setMenu()
         assertEquals(
-            listOf("tonight" to TONIGHT, "watch" to 0, "live" to 2, "live tv" to 2, "game centre" to 4, "my channels" to 8, "recordings" to 3) + AFTER_LIVE,
+            listOf(
+                "tonight" to TONIGHT,
+                "watch" to 0,
+                "live" to 2,
+                "live tv" to 2,
+                "game centre" to 4,
+                "my channels" to 8,
+                "recordings" to 3,
+            ) +
+                AFTER_LIVE,
             walk().map { it.first.lowercase() to it.second },
         )
     }
