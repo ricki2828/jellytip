@@ -286,6 +286,17 @@ class JtMenuShotsTest {
         compose.runOnIdle { Snapshot.sendApplyNotifications() }
     }
 
+    /** As [press], with [watch] run from the moment the key goes down: pressKey alone takes 50 ms, and the first frames with it. */
+    private fun press(
+        key: Key,
+        watch: () -> Unit,
+    ) {
+        compose.onNode(isFocused()).performKeyInput { keyDown(key) }
+        compose.runOnIdle { Snapshot.sendApplyNotifications() }
+        watch()
+        compose.onNode(isFocused()).performKeyInput { keyUp(key) }
+    }
+
     private fun shoot(name: String) = compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
 
     private fun focusedLabel(): String {
@@ -348,11 +359,14 @@ class JtMenuShotsTest {
     fun focusMovesThenOk() {
         setMenu()
         shoot("jtmenu-0-tonight")
-        press(Key.DirectionDown)
-        repeat(2) { compose.mainClock.advanceTimeByFrame() }
-        shoot("jtmenu-1-down-frame-2")
-        compose.mainClock.advanceTimeBy(64)
-        shoot("jtmenu-2-down-at-64")
+        press(Key.DirectionDown) {
+            repeat(2) {
+                compose.mainClock.advanceTimeByFrame()
+                shoot("jtmenu-1-down-frame-${it + 1}")
+            }
+            compose.mainClock.advanceTimeBy(64)
+            shoot("jtmenu-2-down-later")
+        }
         advance(400)
         shoot("jtmenu-3-watch-settled")
         press(Key.DirectionDown)
@@ -380,10 +394,11 @@ class JtMenuShotsTest {
         setMenu()
         press(Key.DirectionDown)
         advance(400)
-        press(Key.DirectionRight)
-        repeat(3) {
-            compose.mainClock.advanceTimeByFrame()
-            shoot("jtmenu-9-right-frame-${it + 1}")
+        press(Key.DirectionRight) {
+            repeat(5) {
+                compose.mainClock.advanceTimeByFrame()
+                shoot("jtmenu-9-right-frame-${it + 1}")
+            }
         }
         advance(600)
         compose.onNodeWithTag("page").assertIsFocused()
