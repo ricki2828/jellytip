@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { iptvGet, iptvPost } from "./iptv";
 import { afterStartup } from "../lib/startup";
-import { hasStream, parseReminders, pollEvery, sameGame, type Reminder } from "../lib/reminders";
+import { hasStream, parseReminders, pollEvery, sameGame, SET_BUT_SILENT, type Reminder } from "../lib/reminders";
 import { isNative, NativeReminders } from "../lib/native";
 import type { UpEvent } from "../lib/upcoming";
 import { startVisiblePoll } from "../lib/visiblePoll";
@@ -66,7 +66,7 @@ async function afterAdd(): Promise<string | null> {
   if (!isNative) return null;
   const n = await NativeReminders.ensureNotifications().catch(() => null);
   void NativeReminders.sync().catch(() => undefined);
-  return n?.denied ? "Reminder set, but phone notifications are off. Turn them on in Android Settings > Apps > Jellytip > Notifications." : null;
+  return n?.denied ? SET_BUT_SILENT : null;
 }
 
 /** Set a reminder for an event; returns an error text, or null when it worked. A game with a fixture (fixture id or match id, from
@@ -118,6 +118,9 @@ export async function removeReminder(id: string | number): Promise<string | null
   await refreshReminders(true);
   return err;
 }
+
+/** The list as last answered (null until known). */
+export const currentReminders = (): Reminder[] | null => (unavailable ? null : state);
 
 /** items: null until known or when the server has no route; available: false once it answered 404. */
 export function useReminders(): { items: Reminder[] | null; available: boolean } {

@@ -17,7 +17,7 @@ import { tmdbSized } from "./FranchiseRow";
 type Tile = Pick<VodItem, "id" | "title" | "year" | "quality" | "poster" | "backdrop"> & { kind?: VodItem["kind"]; tmdbId?: number | null; thumb?: VodItem["thumb"]; notInterested?: boolean } & { tech?: string[]; progress?: VodItem["progress"]; played?: boolean };
 
 /** What the tile menu needs (thumbs + watched); the kind falls back to the id's `:s:` / `:m:` marker. */
-const menuSubject = (t: Tile & { played?: boolean; progress?: VodItem["progress"] }): IptvMenuSubject => ({
+export const menuSubject = (t: Tile & { played?: boolean; progress?: VodItem["progress"] }): IptvMenuSubject => ({
   id: t.id,
   title: t.title,
   kind: t.kind ?? (t.id.includes(":s:") ? "series" : "movie"),

@@ -26,6 +26,9 @@ export function findReminder(items: Reminder[] | null | undefined, o: { key?: st
   return items?.find((r) => (!!o.key && r.event.key === o.key) || (!!o.fid && r.fid === o.fid) || (!!o.matchId && r.matchId === o.matchId)) ?? null;
 }
 
+/** The reminder was set, but the phone may not show notifications. */
+export const SET_BUT_SILENT = "Reminder set, but phone notifications are off. Turn them on in Android Settings > Apps > Jellytip > Notifications.";
+
 /** A reminder set before any stream is linked carries a channel with an empty id ("No stream yet"). */
 export const NO_STREAM = "No stream yet";
 export const hasStream = (e: Pick<UpEvent, "channels">): boolean => !!e.channels[0]?.id;

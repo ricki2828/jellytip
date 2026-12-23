@@ -27,7 +27,7 @@ const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url),
 
 test("every caller that knows a fixture / match id hands it to the reminder store", () => {
   assert.match(src("components/MatchInfo.tsx"), /addReminderFor\(\{.{0,400}matchId: f\.id/);
-  assert.match(src("components/SearchLive.tsx"), /addReminderFor\(\{.{0,400}matchId: ahead\.fixture\?\.id/);
+  assert.match(src("components/SearchLive.tsx"), /switchReminder\(h, title, currentReminders, \{ add: addReminderFor, remove: removeReminder \}\)/); // what it hands over: liveReminder.test.ts
   const ip = src("screens/iptv/IptvPlayer.tsx");
   const calls = ip.match(/addReminderFor\(\{.{0,400}?matchId: [^}]*\}\)/g) ?? [];
   assert.equal(calls.length, 3);

@@ -1,33 +1,18 @@
-// Unified search on the companion (contract "Search API", ~/ai/plans/jellytip-10x.md). Fails soft: `null` result =
-// the route isn't there (older server) or failed, and the Search screen falls back to plain Jellyfin search.
+// Search on the companion (GET /v1/search). When to ask, what to keep and what a failure means: lib/searchRun.
 import { companionCall as call } from "./companionCall";
-import { parseSearch, type SearchEntry, type SearchResult } from "../lib/search";
+import { parseSearch, type SearchEntry } from "../lib/search";
+import { makeAsk } from "../lib/searchRun";
 import { registerLogoStyles } from "../lib/logoStyle";
 import { registerTechs } from "../lib/techBadges";
 
-const TYPES = "films,shows,people,collections,lists,iptv,discover,live,channels";
-
-// A server without the route (404) isn't asked again for a while: every keystroke would pay for the miss
-const RETRY_MS = 5 * 60_000;
-let missingUntil = 0;
-
-/**
- * Grouped results; null when unified search isn't available (fall back to Jellyfin search); "blocked" when the server
- * couldn't identify the person (503) — then nothing unfiltered may be shown.
- */
-export async function searchAll(q: string, signal?: AbortSignal, types = TYPES): Promise<SearchResult | null | "blocked"> {
-  if (Date.now() < missingUntil) return null;
-  const a = await call("GET", `v1/search?q=${encodeURIComponent(q)}&limit=8&types=${types}`, undefined, { signal });
-  if (a.status === 404) missingUntil = Date.now() + RETRY_MS;
-  if (a.status === 503) return "blocked";
-  if (a.status !== 200) return null;
-  const r = parseSearch(a.data);
+export const askSearch = makeAsk(call, (raw) => {
+  const r = parseSearch(raw);
   if (r) {
     registerTechs(r.techs);
     registerLogoStyles(r.logoStyles);
   }
   return r;
-}
+});
 
 export interface Suggestions {
   recent: string[];

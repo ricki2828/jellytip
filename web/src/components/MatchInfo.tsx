@@ -19,7 +19,8 @@ import "../fonts";
 import "../screens/iptv/iptv.css";
 import { clockS } from "../lib/clock";
 
-const EVENT = "jellytip-match-info";
+export const MATCH_INFO_EVENT = "jellytip-match-info";
+const EVENT = MATCH_INFO_EVENT;
 export const openMatchInfo = (id: string) => window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: id }));
 
 /** ⓘ for a tile or the player; nothing without a match id or when the server has no match route. */
