@@ -113,6 +113,8 @@ internal fun ComposeContentTestRule.hold(
     val seen =
         List(ms / 100) {
             onNode(isFocused()).performKeyInput { advanceEventTime(100) }
+            // The key repeats on the test clock, which stands still while nothing on screen moves
+            mainClock.advanceTimeBy(100)
             waitForIdle()
             focusedTag()
         }

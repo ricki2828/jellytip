@@ -138,6 +138,8 @@ internal fun SearchContent(
         val next = if (had == SearchRows.RETRY) firstResult() else null
         focus.go(live, next ?: SearchRows.BOX)
     }
+    // Rows that arrive above the focused one (the helper stays last) must not push it off the screen
+    LaunchedEffect(keys) { focus.keepInView(live) }
     // New words: from the top again
     var shown by remember { mutableStateOf(view.run.shown) }
     LaunchedEffect(view.run.shown) {
@@ -252,6 +254,9 @@ private class Edges(
     private val above: String?,
     private val isLast: Boolean,
 ) {
+    /** Up and Down come in on the row's first card, or on the one that had the focus last; never on whichever is nearest. */
+    fun first(keys: List<String>): FocusRequester = owner.requester(keys.first())
+
     fun of(
         keys: List<String>,
         i: Int,
@@ -436,7 +441,7 @@ private fun CardsRow(
             state = rowState(edges, row.key),
             horizontalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap),
             contentPadding = PaddingValues(start = JellytipLayout.RowInset, end = JellytipLayout.PageEnd, top = JellytipLayout.FocusRoom, bottom = JellytipLayout.FocusRoom),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { if (help) actions.onHelpFocused(it.hasFocus) }.focusRestorer().focusGroup(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { if (help) actions.onHelpFocused(it.hasFocus) }.focusRestorer(edges.first(row.keys)).focusGroup(),
         ) {
             itemsIndexed(row.items, key = { _, it -> it.key }) { i, item ->
                 val m = edges.of(row.keys, i)
@@ -508,7 +513,7 @@ private fun WordsRow(
             state = rowState(edges, row.key),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(start = JellytipLayout.RowInset, end = JellytipLayout.PageEnd, top = JellytipLayout.FocusRoom, bottom = JellytipLayout.FocusRoom),
-            modifier = Modifier.fillMaxWidth().focusRestorer().focusGroup(),
+            modifier = Modifier.fillMaxWidth().focusRestorer(edges.first(row.keys)).focusGroup(),
         ) {
             itemsIndexed(row.words, key = { _, w -> w.key }) { i, w -> Chip(w.label, edges.of(row.keys, i)) { actions.onWord(w.act) } }
         }

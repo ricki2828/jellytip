@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -129,7 +130,7 @@ class SearchRemoteTest {
         open(quick)
         compose.press(Key.DirectionDown)
         val on = compose.press(Key.DirectionRight)
-        val before = SearchRows.of(view).flatMap { it.keys }
+        val before = SearchRows.of(view).flatMap { it.keys } - SearchRows.HELPER
         val where = before.associateWith { compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
         compose.runOnIdle { view = view.copy(run = view.run.copy(page = SearchPages.merge(quick.run.page!!, full.run.page!!))) }
         compose.waitForIdle()
@@ -138,6 +139,18 @@ class SearchRemoteTest {
         val rows = SearchRows.of(view).map { it.key }
         assertEquals("late groups go below", listOf("salt|ready", "salt|people", "salt|live", "salt|get", "salt|more", SearchRows.HELPER), rows)
         assertEquals("the new cards are reached", SearchRows.HELPER, compose.hold(Key.DirectionDown).last())
+    }
+
+    @Test
+    fun `the helper row stays in sight when groups arrive above it`() {
+        val quick = results(page(grouped("salt", people)))
+        open(quick)
+        repeat(2) { compose.press(Key.DirectionDown) }
+        assertEquals(SearchRows.HELPER, compose.focusedTag())
+        compose.runOnIdle { view = view.copy(run = view.run.copy(page = SearchPages.merge(quick.run.page!!, full.run.page!!))) }
+        compose.waitForIdle()
+        assertEquals(SearchRows.HELPER, compose.focusedTag())
+        compose.onNodeWithTag(SearchRows.HELPER).assertIsDisplayed()
     }
 
     @Test

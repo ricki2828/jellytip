@@ -230,6 +230,18 @@ internal class SearchFocus {
         }
     }
 
+    /** The focused row was pushed below the screen by rows above it: just far enough down to see it again. */
+    suspend fun keepInView(page: List<SearchRow>) {
+        val r = page.indexOfFirst { current in it.keys }
+        if (r < 0) return
+        withFrameNanos { }
+        val info = list.layoutInfo
+        val seen = info.visibleItemsInfo.firstOrNull { it.index == r }
+        if (seen != null && seen.offset + seen.size <= info.viewportEndOffset) return
+        val room = info.viewportEndOffset - info.afterContentPadding - (seen?.size ?: 0)
+        if (seen != null) list.scrollToItem(r, -room.coerceAtLeast(0)) else list.scrollToItem(r)
+    }
+
     /** Focus asked for before the card is laid out is lost: bring it into the page first, then ask until it is there. */
     suspend fun go(
         page: List<SearchRow>,
