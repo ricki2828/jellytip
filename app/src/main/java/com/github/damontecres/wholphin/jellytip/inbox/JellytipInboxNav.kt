@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +40,7 @@ fun inboxBadge(unread: Int): String? =
     }
 
 /**
- * Inbox in the nav rail (uses the same drawer item as every other row, so its leading inset, width and label x match; the stock tv item has other widths) (web Nav.tsx de17f4d4): the inbox tray with the unread count, visible with the drawer shut too.
+ * Inbox in the nav rail (uses the same drawer item as every other row, so its leading inset, width and label x match; the stock tv item has other widths) (web Nav.tsx de17f4d4): a bell with the unread count, visible with the drawer shut too.
  * The count follows [JellytipInboxService.store], so reading the Inbox (markRead) clears it straight away.
  */
 @Composable
@@ -83,6 +84,7 @@ fun NavigationDrawerScope.JellytipInboxNavItem(
                         modifier =
                             Modifier
                                 .align(Alignment.TopEnd)
+                                .offset(x = 6.dp, y = (-6).dp) // clear of the bell, whose coat shows the state
                                 .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
                                 .background(InboxBadgeColor, CircleShape)
                                 .padding(horizontal = 3.dp),

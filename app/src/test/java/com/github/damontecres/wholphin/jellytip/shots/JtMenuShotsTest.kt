@@ -250,7 +250,8 @@ class JtMenuShotsTest {
 
     private fun focusedLabel(): String {
         val config = compose.onNode(isFocused()).fetchSemanticsNode().config
-        return config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text.orEmpty()
+        // Inbox's badge is a text of its own, before the label
+        return config.getOrNull(SemanticsProperties.Text)?.map { it.text }?.firstOrNull { t -> t.any { it.isLetter() } }.orEmpty()
     }
 
     /** Down from Tonight to the end: every row it stops on. OK on each: what it opens. */
@@ -275,17 +276,18 @@ class JtMenuShotsTest {
     fun downVisitsEveryRowInOrderAndOkOpensIt() {
         setMenu()
         assertEquals(
-            listOf(
-                "Tonight" to TONIGHT,
-                "Watch" to 0,
-                "Live" to 2,
-                "Journeys" to 7,
-                "Ask" to ASK,
-                "Inbox" to INBOX,
-                "Movie night" to 9,
-                "More" to MORE,
-                "Settings" to SETTINGS,
-            ).map { it.first.lowercase() to it.second },
+            listOf("tonight" to TONIGHT, "watch" to 0, "live" to 2) + AFTER_LIVE,
+            walk().map { it.first.lowercase() to it.second },
+        )
+    }
+
+    /** On a Live page: the room's pages are stops too, right under it. */
+    @Test
+    fun downVisitsTheOpenRoomsPages() {
+        selected = 2
+        setMenu()
+        assertEquals(
+            listOf("tonight" to TONIGHT, "watch" to 0, "live" to 2, "live tv" to 2, "game centre" to 4, "my channels" to 8, "recordings" to 3) + AFTER_LIVE,
             walk().map { it.first.lowercase() to it.second },
         )
     }
@@ -334,5 +336,14 @@ class JtMenuShotsTest {
         const val INBOX = -4
         const val MORE = -8
         const val SETTINGS = -9
+        val AFTER_LIVE =
+            listOf(
+                "journeys" to 7,
+                "ask" to ASK,
+                "inbox" to INBOX,
+                "movie night" to 9,
+                "more" to MORE,
+                "settings" to SETTINGS,
+            )
     }
 }
