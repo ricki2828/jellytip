@@ -1,5 +1,7 @@
 package com.github.damontecres.wholphin.jellytip.nav
 
+import androidx.compose.runtime.Composable
+import com.github.damontecres.wholphin.jellytip.tonighttl.rememberJellytipDayPart
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.nav.ServerNavDrawerItem
 import org.jellyfin.sdk.model.api.CollectionType
@@ -13,7 +15,9 @@ import org.jellyfin.sdk.model.api.CollectionType
 object JellytipRooms {
     enum class Room { WATCH, LIVE, JOURNEYS }
 
-    const val TONIGHT = "Tonight"
+    /** The Home room: "Today", and "Tonight" from 5 pm to 5 am ([rememberJellytipDayPart]). */
+    val TONIGHT: String
+        @Composable get() = rememberJellytipDayPart()
     const val WATCH = "Watch"
     const val LIVE = "Live"
     const val ASK = "Ask"

@@ -61,6 +61,16 @@ class JellytipStageRulesTest {
         assertEquals("films are at most two (the timeline's alternatives)", 2, slots(filmA, filmB, filmC).size)
     }
 
+    /** Ricki 23-Dec: a morning game must not read "tonight", and no bedtime talk before 5 pm. */
+    @Test
+    fun morningWords() {
+        val morning = at("2026-12-02T10:42:00+13:00")
+        val eleven = Slot.Game("Nuggets v Lakers", "2026-12-02T11:00:00+13:00", null, inProgress = false, endsAtApprox = "2026-12-02T14:00:00+13:00")
+        val film = filmA.copy(endsBy = "2026-12-02T12:50:00+13:00")
+        val out = JellytipStageRules.slots(Timeline(false, listOf(eleven, laterGame, film)), nz, morning)
+        assertEquals(listOf("UP NEXT", "LATER TODAY", "LATER TONIGHT"), out.map { it.label })
+    }
+
     @Test
     fun oneSlotAndEmpty() {
         assertEquals(1, slots(filmA).size)

@@ -16,8 +16,10 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipExtras
@@ -170,6 +172,7 @@ fun rememberHomeNightRibbon(
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
     val adult = rules == KidsRules.Adult
     var resumes by remember { mutableIntStateOf(0) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LifecycleResumeEffect(Unit) {
         resumes++
         onPauseOrDispose { }
@@ -179,8 +182,14 @@ fun rememberHomeNightRibbon(
         // start a second request; the visit waits for that first resume instead (one request on a cold Home)
         if (resumes == 0) return@LaunchedEffect
         if (svc != null && adult && user.isNotEmpty()) {
-            svc.touch()
-            svc.visit()
+            // Left on Home for hours: look again whenever the answer is over 10 minutes old (visit() itself skips a fresh one)
+            while (true) {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    svc.touch()
+                    svc.visit()
+                }
+                delay(JellytipTonightTimelineRules.FRESH_MS + 5_000L)
+            }
         }
     }
     val heldFlow = remember(svc) { svc?.row ?: MutableStateFlow<JellytipTonightTimelineService.Held?>(null) }

@@ -162,6 +162,8 @@ class Tv2030DrawerShotsTest {
         open: Boolean,
         selectedIndex: Int,
     ) {
+        // The Home room's name follows the clock: 8 pm here, so it reads "Tonight" whenever CI runs
+        com.github.damontecres.wholphin.jellytip.tonighttl.JellytipDayPart.clock = { java.time.LocalDate.of(2026, 12, 23).atTime(20, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             CompositionLocalProvider(
