@@ -153,7 +153,7 @@ class SearchHostTest {
         JellytipIptvState.hasIptv.value = null
     }
 
-    private fun wait(ms: Long) {
+    private fun later(ms: Long) {
         repeat((ms / 50).toInt().coerceAtLeast(1)) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
             compose.waitForIdle()
@@ -166,12 +166,12 @@ class SearchHostTest {
             SearchStage { if (shown) SearchHost(vm, chat, menus = {}) }
         }
         compose.runOnIdle { vm.shown("") }
-        wait(300)
+        later(300)
     }
 
     private fun type(words: String) {
         compose.runOnIdle { vm.setText(words) }
-        wait(3_000)
+        later(3_000)
     }
 
     @Test
@@ -179,10 +179,10 @@ class SearchHostTest {
         open()
         type("salt")
         compose.runOnIdle { vm.submit() }
-        wait(500)
+        later(500)
         // words said while Search is held arrive through the chat's recognizer
         compose.runOnIdle { assertEquals(true, chat.voiceRoute?.invoke("salt road")) }
-        wait(3_000)
+        later(3_000)
         assertEquals("salt road", vm.text.value)
         assertTrue("$asked", asked.any { it.contains("q=salt+road") && it.endsWith("submit=1") })
         assertEquals(emptyList<String>(), chats)
@@ -191,11 +191,11 @@ class SearchHostTest {
         assertEquals(SearchRows.HELPER, compose.hold(Key.DirectionDown).last())
         assertEquals(emptyList<String>(), chats)
         compose.press(Key.Enter)
-        wait(500)
+        later(500)
         assertEquals(listOf("/v1/ask/chat"), chats)
         assertEquals("help-cards/film:iptv:p1:m:77", compose.press(Key.DirectionDown))
         compose.runOnIdle { back.onBackPressed() }
-        wait(300)
+        later(300)
         assertEquals("Back closes the suggestions and returns to their row", SearchRows.HELPER, compose.focusedTag())
         compose.onNode(hasText("Harbour Lights")).assertDoesNotExist()
         assertEquals(1, chats.size)
@@ -208,7 +208,7 @@ class SearchHostTest {
         type("salt")
         compose.hold(Key.DirectionDown)
         compose.press(Key.Enter)
-        wait(500)
+        later(500)
         compose.onNode(hasText(SearchRows.HELP_OFF)).assertExists()
         assertEquals(SearchRows.HELPER, compose.focusedTag())
     }
@@ -224,9 +224,9 @@ class SearchHostTest {
         verify(exactly = 1) { nav.navigateTo(match { it is Destination.MediaItem }, any()) }
         val searches = asked.count { it.startsWith("v1/search?") }
         compose.runOnIdle { shown = false }
-        wait(300)
+        later(300)
         compose.runOnIdle { shown = true }
-        wait(1_000)
+        later(1_000)
         assertEquals(card, compose.focusedTag())
         assertEquals("salt", vm.text.value)
         assertEquals(searches, asked.count { it.startsWith("v1/search?") })
@@ -247,13 +247,13 @@ class SearchHostTest {
         type("salt")
         compose.runOnIdle { vm.playBest(vm.run.state.value.page!!.best!!, "salt|best/play") }
         compose.runOnIdle { shown = false }
-        wait(3_000)
+        later(3_000)
         verify(exactly = 0) { nav.navigateTo(any(), any()) }
 
         compose.runOnIdle { shown = true }
-        wait(500)
+        later(500)
         compose.runOnIdle { vm.playBest(vm.run.state.value.page!!.best!!, "salt|best/play") }
-        wait(1_500)
+        later(1_500)
         verify(exactly = 1) { nav.navigateTo(match { it is Destination.Playback }, any()) }
     }
 
@@ -266,7 +266,7 @@ class SearchHostTest {
         down = false
         compose.press(Key.DirectionDown)
         compose.press(Key.Enter)
-        wait(3_000)
+        later(3_000)
         compose.onNode(hasText(SearchWords.FAILED)).assertDoesNotExist()
         assertEquals("salt|best/play", compose.focusedTag())
     }
