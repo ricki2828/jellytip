@@ -32,6 +32,7 @@ import { FullScorecardSheet } from "./FullScorecard";
 import { BoxScoreSheet } from "./BoxScore";
 import "../screens/iptv/iptv.css";
 import "./LiveDrawerState.css";
+import { clockS } from "../lib/clock";
 
 type Tab = "stats" | "plays" | "odds" | "chat" | "fantasy";
 const REFRESH_MS = 15_000;
@@ -207,7 +208,7 @@ const GameRow = memo(function GameRow({ g }: { g: Game }) {
       <span className="tm">{(g.home.short ?? g.home.name).toUpperCase()}</span>
       <b className="sc">{g.score && g.status !== "pre" ? <Odo value={g.score.home} /> : "–"}</b>
       <span className="mid">
-        {g.status === "pre" && g.startsAt ? new Date(g.startsAt * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : g.status === "post" ? "FINAL" : [g.period, g.clock].filter(Boolean).join(" ")}
+        {g.status === "pre" && g.startsAt ? clockS(g.startsAt) : g.status === "post" ? "FINAL" : [g.period, g.clock].filter(Boolean).join(" ")}
         {g.situation && g.status !== "post" && <small>{g.situation}</small>}
         {g.lastPlay && g.status === "in" && <small className="lp">{g.lastPlay}</small>}
       </span>

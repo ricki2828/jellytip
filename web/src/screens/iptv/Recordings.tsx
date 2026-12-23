@@ -13,6 +13,7 @@ import { refreshRecs, resetScheduling } from "../../api/recStore";
 import { recPause } from "../../lib/recPause";
 import { RecPauseNote } from "../../components/RecPauseNote";
 import { LoadError } from "../../components/LoadError";
+import { clock } from "../../lib/clock";
 
 const STATE: Record<Recording["state"], string> = {
   scheduled: "Scheduled",
@@ -26,7 +27,7 @@ const when = (start: number, stop: number) => {
   const a = new Date(start * 1000);
   const b = new Date(stop * 1000);
   const day = a.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
-  const t = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const t = (d: Date) => clock(d.getTime());
   return `${day} ${t(a)}–${t(b)}`;
 };
 const gb = (bytes?: number) => (bytes ? `${(bytes / 1e9).toFixed(bytes > 1e10 ? 0 : 1)} GB` : null);

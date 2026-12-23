@@ -25,8 +25,8 @@ test("parse: best channel first then alternates; bad items dropped; favourite fr
 test("chips and days, in local time", () => {
   const now = new Date(2026, 9, 30, 10, 0);
   const t = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m).getTime() / 1000;
-  assert.equal(timeChip({ start: t(30, 19, 30), stop: t(30, 21) }, now), "Today 19:30");
-  assert.equal(timeChip({ start: t(31, 2), stop: t(31, 4) }, now), "Tomorrow 02:00");
+  assert.equal(timeChip({ start: t(30, 19, 30), stop: t(30, 21) }, now), "Today 7:30 pm");
+  assert.equal(timeChip({ start: t(31, 2), stop: t(31, 4) }, now), "Tomorrow 2:00 am");
   assert.equal(timeChip({ start: t(30, 9), stop: t(30, 11) }, now), "Live now");
   assert.equal(isLive({ start: t(30, 9), stop: t(30, 11) }, now.getTime() / 1000), true);
   const events = parseUpcoming([ev("late", t(31, 20)), ev("fav", t(30, 21), { match: { team: "X" } }), ev("early", t(30, 12)), ev("done", t(30, 5))]);

@@ -1,6 +1,7 @@
 // Who holds the provider's connection when /v1/iptv/play answers 409 max_connections (pure; tested in
 // web/test/iptv.test.ts). Newer servers send {kind: "recording"|"viewer", recordingId, title, channel, endsAt};
 // older ones only {kind: "watch"|"recording", label, userName}. Every new field is optional.
+import { clockS as clock } from "./clock.ts";
 
 export interface Blocker {
   kind: "recording" | "viewer";
@@ -36,7 +37,7 @@ export function parseBlocker(data: unknown): Blocker | null {
   return all.find((b) => b.kind === "recording" && b.recordingId != null) ?? all[0] ?? null;
 }
 
-export const clock = (unix: number) => new Date(unix * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+export { clock };
 
 /** The pop-up sentence. */
 export function blockerText(b: Blocker): string {

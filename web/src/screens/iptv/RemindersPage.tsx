@@ -8,8 +8,8 @@ import { go } from "../../lib/router";
 import { stateOf } from "../../lib/reminders";
 import "./iptv.css";
 import "./gameCentre.css";
+import { dayClockS as when } from "../../lib/clock";
 
-const when = (t: number) => new Date(t * 1000).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function RemindersPage() {
   const { items: games } = useReminders();
