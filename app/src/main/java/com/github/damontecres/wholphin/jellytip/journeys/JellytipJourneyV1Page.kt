@@ -227,7 +227,9 @@ class JellytipJourneyV1ViewModel
             job?.cancel()
             job = null
             mark(tmdbId, true)
-            val left = (_state.value.load as? JvLoad.Ok)?.value?.steps.orEmpty().any { it.source.playable && !it.seen && !it.skipped }
+            // Read before the request goes out: its answer may change both
+            val now = (_state.value.load as? JvLoad.Ok)?.value
+            val left = now?.steps.orEmpty().any { it.source.playable && !it.seen && !it.skipped }
             viewModelScope.launch {
                 val ok = service.skip(jid, tmdbId)
                 if (id != jid || who != u) return@launch // another journey or person meanwhile
@@ -247,7 +249,7 @@ class JellytipJourneyV1ViewModel
                     load(jid)
                 }
             }
-            return (_state.value.load as? JvLoad.Ok)?.value?.pick
+            return now?.pick
         }
 
         private fun setStatus(status: String) {
