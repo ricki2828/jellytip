@@ -1517,6 +1517,15 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
                 ))}
               </ul>
             ) : null}
+            {isLive && state.kind === "error" && nAlt > 0 && (
+              <div className="buttons others-list">
+                {extras!.alternates!.map((a, i) => (
+                  <button key={a.id} className="btn small" data-nav onClick={() => switchAlt(i)}>
+                    {a.name} <FailNote id={a.id} />
+                  </button>
+                ))}
+              </div>
+            )}
           </LoadError>
         </div>
       )}
@@ -1536,6 +1545,11 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         {kickoff && state.kind === "playing" && (
           <button className="btn small" data-nav onClick={() => go(`${targetPath({ channel: target.channel, start: kickoff.start, stop: kickoff.stop })}&t=${encodeURIComponent(title)}${liveExtrasQuery(extrasIn)}`, true)}>
             From kick-off
+          </button>
+        )}
+        {isLive && nAlt > 0 && !(preNow && startsAt && cardOn) && (state.kind === "playing" || state.kind === "loading") && (
+          <button className="btn small others-button" data-nav aria-expanded={others} onClick={() => setOthers((v) => !v)}>
+            Other channels
           </button>
         )}
         {target.recording && meta?.state !== "recording" && <RecordingDelete id={String(target.recording)} />}

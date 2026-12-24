@@ -390,6 +390,19 @@ public class PlayerActivity extends AppCompatActivity {
             kickOffButton.setOnClickListener(v -> toggleKickOff());
             topRight.addView(kickOffButton, gap());
         }
+        // The game's other channels, on a line of its own under the buttons (upright, that row is full)
+        if (live && channelId != null && !alternates.isEmpty()) {
+            final java.util.List<String[]> gameChannels = new java.util.ArrayList<>(alternates);
+            gameChannels.add(new String[] {channelId, channelTitle == null || channelTitle.isEmpty() ? "First channel" : channelTitle});
+            TextView othersButton = pill("Other channels", 0xCC333333);
+            othersButton.setGravity(Gravity.CENTER);
+            othersButton.setOnClickListener(v -> pickChannel(gameChannels));
+            FrameLayout.LayoutParams ocp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+            ocp.topMargin = dp(68);
+            ocp.rightMargin = dp(24);
+            root.addView(othersButton, root.indexOfChild(tracksScroll), ocp); // (the Tracks menu opens over it)
+            overlays.add(othersButton);
+        }
         // Pre-game: a card bottom-left until the event starts; hides after 10 s, any tap brings it back
         String phase = in.getStringExtra(EXTRA_PHASE);
         startsAtMs = in.getLongExtra(EXTRA_STARTS_AT, 0L);
@@ -1449,6 +1462,19 @@ public class PlayerActivity extends AppCompatActivity {
         new androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Other channels")
             .setItems(names, (d, which) -> preGameAction("channel", preChannels.get(which)[0]))
+            .show();
+    }
+
+    /** "Other channels" during a game: play the one picked here. */
+    private void pickChannel(java.util.List<String[]> all) {
+        final java.util.List<String[]> rest = new java.util.ArrayList<>();
+        for (String[] c : all) if (!c[0].equals(channelId)) rest.add(c);
+        if (closing || rest.isEmpty()) return;
+        String[] names = new String[rest.size()];
+        for (int k = 0; k < names.length; k++) names[k] = rest.get(k)[1];
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Other channels")
+            .setItems(names, (d, which) -> switchChannelInPlace(rest.get(which)[0], rest.get(which)[1]))
             .show();
     }
 
