@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +30,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +47,17 @@ import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
+import com.github.damontecres.wholphin.jellytip.discover.RequestState
+import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipPersonIptvRow
+import com.github.damontecres.wholphin.jellytip.person.JellytipPersonMissing
+import com.github.damontecres.wholphin.jellytip.person.JellytipPersonViewModel
+import com.github.damontecres.wholphin.jellytip.person.PersonCredits
+import com.github.damontecres.wholphin.jellytip.person.PersonSectionHeading
+import com.github.damontecres.wholphin.jellytip.person.PersonWords
+import com.github.damontecres.wholphin.jellytip.search.SearchResult
+import com.github.damontecres.wholphin.jellytip.search.getPage
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -234,8 +250,16 @@ fun PersonPage(
         hiltViewModel<PersonViewModel, PersonViewModel.Factory>(
             creationCallback = { it.create(destination.itemId) },
         ),
+    // Jellytip: their titles on IPTV, and those that are not available
+    creditsViewModel: JellytipPersonViewModel =
+        hiltViewModel<JellytipPersonViewModel, JellytipPersonViewModel.Factory>(
+            creationCallback = { it.create(destination.itemId) },
+        ),
 ) {
     val state by viewModel.state.collectAsState()
+    val credits by creditsViewModel.credits.collectAsState()
+    val requests by creditsViewModel.requests.collectAsState()
+    LaunchedEffect(creditsViewModel) { creditsViewModel.watch() }
     when (val st = state.person) {
         is DataLoadingState.Error -> {
             ErrorMessage(st, modifier, pageLevel = true)
@@ -299,6 +323,10 @@ fun PersonPage(
                 },
                 enableViewMoreDiscover = state.discovered.size > discovered.size,
                 modifier = modifier,
+                credits = credits,
+                requests = requests,
+                onOpenIptv = { viewModel.navigationManager.navigateTo(JellytipTitleOpen.detailsFor(it), "person iptv OK") },
+                onOpenMissing = { r -> r.getPage()?.let { viewModel.navigationManager.navigateTo(it, "person get OK") } },
             )
             AnimatedVisibility(showOverviewDialog) {
                 ItemDetailsDialog(
@@ -323,6 +351,11 @@ private const val SERIES_ROW = 2
 private const val EPISODE_ROW = 3
 private const val DISCOVER_ROW = EPISODE_ROW + 1
 
+// Jellytip: names for "where was he", not an order
+private const val IPTV_ROW = DISCOVER_ROW + 1
+private const val MISSING_ROW = IPTV_ROW + 1
+private const val RETURN_FRAMES = 30
+
 @Composable
 fun PersonPageContent(
     preferences: UserPreferences,
@@ -346,12 +379,29 @@ fun PersonPageContent(
     onClickViewMoreDiscover: () -> Unit,
     enableViewMoreDiscover: Boolean,
     modifier: Modifier = Modifier,
+    credits: PersonCredits = PersonCredits(),
+    requests: Map<String, RequestState> = emptyMap(),
+    onOpenIptv: (IptvVodItem) -> Unit = {},
+    onOpenMissing: (SearchResult) -> Unit = {},
 ) {
     val focusRequester = remember { FocusRequester() }
+    // Jellytip: the card of the IPTV or "Not available" row that a page was opened from (Discover's row holds the other one always)
+    val openedFocusRequester = remember { FocusRequester() }
+    val openedRowFocused = remember { booleanArrayOf(false) }
+    val pageFocused = remember { booleanArrayOf(false) }
+    val keyPressed = remember { booleanArrayOf(false) }
     val headerFocusRequester = remember { FocusRequester() }
     var position by rememberPosition()
     LaunchedEffect(Unit) {
-        if (position.row > HEADER_ROW) {
+        if (position.row == IPTV_ROW || position.row == MISSING_ROW) {
+            // A card that is not laid out yet can't take the focus: ask until it has it (whatever got the focus meanwhile), or he presses a key
+            var frames = 0
+            while (!openedRowFocused[0] && !keyPressed[0] && frames++ < RETURN_FRAMES) {
+                openedFocusRequester.tryRequestFocus()
+                withFrameNanos { }
+            }
+            if (!pageFocused[0]) headerFocusRequester.tryRequestFocus()
+        } else if (position.row > HEADER_ROW) {
             focusRequester.tryRequestFocus()
         } else {
             headerFocusRequester.tryRequestFocus()
@@ -361,30 +411,42 @@ fun PersonPageContent(
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         userScrollEnabled = !focusedOnHeader,
-        modifier = modifier,
+        modifier =
+            modifier
+                .onFocusChanged { pageFocused[0] = it.hasFocus }
+                .onPreviewKeyEvent {
+                    if (it.type == KeyEventType.KeyDown) keyPressed[0] = true
+                    false
+                },
     ) {
         item {
-            PersonHeader(
-                name = name,
-                personId = personId,
-                overview = overview,
-                imageUrl = imageUrl,
-                birthdate = birthdate,
-                birthPlace = birthPlace,
-                deathdate = deathdate,
-                favorite = favorite,
-                overviewOnClick = overviewOnClick,
-                favoriteOnClick = favoriteOnClick,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 480.dp)
-                        .padding(top = 16.dp, bottom = 40.dp)
-                        .focusRequester(headerFocusRequester)
-                        .onFocusChanged {
-                            focusedOnHeader = it.hasFocus
-                        },
-            )
+            Box(Modifier.fillMaxWidth()) {
+                PersonHeader(
+                    name = name,
+                    personId = personId,
+                    overview = overview,
+                    imageUrl = imageUrl,
+                    birthdate = birthdate,
+                    birthPlace = birthPlace,
+                    deathdate = deathdate,
+                    favorite = favorite,
+                    overviewOnClick = overviewOnClick,
+                    favoriteOnClick = favoriteOnClick,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 480.dp)
+                            .padding(top = 16.dp, bottom = 40.dp)
+                            .focusRequester(headerFocusRequester)
+                            .onFocusChanged {
+                                focusedOnHeader = it.hasFocus
+                            },
+                )
+                // Jellytip: in the space the header leaves under itself, so the rows don't move when the answer brings it
+                if (credits.sorted && (credits.iptv.isNotEmpty() || listOf(movies, series, episodes).any { it is RowLoadingState.Success && it.items.isNotEmpty() })) {
+                    PersonSectionHeading(PersonWords.AVAILABLE, Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp))
+                }
+            }
         }
         item {
             LoadingRow(
@@ -447,7 +509,16 @@ fun PersonPageContent(
         // Jellytip (search-10x "D"): their titles on IPTV that the library lacks; hidden when empty
         if (personId != null) {
             item {
-                com.github.damontecres.wholphin.jellytip.iptv.JellytipPersonIptvRow(personId, Modifier.fillMaxWidth())
+                JellytipPersonIptvRow(
+                    items = credits.iptv,
+                    opened = position.column.takeIf { position.row == IPTV_ROW },
+                    focus = openedFocusRequester,
+                    onOpen = { index, item ->
+                        position = RowColumn(IPTV_ROW, index)
+                        onOpenIptv.invoke(item)
+                    },
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (position.row == IPTV_ROW) openedRowFocused[0] = it.hasFocus },
+                )
             }
         }
         if (discovered.isNotEmpty()) {
@@ -471,6 +542,23 @@ fun PersonPageContent(
                         position = RowColumn(DISCOVER_ROW, discovered.size)
                         onClickViewMoreDiscover.invoke()
                     },
+                )
+            }
+        }
+        // Jellytip: their titles that are nowhere here, or a line while the server is still looking. Last, so that
+        // it moves nothing when it comes; keyed, because the Discover row can come after it
+        if (PersonWords.show(credits, listOf(movies, series, episodes))) {
+            item(key = "jellytip-missing") {
+                JellytipPersonMissing(
+                    credits = credits,
+                    requests = requests,
+                    opened = position.column.takeIf { position.row == MISSING_ROW },
+                    focus = openedFocusRequester,
+                    onOpen = { index, item ->
+                        position = RowColumn(MISSING_ROW, index)
+                        onOpenMissing.invoke(item)
+                    },
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (position.row == MISSING_ROW) openedRowFocused[0] = it.hasFocus },
                 )
             }
         }

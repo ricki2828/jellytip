@@ -372,9 +372,7 @@ class JellytipSearchViewModel
                     when {
                         r.source == "library" && r.id != null -> Destination.MediaItem(r.id, if (r.kind == "series") BaseItemKind.SERIES else BaseItemKind.MOVIE)
                         r.source == "iptv" && r.iptvId != null -> JellytipTitleOpen.detailsFor(r.iptvId, r.title, if (r.kind == "film") "movie" else r.kind, r.libraryId, r.sources)
-                        r.source == "discover" && r.tmdbId != null ->
-                            Destination.JellytipDiscover(DiscoverTitle(tmdbId = r.tmdbId, mediaType = if (r.kind == "series") "tv" else "movie", title = r.title, year = r.year, rating = r.rating, posterUrl = r.posterUrl))
-                        else -> null
+                        else -> r.getPage()
                     }
                 }
                 is PageItem.Episode -> Destination.JellytipIptvDetails(item.e.showId, item.e.show ?: item.e.title, season = item.e.season)
@@ -461,6 +459,12 @@ class JellytipSearchViewModel
             fun plainId(id: String) = id.replace("-", "").lowercase()
         }
     }
+
+/** The page of a title that is not here, where it is requested; null = it is here, or it has no number to ask for. */
+internal fun SearchResult.getPage(): Destination.JellytipDiscover? {
+    if (source != "discover" || tmdbId == null) return null
+    return Destination.JellytipDiscover(DiscoverTitle(tmdbId = tmdbId, mediaType = if (kind == "series") "tv" else "movie", title = title, year = year, rating = rating, posterUrl = posterUrl))
+}
 
 private fun BaseItem.toResult(): SearchResult? {
     val kind =
