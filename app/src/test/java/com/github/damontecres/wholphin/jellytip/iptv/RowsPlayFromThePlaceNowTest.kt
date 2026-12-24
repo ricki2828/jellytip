@@ -180,6 +180,35 @@ class RowsPlayFromThePlaceNowTest {
         assertEquals("Couldn't check where you stopped. Try again.", ShadowToast.getTextOfLatestToast())
     }
 
+    /** Recorded from 1000 s on, planned for 180 min. Saved at [pos] min of [length], [at] min after the start. */
+    private fun recordingPlace(
+        pos: Int,
+        length: Int,
+        at: Int,
+        endedAfter: Int? = null,
+        played: Boolean = false,
+    ): Long? {
+        val times = """"start":1000,"stop":${1_000 + 180 * 60},"began":1000,"ended":${endedAfter?.let { 1_000 + it * 60 }}"""
+        val progress = """{"position":${pos * 60},"duration":${length * 60},"played":$played,"at":${1_000 + at * 60}}"""
+        val state = if (endedAfter == null) "recording" else "done"
+        return IptvFilmStart.parseRecording(200, """{"recordings":[{"id":"r1","state":"$state",$times,"progress":$progress}]}""", "r1")?.ms?.div(60_000)
+    }
+
+    @Test
+    fun `a recording stopped close to what was recorded so far is not finished`() {
+        assertEquals("still running", 95L, recordingPlace(95, 100, at = 100))
+        assertEquals("the server calls it played from 92 % on", 95L, recordingPlace(95, 100, at = 100, played = true))
+        assertEquals("the whole recording is there now", 95L, recordingPlace(95, 100, at = 100, endedAfter = 180, played = true))
+    }
+
+    @Test
+    fun `a recording watched to its end starts over`() {
+        assertEquals("while it runs", 0L, recordingPlace(178, 179, at = 179, played = true))
+        assertEquals("finished", 0L, recordingPlace(178, 180, at = 400, endedAfter = 180, played = true))
+        assertEquals("ended early", 0L, recordingPlace(98, 100, at = 400, endedAfter = 100, played = true))
+        assertEquals("the file has a gap: its own length counts", 0L, recordingPlace(118, 120, at = 400, endedAfter = 180, played = true))
+    }
+
     @Test
     fun `a recording's place is read from the list's answer`() {
         fun read(
