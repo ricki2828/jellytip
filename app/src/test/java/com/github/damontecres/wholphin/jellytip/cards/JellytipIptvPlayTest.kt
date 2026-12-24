@@ -146,7 +146,7 @@ class JellytipIptvPlayTest {
         assertEquals("https://h/logo.png", h.logoUrl)
         assertEquals("1995  ·  2h 50m  ·  4K  ·  HDR  ·  Crime, Drama, Thriller", h.infoText)
         assertEquals(listOf<String>(), h.badges)
-        assertEquals("IPTV", h.sourceBadge)
+        assertFalse("the hero does not name the source: $h", listOf(h.infoText, h.dimLine.orEmpty()).any { "IPTV" in it })
         assertEquals("Directed by Michael Mann", h.dimLine)
         assertEquals("TMDB 7.4", h.scores.toString())
         assertEquals("Thieves.", h.overview)
@@ -177,6 +177,16 @@ class JellytipIptvPlayTest {
     fun heroQualityWordsWhenNoPremiumTech() {
         val h = iptvHeroOf(detail("movie", tech = emptyList()), "f")
         assertEquals("1995  ·  2h 50m  ·  4K  ·  Crime, Drama, Thriller", h.infoText)
+    }
+
+    @Test
+    fun heroQualityWordsLeaveCodecsOut() {
+        val d = detail("movie", tech = emptyList())
+        val h = iptvHeroOf(d.copy(item = d.item.copy(quality = listOf("1080p", "hevc", "hdr", "5.1"))), "f")
+        assertEquals("1995  ·  2h 50m  ·  1080p  ·  HDR  ·  Crime, Drama, Thriller", h.infoText)
+        // Only technical words: no empty place between two separators
+        val none = iptvHeroOf(d.copy(item = d.item.copy(quality = listOf("x265"))), "f")
+        assertEquals("1995  ·  2h 50m  ·  Crime, Drama, Thriller", none.infoText)
     }
 
     @Test

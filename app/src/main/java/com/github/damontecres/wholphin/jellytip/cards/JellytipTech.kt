@@ -10,7 +10,7 @@ import java.util.UUID
  * format"): `tech: [...]` on `/v1/items/{id}/backdrops`, `techs: {itemId: [...]}` maps on rows/specials/carousels.
  * Contract ("Tech badges", ~/ai/plans/jellytip-10x.md): 4K, DV, HDR10+, HDR, ATMOS, DTSX, TRUEHD, DTSHDMA; the
  * nightly build's row tags and display names are accepted too. Tiles show at most a video and an audio badge;
- * details list them all. A missing field means none.
+ * details list the picture formats and Atmos. A missing field means none.
  * Nothing here asks the server: it only keeps what payloads already carried.
  */
 object JellytipTech {
@@ -64,7 +64,7 @@ object JellytipTech {
         return listOfNotNull(video, audio)
     }
 
-    /** Details info line, the full merged list, e.g. ["4K", "Dolby Vision", "Dolby Atmos"]. */
+    /** Details info line, e.g. ["4K", "Dolby Vision", "Dolby Atmos"]: of the sound formats only Atmos is named there. */
     fun fullNames(tags: Set<String>): List<String> =
         buildList {
             if (UHD in tags) add("4K")
@@ -72,10 +72,6 @@ object JellytipTech {
             if (HDR10_PLUS in tags) add("HDR10+") else if (HDR in tags && DOVI !in tags) add("HDR")
             if (IMAX in tags) add("IMAX")
             if (ATMOS in tags) add("Dolby Atmos")
-            if (DTSX in tags) add("DTS:X")
-            if (TRUEHD in tags && ATMOS !in tags) add("Dolby TrueHD")
-            if (DTSHDMA in tags && DTSX !in tags) add("DTS-HD MA")
-            if (LOSSLESS in tags && ATMOS !in tags && DTSX !in tags && TRUEHD !in tags && DTSHDMA !in tags) add("Lossless audio")
         }
 
     /** Pure (unit tested): one payload tag → our ids. "4k-hdr" is both 4K and HDR. */

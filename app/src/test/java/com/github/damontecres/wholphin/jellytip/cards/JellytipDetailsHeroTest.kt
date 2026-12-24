@@ -19,19 +19,18 @@ class JellytipDetailsHeroTest {
                 runTimeTicks = minutes(170),
                 premium = listOf("4K", "Dolby Vision", "Dolby Atmos"),
                 genres = listOf("Crime", "Drama", "Thriller", "Action"),
-                fileBadges = listOf("4K", "HEVC", "EAC3 5.1"),
+                fileBadges = listOf("4K"),
                 directors = listOf("Michael Mann"),
                 country = "United States of America",
                 overview = "A group of high-end professional thieves.\nA lieutenant closes in.",
             )
         assertEquals("1995  ·  R  ·  2h 50m  ·  4K  ·  Dolby Vision  ·  Dolby Atmos  ·  Crime, Drama, Thriller", h.infoText)
         // 4K is already in the premium formats, so the file badge is dropped
-        assertEquals(listOf("HEVC", "EAC3 5.1"), h.badges)
+        assertEquals(emptyList<String>(), h.badges)
         assertEquals("Directed by Michael Mann  ·  United States of America", h.dimLine)
         assertEquals("A group of high-end professional thieves.\nA lieutenant closes in.", h.overview)
         assertEquals("Heat", h.title)
         assertNull(h.statusLine)
-        assertNull(h.sourceBadge)
     }
 
     @Test
@@ -56,8 +55,8 @@ class JellytipDetailsHeroTest {
 
     @Test
     fun fourKBadgeKeptWithoutPremium() {
-        val h = buildDetailsHero(title = "X", fileBadges = listOf("4K", "HEVC"))
-        assertEquals(listOf("4K", "HEVC"), h.badges)
+        val h = buildDetailsHero(title = "X", fileBadges = listOf("4K"))
+        assertEquals(listOf("4K"), h.badges)
         val p = buildDetailsHero(title = "X", premium = listOf("Dolby Atmos"), fileBadges = listOf("4K"))
         assertEquals(listOf("4K"), p.badges)
     }
@@ -88,11 +87,11 @@ class JellytipDetailsHeroTest {
 
     @Test
     fun passThroughFields() {
-        val h = buildDetailsHero(title = "X", subtitle = "Double feature with Y", statusLine = "3 seasons", audienceLine = "Requested by Z", sourceBadge = "IPTV", logoUrl = "u")
+        val h = buildDetailsHero(title = "X", subtitle = "Double feature with Y", statusLine = "3 seasons", audienceLine = "Requested by Z", fileBadges = listOf("Language unknown"), logoUrl = "u")
         assertEquals("Double feature with Y", h.subtitle)
         assertEquals("3 seasons", h.statusLine)
         assertEquals("Requested by Z", h.audienceLine)
-        assertEquals("IPTV", h.sourceBadge)
+        assertEquals(listOf("Language unknown"), h.badges)
         assertEquals("u", h.logoUrl)
     }
 }
