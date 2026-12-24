@@ -55,7 +55,7 @@ export interface JvStep {
   seen: boolean;
   rewatch: boolean;
   skipped: boolean;
-  /** Started, not finished, played in the last 30 days (the server's word; false = unknown or no). */
+  /** Started, not finished, played in the last 7 days (the server's word; false = unknown or no). */
   resume: boolean;
   resumeAt: number | null;
   poster: string | null;

@@ -29,7 +29,7 @@ export function candidates(steps: readonly JvStep[]): number[] {
 export function pickStep(steps: readonly JvStep[], st: PickState, rnd: () => number): number | null {
   const can = candidates(steps);
   if (!can.length) return null;
-  // Started and not finished (the server says so for 30 days): goes on with that one, also when another was picked before
+  // Started and not finished (the server says so: 5 minutes in, for 7 days): goes on with that one, also when another was picked before
   const started = can.filter((i) => steps[i].resume && !steps[i].skipped);
   if (started.length) return started.reduce((a, b) => ((steps[b].resumeAt ?? 0) > (steps[a].resumeAt ?? 0) ? b : a));
   if (st.order?.length) {
