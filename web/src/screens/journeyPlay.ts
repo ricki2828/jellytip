@@ -1,5 +1,5 @@
 // Playing a journey step (the Journeys page, See the path and the Home hero slide). Play is the way in: it opens the player at
-// once and, behind it, starts the journey and sends the play event (start clears skips, so it goes first). Films come in shuffled
+// once and, behind it, starts the journey and sends the play event (start goes first). Films come in shuffled
 // order: playing another one than the offered one skips nothing; only the Skip button does.
 // Library steps play /play/<itemId>; IPTV steps go the way IPTV details plays a film (#/iptv/play?vod=…), which on the phone
 // is the native player. One play at a time: a play holds its gate until the route changes (or 1.5 s), so a double tap sends
