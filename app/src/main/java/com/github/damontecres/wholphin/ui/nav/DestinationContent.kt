@@ -530,6 +530,7 @@ fun DestinationContent(
                         seriesId = destination.seriesId,
                         episodeId = destination.episodeId,
                         resumeMs = destination.resumeMs,
+                        placeUnsure = destination.placeUnsure,
                     )
                 }
             com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvPlayPage(target = target, modifier = modifier)

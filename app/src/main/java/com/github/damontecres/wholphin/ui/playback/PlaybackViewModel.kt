@@ -246,7 +246,7 @@ class PlaybackViewModel
         /** False when a title is being opened already. */
         internal fun jellytipBeginMove(title: String?): Boolean {
             if (!moving.compareAndSet(false, true)) return false
-            jellytipOpening.value = title
+            jellytipOpening.value = title.takeIf { JellytipStartPlace.follows(destination) }
             return true
         }
 
@@ -525,7 +525,15 @@ class PlaybackViewModel
                     }
                 }
 
-            val positionMs = JellytipStartPlace.firstMs(destination, playlistItem.item)
+            val positionMs =
+                if (JellytipStartPlace.mustAsk(destination, playlistItem.item)) {
+                    val id = playlistItem.id
+                    val ms = JellytipStartPlace.read(api, id)
+                    if (ms == null) saveHold = JellytipSaveHold { JellytipStartPlace.read(api, id) }
+                    ms ?: 0L
+                } else {
+                    JellytipStartPlace.firstMs(destination, playlistItem.item)
+                }
 
             viewModelScope.launch(ExceptionHandler()) { controllerViewState.observe() }
 

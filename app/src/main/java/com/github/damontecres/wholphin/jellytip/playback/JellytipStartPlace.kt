@@ -41,6 +41,12 @@ internal object JellytipStartPlace {
             else -> if (follows(destination)) first.resumeMs else 0L
         }
 
+    /** The first title came from a list the server sent without places: ask for the title's own. */
+    fun mustAsk(
+        destination: Destination,
+        first: BaseItem,
+    ): Boolean = follows(destination) && first.data.userData == null && (destination as? Destination.Playback)?.let { it.placeOf != null && it.itemId != first.id } != false
+
     /** A library title's place, ms; 0 = none; null = it can't be read in time. */
     suspend fun read(
         api: ApiClient,

@@ -373,9 +373,12 @@ fun JellytipIptvPlayPage(
         playback.saveProgress(target)
         when (up.ep.source) {
             NextEpisode.Source.IPTV -> {
-                fun open(ms: Long) =
+                fun open(
+                    ms: Long,
+                    unsure: Boolean = false,
+                ) =
                     viewModel.navigationManager.replaceTop(
-                        Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = ms),
+                        Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = ms, placeUnsure = unsure),
                     )
                 val known =
                     if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) {
@@ -388,15 +391,15 @@ fun JellytipIptvPlayPage(
                 } else {
                     opening = up.ep.title
                     scope.launch {
-                        // Not readable now: the place it had when this episode started
-                        val ms = com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.read(up) ?: up.resumeMs
+                        val ms = com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.read(up)
                         if (opening == null) return@launch // Back on the card meanwhile: he stays
                         opening = null
                         // Only while this page is still the one on top, with its own stream
                         val here = viewModel.navigationManager.backStack.lastOrNull() as? Destination.JellytipIptvPlay
                         if (here?.episodeId != target.episodeId || playback.state.value.target != target) return@launch
                         playback.saveProgress(target)
-                        open(ms)
+                        // Not readable now: the place it had when this episode started, and not saved over
+                        open(ms ?: up.resumeMs, unsure = ms == null)
                     }
                 }
             }

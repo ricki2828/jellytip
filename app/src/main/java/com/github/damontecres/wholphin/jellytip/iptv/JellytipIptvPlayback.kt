@@ -44,6 +44,8 @@ data class IptvTarget(
     val episodeId: String? = null,
     /** Where to start a recording or film (ms). */
     val resumeMs: Long = 0,
+    /** Its saved place could not be read: nothing is saved until it is known and passed. */
+    val placeUnsure: Boolean = false,
 ) {
     val isLive get() = recordingId == null && vodId == null && episodeId == null && start == null
 
@@ -1021,6 +1023,31 @@ class JellytipIptvPlayback
                 is IptvPlayState.Failed -> "Failed(${s.target.channelId})"
             }
 
+        /** The hold of the one episode playing that started without its saved place being known. */
+        private var saveHold: Pair<IptvTarget, com.github.damontecres.wholphin.jellytip.playback.JellytipSaveHold>? = null
+
+        private fun save(
+            target: IptvTarget,
+            item: String,
+            positionSecs: Double,
+            durationSecs: Double,
+        ) {
+            // Episodes name their series (pid:s:sid) so the server's Next Up works however the episode was opened
+            val series = target.seriesId?.takeIf { target.episodeId != null }
+            val hold =
+                if (target.placeUnsure) {
+                    saveHold?.takeIf { it.first === target }?.second
+                        ?: com.github.damontecres.wholphin.jellytip.playback
+                            .JellytipSaveHold { IptvFilmStart.placeOf(series ?: item, target.episodeId)?.ms }
+                            .also { saveHold = target to it }
+                } else {
+                    null
+                }
+            scope.launch {
+                if (hold == null || hold.mayWrite((positionSecs * 1000).toLong())) service.saveProgress(item, positionSecs, durationSecs, series)
+            }
+        }
+
         /** Save [target]'s resume point (recordings, films, episodes) from where the player is now. */
         fun saveProgress(target: IptvTarget) {
             val item = target.progressItem ?: return
@@ -1028,8 +1055,7 @@ class JellytipIptvPlayback
             // Leaving mid-skip ("Skipping to 31:20…"): the target is where the person asked to be
             val pend = pendingRemuxSeekMs
             if (pend != null && _state.value.target == target && skipDurMs > 0) {
-                val series = target.seriesId?.takeIf { target.episodeId != null }
-                scope.launch { service.saveProgress(item, pend / 1000.0, skipDurMs / 1000.0, series) }
+                save(target, item, pend / 1000.0, skipDurMs / 1000.0)
                 return
             }
             // Only from a stream that is really playing: while recovering / failed the player holds nothing (position 0)
@@ -1037,9 +1063,7 @@ class JellytipIptvPlayback
             if (_state.value !is IptvPlayState.Playing || _state.value.target != target || loadedTarget != target) return
             val pos = positionMs() / 1000.0
             val dur = durationMs().takeIf { it > 0 }?.div(1000.0) ?: return
-            // Episodes name their series (pid:s:sid) so the server's Next Up works however the episode was opened
-            val series = target.seriesId?.takeIf { target.episodeId != null }
-            scope.launch { service.saveProgress(item, pos, dur, series) }
+            save(target, item, pos, dur)
         }
 
         /** Kept so a rebuilt player (live buffer change) starts at the same volume (the guide preview is muted). */

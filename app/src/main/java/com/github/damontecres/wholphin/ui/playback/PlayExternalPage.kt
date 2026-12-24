@@ -154,7 +154,17 @@ class PlayExternalViewModel
                         } else {
                             throw IllegalArgumentException("Item is not playable and not PlaybackList: ${queriedItem.type}")
                         }
-                    val positionMs = JellytipStartPlace.firstMs(destination, playlistItem.item)
+                    val positionMs =
+                        if (JellytipStartPlace.mustAsk(destination, playlistItem.item)) {
+                            // Another player saves whatever it says: nothing plays without the place
+                            JellytipStartPlace.read(api, playlistItem.id) ?: run {
+                                showToast(context, "Couldn't check where you stopped. Try again.", Toast.LENGTH_LONG)
+                                navigationManager.goBack()
+                                return@launchDefault
+                            }
+                        } else {
+                            JellytipStartPlace.firstMs(destination, playlistItem.item)
+                        }
                     val playbackConfig =
                         serverRepository.currentUser?.let { user ->
                             itemPlaybackDao.getItem(user, playlistItem.id)?.let {

@@ -325,6 +325,8 @@ sealed class Destination(
         val seriesId: String? = null,
         val episodeId: String? = null,
         val resumeMs: Long = 0,
+        /** [resumeMs] is an older answer (the saved place can't be read now): nothing is saved until it is known and passed. */
+        val placeUnsure: Boolean = false,
     ) : Destination(true)
 
     /** Jellytip: a franchise (TMDB collection) page: series hero, blurb, progress, films in series order. */

@@ -556,6 +556,24 @@ class StartsAtSavedPlaceTest {
         assertFalse("Play from start never asked for a place", JellytipStartPlace.openPageInstead(nav, from(film)))
     }
 
+    @Test
+    fun `a list the server sent without places asks for its first title's, and does not save over one it can't read`() {
+        coEvery { library.getItem(show, any()) } returns successResponse(e1.copy(id = show, type = BaseItemKind.SERIES))
+        coEvery { playlists.createFrom(any(), any(), any(), any(), any(), any()) } returns PlaylistCreationResult.Success(Playlist.fromMedia(listOf(BaseItem(e1))))
+        for ((place, expected) in listOf(2_400_000L to 2_400_000L, null to 0L)) {
+            starts.clear()
+            sent.clear()
+            places[e1.id] = place
+            runTest(dispatcher) {
+                val vm = open(Destination.PlaybackList(show))
+                assertEquals(listOf(expected), starts)
+                watch()
+                leave(vm)
+                assertEquals(place == null, sent.isEmpty())
+            }
+        }
+    }
+
     // ---- unchanged ----
 
     @Test
@@ -580,7 +598,9 @@ class StartsAtSavedPlaceTest {
             places[e1.id] = 2_400_000L
             asked = 0
             go { vm.playNextUp() }
-            go { vm.playPrevious() }
+            vm.playPrevious()
+            assertNull("no notice", vm.jellytipOpening.value)
+            testScheduler.advanceUntilIdle()
             assertEquals(listOf(600_000L, 0L, 0L), starts)
             assertEquals(0, asked)
             leave(vm)
@@ -610,7 +630,7 @@ class StartsAtSavedPlaceTest {
                 vm.playNextUp(byHand = true) // pressed again
                 testScheduler.advanceUntilIdle()
                 assertEquals(
-                    listOf(Destination.Home(), Destination.JellytipIptvPlay(title = up.label, seriesId = "p1:s:9", episodeId = "p1:e:3", resumeMs = expected)),
+                    listOf(Destination.Home(), Destination.JellytipIptvPlay(title = up.label, seriesId = "p1:s:9", episodeId = "p1:e:3", resumeMs = expected, placeUnsure = answer == null)),
                     nav.backStack.toList(),
                 )
                 assertEquals("no library episode started", e1.id, vm.itemId)

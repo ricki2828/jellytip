@@ -658,14 +658,19 @@ fun JellytipIptvDetailsContent(
     val doublePlay: (() -> Unit)? =
         if (item != null && partner != null) {
             {
-                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then =
-                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.Then(
-                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf(item),
-                        partner,
-                    )
                 // The double bill names this copy: never auto-skip to another one here. Its place is asked for now
-                IptvFilmStart.play(item.title, item.id, go = { onNavigate(it, "iptv details Play both") }) {
-                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then = null
+                IptvFilmStart.play(
+                    item.title,
+                    item.id,
+                    go = {
+                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then =
+                            com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.Then(
+                                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf(item),
+                                partner,
+                            )
+                        onNavigate(it, "iptv details Play both")
+                    },
+                ) {
                     android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
