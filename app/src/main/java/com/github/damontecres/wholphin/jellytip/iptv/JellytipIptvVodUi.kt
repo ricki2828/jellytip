@@ -480,6 +480,8 @@ fun JellytipIptvDetailsContent(
                 ?.let(com.github.damontecres.wholphin.jellytip.signals.JellytipSignals::emit)
         }
     }
+    val unreadable: () -> Unit = { android.widget.Toast.makeText(ctx, IptvFilmStart.UNREADABLE, android.widget.Toast.LENGTH_LONG).show() }
+
     fun playMovie(
         fromStart: Boolean,
         manual: Boolean = false,
@@ -505,23 +507,23 @@ fun JellytipIptvDetailsContent(
                 go(Destination.JellytipIptvPlay(title = it.title, vodId = alt.id, resumeMs = 0L))
             } else {
                 // The other copy has a saved place of its own, not on this page
-                IptvFilmStart.play(it.title, alt.id, shownMs = resume, go = go) {
-                    android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
-                }
+                IptvFilmStart.play(it.title, alt.id, shownMs = resume, go = go, unreadable = unreadable)
             }
             return
         }
-        JellytipTrace.log("iptv", "play vod ${it.id} resume=$resume")
-        onNavigate(Destination.JellytipIptvPlay(title = it.title, vodId = it.id, resumeMs = resume), "iptv details Play")
+        JellytipTrace.log("iptv", "play vod ${it.id} fromStart=$fromStart shown=$resume")
+        val go: (Destination) -> Unit = { dest -> onNavigate(dest, "iptv details Play") }
+        if (fromStart) {
+            go(Destination.JellytipIptvPlay(title = it.title, vodId = it.id, resumeMs = 0L))
+        } else {
+            // Its place now, not the one this page was loaded with: he may have watched on elsewhere
+            IptvFilmStart.play(it.title, it.id, go = go, unreadable = unreadable)
+        }
     }
 
     fun playEpisode(e: IptvEpisode) {
         val it = item ?: return
-        val resume = e.progress?.takeIf { p -> p.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L
-        onNavigate(
-            Destination.JellytipIptvPlay(title = "${it.title} · ${e.title}", seriesId = it.id, episodeId = e.id, resumeMs = resume),
-            "iptv episode OK",
-        )
+        IptvFilmStart.playEpisode("${it.title} · ${e.title}", it.id, e.id, go = { dest -> onNavigate(dest, "iptv episode OK") }, unreadable = unreadable)
     }
     // Series: the one episode the primary button names and plays, and the season the Episodes section opens on
     val resolved = remember(d) { if (d != null && d.item.isSeries) resolveIptvSeriesPlay(d.seasons) else null }
@@ -674,9 +676,8 @@ fun JellytipIptvDetailsContent(
                             )
                         onNavigate(it, "iptv details Play both")
                     },
-                ) {
-                    android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
-                }
+                    unreadable = unreadable,
+                )
             }
         } else {
             null

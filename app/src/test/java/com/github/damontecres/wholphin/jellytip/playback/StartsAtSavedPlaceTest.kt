@@ -984,7 +984,7 @@ class StartsAtSavedPlaceTest {
                 "BaseItem.kt" to 3, // a trailer or extra; live channels
                 "ContextMenu.kt" to 1, // Play from start
                 "DvrSchedule.kt" to 1, // a live channel
-                "JellytipIptvVodUi.kt" to 2, // Play from start
+                "JellytipIptvVodUi.kt" to 3, // Play from start
                 "SearchPage.kt" to 1, // a live channel
                 "TrailerService.kt" to 1,
                 "TvGuideGrid.kt" to 3, // live channels
@@ -994,7 +994,7 @@ class StartsAtSavedPlaceTest {
         // Pages and lists that were loaded with the title's own place: 0 there means it has none
         assertEquals(
             sortedMapOf(
-                "JellytipIptvVodUi.kt" to 3,
+                "JellytipIptvVodUi.kt" to 1, // a tile's menu
                 "JellytipLiveTvPage.kt" to 1, // a recording
                 "JellytipRecordingsHome.kt" to 1,
                 "JellytipSearchPage.kt" to 2,
