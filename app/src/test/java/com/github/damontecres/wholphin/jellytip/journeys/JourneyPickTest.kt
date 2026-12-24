@@ -288,6 +288,7 @@ class JourneyPickTest {
     private val went = mutableListOf<Destination>()
     private val nav = mockk<NavigationManager>(relaxed = true)
     private var onAsk: () -> Unit = {}
+    private val inStart = mutableSetOf<String>()
     private val images =
         mockk<ImageUrlService> {
             every { getItemImageUrl(any<UUID>(), any<ImageType>(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers { "lib://" + firstArg<UUID>() }
@@ -331,7 +332,7 @@ class JourneyPickTest {
                         JSONObject()
                             .put("active", "cur:harbour")
                             .put("journeys", JSONArray(server.keys.sorted().map { answer(it) }))
-                            .put("rows", JSONObject().put("yours", JSONArray(server.keys.sorted())))
+                            .put("rows", JSONObject().put("yours", JSONArray(server.keys.sorted() - inStart)).put("start", JSONArray(inStart.sorted())))
                             .toString()
                 else -> {
                     val out = 200 to answer(java.net.URLDecoder.decode(path.substringAfterLast('/'), "UTF-8")).toString()
@@ -436,6 +437,24 @@ class JourneyPickTest {
         server["cur:harbour"] = films(6).map { it.copy(resume = "tmdb:${it.n}" != home.nowKey) }
         playTonight(home, CoroutineScope(Dispatchers.Unconfined), nav)
         assertEquals(listOf<Destination>(played(home.nowKey)), went)
+    }
+
+    @Test
+    fun `a journey opened from another row is asked again when its count moved`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        listOf("cur:harbour", "cur:rail").forEach { server[it] = films(6) }
+        inStart += "cur:rail"
+        val (service, api) = service()
+        runBlocking { service.journey("cur:rail") }
+        val offered = service.picks.of("cur:rail")!!.key!!
+        // He watched that film from Movies meanwhile
+        server["cur:rail"] = films(6).map { it.copy(seen = "tmdb:${it.n}" == offered) }
+        val hub = JellytipJourneysV1ViewModel(service, api, nav)
+        hub.load()
+        val card = hub.card((hub.state.value.home as JvLoad.Ok).value.journeys.getValue("cur:rail"))
+        assertEquals(1, card.done)
+        assertTrue("not the film just seen", card.nowKey != null && card.nowKey != offered)
+        hub.viewModelScope.cancel()
     }
 
     @Test

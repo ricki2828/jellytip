@@ -231,10 +231,12 @@ class JellytipJourneysV1ViewModel
 
         /**
          * The steps of his own journeys, one after the other, so their cards name and picture the film each offers. The hero loads
-         * itself. One that fails keeps its card without a film; asked again when the page shows again.
+         * itself. One that fails keeps its card without a film; asked again when the page shows again. Any other journey opened in
+         * this visit too, when the list counts other films as seen than its steps did: its card would offer a film just watched.
          */
         private suspend fun loadYours(h: JvHome) {
-            for (id in h.yours.take(YOURS_LOADED).filter { it != heroId(h) }) service.journey(id)
+            val old = h.journeys.values.filter { s -> service.picks.of(s.id)?.let { it.shown.done != s.done } == true }.map { it.id }
+            for (id in (h.yours.take(YOURS_LOADED) + old).distinct().filter { it != heroId(h) }) service.journey(id)
         }
 
         /**
