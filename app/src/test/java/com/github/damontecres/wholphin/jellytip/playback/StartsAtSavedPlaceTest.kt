@@ -1067,6 +1067,41 @@ class StartsAtSavedPlaceTest {
         )
     }
 
+    /** The same for IPTV titles, whose player saves over the place too. */
+    @Test
+    fun `only these screens start an IPTV title at a place they bring themselves`() {
+        val brings = sortedMapOf<String, Int>()
+        File("src/main/java/com/github/damontecres/wholphin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val text = file.readText()
+            Regex("""Destination\s*\.JellytipIptvPlay\(""").findAll(text).forEach { m ->
+                val call = text.substring(m.range.last + 1, closing(text, m.range.last))
+                val place = Regex("""resumeMs = ([^,]+)""").find(call)?.groupValues?.get(1)?.trim()
+                if (place != null && place != "0L") brings.merge(file.name, 1, Int::plus)
+            }
+        }
+        assertEquals(
+            sortedMapOf(
+                // Just read
+                "JellytipIptvFilmStart.kt" to 2,
+                "JellytipIptvPlayPage.kt" to 1,
+                "JellytipJourneysV1Page.kt" to 1,
+                "JellytipLibraryNextIptv.kt" to 2,
+                "JellytipSearchPage.kt" to 2,
+                "JellytipSpecialsUi.kt" to 1,
+                // The channel's clock
+                "JellytipMyChannelsPage.kt" to 2,
+                // The place their row was loaded with
+                "JellytipIptvResume.kt" to 3,
+                "JellytipIptvVodUi.kt" to 1,
+                "JellytipLiveTvPage.kt" to 1,
+                "JellytipRecordingsHome.kt" to 1,
+                "KidsModels.kt" to 1,
+                "KidsShell.kt" to 1,
+            ).toMap(),
+            brings.toMap(),
+        )
+    }
+
     /** Where the bracket at [open] closes. */
     private fun closing(
         text: String,

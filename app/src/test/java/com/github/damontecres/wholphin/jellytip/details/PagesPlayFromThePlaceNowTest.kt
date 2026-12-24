@@ -12,19 +12,25 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.requestFocus
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.Chapter
 import com.github.damontecres.wholphin.data.model.LocalTrailer
 import com.github.damontecres.wholphin.jellytip.JellytipAudience
 import com.github.damontecres.wholphin.jellytip.JellytipDetailsSource
@@ -45,6 +51,9 @@ import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.data.AddPlaylistViewModel
 import com.github.damontecres.wholphin.ui.detail.PlaylistLoadingState
+import com.github.damontecres.wholphin.ui.detail.movie.MovieDetails
+import com.github.damontecres.wholphin.ui.detail.movie.MovieState
+import com.github.damontecres.wholphin.ui.detail.movie.MovieViewModel
 import com.github.damontecres.wholphin.ui.detail.series.SeriesDetails
 import com.github.damontecres.wholphin.ui.detail.series.SeriesOverviewPosition
 import com.github.damontecres.wholphin.ui.detail.series.SeriesState
@@ -78,9 +87,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowToast
 import java.util.UUID
+import kotlin.time.Duration.Companion.minutes
 
-/** The whole series page, with only its view model replaced: what a press on them really starts. */
-@OptIn(ExperimentalComposeUiApi::class)
+/** The whole film page and series page, with only their view models replaced: what a press on them really starts. */
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
 class PagesPlayFromThePlaceNowTest {
@@ -181,6 +191,38 @@ class PagesPlayFromThePlaceNowTest {
                 userData = UserItemDataDto(playbackPositionTicks = placeMs * 10_000, playCount = 0, isFavorite = false, played = false, key = "", itemId = id),
             ),
         )
+    }
+
+    // ---- the film page ----
+
+    @Test
+    fun `Play on the film page asks for the place, a chapter starts where the chapter is`() {
+        val film = item(BaseItemKind.MOVIE, "Night Harbour", placeMs = 600_000L)
+        val chapters = listOf("The Pier" to 0.minutes, "Low Tide" to 42.minutes).mapIndexed { i, (name, at) -> Chapter(film.id, name, at, null, i) }
+        val vm =
+            mockk<MovieViewModel>(relaxed = true) {
+                every { state } returns MutableStateFlow(MovieState(loading = DataLoadingState.Success(film), chapters = chapters))
+                every { serverRepository } returns mockk(relaxed = true) { every { currentUserDtoFlow } returns MutableStateFlow(null) }
+                every { navigateTo(any()) } answers { went += firstArg<Destination>() }
+            }
+        show {
+            MovieDetails(prefs, Destination.MediaItem(film.id, BaseItemKind.MOVIE), viewModel = vm, playlistViewModel = playlists, jellytipViewModel = mockk(relaxed = true))
+        }
+        ok("Resume")
+        assertEquals("the server is asked", listOf<Destination>(Destination.Playback(film)), went)
+        assertEquals(BaseItemKind.MOVIE, (went.single() as Destination.Playback).placeOf)
+        went.clear()
+
+        button("Resume").requestFocus()
+        compose.onRoot().performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
+        advance(1_500)
+        ok("Low Tide")
+        ok("The Pier")
+        assertEquals(listOf<Destination>(Destination.Playback(film.id, 2_520_000L), Destination.Playback(film.id, 0L)), went)
+        assertTrue("and nothing is asked", went.all { (it as Destination.Playback).placeOf == null })
     }
 
     // ---- an IPTV episode on the series page ----
