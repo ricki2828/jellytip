@@ -254,6 +254,31 @@ class JourneyMonographShotsTest {
         )
     }
 
+    /** The offered film can sit anywhere on a long path now: the page opens on it, its tile in view, and Play plays it. */
+    @Test
+    fun aFilmFarAlongThePathIsInView() {
+        val played = mutableListOf<String>()
+        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(longOne.copy(pick = "tmdb:20080"))), isAdmin = false, restoreKey = null, actions = actions, onRetry = {}) }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
+        assertEquals(1, count(hasText("Film 80 (1967)")))
+        assertEquals(1, count(hasTestTag("jv-mark-tonight")))
+        // The 39th unseen tile: number 39 of 100
+        assertEquals(1, count(hasText("CHAPTER 39 OF 100 · TONIGHT'S SELECTION")))
+        press(Key.DirectionDown)
+        advance(300)
+        compose.onNode(hasTestTag("jv-tile-38")).assertIsFocused()
+        press(Key.DirectionUp)
+        advance(300)
+        press(Key.DirectionCenter)
+        advance(300)
+        assertEquals(listOf("Film 80"), played)
+    }
+
     @Test
     fun longTileTitlesTakeTwoLines() {
         val long = listOf("The Philadelphia Story", "This Is Spinal Tap", "Harold and Maude")
