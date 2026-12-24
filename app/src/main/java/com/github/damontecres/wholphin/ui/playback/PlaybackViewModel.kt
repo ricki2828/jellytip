@@ -331,7 +331,7 @@ class PlaybackViewModel
                             saveHold = start.hold
                             endedHere.remove(item.id)
                             play(item, start.ms)
-                        } catch (ex: Exception) {
+                        } catch (ex: Throwable) { // an Error too: the keys must not stay blocked
                             jellytipEndMove()
                             if (ex is CancellationException || !ended || JellytipKids.active) throw ex
                             Timber.w(ex, "Could not open %s after the end of the one before", item.id)

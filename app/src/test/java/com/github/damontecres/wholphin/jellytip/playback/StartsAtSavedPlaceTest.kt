@@ -592,6 +592,17 @@ class StartsAtSavedPlaceTest {
     // ---- presses until it plays ----
 
     @Test
+    fun `an Error while the next title is opened does not block the keys`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            coEvery { choices.chooseSource(match { it.id == e2.id }, any()) } throws NoClassDefFoundError("no such library")
+            go { vm.playNextUp(byHand = true) }
+            assertFalse(vm.jellytipMoving)
+            assertNull(vm.jellytipOpening.value)
+            leave(vm)
+        }
+
+    @Test
     fun `presses count again once the title is ready to play, or after five seconds`() {
         for (ready in listOf(true, false)) {
             starts.clear()
