@@ -55,6 +55,15 @@ class SportBoardParseTest {
     }
 
     @Test
+    fun thePhotoIsReadAndAnOlderServerHasNone() {
+        fun g(more: String) = SportBoardParse.games(org.json.JSONArray("""[{"key":"a","title":"A v B","start":10,"stop":20,"state":"later"$more}]""")) { "https://x.example/$it" }.single()
+        assertEquals("https://x.example/v1/img/1f.0", g(""","art":"v1/img/1f.0"""").art)
+        assertNull(g("").art)
+        assertNull(g(""","art":null""").art)
+        assertNull(g(""","art":"""""").art)
+    }
+
+    @Test
     fun badItemsAreDroppedNotGuessed() {
         val ok = """{"key":"a","title":"A v B","start":10,"stop":20,"state":"later"}"""
         val g = SportBoardParse.list("""{"items":[$ok,$ok,{"key":"b"},{"key":"c","title":"C","start":1,"stop":2,"state":"finished"},7]}""")!!

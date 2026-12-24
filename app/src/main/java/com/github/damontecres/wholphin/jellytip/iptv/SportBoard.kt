@@ -71,6 +71,8 @@ data class BoardGame(
     val startOver: Boolean,
     /** Set here, never by the server: it left the list while its place is held under the focus. */
     val gone: Boolean = false,
+    /** A photo that shows the sport, absolute; null = none, or an older server. */
+    val art: String? = null,
 ) {
     val replay get() = state == "replay"
 
@@ -188,6 +190,7 @@ object SportBoardParse {
                 slotStart = o.l("slotStart"),
                 slotStop = o.l("slotStop"),
                 startOver = o.b("startOver"),
+                art = o.s("art")?.let(img),
             )
         }
     }

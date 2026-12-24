@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -200,6 +201,8 @@ internal fun SportBoardRowContent(
             }
         }
     }
+    // The row has photos: every card has the place for one
+    val photos = shown.any { it.art != null }
     val restore = lastKey?.takeIf { k -> k == ALL_KEY || shown.any { it.key == k } } ?: shown.firstOrNull()?.key ?: ALL_KEY
     Column {
         ItemRowTitle("Sport", freshness)
@@ -223,6 +226,7 @@ internal fun SportBoardRowContent(
                     now,
                     zone,
                     reminder = reminderOn(g),
+                    photos = photos,
                     onClick = { onOpen(g, i + 1) },
                     onLongClick = { onMenu(g) },
                     modifier =
@@ -240,6 +244,7 @@ internal fun SportBoardRowContent(
             item(key = ALL_KEY) {
                 AllSportCard(
                     onClick = onAll,
+                    height = cardHeight(photos),
                     modifier =
                         Modifier
                             .focusRequester(requester(ALL_KEY))
@@ -257,6 +262,12 @@ internal fun SportBoardRowContent(
 
 private val CARD_W = 232.dp
 private val CARD_H = 140.dp
+private val PHOTO_H = 64.dp
+
+private fun cardHeight(photos: Boolean) = if (photos) 168.dp else CARD_H
+
+/** The small dark ground that keeps a label readable on any photo. */
+private val OnPhoto = Modifier.background(Color(0xFF0F0F14).copy(alpha = 0.8f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp)
 
 @Composable
 private fun cardColours() =
@@ -275,6 +286,7 @@ private fun SportBoardCard(
     now: Long,
     zone: ZoneId,
     reminder: Boolean,
+    photos: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -288,16 +300,28 @@ private fun SportBoardCard(
         scale = JellytipSurfaceFocus.scale(row = true),
         colors = cardColours(),
         border = jellytipTileBorder(shape, rest = Border(BorderStroke(1.dp, BoardColours.Line), shape = shape)),
-        modifier = modifier.size(CARD_W, CARD_H),
+        modifier = modifier.size(CARD_W, cardHeight(photos)),
     ) {
         Box(if (on) Modifier.fillMaxSize().background(BoardColours.Live) else Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 11.dp)) {
-                Row(Modifier.height(17.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BoardTag(SportBoardRules.tag(g, now, zone), live = on && SportBoardRules.isSure(g))
-                    Spacer(Modifier.weight(1f))
-                    if (g.star) BoardText("★ Yours", 12, color = BoardColours.Gold, weight = FontWeight.SemiBold)
+            if (photos) {
+                Box(Modifier.fillMaxWidth().height(PHOTO_H)) {
+                    BoardPhoto(g.art, Modifier.fillMaxSize())
+                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BoardTag(SportBoardRules.tag(g, now, zone), live = on && SportBoardRules.isSure(g), modifier = OnPhoto)
+                        Spacer(Modifier.weight(1f))
+                        if (g.star) BoardText("★ Yours", 12, color = BoardColours.Gold, weight = FontWeight.SemiBold, modifier = OnPhoto)
+                    }
                 }
-                Spacer(Modifier.height(9.dp))
+            }
+            Column(Modifier.fillMaxSize().padding(top = if (photos) PHOTO_H else 0.dp).padding(horizontal = 13.dp, vertical = if (photos) 9.dp else 11.dp)) {
+                if (!photos) {
+                    Row(Modifier.height(17.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BoardTag(SportBoardRules.tag(g, now, zone), live = on && SportBoardRules.isSure(g))
+                        Spacer(Modifier.weight(1f))
+                        if (g.star) BoardText("★ Yours", 12, color = BoardColours.Gold, weight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(9.dp))
+                }
                 val sides = SportBoardRules.sides(g)
                 if (sides != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -328,6 +352,7 @@ private fun SportBoardCard(
 @Composable
 private fun AllSportCard(
     onClick: () -> Unit,
+    height: Dp,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(11.dp)
@@ -337,7 +362,7 @@ private fun AllSportCard(
         scale = JellytipSurfaceFocus.scale(row = true),
         colors = cardColours(),
         border = jellytipTileBorder(shape, rest = Border(BorderStroke(1.dp, BoardColours.Line), shape = shape)),
-        modifier = modifier.width(140.dp).height(CARD_H),
+        modifier = modifier.width(140.dp).height(height),
     ) {
         Box(Modifier.fillMaxSize().background(Color.Transparent), contentAlignment = Alignment.Center) {
             BoardText("All sport ›", 16, weight = FontWeight.SemiBold)

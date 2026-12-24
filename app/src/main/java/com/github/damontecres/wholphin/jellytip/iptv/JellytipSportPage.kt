@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -156,6 +157,7 @@ fun JellytipSportPage(
 private val ROW_W = 600.dp
 private val ROW_H = 58.dp
 private val SIDE_W = 112.dp
+private val PHOTO_W = 92.dp
 
 /** The page from plain values. The order holds still under the focus ([SportBoardRules.holdPage]). [sections] null = loading. */
 @Composable
@@ -279,6 +281,8 @@ internal fun SportPageContent(
             list == null && failed -> SportFailed(onRetry)
             list == null -> SportLoading()
             else -> {
+                // The page has photos: every line starts with the place for one, so the titles stay in line
+                val photos = list.any { s -> s.lines.any { it is BoardLine.Game && it.game.art != null } }
                 if (chips) {
                     val drawn = list.filter { it.lines.isNotEmpty() || it.id == BoardSectionId.Live }
                     val lit = section.takeIf { s -> drawn.any { it.id == s } } ?: BoardSectionId.Live
@@ -338,13 +342,14 @@ internal fun SportPageContent(
                                 onLine(l.key)
                             }
                             when (l) {
-                                is BoardLine.Group -> SportGroupRow(l, requester(l.key), onFocus = focus, onClick = { onShow(l) })
+                                is BoardLine.Group -> SportGroupRow(l, photos, requester(l.key), onFocus = focus, onClick = { onShow(l) })
                                 is BoardLine.Game ->
                                     SportGameRow(
                                         l.game,
                                         now,
                                         zone,
                                         reminder = reminderOn(l.game),
+                                        photos = photos,
                                         main = requester(l.key),
                                         side = requester(SIDE + l.key),
                                         onFocus = { side ->
@@ -477,6 +482,7 @@ private fun SportGameRow(
     now: Long,
     zone: ZoneId,
     reminder: Boolean,
+    photos: Boolean,
     main: FocusRequester,
     side: FocusRequester,
     /** True = its button, false = the line. */
@@ -502,7 +508,11 @@ private fun SportGameRow(
                         if (it.isFocused) onFocus(false)
                     }.testTag("sport-line-${g.key}"),
         ) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxSize().padding(start = if (photos) 0.dp else 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (photos) {
+                    BoardPhoto(g.art, Modifier.width(PHOTO_W).fillMaxHeight())
+                    Spacer(Modifier.width(12.dp))
+                }
                 val sides = SportBoardRules.sides(g)
                 if (sides != null) {
                     BoardCrest(sides.first, 26.dp)
@@ -563,6 +573,7 @@ private fun SportGameRow(
 @Composable
 private fun SportGroupRow(
     line: BoardLine.Group,
+    photos: Boolean,
     main: FocusRequester,
     onFocus: () -> Unit,
     onClick: () -> Unit,
@@ -577,7 +588,11 @@ private fun SportGroupRow(
                 .onFocusChanged { if (it.isFocused) onFocus() }
                 .testTag("sport-line-${line.key}"),
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(start = if (photos) 0.dp else 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (photos) {
+                BoardPhoto(null, Modifier.width(PHOTO_W).fillMaxHeight()) { BoardText(line.group.label.takeIf { it.length <= 6 }.orEmpty(), 13, color = BoardColours.Muted, weight = FontWeight.Bold) }
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 BoardText(SportBoardRules.groupText(line), 16, weight = FontWeight.SemiBold)
                 BoardText("Open the list", 13, color = BoardColours.Muted)
