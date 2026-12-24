@@ -257,7 +257,7 @@ fun JellytipMatchModal(
                         if (d != null) {
                             if (d.channels.isNotEmpty() || d.broadcasts.isNotEmpty()) {
                                 Column {
-                                    SectionHead("Where to watch")
+                                    SectionHead("Where to watch", caps = false)
                                     d.channels.forEach { ch -> ChannelRow(ch) { onWatch(ch) } }
                                     if (d.broadcasts.isNotEmpty()) Muted("On air: ${d.broadcasts.joinToString(", ")}")
                                 }
@@ -292,7 +292,7 @@ fun JellytipMatchModal(
                         LineupColumn(m.away?.name, d.awayLineup, pal.away, Modifier.weight(1f))
                     } else if (d != null && d.lineupsAnnounced == false) {
                         Column(Modifier.weight(2f)) {
-                            SectionHead("Line-ups")
+                            SectionHead("Line-ups", caps = false)
                             Muted("Not announced yet")
                         }
                     } else {
@@ -338,7 +338,7 @@ private fun Section(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            SectionHead(title)
+            SectionHead(title, caps = false)
             content()
         }
     }
@@ -407,7 +407,7 @@ private fun LineupColumn(
     Column(verticalArrangement = Arrangement.spacedBy(1.dp), modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(Modifier.width(4.dp).height(13.dp).background(tint))
-            SectionHead("${team ?: "Team"} XI", Modifier.weight(1f))
+            SectionHead("${team ?: "Team"} XI", Modifier.weight(1f), caps = false)
         }
         val (starters, bench) = players.partition { it.starter }
         starters.forEachIndexed { i, p ->

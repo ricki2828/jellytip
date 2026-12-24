@@ -836,7 +836,7 @@ internal fun AskChatContent(
                 }
             }
             if (fresh) {
-                Text("TRY", color = dim, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, letterSpacing = 1.sp, modifier = Modifier.padding(top = 12.dp))
+                Text("Try", color = dim, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

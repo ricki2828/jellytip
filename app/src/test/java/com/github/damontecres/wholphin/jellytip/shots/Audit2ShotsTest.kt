@@ -457,8 +457,8 @@ class Audit2ShotsTest {
             // second tile focused: the first stays unscaled, so its left edge is the layout's
             steps = { focusNode("audit2-collections-detail", hasTestTag("collection-tile1")) },
             measure = {
-                logBox("audit2-collections-detail", "title", hasText("HEIST FILMS"))
-                assertLeft("audit2-collections-detail", "title", 96f, hasText("HEIST FILMS"))
+                logBox("audit2-collections-detail", "title", hasText("Heist films"))
+                assertLeft("audit2-collections-detail", "title", 96f, hasText("Heist films"))
                 assertLeft("audit2-collections-detail", "first tile", 96f, hasTestTag("collection-tile0"))
                 assertRightsAtMost("audit2-collections-detail", "collection-tile", 912.5f, min = 6)
             },
