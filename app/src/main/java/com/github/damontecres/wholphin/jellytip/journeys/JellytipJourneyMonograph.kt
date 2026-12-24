@@ -248,7 +248,8 @@ internal fun JourneyMonograph(
             Column {
                 val panelStep = sel?.takeIf { panel == JvPanel.STEP }
                 MonoFrame(
-                    art = JourneysV1.heroArt(if (menu || panel == JvPanel.MISSING) null else sel?.step, s),
+                    // The chosen film's, also behind ⋯: the journey's own picture is another film's
+                    art = JourneysV1.heroArt(sel?.step, s),
                     modifier = Modifier.fillMaxWidth().height(frameH),
                 ) {
                     when {

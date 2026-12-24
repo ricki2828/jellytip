@@ -375,6 +375,35 @@ class JourneyMonographShotsTest {
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
     }
 
+    /** Behind the ⋯ menu the chosen film's picture stays: the journey's own is another film's. */
+    @Test
+    fun theMenuKeepsTheFilmsPicture() {
+        val drawn = mutableSetOf<String>()
+        val handler =
+            AsyncImagePreviewHandler { request ->
+                drawn += request.data.toString()
+                art(1)
+            }
+        val j = road.copy(summary = road.summary.copy(backdrop = "first unseen film's"))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                CompositionLocalProvider(LocalAsyncImagePreviewHandler provides handler) {
+                    JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(j)), isAdmin = true, restoreKey = null, actions = noop, onRetry = {})
+                }
+            }
+        }
+        advance(700)
+        val own = road.steps[2].let { it.backdrop ?: it.iptv?.backdrop }
+        assertTrue("Thief's picture $own in $drawn", own != null && own in drawn)
+        compose.onNode(hasTestTag("jv-btn-more")).requestFocus()
+        advance(200)
+        press(Key.DirectionCenter)
+        advance(700)
+        assertEquals("the menu is open", 1, count(hasTestTag("jv-btn-close")))
+        assertTrue("$drawn", "first unseen film's" !in drawn)
+    }
+
     /** A library film without a backdrop anywhere: its tile shows the poster, not an empty frame. */
     @Test
     fun aTileWhoseBackdropIsMissingShowsThePoster() {
