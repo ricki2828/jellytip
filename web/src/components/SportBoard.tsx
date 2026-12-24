@@ -56,7 +56,7 @@ export function LinePhoto({ art, children }: { art: string | null; children?: Re
   const photo = usePhoto(art, 192);
   return (
     <span className="sb-thumb" aria-hidden>
-      {photo ?? children ?? <JtIcon name="sport" size={22} />}
+      {photo ?? children ?? <JtIcon name="live" size={22} />}
     </span>
   );
 }
@@ -258,7 +258,7 @@ function GameCard({ g, pos, nowMs, photos, onOpen }: { g: BoardGame; pos: number
         <span className="sb-fill" aria-hidden />
         {photos ? (
           <span className="sb-band">
-            {photo ?? <JtIcon name="sport" size={30} />}
+            {photo ?? <JtIcon name="live" size={30} />}
             {labels}
           </span>
         ) : (
