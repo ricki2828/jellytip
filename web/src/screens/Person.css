@@ -66,3 +66,7 @@
   opacity: 0.6;
   cursor: default;
 }
+.pm-state {
+  margin: 0;
+  font-size: 13px;
+}

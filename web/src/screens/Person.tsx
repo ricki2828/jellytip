@@ -141,6 +141,7 @@ function NotAvailable({ m }: { m: MissingTitles }) {
                   {b.word}
                 </button>
               )}
+              {!m.canGet && b.state && <p className="pm-state dim">{b.word}</p>}
             </div>
           );
         })}
