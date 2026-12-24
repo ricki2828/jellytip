@@ -156,7 +156,7 @@ enum class IptvDetailTrouble(
     val text: String,
 ) {
     /** `provider_error`: silent, unreachable, an error of its own, or an answer without episodes. The code is the same for all. */
-    PROVIDER_DOWN("Your IPTV provider didn't send this title. Any place you had is kept. Try again in a minute."),
+    PROVIDER_DOWN("Your IPTV provider isn't answering right now. Any place you had is kept. Try again in a minute."),
     PROVIDER_AUTH("The provider refused your IPTV login. Any place you had is kept. Check the login in Settings › Live TV on the web."),
 
     /** The server says "no such item" for a title that went, one of a login not shared with this person, and one in a group that is off. */

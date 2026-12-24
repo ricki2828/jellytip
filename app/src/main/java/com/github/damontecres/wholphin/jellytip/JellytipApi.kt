@@ -698,7 +698,6 @@ class JellytipApi
                         .newBuilder()
                         .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                         // The server may stay silent that long before its first byte (OkHttp's own limit is 10 s)
-                        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                         .build()
                         .newCall(request)
                         .awaitCancellable()

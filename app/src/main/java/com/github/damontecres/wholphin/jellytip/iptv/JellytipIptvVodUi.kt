@@ -707,7 +707,7 @@ fun JellytipIptvDetailsContent(
                 onMore = { moreOpen = true },
             )
         } else if (stuck == IptvDetailTrouble.GONE) {
-            JellytipHeroActions(playLabel = "Go back", onPlay = onBack, playIcon = false)
+            JellytipHeroActions(playLabel = null, onPlay = null)
         } else if (stuck != null) {
             JellytipHeroActions(playLabel = "Try again", onPlay = onRetry, playIcon = false)
         } else if (d == null && retrying) {
