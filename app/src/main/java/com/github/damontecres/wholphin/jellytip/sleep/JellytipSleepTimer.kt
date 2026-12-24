@@ -308,7 +308,7 @@ object JellytipSleepTimer {
      */
     @Synchronized
     fun handOver() {
-        if (_state.value.mode == Mode.Off || handOverJob != null) return
+        if (_state.value.mode != Mode.Off || handOverJob == null) return
         hosts.attach()
         graceJob?.cancel()
         graceJob = null

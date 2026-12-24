@@ -183,7 +183,7 @@ object JellytipDoubleBill {
     const val READ_EVERY_MS = 15_000L
 
     /** An older answer is not used: he may have moved his place on another screen since. */
-    const val READY_FOR_MS = 20_000L
+    const val READY_FOR_MS = 900_000L
 
     /**
      * Runs on the first film's page: in its last minute the IPTV half's saved place is read, and again every 15 s, so the second
@@ -205,10 +205,9 @@ object JellytipDoubleBill {
                         .placeOf(id)
                         ?.let { ready = Ready(id, it.ms, at) }
                 }
-                kotlinx.coroutines.delay(READ_EVERY_MS)
+                kotlinx.coroutines.awaitCancellation()
             }
         } finally {
-            ready = null
         }
     }
 
