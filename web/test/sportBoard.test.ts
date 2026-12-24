@@ -26,6 +26,11 @@ test("parse: unusable and repeated games dropped, colours made usable, a 200 tha
   assert.equal(B.boardEmpty(board()), true);
 });
 
+test("parse: the photo that shows the sport; none from an older server or a broken answer", () => {
+  assert.equal(game({ art: "v1/iptv/img/art/1f.0" }).art, "v1/iptv/img/art/1f.0");
+  for (const art of [undefined, null, "", 7, {}]) assert.equal(game({ art }).art, null);
+});
+
 test("which screens: 404 and no live TV keep today's, nothing swaps before the first answer", () => {
   const m = (o: object) => B.boardMode({ hasBoard: false, outcome: null, status: 0, remembered: null, ...o });
   assert.equal(m({}), "unknown");
