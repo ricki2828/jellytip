@@ -199,7 +199,7 @@ class JourneysV1Test {
         assertEquals(7, j.steps.size)
         // The IPTV step is only {id, kind}: still playable from IPTV
         assertEquals(JvSource.IPTV, j.steps[2].source)
-        assertEquals("11dd6d87:m:1635672", j.steps[2].iptv?.id)
+        assertEquals("deadbe11:m:1635672", j.steps[2].iptv?.id)
         // Tonight agrees with the server's nowIndex
         assertEquals(j.summary.nowIndex, inOrder(j.steps))
         // The gettable step is seen (Letterboxd): nothing to get

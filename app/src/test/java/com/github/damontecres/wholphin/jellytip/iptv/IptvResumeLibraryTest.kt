@@ -27,7 +27,7 @@ class IptvResumeLibraryTest {
             kind: String,
             lib: String?,
             sources: List<IptvSource> = emptyList(),
-        ) = IptvResume(kind, "11dd6d87:e:2111120", "11dd6d87:s:49252", "Episode 2", "The Celebrity Traitors", 2, 2, 194.0, 3600.0, 0L, null, null, emptyList(), seriesLibraryId = lib, seriesSources = sources)
+        ) = IptvResume(kind, "deadbe11:e:2111120", "deadbe11:s:49252", "Episode 2", "The Celebrity Traitors", 2, 2, 194.0, 3600.0, 0L, null, null, emptyList(), seriesLibraryId = lib, seriesSources = sources)
         assertEquals(UUID.fromString("48fcd920-aa5c-a098-5a16-70879ae1a105"), r("episode", "48fcd920aa5ca0985a1670879ae1a105").seriesLibraryUuid)
         assertEquals(UUID.fromString("48fcd920-aa5c-a098-5a16-70879ae1a105"), r("episode", null, listOf(IptvSource("library", "48fcd920aa5ca0985a1670879ae1a105"))).seriesLibraryUuid)
         assertNull(r("episode", null).seriesLibraryUuid)

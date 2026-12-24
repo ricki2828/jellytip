@@ -58,8 +58,8 @@ class JourneysTest {
 
     @Test
     fun listFollowsTheServersMixedOrder() {
-        val v = vod("11dd6d87:m:1", "Safety Last!", 1923, played = true)
-        val l = JourneyList("best", "Best", itemIds = listOf("x", "y"), order = listOf("11dd6d87:m:1", "x", "y"), iptv = mapOf(v.id to v))
+        val v = vod("deadbe11:m:1", "Safety Last!", 1923, played = true)
+        val l = JourneyList("best", "Best", itemIds = listOf("x", "y"), order = listOf("deadbe11:m:1", "x", "y"), iptv = mapOf(v.id to v))
         val d = Journeys.listDef(l)!!
         assertEquals(listOf(null, "x", "y"), d.parts.map { it.itemId })
         assertEquals("Safety Last!", d.parts[0].title)
