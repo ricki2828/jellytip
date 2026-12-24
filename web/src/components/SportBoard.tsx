@@ -52,6 +52,12 @@ function usePhoto(art: string | null, size: 192 | 480) {
 }
 
 /** The picture at the start of a line of the page; a line without one keeps the same width, so the titles stay in line. */
+/** True from the first time on: one answer without photos must not change the height of every card. */
+export function useOnce(now: boolean): boolean {
+  const [was, setWas] = useState(now);
+  if (now && !was) setWas(true);
+  return was || now;
+}
 export function LinePhoto({ art, children }: { art: string | null; children?: ReactNode }) {
   const photo = usePhoto(art, 192);
   return (
@@ -293,7 +299,7 @@ export function SportRow() {
   const gamesOf = useGames(v.board);
   const keys = slots[0]?.keys ?? [];
   useGlide(root, keys.join("|"));
-  const photos = !!v.board?.row.some((g) => g.art);
+  const photos = useOnce(!!v.board?.row.some((g) => g.art));
   if (!v.board && !v.failing) return null;
   if (v.board && boardEmpty(v.board)) return null;
   return (

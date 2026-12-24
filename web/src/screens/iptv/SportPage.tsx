@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { boardAge, findByFid, groupState, refreshBoard, retryGroup, toggleGroup, useBoardMode, useBoardView, useNowMs } from "../../api/sportBoard";
 import { GameSheet } from "../../components/GameSheet";
 import { LoadError } from "../../components/LoadError";
-import { Crest, GameLine, LinePhoto, useGames, useHeldSlots } from "../../components/SportBoard";
+import { Crest, GameLine, LinePhoto, useGames, useHeldSlots, useOnce } from "../../components/SportBoard";
 import { legacyForced } from "../../lib/gameCentre";
 import { failureMessage } from "../../lib/loadError";
 import { go, isRestoring, useRoute } from "../../lib/router";
@@ -132,6 +132,7 @@ function SportPage({ waiting }: { waiting: boolean }) {
     void refreshBoard(true).finally(() => setRetrying(false));
   }, []);
 
+  const photos = useOnce(!!b && SECTION_KEYS.some((k) => b.sections[k].items.some((g) => g.art)));
   const head = (
     <div className="page-head sb-page-head">
       <h1 className="page-title">Sport</h1>
@@ -149,7 +150,6 @@ function SportPage({ waiting }: { waiting: boolean }) {
     );
 
   const empty = boardEmpty(b);
-  const photos = SECTION_KEYS.some((k) => b.sections[k].items.some((g) => g.art));
   const sections = SECTION_KEYS.filter((k) => keysOf(k).length || (!empty && emptyText(k, b, nowMs)));
   return (
     <div className="iptv-page sb-page" ref={root}>
