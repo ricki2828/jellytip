@@ -8,7 +8,7 @@ import {
   createWrites, shownHero, sayWhenSaved, unskipped, TOAST_FAILED, getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
   activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
-  runtime, skipFor, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
+  runtime, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
 } from "../src/lib/journeysV1.ts";
 import { parseHash } from "../src/lib/routeParse.ts";
 import { parseTarget } from "../src/lib/iptvPlay.ts";
@@ -117,15 +117,8 @@ test("all seen has no tonight", () => {
   assert.equal(getIndex(steps), null);
 });
 
-test("playing a later step skips tonight's", () => {
-  const steps = journey().steps;
-  assert.equal(skipFor(steps, 4)?.title, "Thief");
-  assert.equal(skipFor(steps, 2), null);
-  assert.equal(skipFor(steps, 0), null);
-});
-
 test("kicker, meta and progress", () => {
-  assert.equal(kicker("The road to Heat", 2, 6), "THE ROAD TO HEAT · STEP 3 OF 6");
+  assert.equal(kicker("The road to Heat", 2, 6), "THE ROAD TO HEAT · 2 OF 6 SEEN");
   assert.equal(meta(journey().steps[2]), "2 h 2 m · ★ 7.4 · Library");
   assert.equal(meta(journey().steps[1]), "2 h 20 m · ★ 7.9 · IPTV");
   assert.equal(meta(journey().steps[4]), "2 h 50 m · ★ 7.9 · Library · Rewatch");
@@ -281,10 +274,10 @@ test("status after an action: start / pause / drop, and finished stays finished"
 });
 
 test("your-journey line only once it's yours", () => {
-  assert.equal(yourJourneyLine("The road to Heat", "active", 2, 6), "Your journey: The road to Heat · step 3 of 6");
-  assert.equal(yourJourneyLine("X", "active", null, 4), "Your journey: X · every step seen");
-  assert.equal(yourJourneyLine("X", "none", 0, 4), null);
-  assert.equal(yourJourneyLine("X", "paused", 0, 4), null);
+  assert.equal(yourJourneyLine("The road to Heat", "active", 4, 2, 6), "Your journey: The road to Heat · 2 of 6 seen");
+  assert.equal(yourJourneyLine("X", "active", null, 4, 4), "Your journey: X · every step seen");
+  assert.equal(yourJourneyLine("X", "none", 0, 0, 4), null);
+  assert.equal(yourJourneyLine("X", "paused", 0, 0, 4), null);
 });
 
 test("a stale answer is dropped by its id", () => {

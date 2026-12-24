@@ -55,6 +55,9 @@ export interface JvStep {
   seen: boolean;
   rewatch: boolean;
   skipped: boolean;
+  /** Started, not finished, played in the last 7 days (the server's word; false = unknown or no). */
+  resume: boolean;
+  resumeAt: number | null;
   poster: string | null;
   backdrop: string | null;
 }
@@ -220,6 +223,8 @@ export function parseStep(raw: unknown, base: string): JvStep | null {
     seen: o.seen === true,
     rewatch: o.rewatch === true,
     skipped: o.skipped === true,
+    resume: o.resume === true,
+    resumeAt: pos(int(o.resumeAt)),
     poster: art(base, o.poster),
     backdrop: art(base, o.backdrop),
   };
@@ -314,9 +319,9 @@ export function btnLabel(b: JvBtn, nowTitle: string | null, resume = false): str
 }
 
 /** The kicker once a journey is yours: "YOUR JOURNEY: THE ROAD TO HEAT · STEP 3 OF 6" (null unless active). */
-export function yourJourneyLine(title: string, status: string, now: number | null, size: number): string | null {
+export function yourJourneyLine(title: string, status: string, now: number | null, done: number, size: number): string | null {
   if (status !== "active") return null;
-  return now == null ? `Your journey: ${title} · every step seen` : `Your journey: ${title} · step ${now + 1} of ${size}`;
+  return now == null ? `Your journey: ${title} · every step seen` : `Your journey: ${title} · ${done} of ${size} seen`;
 }
 
 export const TOAST_ADDED = "Added to your journeys";
@@ -414,8 +419,8 @@ export function dot(steps: JvStep[], i: number, now: number | null = nowIndex(st
   return "next";
 }
 
-/** "THE ROAD TO HEAT · STEP 3 OF 6": the position among the steps this person sees (authored numbers can have gaps). */
-export const kicker = (title: string, index: number, total: number): string => `${title.toUpperCase()} · STEP ${index + 1} OF ${total}`;
+/** "THE ROAD TO HEAT · 2 OF 6 SEEN": how many are seen, wherever they are on the path (films come in shuffled order). */
+export const kicker = (title: string, done: number, total: number): string => `${title.toUpperCase()} · ${done} OF ${total} SEEN`;
 
 export function runtime(min: number | null | undefined): string | null {
   if (!min || min <= 0) return null;
@@ -478,11 +483,6 @@ export function stableHome(old: JvHome | null, fresh: JvHome): JvHome {
 }
 
 // ---------- events ----------
-
-/** Playing step `i` while tonight's is `now` (earlier, unseen): that one was passed over, a skip. */
-export function skipFor(steps: JvStep[], i: number, now: number | null = nowIndex(steps)): JvStep | null {
-  return now != null && i > now ? steps[now] : null;
-}
 
 /** Marks a step skipped locally (the server does the same) so tonight's moves on at once. */
 export function withSkipped(steps: JvStep[], i: number): JvStep[] {
