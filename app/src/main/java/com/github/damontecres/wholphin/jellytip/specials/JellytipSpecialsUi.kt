@@ -189,8 +189,11 @@ object JellytipDoubleBill {
             )
 
         is IptvHalf ->
-            com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
-                .play(next.item.title, next.item.id, go = { nav.navigateTo(it, reason) })
+            nav.navigateTo(
+                com.github.damontecres.wholphin.ui.nav.Destination
+                    .JellytipIptvPlay(title = next.item.title, vodId = next.item.id),
+                reason,
+            )
     }
 }
 
