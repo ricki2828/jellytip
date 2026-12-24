@@ -271,7 +271,7 @@ class JourneyMonographShotsTest {
         assertEquals(1, count(hasText("CHAPTER 39 OF 100 · TONIGHT'S SELECTION")))
         press(Key.DirectionDown)
         advance(300)
-        compose.onNode(hasTestTag("jv-tile-38")).assertIsFocused()
+        compose.onNode(hasTestTag("jv-tile-79")).assertIsFocused()
         press(Key.DirectionUp)
         advance(300)
         press(Key.DirectionCenter)
