@@ -374,6 +374,35 @@ class JourneyMonographShotsTest {
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
     }
 
+    /** Moving the offered film makes his own order, whose first film is offered next: the page and Play stay on the one he moved. */
+    @Test
+    fun thePageStaysOnTheFilmHeMoved() {
+        val played = mutableListOf<String>()
+        val state = androidx.compose.runtime.mutableStateOf(JvJourneyState(load = JvLoad.Ok(road)))
+        val actions =
+            JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = {}, focused = {}, saveOrder = { keys ->
+                // As the view model: his order now offers its first film
+                state.value = state.value.copy(order = keys, load = JvLoad.Ok(road.copy(pick = JourneyPick.choose(road.steps, keys, null, emptyList(), kotlin.random.Random(1)))))
+            })
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = state.value, isAdmin = true, restoreKey = null, actions = actions, onRetry = {}, movingAtStart = "tmdb:11524") }
+        }
+        advance(700)
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        advance(400)
+        assertEquals("another film is offered now", "tmdb:949", (state.value.load as JvLoad.Ok).value.pick)
+        compose.onNode(hasTestTag("jv-tile-2")).assertIsFocused()
+        assertEquals(1, count(hasText("Thief (1981)")))
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        advance(300)
+        assertEquals(listOf("Thief"), played)
+    }
+
     /** OK on a gettable tile opens its detail with "+ Get it" focused; Back closes it onto the same tile (P1-1). */
     @Test
     fun okOnGettableTileFocusesThePanelAndBackReturnsToTheTile() {

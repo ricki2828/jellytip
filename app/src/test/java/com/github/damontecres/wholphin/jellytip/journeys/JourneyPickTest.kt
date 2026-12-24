@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.iptv.IptvProgress
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
+import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
 import io.mockk.coEvery
@@ -24,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.jellyfin.sdk.model.api.ImageType
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -128,13 +130,37 @@ class JourneyPickTest {
     }
 
     @Test
-    fun `an older server says nothing about started films, the TV's own place counts`() {
-        assertTrue("no film counts as started", (1..40).map { start(it).ask(films(6)) }.toSet().size > 1)
-        fun copy(at: Double) = IptvVodItem(id = "p1:m:4", kind = "movie", tmdbId = 4, title = "Film 4", year = 2000, quality = emptyList(), poster = null, backdrop = null, overview = "", rating = null, providerName = null, progress = IptvProgress(at, 6000.0, false))
-        val started = films(6).map { if (it.n == 4) film(4, source = JvSource.IPTV, iptv = copy(1800.0)) else it }
-        repeat(20) { assertEquals("tmdb:4", start(it).ask(started)) }
-        val untouched = films(6).map { if (it.n == 4) film(4, source = JvSource.IPTV, iptv = copy(0.0)) else it }
-        assertTrue((1..40).map { start(it).ask(untouched) }.toSet().size > 1)
+    fun `only the server says a film was started`() {
+        assertTrue("an older server says nothing", (1..40).map { start(it).ask(films(6)) }.toSet().size > 1)
+        // A place the TV has itself may be months old: it does not hold the journey on that film
+        val copy = IptvVodItem(id = "p1:m:4", kind = "movie", tmdbId = 4, title = "Film 4", year = 2000, quality = emptyList(), poster = null, backdrop = null, overview = "", rating = null, providerName = null, progress = IptvProgress(1800.0, 6000.0, false))
+        val old = films(6).map { if (it.n == 4) film(4, source = JvSource.IPTV, iptv = copy) else it }
+        assertTrue((1..40).map { start(it).ask(old) }.toSet().size > 1)
+    }
+
+    @Test
+    fun `a started film goes before the visit's film and his own order`() {
+        val picks = start()
+        val first = picks.ask(films(6))!!
+        val other = if (first == "tmdb:4") 5 else 4
+        val started = films(6).map { it.copy(resume = it.n == other) }
+        assertEquals("tmdb:$other", picks.ask(started))
+        assertEquals("tmdb:$other", picks.ask(started, listOf("tmdb:6", "tmdb:1", "tmdb:2", "tmdb:3", "tmdb:4", "tmdb:5")))
+    }
+
+    @Test
+    fun `films seen since take no place among the last offered`() {
+        // Offered lately, oldest first: 1 to 4. Then 3 and 4 were watched: of the 6 left, 1 and 2 were still offered lately
+        prefs.edit().putString("offered.anna.cur:harbour", """["tmdb:1","tmdb:2","tmdb:3","tmdb:4"]""").commit()
+        val steps = films(8).map { it.copy(seen = it.n == 3 || it.n == 4) }
+        val saved = prefs.getString("offered.anna.cur:harbour", null)
+        repeat(40) {
+            prefs.edit().putString("offered.anna.cur:harbour", saved).commit()
+            assertTrue(start(it).ask(steps) !in setOf("tmdb:1", "tmdb:2"))
+        }
+        val kept = JourneyOrder.decode(prefs.getString("offered.anna.cur:harbour", null))!!
+        assertEquals(listOf("tmdb:1", "tmdb:2"), kept.take(2))
+        assertEquals(3, kept.size)
     }
 
     @Test
@@ -262,6 +288,10 @@ class JourneyPickTest {
     private val went = mutableListOf<Destination>()
     private val nav = mockk<NavigationManager>(relaxed = true)
     private var onAsk: () -> Unit = {}
+    private val images =
+        mockk<ImageUrlService> {
+            every { getItemImageUrl(any<UUID>(), any<ImageType>(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers { "lib://" + firstArg<UUID>() }
+        }
 
     private fun answer(id: String): JSONObject {
         val steps = server.getValue(id)
@@ -300,11 +330,11 @@ class JourneyPickTest {
                     200 to
                         JSONObject()
                             .put("active", "cur:harbour")
-                            .put("journeys", JSONArray(listOf(answer("cur:harbour"))))
-                            .put("rows", JSONObject().put("yours", JSONArray(listOf("cur:harbour"))))
+                            .put("journeys", JSONArray(server.keys.sorted().map { answer(it) }))
+                            .put("rows", JSONObject().put("yours", JSONArray(server.keys.sorted())))
                             .toString()
                 else -> {
-                    val out = 200 to answer("cur:harbour").toString()
+                    val out = 200 to answer(java.net.URLDecoder.decode(path.substringAfterLast('/'), "UTF-8")).toString()
                     onAsk()
                     out
                 }
@@ -321,7 +351,7 @@ class JourneyPickTest {
         every { nav.navigateTo(any(), any()) } answers { went += firstArg<Destination>() }
         mockkObject(JellytipApi.Companion)
         every { JellytipApi.shared } returns api
-        return JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people)) to api
+        return JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), images) to api
     }
 
     private fun played(key: String?) = Destination.Playback(UUID(0, key!!.removePrefix("tmdb:").toLong()), 0L)
@@ -333,7 +363,7 @@ class JourneyPickTest {
         val (service, api) = service()
         repeat(6) { round ->
             went.clear()
-            val hub = JellytipJourneysV1ViewModel(service, api, nav, mockk(relaxed = true))
+            val hub = JellytipJourneysV1ViewModel(service, api, nav)
             hub.load()
             val hero = hub.state.value.hero!!
             val home = service.picks.slide(journey(films(12)).summary)!!
@@ -359,6 +389,39 @@ class JourneyPickTest {
     }
 
     @Test
+    fun `pictures are the offered film's or none`() {
+        // The server's pictures are its first unseen film's
+        val base = journey(films(3)).summary.copy(poster = "first poster", backdrop = "first art")
+        val picks = start()
+        assertNull("steps not here: no poster of some film", picks.card(base).poster)
+        assertEquals("a journey not started keeps its cover", "first poster", picks.card(base.copy(status = "none")).poster)
+        // The offered film has no pictures: none, not the first film's
+        val bare = films(3).map { if (it.n == 3) it.copy(poster = null, backdrop = null) else it.copy(seen = true) }
+        picks.offer("anna", journey(bare).copy(summary = base), null)
+        assertNull(picks.card(base).poster)
+        assertNull(picks.slide(base)!!.backdrop)
+        // A library film without TMDB art has its own backdrop from the library
+        server["cur:harbour"] = films(4)
+        val (service, _) = service()
+        runBlocking { service.journey("cur:harbour") }
+        val home = service.picks.slide(base)!!
+        assertEquals("lib://" + UUID(0, home.nowKey!!.removePrefix("tmdb:").toLong()), home.backdrop)
+    }
+
+    @Test
+    fun `the cards of all his journeys name their film`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        listOf("cur:harbour", "cur:rail", "cur:tide").forEach { server[it] = films(6) }
+        val (service, api) = service()
+        val hub = JellytipJourneysV1ViewModel(service, api, nav)
+        hub.load()
+        val cards = (hub.state.value.home as JvLoad.Ok).value.journeys.values.map { hub.card(it) }
+        assertEquals(3, cards.size)
+        cards.forEach { assertEquals("Film " + it.nowKey!!.removePrefix("tmdb:"), it.nowTitle) }
+        hub.viewModelScope.cancel()
+    }
+
+    @Test
     fun `Home never plays a film its button did not name`() {
         server["cur:harbour"] = films(6)
         val (service, _) = service()
@@ -380,7 +443,7 @@ class JourneyPickTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         server["cur:harbour"] = films(5)
         val (service, api) = service()
-        val hub = JellytipJourneysV1ViewModel(service, api, nav, mockk(relaxed = true))
+        val hub = JellytipJourneysV1ViewModel(service, api, nav)
         hub.load()
         val hero = hub.state.value.hero!!
         val other = hero.steps.indices.last { it != JourneyOrder.tonightOrig(hero) }
@@ -397,7 +460,7 @@ class JourneyPickTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         server["cur:harbour"] = films(6)
         val (service, api) = service()
-        val hub = JellytipJourneysV1ViewModel(service, api, nav, mockk(relaxed = true))
+        val hub = JellytipJourneysV1ViewModel(service, api, nav)
         hub.load()
         val path = JellytipJourneyV1ViewModel(service, api, nav)
         path.load("cur:harbour")

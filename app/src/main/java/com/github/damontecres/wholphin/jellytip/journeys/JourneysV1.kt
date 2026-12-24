@@ -483,14 +483,13 @@ object JourneysV1 {
     // ---------- events ----------
 
     /**
-     * The hero's backdrop: the step's art, the IPTV copy's, the journey's, and last the library item's own Backdrop image
-     * (web JourneyHero.heroArt), so a step without TMDB art still has a picture. A built URL makes no request until it is drawn.
+     * The backdrop: the step's own (TMDB's, else the library's: the service fills that in), else the IPTV copy's. Never the
+     * journey's, which is another film's; that only without a step. null = the plain background.
      */
     fun heroArt(
         step: JvStep?,
         summary: JvSummary?,
-        libraryBackdrop: String?,
-    ): String? = step?.backdrop ?: step?.iptv?.backdrop ?: summary?.backdrop ?: libraryBackdrop
+    ): String? = if (step == null) summary?.backdrop else step.backdrop ?: step.iptv?.backdrop
 
     /** One server signal of a play, sent in this order (web journeyPlay.ts: start first, it clears skips). */
     sealed interface Signal {

@@ -49,7 +49,7 @@ class JourneySlideTest {
         mockkObject(JellytipApi.Companion)
         every { JellytipApi.shared } returns api
         val app = ApplicationProvider.getApplicationContext<Context>()
-        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people))
+        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true))
         val drawn = mutableListOf<String?>()
         service.picks.homeShown()
         compose.setContent { drawn += rememberJellytipJourneySlide(service)?.nowTitle }

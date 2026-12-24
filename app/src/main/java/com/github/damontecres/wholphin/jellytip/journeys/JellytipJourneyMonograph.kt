@@ -248,7 +248,7 @@ internal fun JourneyMonograph(
             Column {
                 val panelStep = sel?.takeIf { panel == JvPanel.STEP }
                 MonoFrame(
-                    art = JourneysV1.heroArt(if (menu || panel == JvPanel.MISSING) null else sel?.step, s, null),
+                    art = JourneysV1.heroArt(if (menu || panel == JvPanel.MISSING) null else sel?.step, s),
                     modifier = Modifier.fillMaxWidth().height(frameH),
                 ) {
                     when {

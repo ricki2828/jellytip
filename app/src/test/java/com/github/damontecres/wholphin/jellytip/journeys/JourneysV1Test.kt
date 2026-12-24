@@ -322,13 +322,14 @@ class JourneysV1Test {
     }
 
     @Test
-    fun heroArtFallsBackToTheLibraryBackdropLast() {
+    fun heroArtIsNeverAnotherFilms() {
+        val sum = journey().summary.copy(backdrop = "first unseen film's")
         val st = journey().steps[0].copy(backdrop = null, iptv = null)
-        val sum = journey().summary.copy(backdrop = null)
-        assertEquals("lib", JourneysV1.heroArt(st, sum, "lib"))
-        assertEquals("the journey's own art wins over the library's", "sum", JourneysV1.heroArt(st, sum.copy(backdrop = "sum"), "lib"))
-        assertEquals("step", JourneysV1.heroArt(st.copy(backdrop = "step"), sum.copy(backdrop = "sum"), "lib"))
-        assertNull(JourneysV1.heroArt(null, null, null))
+        assertNull("no art of its own: the plain background", JourneysV1.heroArt(st, sum))
+        assertEquals("step", JourneysV1.heroArt(st.copy(backdrop = "step"), sum))
+        val iptv = journey().steps[1].iptv!!.copy(backdrop = "copy")
+        assertEquals("copy", JourneysV1.heroArt(st.copy(iptv = iptv), sum))
+        assertEquals("no step: the journey's", "first unseen film's", JourneysV1.heroArt(null, sum))
     }
 
     @Test

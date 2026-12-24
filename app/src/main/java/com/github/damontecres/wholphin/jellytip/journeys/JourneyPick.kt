@@ -22,11 +22,9 @@ object JourneyPick {
         return left.filter { !it.step.skipped }.ifEmpty { left }
     }
 
-    /** Started and not finished: the server's word, or the place an IPTV copy came with. An older server says neither. */
-    fun started(st: JvStep): Boolean = st.resume || st.iptv?.progress?.resumable == true
-
     /**
-     * The key ([JourneyOrder.keys]) of the step to offer; null = nothing left. A started film goes first (the newest). With his own
+     * The key ([JourneyOrder.keys]) of the step to offer; null = nothing left. A started film ([JvStep.resume]: only the server's
+     * word, which stops after 30 days, so a film given up long ago can't hold the journey) goes first, the newest. With his own
      * order ([saved]) the first of it, never shuffled. Else the visit's film ([pinned]) while it can still be offered. Else a random
      * one that is not among the last offered ([recent], newest last; at most half of what is left, so there is always a choice).
      */
@@ -39,19 +37,28 @@ object JourneyPick {
     ): String? {
         val can = candidates(JourneyOrder.partition(steps, saved).strip)
         if (can.isEmpty()) return null
-        can.filter { started(it.step) && !it.step.skipped }.maxByOrNull { it.step.resumeAt ?: 0L }?.let { return it.key }
+        can.filter { it.step.resume && !it.step.skipped }.maxByOrNull { it.step.resumeAt ?: 0L }?.let { return it.key }
         if (!saved.isNullOrEmpty()) return can.first().key
         if (pinned != null && can.any { it.key == pinned }) return pinned
-        val lately = recent.takeLast(can.size / 2).toSet()
+        val lately = lately(recent, can).toSet()
         return can.filter { it.key !in lately }.ifEmpty { can }.random(random).key
     }
 
-    /** The offered films with [key] as the newest, each once, at most half of the [candidates] kept. */
+    /** The last offered of [recent] that can still be offered (a film seen since takes no place), at most half of [can]. */
+    private fun lately(
+        recent: List<String>,
+        can: List<JvEntry>,
+    ): List<String> {
+        val keys = can.map { it.key }.toSet()
+        return recent.filter { it in keys }.takeLast(can.size / 2)
+    }
+
+    /** What to remember after offering [key]: the last offered ones, [key] the newest. */
     fun remember(
         recent: List<String>,
         key: String,
-        candidates: Int,
-    ): List<String> = (recent.filter { it != key } + key).takeLast((candidates / 2).coerceAtLeast(1))
+        steps: List<JvStep>,
+    ): List<String> = lately(recent.filter { it != key } + key, candidates(JourneyOrder.partition(steps, null).strip))
 }
 
 /** What a journey offers this visit, as the cards and the slide show it ([shown]: film, picture, "n of m seen"). */
@@ -124,8 +131,7 @@ class JourneyPicks(
         val recent = JourneyOrder.decode(prefs.getString(recentKey(user, id), null)).orEmpty()
         val key = JourneyPick.choose(j.steps, saved, pinned, recent, random)
         if (key != null && key != pinned && saved.isNullOrEmpty()) {
-            val left = JourneyPick.candidates(JourneyOrder.partition(j.steps, null).strip).size
-            prefs.edit().putString(recentKey(user, id), JourneyOrder.encode(JourneyPick.remember(recent, key, left))).apply()
+            prefs.edit().putString(recentKey(user, id), JourneyOrder.encode(JourneyPick.remember(recent, key, j.steps))).apply()
         }
         val out = j.copy(pick = key)
         _offers.update { it + (k to JvOffer(key, JourneyOrder.offered(j.summary, out), v)) }
@@ -142,8 +148,13 @@ class JourneyPicks(
     /** [j], loaded earlier, with the film the journey offers now: a page coming back never shows the one before. */
     fun current(j: JvJourney): JvJourney = of(j.summary.id)?.key?.let { j.copy(pick = it) } ?: j
 
-    /** A card: the film and picture offered; no film name while it is not known (never the server's, which is another film). */
-    fun card(s: JvSummary): JvSummary = of(s.id)?.let { put(s, it) } ?: s.copy(nowIndex = null, nowTitle = null, nowKey = null)
+    /**
+     * A card: the film and picture offered. While they are not known no film name, and on an active journey no poster: the server's
+     * are its first unseen film's, which is another one. A journey not started keeps its poster, as its cover.
+     */
+    fun card(s: JvSummary): JvSummary =
+        of(s.id)?.let { put(s, it) }
+            ?: s.copy(nowIndex = null, nowTitle = null, nowKey = null, poster = s.poster.takeIf { s.status != "active" || s.nowIndex == null })
 
     /**
      * The Home slide of [s]; null = none (its film is not known yet, or nothing is left). The film of the visit before stays up

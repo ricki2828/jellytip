@@ -201,8 +201,8 @@ object JourneyOrder {
             nowIndex = i,
             nowTitle = st?.title,
             nowKey = st?.let { j.pick },
-            poster = st?.poster ?: s.poster,
-            backdrop = JourneysV1.heroArt(st, s, null),
+            poster = if (st != null) st.poster else s.poster,
+            backdrop = JourneysV1.heroArt(st, s),
             done = j.steps.count { it.seen },
             total = j.steps.size,
         )

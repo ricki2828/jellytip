@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.serializer.toUUID
 import org.json.JSONObject
 import java.net.URLEncoder
 import javax.inject.Inject
@@ -59,6 +60,7 @@ class JellytipJourneysV1Service
         @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
         /** His order of each journey's strip (journey page, list hero, Home slide all read it). */
         val orders: JellytipJourneyOrderStore,
+        private val images: com.github.damontecres.wholphin.services.ImageUrlService,
     ) {
         init {
             shared = this
@@ -121,7 +123,14 @@ class JellytipJourneysV1Service
             val j = JourneysV1.journey(r.second, api.companionBase()) ?: return JvLoad.Failed(r.first)
             // Another profile took over meanwhile: this answer is not theirs (asked again, for them)
             if (picks.user() != user || api.currentUserKey() != who) return JvLoad.Failed(null)
-            return JvLoad.Ok(picks.offer(user, j, orders.read(id)))
+            return JvLoad.Ok(picks.offer(user, j.copy(steps = j.steps.map(::withOwnArt)), orders.read(id)))
+        }
+
+        /** A library film without TMDB art: its own backdrop from the library (never another film's; not asked for until it is drawn). */
+        private fun withOwnArt(st: JvStep): JvStep {
+            if (st.backdrop != null || st.source != JvSource.LIBRARY) return st
+            val uuid = st.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return st
+            return st.copy(backdrop = images.getItemImageUrl(uuid, org.jellyfin.sdk.model.api.ImageType.BACKDROP, maxWidth = 1920))
         }
 
         /** [j] after his order changed to [order] (null = reset): the film it offers now. */
