@@ -4,7 +4,6 @@ import android.view.KeyEvent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -325,7 +324,7 @@ fun <T : CardGridItem> CardGrid(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .focusGroup()
+                                // Jellytip: no focusGroup of its own (the grid is one): through a second one the page could not find the card again
                                 .focusRestorer(firstFocus)
                                 .focusProperties {
                                     onEnter = {

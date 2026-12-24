@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +39,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.DrawerState
 import androidx.tv.material3.DrawerValue
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -122,18 +119,18 @@ class SidebarFocusTest {
                         .focusProperties { onEnter = { selected.tryRequestFocus() } }
                         .fillMaxHeight(),
             ) {
-                item { IconNavItem(text = "Search", icon = Icons.Default.Search, selected = false, drawerOpen = isOpen, onClick = {}, modifier = Modifier.testTag("rail-search")) }
+                item { IconNavItem(text = "Search", icon = JtIcons.Ask, selected = false, drawerOpen = isOpen, onClick = {}, modifier = Modifier.testTag("rail-search")) }
                 item {
                     IconNavItem(
                         text = "Home",
-                        icon = Icons.Default.Home,
+                        icon = JtIcons.Tonight,
                         selected = true,
                         drawerOpen = isOpen,
                         onClick = {},
                         modifier = Modifier.focusRequester(selected).testTag("rail-home"),
                     )
                 }
-                item { IconNavItem(text = "Settings", icon = Icons.Default.Settings, selected = false, drawerOpen = isOpen, onClick = {}, modifier = Modifier.testTag("rail-settings")) }
+                item { IconNavItem(text = "Settings", icon = JtIcons.Settings, selected = false, drawerOpen = isOpen, onClick = {}, modifier = Modifier.testTag("rail-settings")) }
             }
         }
     }

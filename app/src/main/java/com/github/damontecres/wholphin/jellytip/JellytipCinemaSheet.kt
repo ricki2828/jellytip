@@ -376,12 +376,11 @@ internal fun JellytipCinemaSheetContent(
                 sections.forEach { section ->
                     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text(
-                            text = section.title.uppercase(Locale.ROOT),
+                            text = section.title,
                             color = SheetTokens.Muted,
                             fontFamily = JellytipFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.sp,
-                            letterSpacing = 1.sp,
+                            fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                         section.rows.forEach { row ->

@@ -114,8 +114,6 @@ fun JellytipDetailsBlock(
     subtitle: String? = null,
     /** One quiet line under the title / subtitle ("3 seasons  ·  Next: S2 E4"); null (film and episode pages) draws nothing. */
     statusLine: String? = null,
-    /** A small pill at the end of the info line ("Library + IPTV" on a split series); null draws none. */
-    sourceBadge: String? = null,
     bottomPadding: Dp? = null,
     below: @Composable () -> Unit = {},
     viewModel: JellytipDetailsSource = LocalJellytipDetailsSource.current ?: hiltViewModel<JellytipDetailsViewModel>(),
@@ -151,7 +149,6 @@ fun JellytipDetailsBlock(
             subtitle = subtitle,
             statusLine = statusLine,
             audienceLine = audienceLine,
-            sourceBadge = sourceBadge,
         )
     JellytipDetailsBlockContent(
         hero = hero,
@@ -234,7 +231,7 @@ fun JellytipDetailsBlockContent(
                 // Info line: year · rating · runtime · premium formats · genres, then quiet file-detail badges.
                 val info = hero.infoText
                 val badges = hero.badges
-                if (info.isNotEmpty() || badges.isNotEmpty() || hero.sourceBadge != null) {
+                if (info.isNotEmpty() || badges.isNotEmpty()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(sizes.px(8f)),
@@ -250,7 +247,6 @@ fun JellytipDetailsBlockContent(
                             )
                         }
                         badges.forEach { Badge(it, sizes) }
-                        hero.sourceBadge?.let { Badge(it, sizes) }
                     }
                 }
 

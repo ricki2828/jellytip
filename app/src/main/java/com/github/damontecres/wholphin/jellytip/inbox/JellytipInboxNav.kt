@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
@@ -16,19 +17,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.NavigationDrawerScope
 import androidx.tv.material3.Text
-import com.github.damontecres.wholphin.R
-import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
-import com.github.damontecres.wholphin.ui.FontAwesome
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.ui.nav.NavigationDrawerItem
+import com.github.damontecres.wholphin.ui.nav.RailIcon
 import com.github.damontecres.wholphin.ui.nav.drawerTextOverflow
 import com.github.damontecres.wholphin.ui.nav.jellytipSelectedBar
 import com.github.damontecres.wholphin.ui.nav.navItemColor
@@ -70,29 +68,23 @@ fun NavigationDrawerScope.JellytipInboxNavItem(
     val badge = inboxBadge(unread)
     val focused by interactionSource.collectIsFocusedAsState()
     val color = navItemColor(selected, focused, drawerOpen)
-    val sizes = rememberJellytipSizes()
     NavigationDrawerItem(
         modifier =
             modifier
-                .jellytipSelectedBar(selected)
+                .jellytipSelectedBar(selected && !(focused && drawerOpen))
                 .semantics { contentDescription = if (unread > 0) "Inbox, $unread unread" else "Inbox" },
         selected = false,
         onClick = onClick,
         leadingContent = {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = stringResource(R.string.fa_bell),
-                    textAlign = TextAlign.Center,
-                    fontSize = sizes.sp(28),
-                    fontFamily = FontAwesome,
-                    color = color,
-                )
+                RailIcon(JtIcons.Inbox, selected = selected, focused = focused, drawerOpen = drawerOpen)
                 if (badge != null) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier =
                             Modifier
                                 .align(Alignment.TopEnd)
+                                .offset(x = 6.dp, y = (-6).dp) // clear of the bell, whose coat shows the state
                                 .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
                                 .background(InboxBadgeColor, CircleShape)
                                 .padding(horizontal = 3.dp),

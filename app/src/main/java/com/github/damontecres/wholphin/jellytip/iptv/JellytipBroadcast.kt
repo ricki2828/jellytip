@@ -251,13 +251,17 @@ fun BodyText(
     maxLines: Int = 2,
 ) = Text(text, color = color, fontFamily = Barlow, fontWeight = weight, fontSize = size, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
 
-/** A gold section head with a rule under it. */
+/**
+ * A gold section head with a rule under it. Broadcast capitals in the player's panels and scorecards; [caps] false = normal
+ * letters, for the headings of a page-like sheet (match info, as on the web).
+ */
 @Composable
 fun SectionHead(
     text: String,
     modifier: Modifier = Modifier,
+    caps: Boolean = true,
 ) = Column(modifier) {
-    Cond(text, 13.sp, Broadcast.Gold, tracking = 0.08f)
+    if (caps) Cond(text, 13.sp, Broadcast.Gold, tracking = 0.08f) else Cond(text, 15.sp, Broadcast.Gold, caps = false)
     Box(Modifier.padding(top = 3.dp, bottom = 5.dp).fillMaxWidth().height(1.dp).background(Broadcast.Line))
 }
 

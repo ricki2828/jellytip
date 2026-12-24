@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -41,6 +37,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.rememberDrawerState
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.nav.JellytipHomeMovies
 import com.github.damontecres.wholphin.ui.nav.CollapsedDrawerItemWidth
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -136,8 +133,8 @@ class HomeMoviesShotsTest {
                     verticalArrangement = Arrangement.spacedByWithFooter(4.dp),
                     modifier = Modifier.fillMaxHeight(),
                 ) {
-                    item { IconNavItem(text = stringResource(R.string.search), icon = Icons.Default.Search, selected = false, drawerOpen = isOpen, onClick = {}) }
-                    item { IconNavItem(text = stringResource(R.string.home), icon = Icons.Default.Home, selected = false, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.search), icon = JtIcons.Ask, selected = false, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.home), icon = JtIcons.Tonight, selected = false, drawerOpen = isOpen, onClick = {}) }
                     items(entries) { lib ->
                         val home = lib is ServerNavDrawerItem && lib.type == CollectionType.HOMEVIDEOS
                         NavItem(
@@ -149,7 +146,7 @@ class HomeMoviesShotsTest {
                             modifier = if (home) Modifier.testTag("home-movies") else Modifier,
                         )
                     }
-                    item { IconNavItem(text = stringResource(R.string.settings), icon = Icons.Default.Settings, selected = false, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.settings), icon = JtIcons.Settings, selected = false, drawerOpen = isOpen, onClick = {}) }
                 }
             }
         }

@@ -23,10 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -84,6 +80,7 @@ import com.github.damontecres.wholphin.jellytip.iptv.IptvUpcoming
 import com.github.damontecres.wholphin.jellytip.iptv.OnNowCard
 import com.github.damontecres.wholphin.jellytip.iptv.RecordingCard
 import com.github.damontecres.wholphin.jellytip.iptv.UpcomingTile
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.rows.HubCollection
 import com.github.damontecres.wholphin.jellytip.rows.HubSection
 import com.github.damontecres.wholphin.jellytip.rows.JellytipCollectionsHubContent
@@ -457,8 +454,8 @@ class Audit2ShotsTest {
             // second tile focused: the first stays unscaled, so its left edge is the layout's
             steps = { focusNode("audit2-collections-detail", hasTestTag("collection-tile1")) },
             measure = {
-                logBox("audit2-collections-detail", "title", hasText("HEIST FILMS"))
-                assertLeft("audit2-collections-detail", "title", 96f, hasText("HEIST FILMS"))
+                logBox("audit2-collections-detail", "title", hasText("Heist films"))
+                assertLeft("audit2-collections-detail", "title", 96f, hasText("Heist films"))
                 assertLeft("audit2-collections-detail", "first tile", 96f, hasTestTag("collection-tile0"))
                 assertRightsAtMost("audit2-collections-detail", "collection-tile", 912.5f, min = 6)
             },
@@ -711,8 +708,8 @@ class Audit2ShotsTest {
                     verticalArrangement = Arrangement.spacedByWithFooter(4.dp),
                     modifier = Modifier.fillMaxHeight(),
                 ) {
-                    item { IconNavItem(text = stringResource(R.string.search), icon = Icons.Default.Search, selected = false, drawerOpen = isOpen, onClick = {}) }
-                    item { IconNavItem(text = stringResource(R.string.home), icon = Icons.Default.Home, selected = true, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.search), icon = JtIcons.Ask, selected = false, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.home), icon = JtIcons.Tonight, selected = true, drawerOpen = isOpen, onClick = {}) }
                     if (inbox != null) {
                         item { JellytipInboxNavItem(service = inbox, userId = "u1", selected = false, drawerOpen = isOpen, onClick = {}) }
                     }
@@ -722,7 +719,7 @@ class Audit2ShotsTest {
                         IconNavItem(
                             subtext = "325 GB free of 3.7 TB",
                             text = stringResource(R.string.settings),
-                            icon = Icons.Default.Settings,
+                            icon = JtIcons.Settings,
                             selected = false,
                             drawerOpen = isOpen,
                             onClick = {},

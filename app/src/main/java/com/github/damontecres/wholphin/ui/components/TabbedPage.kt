@@ -156,12 +156,16 @@ fun TabbedPage(
     showTabs: Boolean = true,
     /** Space before the first tab (its label also has the tab's own 16 dp); Jellytip pages pass 8 dp for the 96 dp left line. */
     tabsStartPadding: Dp = 0.dp,
+    /** Kept free at the right for the clock, when it shows. */
+    clockRoom: Dp = 184.dp,
+    tabKey: ((Int) -> Any)? = null,
+    tabsCanFocus: () -> Boolean = { true },
     tabContent: @Composable (Int, TabDetails) -> Unit,
 ) {
     val endPadding =
         remember(isShowClock) {
             if (isShowClock) {
-                184.dp
+                clockRoom
             } else {
                 0.dp
             }
@@ -181,6 +185,8 @@ fun TabbedPage(
                         .padding(start = tabsStartPadding, top = 16.dp, bottom = 16.dp, end = endPadding),
                 tabs = tabs,
                 onClick = updateSelectedTabIndex,
+                tabKey = tabKey,
+                canFocus = tabsCanFocus,
             )
         }
         selectedTabIndex.let { tabIndex ->

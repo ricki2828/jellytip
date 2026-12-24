@@ -55,7 +55,7 @@ val JellytipEpisodeTileHeight = 135.dp
  * @param progress 0..1, drawn as a bar only while strictly between 0 and 1
  * @param isNext draws the "Next" pill (the episode the series button plays)
  * @param line the whole title line when the caller builds it (IPTV: "Episode 3" when there is no name); null = "E3 · Name"
- * @param sourceMark small quiet line under the title line ("Library", "IPTV", "IPTV · Failed 2 h ago"); null draws nothing
+ * @param sourceMark small quiet line under the title line ("Failed 2 h ago"); null draws nothing
  */
 @Composable
 fun JellytipEpisodeTile(
