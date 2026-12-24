@@ -115,12 +115,12 @@ data class IptvResume(
     val seriesLibraryUuid: java.util.UUID?
         get() = if (kind == "episode") com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen.libraryIdOf(seriesLibraryId, seriesSources) else null
 
-    /** Where OK goes: the IPTV player at the saved position. */
-    fun destination() =
+    /** "Start from beginning": the IPTV player at 0:00. OK asks for the place first ([IptvFilmStart.resume]). */
+    fun fromStart() =
         when (kind) {
-            "recording" -> Destination.JellytipIptvPlay(title = label, recordingId = id, resumeMs = (pos * 1000).toLong())
-            "episode" -> Destination.JellytipIptvPlay(title = label, seriesId = seriesId, episodeId = id, resumeMs = (pos * 1000).toLong())
-            else -> Destination.JellytipIptvPlay(title = label, vodId = id, resumeMs = (pos * 1000).toLong())
+            "recording" -> Destination.JellytipIptvPlay(title = label, recordingId = id, resumeMs = 0L)
+            "episode" -> Destination.JellytipIptvPlay(title = label, seriesId = seriesId, episodeId = id, resumeMs = 0L)
+            else -> Destination.JellytipIptvPlay(title = label, vodId = id, resumeMs = 0L)
         }
 }
 
@@ -351,7 +351,7 @@ fun JellytipResumeRow(
                     },
                     com.github.damontecres.wholphin.ui.components.DialogItem("Start from beginning", dismissOnClick = true) {
                         JellytipTrailerControl.stop()
-                        viewModel.navigationManager.navigateTo(r.copy(pos = 0.0).destination(), "continue IPTV restart")
+                        viewModel.navigationManager.navigateTo(r.fromStart(), "continue IPTV restart")
                     },
                     com.github.damontecres.wholphin.ui.components.DialogItem("Mark as watched", dismissOnClick = true) {
                         com.github.damontecres.wholphin.jellytip.me.JellytipMe.setIptvPlayed(r.id, true) { err ->
@@ -394,7 +394,7 @@ fun JellytipResumeRow(
                 is ResumeTile.Iptv -> {
                     JellytipTrailerControl.stop()
                     // An episode the library also has plays from the library (seeks, subtitles) at the IPTV copy's position
-                    viewModel.openResume(t.r)
+                    viewModel.openResume(t.r) { IptvFilmStart.sayUnreadable(ctx) }
                 }
             }
         },

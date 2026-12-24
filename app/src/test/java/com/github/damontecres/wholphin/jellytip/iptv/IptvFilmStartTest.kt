@@ -160,13 +160,22 @@ class IptvFilmStartTest {
     }
 
     @Test
-    fun `a tile that knows its place plays at once, and Play from start still starts at 0`() {
+    fun `a tile's place is as old as its row - Resume asks, and Play from start still starts at 0`() {
         val item = chatCard().copy(progress = IptvProgress(600.0, 7800.0, false))
         tileMenu(item)
         ok("Resume")
+        assertEquals(listOf(best), asked)
         ok("Play from start")
-        assertEquals(play(best, 600_000L) + play(best, 0L), went)
-        assertEquals("nothing to ask", emptyList<String>(), asked)
+        assertEquals(play(best, 3_120_000L) + play(best, 0L), went)
+        assertEquals("Play from start asks nothing", listOf(best), asked)
+    }
+
+    @Test
+    fun `a tile that is further than the place now does not win`() {
+        saved(IptvFilmStart.Place(60_000L))
+        tileMenu(chatCard().copy(progress = IptvProgress(600.0, 7800.0, false)))
+        ok("Resume")
+        assertEquals(play(best, 60_000L), went)
     }
 
     @Test
@@ -346,6 +355,41 @@ class IptvFilmStartTest {
     }
 
     @Test
+    fun `OK again on the same title while waiting does not start the wait over`() {
+        var asks = 0
+        IptvFilmStart.read = { _, _ ->
+            asks++
+            awaitCancellation()
+        }
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(IptvFilmStart.WAIT_MS - 500))
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        assertEquals("3 s after the first OK", page(best), went)
+        assertEquals(1, asks)
+    }
+
+    @Test
+    fun `a film does not start on its own page left and opened again, and OK there asks anew`() {
+        fun filmPage() = Destination.JellytipIptvDetails(id = best, title = "Night Harbour")
+        val nav = NavigationManager()
+        nav.backStack = mutableListOf(Destination.Search(), filmPage())
+        val answers = List(2) { CompletableDeferred<IptvFilmStart.Place?>() }
+        var asks = 0
+        IptvFilmStart.read = { _, _ -> answers[asks++].await() }
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        nav.backStack.removeAt(1)
+        nav.backStack.add(filmPage())
+        answers[0].complete(IptvFilmStart.Place(3_120_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<Destination>(), went)
+        IptvFilmStart.play("Night Harbour", best, go = { went += it })
+        answers[1].complete(IptvFilmStart.Place(3_120_000L))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(play(best, 3_120_000L), went)
+    }
+
+    @Test
     fun `the place is asked for on the title's own route`() =
         runBlocking {
             val paths = mutableListOf<String>()
@@ -365,6 +409,7 @@ class IptvFilmStartTest {
     fun `only a real answer counts as read`() {
         assertEquals(IptvFilmStart.Place(3_120_000L), IptvFilmStart.parse(200, """{"id":"$best","progress":{"position":3120,"duration":7800,"played":false}}"""))
         assertEquals("never played", IptvFilmStart.Place(0L), IptvFilmStart.parse(200, """{"id":"$best","progress":null}"""))
+        assertEquals("seconds in: a page starts it over, a row that shows it does not", IptvFilmStart.Place(0L, exactMs = 12_000L), IptvFilmStart.parse(200, """{"id":"$best","progress":{"position":12,"duration":7800,"played":false}}"""))
         assertEquals("watched to the end", IptvFilmStart.Place(0L), IptvFilmStart.parse(200, """{"id":"$best","progress":{"position":7700,"duration":7800,"played":true}}"""))
         assertNull("no progress in the answer", IptvFilmStart.parse(200, """{"id":"$best"}"""))
         assertNull("a place without a position", IptvFilmStart.parse(200, """{"id":"$best","progress":{"duration":7800}}"""))
