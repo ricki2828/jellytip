@@ -484,6 +484,26 @@ class JourneyPickTest {
     }
 
     @Test
+    fun `skipping the last film says so`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(3).map { it.copy(seen = it.n == 1) }
+        val (real, api) = service()
+        val service = spyk(real)
+        val path = JellytipJourneyV1ViewModel(service, api, nav)
+        path.load("cur:harbour")
+
+        fun onPath() = (path.state.value.load as JvLoad.Ok).value
+        for (toast in listOf(null, "That was the last one. Skipped films can come up again.")) {
+            val at = JourneyOrder.tonightOrig(onPath())!!
+            val title = onPath().steps[at].title
+            path.skip(onPath(), at)
+            verify(timeout = 5_000) { service.toast(toast ?: "Skipped $title") }
+        }
+        assertNotNull("one is offered again", onPath().pick)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
     fun `an answer from before a skip does not bring the film back`() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         server["cur:harbour"] = films(6)

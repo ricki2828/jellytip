@@ -302,6 +302,9 @@ object JourneysV1 {
     const val TOAST_DROPPED = "Dropped"
     fun skippedToast(title: String) = "Skipped $title"
 
+    /** Only skipped films are left: they are offered again. */
+    const val TOAST_SKIPPED_LAST = "That was the last one. Skipped films can come up again."
+
     /** Skip is for a film the journey could offer: here, unseen and not skipped yet (the server knows it by tmdbId). */
     fun canSkip(st: JvStep): Boolean = st.source.playable && !st.seen && !st.skipped && st.tmdbId != null
 
@@ -496,7 +499,7 @@ object JourneysV1 {
         summary: JvSummary?,
     ): String? = if (step == null) summary?.backdrop else step.backdrop ?: step.iptv?.backdrop
 
-    /** One server signal of a play, sent in this order (web journeyPlay.ts: start first, it clears skips). */
+    /** One server signal of a play, sent in this order (web journeyPlay.ts: start first). */
     sealed interface Signal {
         data object Start : Signal
 

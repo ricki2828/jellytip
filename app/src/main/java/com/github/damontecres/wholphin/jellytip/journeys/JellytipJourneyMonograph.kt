@@ -566,7 +566,7 @@ private fun FrameBody(
             if (confirming) Text("Drop this journey? It leaves your rows; you can still open it from here.", color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 13.sp)
         } else {
             val st = sel.step
-            Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen), Modifier.testTag("jv-eyebrow"))
+            Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen, st.skipped), Modifier.testTag("jv-eyebrow"))
             TitleLine(st.title, st.year)
             Text(JourneysV1.meta(st), color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-facts"))
             (st.why ?: st.iptv?.overview?.takeIf { it.isNotBlank() })?.let {
@@ -642,7 +642,7 @@ private fun StepPanel(
 ) {
     val st = e.step
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = 560.dp).testTag("jv-step-panel")) {
-        Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen))
+        Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen, st.skipped))
         TitleLine(st.title, st.year)
         Text(JourneysV1.meta(st), color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 1)
         st.why?.let { Text(it, color = MonoTokens.Ivory.copy(alpha = 0.88f), fontFamily = JellytipFontFamily, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 4, overflow = TextOverflow.Ellipsis) }

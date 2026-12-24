@@ -120,7 +120,7 @@ class JourneyOrderTest {
     }
 
     @Test
-    fun skippedIsItsOwnMarkBelowSeenAndTonight() {
+    fun skippedIsItsOwnMarkBelowSeen() {
         val steps =
             listOf(
                 mk("Seen and skipped", JvSource.LIBRARY, 1, seen = true, skipped = true),
@@ -131,11 +131,11 @@ class JourneyOrderTest {
         val strip = JourneyOrder.partition(steps, null).strip
         val t = tonight(steps)
         assertEquals(listOf(JvMark.SKIPPED, JvMark.TONIGHT, JvMark.SKIPPED, JvMark.SEEN), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
-        // Every playable step skipped: tonight falls back to the first skipped one, and TONIGHT wins over Skipped
+        // Every playable step skipped: one is offered again, and still says it was skipped
         val both = listOf(mk("A", JvSource.LIBRARY, 1, skipped = true), mk("B", JvSource.LIBRARY, 2, skipped = true))
         val allSkipped = JourneyOrder.partition(both, null).strip
         val t2 = tonight(both)
-        assertEquals(listOf(JvMark.TONIGHT, JvMark.SKIPPED), allSkipped.mapIndexed { i, e -> JourneyOrder.mark(e, i, t2) })
+        assertEquals(listOf(JvMark.SKIPPED, JvMark.SKIPPED), allSkipped.mapIndexed { i, e -> JourneyOrder.mark(e, i, t2) })
     }
 
     @Test
@@ -202,6 +202,8 @@ class JourneyOrderTest {
         assertEquals("CHAPTER 03 OF 06 · TONIGHT'S SELECTION", JourneyOrder.eyebrow(2, 6, 2, false))
         assertEquals("CHAPTER 01 OF 06 · SEEN", JourneyOrder.eyebrow(0, 6, 2, true))
         assertEquals("CHAPTER 04 OF 06", JourneyOrder.eyebrow(3, 6, 2, false))
+        assertEquals("CHAPTER 04 OF 06 · SKIPPED", JourneyOrder.eyebrow(3, 6, 2, false, skipped = true))
+        assertEquals("CHAPTER 03 OF 06 · TONIGHT'S SELECTION · SKIPPED", JourneyOrder.eyebrow(2, 6, 2, false, skipped = true))
         assertEquals("1981 · 2h 02m", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = 122)))
         assertEquals("1981", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = null)))
         val steps =

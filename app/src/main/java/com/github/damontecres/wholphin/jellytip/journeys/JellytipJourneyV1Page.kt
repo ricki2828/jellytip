@@ -227,12 +227,19 @@ class JellytipJourneyV1ViewModel
             job?.cancel()
             job = null
             mark(tmdbId, true)
+            val left = (_state.value.load as? JvLoad.Ok)?.value?.steps.orEmpty().any { it.source.playable && !it.seen && !it.skipped }
             viewModelScope.launch {
                 val ok = service.skip(jid, tmdbId)
                 if (id != jid || who != u) return@launch // another journey or person meanwhile
                 skipping -= tmdbId
                 if (!ok) mark(tmdbId, false)
-                service.toast(if (ok) JourneysV1.skippedToast(step.title) else JourneysV1.TOAST_NOT_SAVED)
+                service.toast(
+                    when {
+                        !ok -> JourneysV1.TOAST_NOT_SAVED
+                        left -> JourneysV1.skippedToast(step.title)
+                        else -> JourneysV1.TOAST_SKIPPED_LAST
+                    },
+                )
                 // What the server has now, once the last skip is through
                 if (skipping.isEmpty()) {
                     job?.cancel()

@@ -21,7 +21,7 @@ data class JvParts(
     val notAvailable: List<JvEntry>,
 )
 
-/** A tile's single status mark (Ricki: ONE status per step: Seen / Tonight / Skipped / + Get / none, in that priority). */
+/** A tile's single status mark (Ricki: ONE status per step: Seen / Skipped / Tonight / + Get / none, in that priority). */
 enum class JvMark { TONIGHT, SEEN, SKIPPED, GET, NONE }
 
 object JourneyOrder {
@@ -131,8 +131,9 @@ object JourneyOrder {
     ): JvMark =
         when {
             e.step.seen -> JvMark.SEEN
-            pos == tonight -> JvMark.TONIGHT
+            // Also when it is offered again because only skipped films are left: else the skip seems to have done nothing
             e.step.skipped -> JvMark.SKIPPED
+            pos == tonight -> JvMark.TONIGHT
             e.step.source == JvSource.GETTABLE -> JvMark.GET
             else -> JvMark.NONE
         }
@@ -149,19 +150,20 @@ object JourneyOrder {
     /** "03": a chapter number. */
     fun two(n: Int) = n.toString().padStart(2, '0')
 
-    /** "CHAPTER 03 OF 06 · TONIGHT'S SELECTION" (the tail only on tonight's tile; "SEEN" on a watched one). */
+    /** "CHAPTER 03 OF 06 · TONIGHT'S SELECTION" (the tail only on tonight's tile; "SEEN" / "SKIPPED" on a watched / skipped one). */
     fun eyebrow(
         pos: Int,
         total: Int,
         tonight: Int?,
         seen: Boolean,
+        skipped: Boolean = false,
     ): String =
         "CHAPTER ${two(pos + 1)} OF ${two(total)}" +
             when {
                 pos == tonight -> " · TONIGHT'S SELECTION"
                 seen -> " · SEEN"
                 else -> ""
-            }
+            } + if (skipped && !seen) " · SKIPPED" else ""
 
     /**
      * "2 of 8 seen · 3 ready to play", counted over every step (also the ones not available), as Home and the Journeys page count:

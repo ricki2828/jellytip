@@ -446,6 +446,21 @@ class JourneyMonographShotsTest {
         assertEquals(listOf("Film 81"), opened)
     }
 
+    /** The last film skipped is offered again: the page says it was skipped, and the second OK still starts nothing. */
+    @Test
+    fun skippingTheLastFilmShowsIt() {
+        skipPage(longOne.copy(pick = "tmdb:20080", steps = longOne.steps.map { it.copy(seen = it.tmdbId != 20080, skipped = false) }))
+        assertEquals(1, count(hasTestTag("jv-mark-tonight")))
+        compose.onNode(hasTestTag("jv-btn-skip")).requestFocus()
+        advance(200)
+        ok()
+        assertEquals(1, count(hasText("CHAPTER 01 OF 100 · TONIGHT'S SELECTION · SKIPPED")))
+        assertEquals(1, count(hasText("Skipped")))
+        compose.onNode(hasTestTag("jv-btn-details")).assertIsFocused()
+        ok()
+        assertEquals("nothing started", emptyList<String>(), played)
+    }
+
     /** Behind the ⋯ menu the chosen film's picture stays: the journey's own is another film's. */
     @Test
     fun theMenuKeepsTheFilmsPicture() {
