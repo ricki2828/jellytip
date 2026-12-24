@@ -394,7 +394,7 @@ class JourneyMonographShotsTest {
         compose.setContent {
             Tv {
                 CompositionLocalProvider(LocalAsyncImagePreviewHandler provides handler) {
-                    JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(bare)), isAdmin = true, restoreKey = null, actions = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, focused = {}), onRetry = {})
+                    JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(bare)), isAdmin = true, restoreKey = null, actions = noop, onRetry = {})
                 }
             }
         }
