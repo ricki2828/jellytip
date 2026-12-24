@@ -101,7 +101,7 @@
   cursor: pointer;
   -webkit-touch-callout: none;
 }
-.sb-card > :not(.sb-fill):not(.sb-star):not(.sb-prog) {
+.sb-card > :not(.sb-photo):not(.sb-fill):not(.sb-star):not(.sb-prog) {
   position: relative;
 }
 .sb-fill {
@@ -118,28 +118,40 @@
 .sb-photo {
   position: absolute;
   inset: 0;
+  z-index: -2;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.sb-card.pic > .sb-photo {
-  position: absolute;
+.sb-card.pic {
+  isolation: isolate; /* the photo and its shade stay between the card's own colour and its words */
 }
 .sb-card.pic::before {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 0;
-  background: linear-gradient(180deg, rgba(15, 15, 20, 0.6), transparent 34%, transparent 66%, rgba(15, 15, 20, 0.6)), linear-gradient(90deg, rgba(15, 15, 20, 0.92), rgba(15, 15, 20, 0.72) 48%, rgba(15, 15, 20, 0.22));
+  z-index: -1;
+  background: linear-gradient(180deg, rgba(15, 15, 20, 0.5), transparent 30%, transparent 70%, rgba(15, 15, 20, 0.55)), linear-gradient(90deg, rgba(15, 15, 20, 0.92), rgba(15, 15, 20, 0.8) 45%, rgba(15, 15, 20, 0.67) 70%, rgba(15, 15, 20, 0.6) 87%, rgba(15, 15, 20, 0.16));
 }
 .sb-card.pic > .sb-fill {
-  background: linear-gradient(90deg, rgba(88, 18, 38, 0.72), rgba(76, 19, 34, 0.5) 48%, rgba(110, 20, 45, 0.24));
+  background: linear-gradient(90deg, rgba(100, 18, 42, 0.8), rgba(84, 18, 36, 0.5) 48%, rgba(110, 20, 45, 0.06) 85%);
+}
+/* the last strip on the right is left to the photo */
+.sb-card.pic .sb-team,
+.sb-card.pic .sb-solo {
+  padding-right: 18px;
+}
+.sb-card.pic .sb-star {
+  top: 11px;
+  right: 10px;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(15, 15, 20, 0.78);
 }
 .sb-card.pic .sb-name,
 .sb-card.pic .sb-solo,
 .sb-card.pic .sb-meta,
-.sb-card.pic .sb-tag,
-.sb-card.pic .sb-star {
+.sb-card.pic .sb-tag {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
 }
 .sb-tag {
@@ -343,18 +355,20 @@
 /* the photo at the start of a line, the crests one above the other beside it */
 .sb-thumb {
   position: relative;
+  isolation: isolate;
   display: grid;
   flex: none;
   align-self: stretch;
   place-items: center;
-  width: 76px;
+  width: 68px;
   overflow: hidden;
   border-radius: 13px 0 0 13px;
   background: rgba(255, 255, 255, 0.05);
   color: rgba(242, 240, 236, 0.4);
 }
 .sb-line.pics .sb-main {
-  padding: 0 12px 0 0;
+  gap: 10px;
+  padding: 0 10px 0 0;
 }
 .sb-line.pics .sb-text {
   padding: 12px 0;
@@ -363,8 +377,8 @@
   flex-direction: column;
 }
 .sb-line.pics .sb-crest {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 .sb-line:has(> .sb-group:only-child) {
   padding-right: 0;
