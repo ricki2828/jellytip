@@ -1093,6 +1093,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const nAlt = extras?.alternates?.length ?? 0;
   const othersRef = useRef({ open: false, n: 0 });
   othersRef.current = { open: others, n: nAlt };
+  useEffect(() => { if (state.kind === "error") setOthers(false); }, [state.kind]); // the error screen has its own list
   const switchAlt = (i: number) => {
     const alts = extras!.alternates!;
     go(livePath(alts[i].id, alts[i].name, switchExtras(extras!, alts[i].id, { id: target.channel!, name: title })), true);
@@ -1517,6 +1518,15 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
                 ))}
               </ul>
             ) : null}
+            {isLive && state.kind === "error" && nAlt > 0 && (
+              <div className="buttons others-list">
+                {extras!.alternates!.map((a, i) => (
+                  <button key={a.id} className="btn small" data-nav onClick={() => switchAlt(i)}>
+                    {a.name} <FailNote id={a.id} />
+                  </button>
+                ))}
+              </div>
+            )}
           </LoadError>
         </div>
       )}
@@ -1536,6 +1546,11 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         {kickoff && state.kind === "playing" && (
           <button className="btn small" data-nav onClick={() => go(`${targetPath({ channel: target.channel, start: kickoff.start, stop: kickoff.stop })}&t=${encodeURIComponent(title)}${liveExtrasQuery(extrasIn)}`, true)}>
             From kick-off
+          </button>
+        )}
+        {isLive && nAlt > 0 && !preNow && (state.kind === "playing" || state.kind === "loading") && (
+          <button className="btn small others-button" data-nav aria-expanded={others} onClick={() => setOthers((v) => !v)}>
+            Other channels
           </button>
         )}
         {target.recording && meta?.state !== "recording" && <RecordingDelete id={String(target.recording)} />}
@@ -1601,7 +1616,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           )}
         </div>
       )}
-      {others && !(preNow && startsAt && cardOn) && nAlt > 0 && (
+      {others && !(preNow && startsAt && cardOn) && nAlt > 0 && state.kind !== "error" && (
         <div className="pregame-card cp-others" role="group" aria-label="Other channels">
           <span>Other channels</span>
           <div className="buttons">
