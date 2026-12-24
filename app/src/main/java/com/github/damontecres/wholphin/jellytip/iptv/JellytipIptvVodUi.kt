@@ -711,7 +711,7 @@ fun JellytipIptvDetailsContent(
             }
             JellytipHeroActions(
                 playLabel = playLabel,
-                onPlay = if (justRetried && onPlay != null) ({}) else onPlay,
+                onPlay = onPlay,
                 myListOn = IptvMyList.isOn(item),
                 onMyList = { toggleMyList(item) },
                 onTrailer = if (d.trailer != null) playTrailer else null,
