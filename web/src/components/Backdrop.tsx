@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Focal } from "../api/companion";
 import { focalOrigin, focalPosition } from "../lib/art";
+import { failedAfter, pictureToLoad } from "../lib/heroSize";
 
 interface Layer {
   url: string;
@@ -15,7 +16,7 @@ interface Layer {
  */
 export function Backdrop({ url: wanted, fallback = null, focal, kenBurns = false }: { url: string | null; /** Shown when `url` does not load. */ fallback?: string | null; focal: Focal | null; kenBurns?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
-  const url = wanted && failed === wanted && fallback ? fallback : wanted;
+  const url = pictureToLoad(wanted, fallback, failed);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [layers, setLayers] = useState<Layer[]>([]);
@@ -61,7 +62,7 @@ export function Backdrop({ url: wanted, fallback = null, focal, kenBurns = false
         return [...prev.slice(-1), { url, focal, w: img.naturalWidth, h: img.naturalHeight }];
       });
     };
-    img.onerror = () => alive && setFailed(url);
+    img.onerror = () => alive && setFailed((f) => failedAfter(f, wanted, url)); // (the fallback failing too ends it: no second round)
     img.src = url;
     return () => {
       alive = false;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { heroHeight, heroWidth, tmdbHero } from "../src/lib/heroSize.ts";
+import { failedAfter, heroHeight, heroWidth, pictureToLoad, tmdbHero } from "../src/lib/heroSize.ts";
 
 /** How far a 16:9 picture of this width is stretched to fill the box. */
 const stretch = (v: { w: number; h: number; dpr: number }, width: number, details = false) => (Math.max(v.w, (heroHeight(v, details) * 16) / 9) * v.dpr) / width;
@@ -37,6 +37,21 @@ test("TMDB pictures: larger when needed, never smaller, others untouched", () =>
   assert.equal(tmdbHero(u("original"), 1920), u("original"));
   assert.equal(tmdbHero("/jellytip-api/v1/iptv/img/x?s=960", 1920), "/jellytip-api/v1/iptv/img/x?s=960");
   assert.equal(tmdbHero(null, 1920), null);
+});
+test("a picture that fails: the fallback once, then it stops", () => {
+  for (const [wanted, fallback] of [["big", "small"], ["big", null], ["same", "same"]] as const) {
+    let failed: string | null = null;
+    const asked: string[] = [];
+    let url = pictureToLoad(wanted, fallback, failed);
+    for (let n = 0; n < 20 && url; n++) {
+      asked.push(url);
+      failed = failedAfter(failed, wanted, url);
+      const next = pictureToLoad(wanted, fallback, failed);
+      if (next === url) break; // the effect only runs again for another url
+      url = next;
+    }
+    assert.deepEqual(asked, fallback && fallback !== wanted ? [wanted, fallback] : [wanted]);
+  }
 });
 test("the heights are those of styles.css", () => {
   const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");

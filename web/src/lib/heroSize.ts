@@ -53,3 +53,9 @@ export function tmdbHero(url: string | null, need: number, poster = false): stri
   if (need <= 1280 || poster) return `${m[1]}w1280${m[3]}`;
   return `${m[1]}${FULL}${m[3]}`;
 }
+
+/** The picture to load: the wanted one, or its fallback once the wanted one has failed. */
+export const pictureToLoad = (wanted: string | null, fallback: string | null, failed: string | null): string | null => (wanted && failed === wanted && fallback ? fallback : wanted);
+
+/** What to remember when `tried` did not load: only the wanted picture. A failed fallback changes nothing, so nothing is asked for again. */
+export const failedAfter = (failed: string | null, wanted: string | null, tried: string): string | null => (tried === wanted ? wanted : failed);
