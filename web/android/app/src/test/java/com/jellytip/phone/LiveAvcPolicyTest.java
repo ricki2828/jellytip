@@ -45,7 +45,7 @@ public class LiveAvcPolicyTest {
         // Before escalation: tries HW H.264 cleanly first
         assertFalse(p.shouldPreferSoftwareAvc(true, false, MimeTypes.VIDEO_H264));
 
-        p.activateSwFallback("11dd6d87:579826");
+        p.activateSwFallback("deadbe11:579826");
         // Live H.264 switches to SW AVC
         assertTrue(p.shouldPreferSoftwareAvc(true, false, MimeTypes.VIDEO_H264));
         // HEVC / 4K stays on hardware decode
