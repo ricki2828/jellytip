@@ -402,6 +402,23 @@
   width: 22px;
   height: 22px;
 }
+/* Phones: the photo takes its place from the button and the gaps, never from the names */
+@media (max-width: 480px) {
+  .sb-line.pics {
+    padding-right: 10px;
+  }
+  .sb-line.pics .sb-thumb {
+    width: 52px;
+  }
+  .sb-line.pics .sb-main {
+    gap: 8px;
+    padding-right: 8px;
+  }
+  .sb-line.pics .sb-act.rem {
+    min-width: 96px;
+    padding: 0 8px;
+  }
+}
 .sb-line:has(> .sb-group:only-child) {
   padding-right: 0;
 }
