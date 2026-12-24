@@ -1,7 +1,7 @@
 // Details "Ways to watch": one row per way (availabilityOf), best first, each with its existing action.
 import { useEffect, useState } from "react";
 import { downloadsAvailable, getDownload, subscribe } from "../lib/downloads";
-import type { Way } from "../lib/availability";
+import { wayChip, type Way } from "../lib/availability";
 import { AvailBadge } from "./AvailBadge";
 import { FailNote } from "./FailNote";
 import "./WaysToWatch.css";
@@ -37,7 +37,7 @@ export function WaysToWatch({ ways, onAct, currentIptvId }: { ways: readonly Way
             <li key={w.key} className={`way way-${w.kind}`}>
               <div className="way-text">
                 <span className="way-title">
-                  {w.title} <AvailBadge badge={w.badge} />
+                  {w.title} <AvailBadge badge={wayChip(w)} />
                 </span>
                 {w.kind === "iptv" ? (
                   <span className="way-chips">

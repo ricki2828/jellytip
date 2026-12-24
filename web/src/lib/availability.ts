@@ -3,7 +3,7 @@
 // Only data the client already holds is used: nothing is fetched, language/quality are never guessed.
 import type { Item, MediaSource } from "../api/jellyfin.ts";
 import { vodTech } from "./iptvVod.ts";
-import { detailBadges, techOf } from "./techBadges.ts";
+import { detailBadges, technicalBadges, techOf } from "./techBadges.ts";
 
 export type WayKind = "library" | "downloaded" | "iptv" | "request" | "unavailable";
 export type SourceKind = "library" | "iptv" | "discover";
@@ -119,6 +119,17 @@ export function iptvQuality(c: Pick<IptvCopy, "quality" | "tech" | "res">): stri
 const RES_WORD: Record<string, string> = { "4k": "4K", fhd: "1080p", hd: "720p", sd: "SD" };
 export const OUTSIDE_GROUPS = "Outside your switched-on groups";
 
+/** Copies that would read exactly alike (provider, quality, language, note) get back the sound format that tells them apart. */
+function tellApart(ways: Way[], technical: ReadonlyMap<string, string[]>) {
+  const extra = (w: Way) => technical.get(w.iptvId ?? "") ?? [];
+  const alike = new Map<string, Way[]>();
+  for (const w of ways) {
+    const key = JSON.stringify([w.title, w.quality, w.language, w.detail]);
+    alike.set(key, [...(alike.get(key) ?? []), w]);
+  }
+  for (const twins of alike.values()) if (new Set(twins.map((w) => extra(w).join())).size > 1) for (const w of twins) w.quality = [...w.quality, ...extra(w)];
+}
+
 // ---------- the function ----------
 /**
  * Every way to watch `item` (the Jellyfin item, or null when the title is not in the library), best first:
@@ -167,6 +178,7 @@ export function availabilityOf(item: Item | null | undefined, ctx: AvailContext 
       badge: "IPTV",
     });
   }
+  tellApart(iptv, new Map((ctx.iptv ?? []).map((c) => [c.id, technicalBadges(vodTech(c))])));
   if (!ctx.iptvRanked) iptv.sort((a, b) => score(b.quality) - score(a.quality)); // stable: equal quality keeps the server's order
 
   const downloaded: Way | null =
@@ -208,6 +220,9 @@ export function availabilityOf(item: Item | null | undefined, ctx: AvailContext 
 
 /** The single tile word for a set of ways: Library, Downloaded (offline only), IPTV, Request, or null. */
 export const primaryBadge = (ways: readonly Way[]): Way["badge"] => ways.find((w) => w.badge)?.badge ?? null;
+
+/** The chip beside a way's name on a film page: none for Library / IPTV, which the name already says ("In your library"). */
+export const wayChip = (w: Pick<Way, "badge">): Way["badge"] => (w.badge === "Library" || w.badge === "IPTV" ? null : w.badge);
 
 /** True when there is something to press play on. */
 export const isWatchable = (ways: readonly Way[]) => ways.some((w) => w.kind === "library" || w.kind === "downloaded" || w.kind === "iptv");

@@ -2,10 +2,13 @@
 // ~/ai/plans/jellytip-10x.md: values 4K, DV, HDR10+, HDR, ATMOS, DTSX, TRUEHD, DTSHDMA, from `tech` on
 // /v1/items/{id}/backdrops and `techs` maps (item id → values) on the rows / specials / carousels payloads (same
 // placement as logoStyles). Missing = nothing drawn. Tiles show at most two: best video, best audio.
+// Film and show pages (23-Dec, "drop the technical ones"): picture size, 3D, HDR kinds, IMAX and Atmos only; never codecs or
+// other sound formats. 3D and IMAX are said on those pages only, never on tiles. The TV's twin is JellytipPageLabels.kt.
+import type { Item } from "../api/jellyfin.ts";
 
 const VIDEO = ["DV", "HDR10+", "HDR"] as const;
 const AUDIO = ["ATMOS", "DTSX", "TRUEHD", "DTSHDMA"] as const;
-const KNOWN = new Set<string>(["4K", ...VIDEO, ...AUDIO]);
+const KNOWN = new Set<string>(["4K", "3D", ...VIDEO, "IMAX", ...AUDIO]);
 
 const LABEL: Record<string, string> = { DTSX: "DTS:X", TRUEHD: "TrueHD", DTSHDMA: "DTS-HD MA" };
 const label = (v: string) => LABEL[v] ?? v;
@@ -35,10 +38,25 @@ export function tileBadges(tech: readonly string[]): string[] {
 
 const LONG: Record<string, string> = { DV: "Dolby Vision", ATMOS: "Dolby Atmos" };
 
-/** Details info line: every value, video then audio, in the contract's order (room for the long names). */
+/** Film and show pages: the picture formats, then Atmos, in the contract's order (room for the long names). */
 export function detailBadges(tech: readonly string[]): string[] {
   const s = new Set(tech);
-  return ["4K", ...VIDEO, ...AUDIO].filter((t) => s.has(t)).map((t) => LONG[t] ?? label(t));
+  return ["4K", "3D", ...VIDEO, "IMAX", "ATMOS"].filter((t) => s.has(t)).map((t) => LONG[t] ?? label(t));
+}
+
+/** The sound formats a page leaves out (DTS:X, TrueHD, DTS-HD MA): only for telling two otherwise equal copies apart. */
+export function technicalBadges(tech: readonly string[]): string[] {
+  const s = new Set(tech);
+  return AUDIO.filter((t) => t !== "ATMOS" && s.has(t)).map(label);
+}
+
+/** A library file's own labels, e.g. ["4K", "HDR"], from the first media source: picture size and range, no codecs or sound. */
+export function fileBadges(item: Pick<Item, "MediaSources">): string[] {
+  const v = item.MediaSources?.[0]?.MediaStreams?.find((x) => x.Type === "Video");
+  const out: string[] = [];
+  if (v?.Width) out.push(v.Width >= 3200 ? "4K" : v.Width >= 1800 ? "1080p" : v.Width >= 1200 ? "720p" : "SD");
+  if (v?.VideoRangeType && v.VideoRangeType !== "SDR") out.push(v.VideoRangeType.startsWith("DOVI") ? "Dolby Vision" : "HDR");
+  return out;
 }
 
 /** True when the list says anything about the picture (then the file's own 4K / HDR / DV guesses are redundant). */

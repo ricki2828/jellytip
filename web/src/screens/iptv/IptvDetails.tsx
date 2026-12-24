@@ -1,6 +1,6 @@
 // Details for an IPTV film or series (#/iptv/item?id=<pid>:m|s:<sid>[&season=N]): the library details page's scaffold
 // (components/DetailsScaffold) fed from the VOD detail (parity #7, "the same irrespective of source"). Same hero, button
-// order and sections; the source shows only as the "IPTV" badge. Slots IPTV has no data for (age rating, IMDb/RT/Letterboxd,
+// order and sections; the source shows only in Ways to watch. Slots IPTV has no data for (age rating, IMDb/RT/Letterboxd,
 // reviews, chapters, extras) are left out. Plays go through the IPTV player, skipping a copy that failed lately.
 import { vodIdKind } from "../../lib/vodId";
 import { useEffect, useState } from "react";
@@ -23,7 +23,6 @@ import { detailBadges } from "../../lib/techBadges";
 import { SimilarRow } from "../../components/SimilarRow";
 import { CARD_W } from "../../components/Card";
 import { WaysToWatch } from "../../components/WaysToWatch";
-import { AvailBadge } from "../../components/AvailBadge";
 import { availabilityOf, type IptvCopy } from "../../lib/availability";
 import { vodPath } from "../../lib/iptvVod";
 import { flashNote, IptvTasteButtons } from "../../components/TasteButtons";
@@ -333,7 +332,6 @@ export function IptvDetails({ id }: { id: string }) {
               Language unknown
             </span>
           )}
-          <AvailBadge badge="IPTV" />
         </div>
         {d.director && <div className="line dim">Directed by {d.director}</div>}
         <HeroOverview text={d.overview} open={overviewOpen} onToggle={() => setOverviewOpen((o) => !o)} />

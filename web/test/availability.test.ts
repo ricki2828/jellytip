@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { availabilityOf, EP_NOT_IN_LIBRARY, EP_VIA_IPTV, isWatchable, LANGUAGE_UNCONFIRMED, primaryBadge, sourceLabel } from "../src/lib/availability.ts";
+import { readFileSync } from "node:fs";
+import { availabilityOf, EP_NOT_IN_LIBRARY, EP_VIA_IPTV, isWatchable, LANGUAGE_UNCONFIRMED, primaryBadge, sourceLabel, wayChip } from "../src/lib/availability.ts";
+import type { IptvCopy } from "../src/lib/availability.ts";
 import { availability } from "../src/lib/searchRank.ts";
 import { reasonLabel, type EpRow } from "../src/lib/seasonEpisodes.ts";
 import type { Item } from "../src/api/jellyfin.ts";
@@ -36,6 +38,47 @@ test("IPTV only: unconfirmed language, owned providers only", () => {
   assert.equal(ways[0].language, LANGUAGE_UNCONFIRMED);
   assert.equal(ways[0].title, "IPTV · Mine");
   assert.deepEqual(ways[0].quality, ["4K"]);
+});
+
+test("sound formats other than Atmos are not named", () => {
+  assert.deepEqual(availabilityOf(movie([src("a", 3840)]), { tech: ["4K", "HDR", "ATMOS", "TRUEHD"] })[0].quality, ["4K", "HDR", "Dolby Atmos"]);
+  assert.deepEqual(availabilityOf(null, { iptv: [{ id: "3:m:1", tech: ["4K", "DTSX"] }] })[0].quality, ["4K"]);
+});
+
+test("3D and IMAX are said beside the size", () => {
+  const q = (c: Omit<IptvCopy, "id">) => availabilityOf(null, { iptv: [{ id: "3:m:1", ...c }] })[0].quality;
+  assert.deepEqual(q({ quality: ["4k", "3d"] }), ["4K", "3D"]);
+  assert.deepEqual(q({ quality: ["fhd", "3d"] }), ["1080p", "3D"]);
+  assert.deepEqual(q({ quality: ["3d"] }), ["3D"]);
+  assert.deepEqual(q({ tech: ["4K", "IMAX"] }), ["4K", "IMAX"]);
+  assert.deepEqual(availabilityOf(movie([src("a", 3840)]), { tech: ["4K", "IMAX", "3D"] })[0].quality, ["4K", "3D", "IMAX"]);
+});
+
+test("copies that would read alike keep the sound format that tells them apart", () => {
+  const q = (...iptv: IptvCopy[]) => availabilityOf(null, { iptv }).map((w) => w.quality);
+  assert.deepEqual(q({ id: "3:m:1", providerName: "A", tech: ["4K", "DTSX"] }, { id: "3:m:2", providerName: "A", tech: ["4K"] }), [["4K", "DTS:X"], ["4K"]]);
+  // the provider, or the language, already tells them apart
+  assert.deepEqual(q({ id: "3:m:1", providerName: "A", tech: ["4K", "DTSX"] }, { id: "4:m:2", providerName: "B", tech: ["4K"] }), [["4K"], ["4K"]]);
+  assert.deepEqual(q({ id: "3:m:1", tech: ["4K", "DTSX"], language: "English" }, { id: "3:m:2", tech: ["4K"] }), [["4K"], ["4K"]]);
+  // nothing differs: nothing to add
+  assert.deepEqual(q({ id: "3:m:1", tech: ["4K", "DTSX"] }, { id: "3:m:2", tech: ["4K", "DTSX"] }), [["4K"], ["4K"]]);
+});
+
+test("a way's chip: none for Library and IPTV, the others stay", () => {
+  const ways = availabilityOf(movie([src("a", 1920)]), { downloaded: true, requestable: true, tech: [], iptv: [{ id: "3:m:1" }] });
+  assert.deepEqual(ways.map((w) => [w.title, wayChip(w)]), [["In your library", null], ["IPTV", null], ["Downloaded on this device", "Downloaded"], ["Request what's missing", "Request"]]);
+});
+
+test("film pages draw no Library / IPTV chip and no source badge in the hero", () => {
+  const code = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  // Ways to watch: its one chip goes through wayChip (tested above)
+  assert.deepEqual(code("components/WaysToWatch.tsx").match(/<AvailBadge[^>]*>/g), ["<AvailBadge badge={wayChip(w)} />"]);
+  assert.doesNotMatch(code("components/WaysToWatch.tsx"), /w\.badge|avail-badge/);
+  // The two heroes: neither the chip component, nor its class, nor a hand-written badge naming the source
+  for (const f of ["screens/Details.tsx", "screens/iptv/IptvDetails.tsx"]) {
+    assert.doesNotMatch(code(f), /AvailBadge|avail-badge|primaryBadge|sourceLabel/, f);
+    assert.doesNotMatch(code(f), /className="badge[^>]*>\s*(\{?["'`])?(Library|IPTV)\b/, f);
+  }
 });
 
 test("a stated language is kept", () => {
