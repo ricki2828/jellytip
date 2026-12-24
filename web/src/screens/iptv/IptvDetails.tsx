@@ -16,7 +16,7 @@ import { useIsPhone } from "../../lib/device";
 import { targetPath, type PlayTarget } from "../../lib/iptvPlay";
 import { vodTech, type VodDetail, type VodEpisode } from "../../lib/iptvVod";
 import { back, go } from "../../lib/router";
-import { failureMessage } from "../../lib/loadError";
+import { NO_EPISODES, titleFailure, titleRetry } from "../../lib/titleLoad";
 import { LoadError } from "../../components/LoadError";
 import { focusFirst } from "../../lib/spatial";
 import { detailBadges } from "../../lib/techBadges";
@@ -36,7 +36,7 @@ import { stillHere } from "../filmPlay";
 import { pickKey, recallPick, rememberedTarget, rememberPick } from "../../lib/copyPick";
 import { askedSeason, DetailsHero, DetailsLoading, EpisodeList, HeroLogo, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry, type Person } from "../../components/DetailsScaffold";
 import { EpisodeStill } from "../../components/EpisodeStill";
-import { episodeMeta, episodePct, epPlayed, iptvOpenSeason, iptvSeriesPrimary, loadRetryDelay, primaryLabel, resumeAt, seasonName, vodMins, type IptvPrimary } from "../../lib/iptvSeries";
+import { episodeMeta, episodePct, epPlayed, iptvOpenSeason, iptvSeriesPrimary, primaryLabel, resumeAt, seasonName, vodMins, type IptvPrimary } from "../../lib/iptvSeries";
 import { iptvResumeAt } from "../../lib/splitNext";
 import { episodeLine, episodeName } from "../../lib/episodeName";
 import { CinemaSheet, CinemaSheetGroup } from "../../components/CinemaSheet";
@@ -54,7 +54,7 @@ const EPISODE_LINK = "That link is to a single episode, which has no page of its
 export function IptvDetails({ id }: { id: string }) {
   const [d, setD] = useState<VodDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [errStatus, setErrStatus] = useState(0);
+  const [retryAt, setRetryAt] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [season, setSeason] = useState<number | null>(null);
   const phone = useIsPhone();
@@ -75,24 +75,23 @@ export function IptvDetails({ id }: { id: string }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     setD(null);
     setErr(null);
+    setRetryAt(null);
     setTrailerUrl(null);
     setOverviewOpen(false);
     setActionsOpen(false);
-    // Only a 404 means the title is gone; errors and 5xx are tried again with backoff, then shown with Try again
+    // Only a 404 means the title is gone; errors and 5xx are tried again with backoff, then shown with Try again (lib/titleLoad)
     // An episode id (an old link, history) has no detail route: say so, never "no longer on your provider", and ask nothing
     if (vodIdKind(id) === "episode") {
       setErr(EPISODE_LINK);
       return;
     }
     const load = (n: number) => {
-      const failed = (status: number, text: string) => {
+      const failed = (status: number, code?: string | null) => {
         if (!alive) return;
-        const wait = loadRetryDelay(status, n);
+        const { wait, show } = titleRetry(status, code, n);
         if (wait != null) timer = setTimeout(() => load(n + 1), wait);
-        else {
-          setErrStatus(status);
-          setErr(text);
-        }
+        if (show) setErr(titleFailure(status, code));
+        setRetryAt(show && wait != null ? Date.now() + wait : null);
       };
       vodItem(id).then(
         (a) => {
@@ -101,13 +100,17 @@ export function IptvDetails({ id }: { id: string }) {
             // The copy this person picked for the title last time opens first (replace: Back does not bounce between the two pages)
             const to = rememberedTarget(recallPick(pickKey(a.data)), a.data.id, a.data.copies, Date.now() / 1000);
             if (to) return go(vodPath(to), true);
+            setErr(null);
             setD(a.data);
             setFav(a.data.favourite ?? null);
             seedTaste({ id: a.data.id, kind: a.data.kind, tmdbId: a.data.tmdbId }, a.data.thumb, a.data.notInterested);
           } else if (a.status === 404) setErr(GONE);
-          else failed(a.status, errorText(a));
+          else {
+            errorText(a); // (keeps the raw error in the debug log; the page never shows it)
+            failed(a.status, a.data?.code);
+          }
         },
-        (e) => failed(0, String(e?.message ?? e)),
+        () => failed(0),
       );
     };
     load(0);
@@ -148,7 +151,7 @@ export function IptvDetails({ id }: { id: string }) {
         ) : err === GONE ? (
           <LoadError title="Not found" message={GONE} onBack={() => back()} />
         ) : (
-          <LoadError title="Couldn't load this title" message={failureMessage(errStatus)} onRetry={() => setAttempt((n) => n + 1)} onBack={() => back()} />
+          <LoadError title="Couldn't load this title" message={err} retryAt={retryAt} onRetry={() => setAttempt((n) => n + 1)} onBack={() => back()} />
         )}
       </div>
     );
@@ -230,7 +233,7 @@ export function IptvDetails({ id }: { id: string }) {
   // The frozen choice names the episode; its resume point is read now (a ✓ since the page opened may have changed it)
   const playPrimary = () => {
     const want = primary?.ep.iptv;
-    if (!primary || !want) return;
+    if (!primary || !want) return flashNote(NO_EPISODES);
     const now = d?.seasons?.flatMap((x) => x.episodes ?? []).find((x) => x.id === want.id) ?? want;
     playEp(primary.ep.season, now);
   };
@@ -415,6 +418,7 @@ export function IptvDetails({ id }: { id: string }) {
             }}
           />
         )}
+        {series && seasonCount === 0 && <LoadError inline title="No episodes to show" message={NO_EPISODES} onRetry={() => setAttempt((n) => n + 1)} />}
         {series && seasonCount > 0 && (
           <section className="row iptv-episodes" aria-label="Episodes">
             <SeasonChips
