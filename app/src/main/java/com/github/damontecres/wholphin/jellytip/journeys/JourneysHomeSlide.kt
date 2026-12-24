@@ -29,6 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipApi
@@ -38,6 +41,7 @@ import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
@@ -53,15 +57,30 @@ import kotlinx.coroutines.launch
 @Composable
 fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary? {
     val visit by service.picks.visit.collectAsState()
-    LaunchedEffect(visit) { service.refreshActive() }
+    // One failed request (the network is not up yet, say) must not cost him the slide: asked again, only while Home is showing
+    val showing = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    var listHere by remember(visit) { mutableStateOf(false) }
+    LaunchedEffect(visit, showing) { if (showing && !listHere) listHere = untilAnswered { service.refreshActive() } }
     val active by service.active.collectAsState()
     val offers by service.picks.offers.collectAsState()
     val user = JellytipApi.shared?.currentUserKey() ?: return null
     val base = active?.takeIf { it.first == user }?.second
     // Its steps, so the film can be picked; the service keeps the answer, and a failure keeps what was there
-    LaunchedEffect(base, visit) { base?.let { service.journey(it.id) } }
+    var stepsHere by remember(base, visit) { mutableStateOf(false) }
+    LaunchedEffect(base, visit, showing) { if (base != null && showing && !stepsHere) stepsHere = untilAnswered { service.journey(base.id) } }
     return remember(base, offers) { base?.let { service.picks.slide(it) } }
 }
+
+/** [ask] again after a failure, a few times with growing pauses; true when it was answered. */
+private suspend fun untilAnswered(ask: suspend () -> JvLoad<*>): Boolean {
+    for (n in 0..RETRIES) {
+        if (ask() !is JvLoad.Failed) return true
+        if (n < RETRIES) delay(JourneysV1.backoffMs(n))
+    }
+    return false
+}
+
+private const val RETRIES = 4
 
 /** The slide's top line ("THE ROAD TO HEAT"); how many are seen stands under the film. */
 fun journeySlideKicker(s: JvSummary): String = s.title.uppercase()

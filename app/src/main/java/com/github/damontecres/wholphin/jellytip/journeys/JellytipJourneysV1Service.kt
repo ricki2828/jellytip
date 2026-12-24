@@ -140,17 +140,15 @@ class JellytipJourneysV1Service
         ): JvJourney = picks.offer(picks.user(), j, order)
 
         /** Home: refresh the hero slide's journey (quietly; a failure keeps what was there for this person). */
-        fun refreshActive() {
+        suspend fun refreshActive(): JvLoad<JvHome> {
             val user = api.currentUserKey()
             if (_active.value?.first != user) _active.value = null
-            scope.launch {
-                try {
-                    home()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // stays as it was
-                }
+            return try {
+                home()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JvLoad.Failed(null)
             }
         }
 

@@ -1,7 +1,12 @@
 package com.github.damontecres.wholphin.jellytip.journeys
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUser
@@ -65,5 +70,70 @@ class JourneySlideTest {
         compose.waitUntil(5_000) { drawn.last() != first }
         assertNotEquals(null, drawn.last())
         assertEquals(service.picks.of("cur:harbour")?.shown?.nowTitle, drawn.last())
+    }
+
+    /** The network is not up yet at app start: the slide comes once it is, asked for only while Home is showing. */
+    @Test
+    fun `the slide comes after failed requests, asked for only while Home is showing`() {
+        val api = mockk<JellytipApi>(relaxed = true)
+        every { api.currentUserKey() } returns "token"
+        coEvery { api.companionBase() } returns "https://api.example"
+        val sum = """"id":"cur:harbour","title":"Harbours","status":"active","done":0,"total":1,"nowIndex":0,"nowTitle":"Film 1""""
+        val step = """{"n":1,"tmdbId":1,"title":"Film 1","source":"library","itemId":"ab1"}"""
+        var lists = 0
+        var details = 0
+        var up = false
+        coEvery { api.userCall("v1/journeys", any(), any(), any(), any()) } answers {
+            lists++
+            if (up && lists > 3) 200 to """{"active":"cur:harbour","journeys":[{$sum}],"rows":{"yours":["cur:harbour"]}}""" else null
+        }
+        coEvery { api.userCall(match { it.startsWith("v1/journeys/") }, any(), any(), any(), any()) } answers {
+            details++
+            if (details > 2) 200 to """{$sum,"steps":[$step]}""" else null
+        }
+        val people = mockk<ServerRepository>(relaxed = true)
+        every { people.currentUser } returns JellyfinUser(id = UUID(0, 5), name = null, serverId = UUID(0, 1), accessToken = null)
+        mockkObject(JellytipApi.Companion)
+        every { JellytipApi.shared } returns api
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true))
+        val home =
+            object : LifecycleOwner {
+                override val lifecycle = LifecycleRegistry.createUnsafe(this)
+            }
+        home.lifecycle.currentState = Lifecycle.State.RESUMED
+        var drawn: String? = null
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides home) { drawn = rememberJellytipJourneySlide(service)?.nowTitle }
+        }
+
+        fun pass(ms: Long) {
+            compose.mainClock.advanceTimeBy(ms)
+            compose.waitForIdle()
+        }
+        pass(1_000)
+        assertEquals(1, lists)
+        pass(2_000)
+        assertEquals("again after 2 s", 2, lists)
+        pass(2_000)
+        assertEquals("the pauses grow", 2, lists)
+        // Home is hidden: nothing is asked
+        compose.runOnUiThread { home.lifecycle.currentState = Lifecycle.State.CREATED }
+        compose.waitForIdle()
+        pass(120_000)
+        assertEquals(2, lists)
+        up = true
+        compose.runOnUiThread { home.lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.waitForIdle()
+        pass(1_000)
+        assertEquals(3, lists)
+        pass(3_000)
+        assertEquals("the list is here, its steps are not yet", null, drawn)
+        pass(10_000)
+        assertEquals("Film 1", drawn)
+        val asked = lists to details
+        pass(120_000)
+        assertEquals("not asked on and on", asked, lists to details)
     }
 }
