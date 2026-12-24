@@ -5,20 +5,22 @@ import { imageUrl } from "../api/jellyfin";
 import { heroView, heroWidth, tmdbHero } from "../lib/heroSize";
 import { go } from "../lib/router";
 import {
-  askLabel, askText, btnLabel, canAsk, dot, getButtonLabel, journeyPath, kicker, meta, nowIndex, pathWindow, progress, progressLabel, yourJourneyLine, type JvAsk, type JvJourney, type JvStep, type JvSummary,
+  askLabel, askText, btnLabel, canAsk, dot, getButtonLabel, journeyPath, kicker, meta, pathWindow, progress, progressLabel, yourJourneyLine, type JvAsk, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 import { useMemo } from "react";
+import { offeredIndex, offeredStep } from "../api/journeysV1";
+import { stepStableKey } from "../lib/journeyOrder";
 import { playTonight, useResumable } from "../screens/journeyPlay";
 import { askKey } from "../screens/useAsks";
 import "../screens/Journeys.css";
 
-/** The step's art, else the journey's, else the library's own backdrop, else the IPTV copy's; null = the gradient. */
+/** The step's own art: TMDB's, the library's, the IPTV copy's; never another film's. Without a step the journey's. Null = the gradient. */
 export function heroArt(s: JvSummary, step: JvStep | null): string | null {
+  if (!step) return s.backdrop;
   return (
-    step?.backdrop ??
-    s.backdrop ??
-    (step?.source === "library" && step.itemId ? imageUrl(step.itemId, "Backdrop", { maxWidth: 1920 }) : null) ??
-    step?.iptv?.backdrop ??
+    step.backdrop ??
+    (step.source === "library" && step.itemId ? imageUrl(step.itemId, "Backdrop", { maxWidth: 1920 }) : null) ??
+    step.iptv?.backdrop ??
     null
   );
 }
@@ -33,19 +35,21 @@ export interface HeroGet {
 
 export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journeys hub: Play is where the first key press lands. */ defaultPlay?: boolean; s: JvSummary; j: JvJourney | null; get?: HeroGet | null; failed?: { onRetry: () => void; retrying: boolean } | null }) {
   const steps = j?.steps ?? null;
-  const now = steps ? nowIndex(steps) : s.nowIndex;
+  // (until the steps are here the film is not known: no name rather than another one than Play starts)
+  const now = j ? offeredIndex(j) : s.nowIndex;
   const step = steps && now != null ? steps[now] : null;
   const total = steps ? steps.length : s.total;
   const status = j?.summary.status ?? s.status;
-  const film = step?.title ?? s.nowTitle;
-  const art = heroArt(s, step);
+  const film = step?.title ?? null;
+  const done = steps ? steps.filter((x) => x.seen).length : s.done;
+  const art = step || failed || now == null ? heroArt(s, step) : null;
   const line =
-    yourJourneyLine(s.title, status, now, total) ?? (status === "done" || now == null ? `${s.title} · every step seen` : kicker(s.title, now, total));
+    yourJourneyLine(s.title, status, now, done, total) ?? (status === "done" || now == null ? `${s.title} · every step seen` : kicker(s.title, done, total));
   const facts = step ? [step.year, meta(step)].filter(Boolean).join(" · ") : null;
   const resumes = useResumable(useMemo(() => (step ? [step] : []), [step]));
   return (
     <div className="hero jv-hero" data-journey={s.id}>
-      {art ? <Backdrop url={tmdbHero(art, heroWidth(heroView()))} fallback={art} focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
+      {art ? <Backdrop url={tmdbHero(art, heroWidth(heroView()))} fallback={art} clearOnFail focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
       <div className="hero-click" onClick={() => go(journeyPath(s.id))} aria-hidden />
       <div className="scrim-left" />
       <div className="scrim-bottom" />
@@ -69,9 +73,9 @@ export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journe
               {failed.retrying ? "Retrying…" : "Retry"}
             </button>
           )}
-          {!failed && now != null && film && (
-            <button className="btn primary jv-btn" data-nav data-fkey="jv-hero-play" data-autofocus={defaultPlay || undefined} onClick={() => playTonight(s.id)}>
-              {btnLabel("play", film, resumes(step))}
+          {!failed && now != null && (
+            <button className="btn primary jv-btn" data-nav data-fkey="jv-hero-play" data-autofocus={defaultPlay || undefined} onClick={() => playTonight(s.id, step && now != null ? stepStableKey(step, now) : null)}>
+              {film ? btnLabel("play", film, resumes(step)) : "▶ Play"}
             </button>
           )}
           <button className="btn jv-btn" data-nav onClick={() => go(journeyPath(s.id))}>
@@ -94,7 +98,7 @@ const DOT_WORD = { done: "Seen", now: "Tonight", next: "Next", gap: "Not here ye
 
 /** The path under the hero: up to 5 steps around tonight's ("+n" either side), in a row that scrolls sideways on a phone. */
 export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number) => void; asks?: Record<string, JvAsk> }) {
-  const now = nowIndex(j.steps);
+  const now = offeredIndex(j);
   const w = pathWindow(j.steps.length, now);
   if (w.to < 0) return null;
   const open = () => go(journeyPath(j.summary.id));
@@ -150,11 +154,15 @@ export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number
 
 /** A journey in a row: its poster (or a titled gradient), title, a progress bar and tonight's film. */
 export function JourneyCard({ s }: { s: JvSummary }) {
-  const next = s.status === "done" || s.nowTitle == null ? "Every step seen" : `Next: ${s.nowTitle}`;
+  // (steps not here yet: an active journey shows its name, not the first film's poster, which is not the one offered)
+  const step = offeredStep(s.id);
+  const film = step?.title;
+  const poster = step ? step.poster : step === undefined && s.status === "active" && s.nowIndex != null ? null : s.poster;
+  const next = s.status === "done" || s.nowTitle == null ? "Every step seen" : film ? `Next: ${film}` : null;
   return (
-    <button className="jv-card" data-nav data-jid={s.id} onClick={() => go(journeyPath(s.id))} aria-label={`${s.title}, ${progressLabel(s)} seen. ${next}`}>
+    <button className="jv-card" data-nav data-jid={s.id} onClick={() => go(journeyPath(s.id))} aria-label={`${s.title}, ${progressLabel(s)} seen.${next ? ` ${next}` : ""}`}>
       <span className="jv-card-art">
-        {s.poster ? <img src={s.poster} alt="" loading="lazy" draggable={false} /> : <span className="jv-card-fallback">{s.title}</span>}
+        {poster ? <img src={poster} alt="" loading="lazy" draggable={false} /> : <span className="jv-card-fallback">{s.title}</span>}
         {s.curated && <span className="jv-pill on-art">Curated</span>}
       </span>
       <span className="jv-card-title">{s.title}</span>
@@ -162,7 +170,7 @@ export function JourneyCard({ s }: { s: JvSummary }) {
         <span style={{ width: `${Math.round(progress(s) * 100)}%` }} />
       </span>
       <span className="jv-card-sub">
-        {progressLabel(s)} · {next}
+        {progressLabel(s)} seen{next ? ` · ${next}` : ""}
       </span>
     </button>
   );

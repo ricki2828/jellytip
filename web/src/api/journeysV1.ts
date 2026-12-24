@@ -16,6 +16,8 @@ import {
   apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, createWrites, getBody, unskipped, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
+import { readJourneyOrder } from "../lib/journeyOrder";
+import { createOffers } from "../lib/journeyPick";
 
 export type Load<T> = { kind: "ok"; value: T } | { kind: "missing" } | { kind: "failed"; status: number };
 
@@ -71,6 +73,45 @@ export const freshJourney = (id: string): JvJourney | null => {
   const m = journeyMemo.get(id);
   return fresh(m, me()) ? m!.value : null;
 };
+
+// ---------- the film a journey offers (lib/journeyPick) ----------
+
+const OFFERED_KEY = (u: string, id: string) => `jt.jvOffered.${u}.${id}`;
+const offers = createOffers(
+  {
+    recent: (u, id) => {
+      try {
+        const v = JSON.parse(window.localStorage.getItem(OFFERED_KEY(u, id)) ?? "[]");
+        return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+      } catch {
+        return [];
+      }
+    },
+    save: (u, id, recent) => {
+      try {
+        window.localStorage.setItem(OFFERED_KEY(u, id), JSON.stringify(recent));
+      } catch {
+        // private mode / storage full: a film may come back sooner
+      }
+    },
+    order: readJourneyOrder,
+  },
+  Math.random,
+);
+
+/**
+ * The index of the step this journey offers now; null = nothing left. The ONE answer for the Home slide, the hub hero, the card,
+ * the marked step on the path and Play: picked on the first ask of a visit (a page load), kept while it can still be offered.
+ */
+export const offeredIndex = (j: JvJourney): number | null => offers(me() ?? "anon", j.summary.id, j.steps);
+
+/** The offered step for a card, when the journey's steps are at hand; undefined = not known yet, null = none left. */
+export function offeredStep(id: string): JvStep | null | undefined {
+  const j = peekJourney(id)?.value;
+  if (!j) return undefined;
+  const i = offeredIndex(j);
+  return i == null ? null : j.steps[i];
+}
 
 // ---------- reads ----------
 
@@ -295,7 +336,7 @@ export function activeJourney(): ActiveJourney | null {
   if (!a) return null;
   const j = peekJourney(a.id)?.value;
   if (!j || j.summary.status !== "active") return null;
-  const now = nowIndex(j.steps);
+  const now = offeredIndex(j);
   return now == null ? null : { journey: j, now, step: j.steps[now] };
 }
 
