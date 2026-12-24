@@ -206,6 +206,7 @@ export function IptvDetails({ id }: { id: string }) {
   const resume = resumeAt(d.progress);
   const facts = [d.year, series ? null : vodMins(d.runtime), d.genre].filter(Boolean).join("  ·  ");
   const seasonCount = d.seasons?.length ?? 0;
+  const noEpisodes = series && !!d.seasons && seasonCount === 0; // (no list at all = a playlist provider, which never sends one)
   // Play skips a copy that failed in the last 24 h for one that did not (and says so); picking a copy by hand never does:
   // a copy opened by hand from "Ways to watch" (the remembered pick) is never skipped
   const manual = recallPick(pickKey(d)) === d.id;
@@ -233,7 +234,7 @@ export function IptvDetails({ id }: { id: string }) {
   // The frozen choice names the episode; its resume point is read now (a ✓ since the page opened may have changed it)
   const playPrimary = () => {
     const want = primary?.ep.iptv;
-    if (!primary || !want) return flashNote(NO_EPISODES);
+    if (!primary || !want) return noEpisodes ? flashNote(NO_EPISODES) : undefined;
     const now = d?.seasons?.flatMap((x) => x.episodes ?? []).find((x) => x.id === want.id) ?? want;
     playEp(primary.ep.season, now);
   };
@@ -418,7 +419,16 @@ export function IptvDetails({ id }: { id: string }) {
             }}
           />
         )}
-        {series && seasonCount === 0 && <LoadError inline title="No episodes to show" message={NO_EPISODES} onRetry={() => setAttempt((n) => n + 1)} />}
+        {noEpisodes && (
+          // Its own button, not onRetry: that one takes the first focus, which would open the page scrolled down to here
+          <LoadError inline title="No episodes to show" message={NO_EPISODES}>
+            <div className="load-error-actions">
+              <button className="btn" data-nav onClick={() => setAttempt((n) => n + 1)}>
+                Try again
+              </button>
+            </div>
+          </LoadError>
+        )}
         {series && seasonCount > 0 && (
           <section className="row iptv-episodes" aria-label="Episodes">
             <SeasonChips

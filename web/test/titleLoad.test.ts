@@ -30,6 +30,6 @@ test("the page uses both, and a show without episodes says so", () => {
   const page = readFileSync(new URL("../src/screens/iptv/IptvDetails.tsx", import.meta.url), "utf8");
   assert.match(page, /titleRetry\(status, code, n\)/);
   assert.match(page, /failed\(a\.status, a\.data\?\.code\)/);
-  assert.match(page, /!want\) return flashNote\(NO_EPISODES\)/, "Play in Ways to watch is not a dead button");
-  assert.match(page, /seasonCount === 0 && <LoadError inline[^>]*NO_EPISODES/);
+  assert.match(page, /!want\) return noEpisodes \? flashNote\(NO_EPISODES\)/, "Play in Ways to watch is not a dead button");
+  assert.match(page, /noEpisodes && \([\s\S]{0,200}<LoadError inline[^>]*NO_EPISODES/);
 });
