@@ -103,8 +103,8 @@ class SportFixturesTest {
     fun notesNeverCarryScores() {
         val items = SportFixtures.parse(body).items
         assertEquals("Live on Sky Sport 1", SportFixtures.note(items[0], now, utc))
-        assertEquals("Starts 05:40 · ESPN 2", SportFixtures.note(items[1], now, utc))
-        assertEquals("Starts 06:40 · No stream found yet", SportFixtures.note(items[2], now, utc))
+        assertEquals("Starts 5:40 am · ESPN 2", SportFixtures.note(items[1], now, utc))
+        assertEquals("Starts 6:40 am · No stream found yet", SportFixtures.note(items[2], now, utc))
         assertEquals("Finished — no replay available", SportFixtures.note(items[3], now, utc))
     }
 

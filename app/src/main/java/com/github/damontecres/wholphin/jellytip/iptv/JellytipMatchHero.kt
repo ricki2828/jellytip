@@ -202,7 +202,7 @@ private fun HeaderScore(
     }
 }
 
-/** "Starts in 2h 14m" / "Starts in 25m" / "Starting now"; a day or more away = "Starts Sat 19:30". */
+/** "Starts in 2h 14m" / "Starts in 25m" / "Starting now"; a day or more away = "Starts Sat 7:30 pm". */
 internal fun countdown(
     at: Long,
     now: Long,

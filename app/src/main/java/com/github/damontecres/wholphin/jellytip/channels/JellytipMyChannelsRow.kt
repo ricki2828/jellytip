@@ -55,7 +55,7 @@ fun rememberHomeMyChannels(viewModel: JellytipMyChannelsViewModel = hiltViewMode
     return state.defs.isNotEmpty()
 }
 
-/** "Next 21:30 · Title" for the slot after the current one; "" when the schedule has none. */
+/** "Next 9:30 pm · Title" for the slot after the current one; "" when the schedule has none. */
 internal fun myChannelsNextLine(
     r: ChannelRow,
     hm: (Long) -> String,

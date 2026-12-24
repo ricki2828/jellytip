@@ -1,10 +1,9 @@
 package com.github.damontecres.wholphin.jellytip.tonighttl
 
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import org.json.JSONObject
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /*
  * Home "Tonight" row (server: GET /v1/me/tonight/timeline, ~/ai/state/jellytip-tonight-timeline-server-report.md): which answer
@@ -95,15 +94,13 @@ object JellytipTonightTimelineRules {
     /** The films are ALTERNATIVES: at most two. */
     fun films(t: Timeline): List<Slot.Film> = t.slots.filterIsInstance<Slot.Film>().distinctBy { chipKey(it) }.take(2)
 
-    private val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
-
     /** "10:40 pm" in [zone]; null when [iso] is missing or unreadable. */
     fun clockText(
         iso: String?,
         zone: ZoneId,
     ): String? {
         val t = iso?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() } ?: return null
-        return clock.format(t.atZoneSameInstant(zone)).lowercase(Locale.ENGLISH)
+        return JellytipClock.text(t.atZoneSameInstant(zone).toLocalTime())
     }
 
     /** "1 h 52 m", "45 m", "2 h"; null for an unknown length. */

@@ -67,6 +67,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
@@ -552,9 +553,8 @@ private const val PREVIEW_REST_MS = 800L
 private const val REFRESH_POLL_MS = 10_000L
 private const val ON_NOW_REFRESH_MS = 2 * 60_000L
 
-private val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
-
-internal fun hhmm(epoch: Long): String = clock.format(Date(epoch * 1000))
+/** A guide time ("7:40 pm"), for the screen only. */
+internal fun hhmm(epoch: Long): String = JellytipClock.ofSec(epoch)
 
 private fun cellKey(
     channelId: String,
@@ -1377,7 +1377,7 @@ internal fun FocusInfo(
 }
 
 @Composable
-private fun TimeRuler(
+internal fun TimeRuler(
     ws: Long,
     dpPerSec: Dp,
     modifier: Modifier,

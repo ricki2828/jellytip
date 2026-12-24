@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.ui.detail.livetv
 
 import android.content.Context
-import android.text.format.DateUtils
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.buildAnnotatedString
@@ -12,6 +11,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.ImageUrlService
@@ -57,7 +57,6 @@ import org.jellyfin.sdk.model.api.request.GetLiveTvChannelsRequest
 import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.inject.Inject
@@ -614,21 +613,7 @@ data class TvProgram(
     val quickDetails by lazy {
         val now = LocalDateTime.now()
         buildAnnotatedString {
-            val differentDay = start.toLocalDate() != now.toLocalDate()
-            val time =
-                DateUtils.formatDateRange(
-                    WholphinApplication.instance,
-                    start
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .epochSecond * 1000,
-                    end
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .epochSecond * 1000,
-                    DateUtils.FORMAT_SHOW_TIME or if (differentDay) DateUtils.FORMAT_SHOW_WEEKDAY else 0,
-                )
-            append(time)
+            append(JellytipClock.range(start, end, now.toLocalDate()))
 
             if (!isFake) {
                 val resources = WholphinApplication.instance.resources

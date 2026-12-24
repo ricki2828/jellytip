@@ -2,13 +2,13 @@ package com.github.damontecres.wholphin.ui
 
 import android.content.Context
 import android.content.res.Resources
-import android.text.format.DateFormat
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.ui.setup.ServerVersionSupported
 import org.jellyfin.sdk.model.ServerVersion
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -18,19 +18,15 @@ import timber.log.Timber
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
-import java.util.Date
 import java.util.Locale
 import kotlin.time.Duration
 
 /**
- * Format the time-of-day of [time] honouring the device's 12/24-hour setting and the current
- * locale. [context] should be an Activity/composition context (e.g. `LocalContext.current`) so an
- * in-app language switch (`AppCompatDelegate.setApplicationLocales`) is reflected; the application
- * context may carry a stale locale.
+ * Format the time-of-day of [time] as every other clock time in Jellytip ("7:40 pm"), whatever the device's 12/24-hour
+ * setting or locale. [context] is kept so upstream's callers stay as they are.
  */
 fun formatTime(
     context: Context,
@@ -38,16 +34,9 @@ fun formatTime(
 ): String = formatTime(context, time.toLocalTime())
 
 fun formatTime(
-    context: Context,
+    @Suppress("UNUSED_PARAMETER") context: Context,
     time: LocalTime,
-): String {
-    val instant =
-        time
-            .atDate(LocalDate.now())
-            .atZone(ZoneId.systemDefault())
-            .toInstant()
-    return DateFormat.getTimeFormat(context).format(Date.from(instant))
-}
+): String = JellytipClock.text(time)
 
 private var dateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())

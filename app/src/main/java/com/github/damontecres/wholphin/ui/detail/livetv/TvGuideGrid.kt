@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.ui.detail.livetv
 
-import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -41,6 +40,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.preferences.LiveTvPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.components.CircularProgress
@@ -68,7 +68,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.LocalDateTime
-import java.time.OffsetDateTime
 import java.util.UUID
 import kotlin.math.abs
 
@@ -314,7 +313,6 @@ fun TvGuideGridContent(
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val state = rememberSaveableProgramGuideState()
     val scope = rememberCoroutineScope()
     val guideStart = remember(guideTimes) { guideTimes.first() }
@@ -423,17 +421,8 @@ fun TvGuideGridContent(
                             ),
                 ) {
                     val guideTime = guideTimes[index]
-                    val differentDay = guideTime.toLocalDate() != guideStart.toLocalDate()
-                    val time =
-                        DateUtils.formatDateTime(
-                            context,
-                            guideTime
-                                .toInstant(OffsetDateTime.now().offset)
-                                .epochSecond * 1000,
-                            DateUtils.FORMAT_SHOW_TIME or if (differentDay) DateUtils.FORMAT_SHOW_WEEKDAY else 0,
-                        )
                     Text(
-                        text = time.toString(),
+                        text = JellytipClock.onDay(guideTime, guideStart.toLocalDate()),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(2.dp),
                     )

@@ -34,6 +34,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.surfaceColorAtElevation
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
@@ -53,7 +54,6 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.liveTvApi
 import timber.log.Timber
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -304,7 +304,6 @@ fun Recording(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     ListItem(
         selected = false,
         onClick = onClick,
@@ -341,17 +340,7 @@ fun Recording(
             }
         },
         trailingContent = {
-            val time =
-                DateUtils.formatDateRange(
-                    context,
-                    item.data.startDate!!
-                        .toInstant(OffsetDateTime.now().offset)
-                        .epochSecond * 1000,
-                    item.data.endDate!!
-                        .toInstant(OffsetDateTime.now().offset)
-                        .epochSecond * 1000,
-                    DateUtils.FORMAT_SHOW_TIME,
-                )
+            val time = JellytipClock.range(item.data.startDate!!, item.data.endDate!!)
             Text(
                 text = time,
             )
