@@ -81,7 +81,7 @@ class JellytipSplitNextTest {
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(manifest = org.robolectric.annotation.Config.NONE, sdk = [30])
 class SeriesNextClaimTest {
-    private val tv = { e: Int -> com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode("11dd6d87:e:$e", e, "E$e", 60, null, null, null) }
+    private val tv = { e: Int -> com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode("deadbe11:e:$e", e, "E$e", 60, null, null, null) }
     private val libId = UUID.fromString("ff7b098e-b481-1105-eadb-d2f25199f299")
     private val eps =
         com.github.damontecres.wholphin.jellytip.details.splitEpisodes(
@@ -91,12 +91,12 @@ class SeriesNextClaimTest {
 
     @Test
     fun theLiveTraitorsAnswer() {
-        val body = """{"seriesNext":{"48fcd920aa5ca0985a1670879ae1a105":{"source":"iptv","id":"11dd6d87:e:3","season":2,"episode":3,"inProgress":true}}}"""
+        val body = """{"seriesNext":{"48fcd920aa5ca0985a1670879ae1a105":{"source":"iptv","id":"deadbe11:e:3","season":2,"episode":3,"inProgress":true}}}"""
         val c = com.github.damontecres.wholphin.jellytip.details.SeriesNextParse.parse(body, "48fcd920-aa5c-a098-5a16-70879ae1a105")!!
         assertTrue(c.inProgress)
         val got = com.github.damontecres.wholphin.jellytip.details.claimedNext(c, eps) as com.github.damontecres.wholphin.jellytip.details.ClaimedNext.Episode
         assertEquals(3, got.ep.episode)
-        assertEquals("11dd6d87:e:3", got.ep.iptv?.id)
+        assertEquals("deadbe11:e:3", got.ep.iptv?.id)
     }
 
     @Test
@@ -126,7 +126,7 @@ class SeriesNextClaimTest {
         val e6 = UUID.fromString("00000000-0000-0000-0000-000000000006")
         val claims =
             com.github.damontecres.wholphin.jellytip.details.SeriesNextParse.all(
-                """{"items":[],"seriesNext":{"48fcd920aa5ca0985a1670879ae1a105":{"source":"iptv","id":"11dd6d87:e:2113330","season":2,"episode":3,"inProgress":true},""" +
+                """{"items":[],"seriesNext":{"48fcd920aa5ca0985a1670879ae1a105":{"source":"iptv","id":"deadbe11:e:2113330","season":2,"episode":3,"inProgress":true},""" +
                     """"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"source":"library","id":"00000000000000000000000000000006","season":1,"episode":6},"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb":{"source":null}}}""",
             )
         assertEquals(3, claims.size)
