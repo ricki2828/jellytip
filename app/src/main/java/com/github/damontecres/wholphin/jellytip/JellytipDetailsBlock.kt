@@ -91,6 +91,8 @@ data class JellytipHeroActions(
     val onMyList: () -> Unit = {},
     val onTrailer: (() -> Unit)? = null,
     val onMore: (() -> Unit)? = null,
+    /** The triangle on the first button; false when it does not play ("Try again"). */
+    val playIcon: Boolean = true,
 )
 
 /**
@@ -450,6 +452,7 @@ private fun HeroActionRow(
             PlayPill(
                 label = actions.playLabel ?: stringResource(R.string.play),
                 onClick = onPlay,
+                icon = actions.playIcon,
                 modifier = Modifier.focusRequester(playReq).heroButton(HERO_PLAY).testTag("hero-play"),
             )
         }
@@ -512,6 +515,7 @@ private fun PlayPill(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: Boolean = true,
 ) {
     val pill = RoundedCornerShape(8.dp)
     Surface(
@@ -538,7 +542,7 @@ private fun PlayPill(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
         ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+            if (icon) Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(label, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
         }
     }
