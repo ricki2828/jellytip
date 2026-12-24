@@ -745,6 +745,7 @@ fun JellytipIptvDetailsContent(
         )
     Box(modifier.fillMaxSize()) {
         JellytipDetailsScaffold(
+            heroOnly = d == null,
             modifier = Modifier.fillMaxSize(),
             state = scaffoldState,
             backdrop = { _, dimmed ->

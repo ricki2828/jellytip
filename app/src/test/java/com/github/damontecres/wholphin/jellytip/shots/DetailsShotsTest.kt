@@ -1141,6 +1141,15 @@ class DetailsShotsTest {
                 assertEquals("OK asks again", 1, asked)
             }
         }) { IptvPage(null, trouble = trouble, onRetry = { asked++ }) }
+        assertTextDrawn(name)
+    }
+
+    /** The picture really has light text on it: a faded-out hero still counts as "displayed" to the test framework. */
+    private fun assertTextDrawn(name: String) {
+        val b = android.graphics.BitmapFactory.decodeFile(out(name))
+        val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val light = px.count { android.graphics.Color.red(it) > 180 && android.graphics.Color.green(it) > 180 && android.graphics.Color.blue(it) > 180 }
+        assertTrue("$name: only $light light pixels, the text is not drawn", light > 2_000)
     }
 
     @Test
@@ -1163,6 +1172,7 @@ class DetailsShotsTest {
             advance(3_000)
             compose.onNodeWithText("Still loading. This is taking longer than usual.").assertIsDisplayed()
         }) { IptvPage(null) }
+        assertTextDrawn(name)
     }
 
     // The page's own copy failed lately, so Play takes the other one: that copy has its own saved place, which the player would
