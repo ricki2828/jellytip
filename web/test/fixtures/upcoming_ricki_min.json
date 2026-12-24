@@ -13,7 +13,7 @@
     "providerName": "Provider",
     "streamId": "303270",
     "num": 26032,
-    "name": "|UK| TNT SPORTS 1 \u1d41\u1d34\u1d30 50FPS",
+    "name": "|UK| QIX SPORTS 1 \u1d41\u1d34\u1d30 50FPS",
     "logo": "v1/iptv/img/pp000001:c:303270.SIG",
     "group": "pp000001:548",
     "epgId": "tntsports1.uk",
@@ -34,7 +34,7 @@
    "alternateChannels": [
     {
      "id": "pp000001:309615",
-     "name": "|UK| TNT SPORTS 1 \u1d41\u1d34\u1d30",
+     "name": "|UK| QIX SPORTS 1 \u1d41\u1d34\u1d30",
      "num": 26033,
      "logo": "v1/iptv/img/pp000001:c:309615.SIG",
      "quality": {
@@ -47,7 +47,7 @@
     },
     {
      "id": "pp000001:77413",
-     "name": "|UK|  TNT SPORT 1",
+     "name": "|UK|  QIX SPORT 1",
      "num": 26034,
      "logo": "v1/iptv/img/pp000001:c:77413.SIG",
      "quality": {
@@ -120,7 +120,7 @@
     "providerName": "Provider",
     "streamId": "303257",
     "num": 26060,
-    "name": "|UK| PREMIER SPORTS 2 \u1d41\u1d34\u1d30",
+    "name": "|UK| LANTERN SPORTS 2 \u1d41\u1d34\u1d30",
     "logo": "v1/iptv/img/pp000001:c:303257.SIG",
     "group": "pp000001:548",
     "epgId": "premiersports2.uk",
@@ -141,7 +141,7 @@
    "alternateChannels": [
     {
      "id": "pp000001:54879",
-     "name": "|UK| PREMIER SPORTS 2 \u1d41\u1d34\u1d30",
+     "name": "|UK| LANTERN SPORTS 2 \u1d41\u1d34\u1d30",
      "num": 26061,
      "logo": "v1/iptv/img/pp000001:c:54879.SIG",
      "quality": {
@@ -206,7 +206,7 @@
     "providerName": "Provider",
     "streamId": "303270",
     "num": 26032,
-    "name": "|UK| TNT SPORTS 1 \u1d41\u1d34\u1d30 50FPS",
+    "name": "|UK| QIX SPORTS 1 \u1d41\u1d34\u1d30 50FPS",
     "logo": "v1/iptv/img/pp000001:c:303270.SIG",
     "group": "pp000001:548",
     "epgId": "tntsports1.uk",
@@ -227,7 +227,7 @@
    "alternateChannels": [
     {
      "id": "pp000001:309615",
-     "name": "|UK| TNT SPORTS 1 \u1d41\u1d34\u1d30",
+     "name": "|UK| QIX SPORTS 1 \u1d41\u1d34\u1d30",
      "num": 26033,
      "logo": "v1/iptv/img/pp000001:c:309615.SIG",
      "quality": {
@@ -240,7 +240,7 @@
     },
     {
      "id": "pp000001:77413",
-     "name": "|UK|  TNT SPORT 1",
+     "name": "|UK|  QIX SPORT 1",
      "num": 26034,
      "logo": "v1/iptv/img/pp000001:c:77413.SIG",
      "quality": {
@@ -272,7 +272,7 @@
     "providerName": "Provider",
     "streamId": "303258",
     "num": 26058,
-    "name": "|UK| PREMIER SPORTS 1 \u1d41\u1d34\u1d30",
+    "name": "|UK| LANTERN SPORTS 1 \u1d41\u1d34\u1d30",
     "logo": "v1/iptv/img/pp000001:c:303258.SIG",
     "group": "pp000001:548",
     "epgId": "premiersports.uk",
@@ -293,7 +293,7 @@
    "alternateChannels": [
     {
      "id": "pp000001:54878",
-     "name": "|UK| PREMIER SPORTS 1 \u1d41\u1d34\u1d30",
+     "name": "|UK| LANTERN SPORTS 1 \u1d41\u1d34\u1d30",
      "num": 26059,
      "logo": "v1/iptv/img/pp000001:c:54878.SIG",
      "quality": {
@@ -333,7 +333,7 @@
     "providerName": "Provider",
     "streamId": "605469",
     "num": 26022,
-    "name": "UK Sky Sports Tennis \u1d41\u1d34\u1d30",
+    "name": "UK Orb Sports Tennis \u1d41\u1d34\u1d30",
     "logo": "v1/iptv/img/pp000001:c:605469.SIG",
     "group": "pp000001:548",
     "epgId": "skysportstennis.uk",
@@ -354,7 +354,7 @@
    "alternateChannels": [
     {
      "id": "pp000001:605472",
-     "name": "UK Sky Sports Tennis \u1d41\u1d34\u1d30",
+     "name": "UK Orb Sports Tennis \u1d41\u1d34\u1d30",
      "num": 26023,
      "logo": "v1/iptv/img/pp000001:c:605472.SIG",
      "quality": {
@@ -367,7 +367,7 @@
     },
     {
      "id": "pp000001:605470",
-     "name": "UK Sky Sports Tennis \u1d34\u1d30",
+     "name": "UK Orb Sports Tennis \u1d34\u1d30",
      "num": 26024,
      "logo": "v1/iptv/img/pp000001:c:605470.SIG",
      "quality": {
@@ -380,7 +380,7 @@
     },
     {
      "id": "pp000001:605471",
-     "name": "UK Sky Sports Tennis \u02e2\u1d30",
+     "name": "UK Orb Sports Tennis \u02e2\u1d30",
      "num": 26025,
      "logo": "v1/iptv/img/pp000001:c:605471.SIG",
      "quality": {

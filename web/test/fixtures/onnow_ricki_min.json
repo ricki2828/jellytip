@@ -10,7 +10,7 @@
    "providerName": "Provider",
    "streamId": "303215",
    "num": 10565,
-   "name": "Phoenix Suns vs Denver Nuggets @ Oct 30 10:00 PM :NBA  10",
+   "name": "Phoenix Suns vs Denver Nuggets @ Oct 30 10:00 PM :HPS  10",
    "logo": "v1/iptv/img/pp000001:c:303215.SIG",
    "group": "pp000001:688",
    "epgId": null,
@@ -114,7 +114,7 @@
     "alternateChannels": [
      {
       "id": "pp000001:276123",
-      "name": "NBA | DENVER NUGGETS",
+      "name": "HPS | DENVER NUGGETS",
       "num": 10611,
       "logo": "v1/iptv/img/pp000001:c:276123.SIG",
       "quality": {
@@ -127,7 +127,7 @@
      },
      {
       "id": "pp000001:276139",
-      "name": "NBA | PHOENIX SUNS",
+      "name": "HPS | PHOENIX SUNS",
       "num": 10627,
       "logo": "v1/iptv/img/pp000001:c:276139.SIG",
       "quality": {
@@ -140,7 +140,7 @@
      },
      {
       "id": "pp000001:1254942",
-      "name": "|US| ALTITUDE SPORTS ALTERNATE",
+      "name": "|US| MOORLAND SPORTS ALTERNATE",
       "num": 9227,
       "logo": "v1/iptv/img/pp000001:c:1254942.SIG",
       "quality": {
@@ -153,7 +153,7 @@
      },
      {
       "id": "pp000001:1254941",
-      "name": "|US| ALTITUDE SPORTS HD",
+      "name": "|US| MOORLAND SPORTS HD",
       "num": 9226,
       "logo": "v1/iptv/img/pp000001:c:1254941.SIG",
       "quality": {
@@ -176,7 +176,7 @@
    "providerName": "Provider",
    "streamId": "579814",
    "num": 27461,
-   "name": "|NZ| SKY ESPN 2 \u1d41\u1d34\u1d30",
+   "name": "|NZ| ORB VOLA 2 \u1d41\u1d34\u1d30",
    "logo": "v1/iptv/img/pp000001:c:579814.SIG",
    "group": "pp000001:1282",
    "epgId": "espn2.nz",
@@ -280,7 +280,7 @@
    "providerName": "Provider",
    "streamId": "280167",
    "num": 11145,
-   "name": "NCAAF 02: ESPN2",
+   "name": "GRIDF 02: VOLA2",
    "logo": "v1/iptv/img/pp000001:c:280167.SIG",
    "group": "pp000001:792",
    "epgId": null,
@@ -380,7 +380,7 @@
     "alternateChannels": [
      {
       "id": "pp000001:1236463",
-      "name": "|US| ESPN 2 \u1d34\u1d30",
+      "name": "|US| VOLA 2 \u1d34\u1d30",
       "num": 6870,
       "logo": "v1/iptv/img/pp000001:c:1236463.SIG",
       "quality": {
@@ -393,7 +393,7 @@
      },
      {
       "id": "pp000001:11204",
-      "name": "|US| ESPN 2 \u1d34\u1d30",
+      "name": "|US| VOLA 2 \u1d34\u1d30",
       "num": 9271,
       "logo": "v1/iptv/img/pp000001:c:11204.SIG",
       "quality": {
@@ -419,7 +419,7 @@
    "providerName": "Provider",
    "streamId": "1945164",
    "num": 9570,
-   "name": "PRIME US 038|  Lakers vs. Warriors (2026-10-31 01:58:00)",
+   "name": "BRINE US 038|  Lakers vs. Warriors (2026-10-31 01:58:00)",
    "logo": "v1/iptv/img/pp000001:c:1945164.SIG",
    "group": "pp000001:2452",
    "epgId": null,
@@ -475,7 +475,7 @@
     "alternateChannels": [
      {
       "id": "pp000001:303214",
-      "name": "Golden State Warriors vs Los Angeles Lakers @ Oct 30 10:00 PM :NBA  09",
+      "name": "Golden State Warriors vs Los Angeles Lakers @ Oct 30 10:00 PM :HPS  09",
       "num": 10564,
       "logo": "v1/iptv/img/pp000001:c:303214.SIG",
       "quality": {
@@ -488,7 +488,7 @@
      },
      {
       "id": "pp000001:276125",
-      "name": "NBA | GOLDEN STATE WARRIORS",
+      "name": "HPS | GOLDEN STATE WARRIORS",
       "num": 10614,
       "logo": "v1/iptv/img/pp000001:c:276125.SIG",
       "quality": {
@@ -501,7 +501,7 @@
      },
      {
       "id": "pp000001:276129",
-      "name": "NBA | LOS ANGELES LAKERS",
+      "name": "HPS | LOS ANGELES LAKERS",
       "num": 10617,
       "logo": "v1/iptv/img/pp000001:c:276129.SIG",
       "quality": {
@@ -514,7 +514,7 @@
      },
      {
       "id": "pp000001:276131",
-      "name": "NBA | LOS ANGELES LAKERS",
+      "name": "HPS | LOS ANGELES LAKERS",
       "num": 10619,
       "logo": "v1/iptv/img/pp000001:c:276131.SIG",
       "quality": {
@@ -537,7 +537,7 @@
    "providerName": "Provider",
    "streamId": "276115",
    "num": 10622,
-   "name": "NBA |  NBA TV",
+   "name": "HPS |  HPS TV",
    "logo": "v1/iptv/img/pp000001:c:276115.SIG",
    "group": "pp000001:1266",
    "epgId": null,
@@ -613,7 +613,7 @@
     "alternateChannels": [
      {
       "id": "pp000001:1236522",
-      "name": "|US| NBA \u1d34\u1d30",
+      "name": "|US| HPS \u1d34\u1d30",
       "num": 6933,
       "logo": "v1/iptv/img/pp000001:c:1236522.SIG",
       "quality": {
@@ -626,7 +626,7 @@
      },
      {
       "id": "pp000001:12355",
-      "name": "|US| NBA \u1d34\u1d30",
+      "name": "|US| HPS \u1d34\u1d30",
       "num": 10543,
       "logo": "v1/iptv/img/pp000001:c:12355.SIG",
       "quality": {
@@ -639,7 +639,7 @@
      },
      {
       "id": "pp000001:191301",
-      "name": "|US| NBA Network (US)",
+      "name": "|US| HPS Network (US)",
       "num": 10544,
       "logo": "v1/iptv/img/pp000001:c:191301.SIG",
       "quality": {
@@ -662,7 +662,7 @@
    "providerName": "Provider",
    "streamId": "197185",
    "num": 38247,
-   "name": "|AU|  Fox Sports 501",
+   "name": "|AU|  Lux Sports 501",
    "logo": "v1/iptv/img/pp000001:c:197185.SIG",
    "group": "pp000001:396",
    "epgId": null,

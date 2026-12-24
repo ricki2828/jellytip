@@ -148,7 +148,7 @@ test("names: title order, nicknames for US leagues only, other titles untouched"
   assert.equal(B.shortTitle(game({ title: "Italian Grand Prix", home: null, away: null })), "Italian Grand Prix");
   assert.equal(B.initials("Los Angeles Lakers"), "LAL");
   assert.equal(B.initials("76ers"), "76E");
-  assert.equal(B.channelLabel(game({ channels: [chan("a", { name: "NBA | DENVER NUGGETS" })] })), null); // a team's own feed is not a channel name
+  assert.equal(B.channelLabel(game({ channels: [chan("a", { name: "HPS | DENVER NUGGETS" })] })), null); // a team's own feed is not a channel name
   assert.equal(B.channelLabel(game({ channels: [chan("a", { name: "NZ: Sky Sport 1" })] })), "Sky Sport 1");
 });
 
