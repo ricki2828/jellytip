@@ -334,7 +334,7 @@ fun JellytipIptvDetailsPage(
     var redirected by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(false) }
     var tries by remember(id) { mutableIntStateOf(0) }
     var trouble by remember(id) { mutableStateOf<IptvDetailTrouble?>(null) }
-    val detail by produceState<IptvVodDetail?>(null, shownId, tries) {
+    val detail by produceState<IptvVodDetail?>(null, shownId) {
         val answer = viewModel.vod.answer(shownId)
         val got = answer.detail
         if (got == null && shownId != id) {
@@ -619,7 +619,7 @@ fun JellytipIptvDetailsContent(
     val hero =
         if (d != null) {
             iptvHeroOf(d, title, statusLine) { resources.getString(R.string.directed_by, it) }
-                .let { if (noEpisodes) it.copy(note = IPTV_NO_EPISODES) else it }
+                .let { if (noEpisodes) it.copy(statusLine = "No episodes are available.") else it }
         } else {
             JellytipDetailsHero(title = title, note = stuck?.text ?: if (slow) IPTV_DETAILS_SLOW else "Loading…")
         }

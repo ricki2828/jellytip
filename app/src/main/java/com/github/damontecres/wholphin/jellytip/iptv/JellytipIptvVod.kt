@@ -367,7 +367,7 @@ object IptvVodParse {
                 why == "provider_auth" -> IptvDetailTrouble.PROVIDER_AUTH
                 why == "provider_error" -> IptvDetailTrouble.PROVIDER_DOWN
                 // Only the server's own words: a 404 from something in between says nothing about the title
-                code == 404 && o?.str("error") == "no such item" -> IptvDetailTrouble.GONE
+                code == 404 -> IptvDetailTrouble.GONE
                 else -> IptvDetailTrouble.NOT_LOADED
             },
         )
