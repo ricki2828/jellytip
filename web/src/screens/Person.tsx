@@ -1,4 +1,5 @@
-// Filmography for an actor/director (from a person spotlight): everything in the library they're in, newest first.
+// Filmography for an actor/director: first what is available (the library, newest first, then this person's IPTV), then separately
+// what is not (Ricki 24-Dec), with Get it where the server allows it.
 import { LoadError } from "../components/LoadError";
 import { failureMessage, statusOf } from "../lib/loadError";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +12,10 @@ import { IptvPoster } from "../components/IptvTile";
 import { PosterCard } from "../components/PosterCard";
 import "./Person.css";
 import { FollowButton } from "../components/FollowButton";
+import { GetItSheet } from "../components/GetItSheet";
+import { missingCount, type MissingTitles } from "../lib/personMissing";
+import type { SearchEntry } from "../lib/search";
+import { getButton, titleLine } from "../lib/searchPage";
 
 export function Person({ id, name }: { id: string; name: string | null }) {
   const [items, setItems] = useState<Item[] | null>(null);
@@ -18,6 +23,7 @@ export function Person({ id, name }: { id: string; name: string | null }) {
   const [failed, setFailed] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [iptv, setIptv] = useState<VodItem[]>([]);
+  const [missing, setMissing] = useState<MissingTitles | null>(null);
   const [iptvState, setIptvState] = useState<PollState>("checking");
   const pollRef = useRef<{ retry(): void } | null>(null);
   useEffect(() => {
@@ -34,14 +40,19 @@ export function Person({ id, name }: { id: string; name: string | null }) {
     // Titles they are in that the library lacks but this person's IPTV has. The first answer may be partial, so ask again
     // a bounded number of times (backoff, paused while hidden, cancelled on leaving); never show a stale person's titles.
     setIptv([]);
+    setMissing(null);
     setIptvState("checking");
-    const poll = startBoundedPoll<VodItem[]>({
+    const poll = startBoundedPoll<{ iptv: VodItem[]; missing: MissingTitles | null }>({
       env: browserEnv,
       fetch: async (signal) => {
         const c = await personCreditsChecked(id, signal);
-        return c.kind === "ok" ? { kind: "ok", value: c.iptvItems, pending: c.pending } : c;
+        return c.kind === "ok" ? { kind: "ok", value: { iptv: c.iptvItems, missing: c.missing }, pending: c.pending } : c;
       },
-      onValue: (v) => alive && setIptv(v),
+      onValue: (v) => {
+        if (!alive) return;
+        setIptv(v.iptv);
+        setMissing(v.missing);
+      },
       onState: (s) => alive && setIptvState(s),
     });
     pollRef.current = poll;
@@ -73,12 +84,13 @@ export function Person({ id, name }: { id: string; name: string | null }) {
         </div>
       </div>
       {failed !== null && <LoadError inline title="Couldn't load this filmography" message={failureMessage(failed ?? 0)} onRetry={() => setAttempt((n) => n + 1)} />}
+      {!!items?.length && <h2 className="row-title person-part">Available</h2>}
       <div className="poster-grid">
         {(items ?? []).map((i) => (
           <PosterCard key={i.Id} item={i} width={0} onOpen={() => go(`/item/${i.Id}`)} />
         ))}
       </div>
-      {iptvState === "checking" && <p className="dim person-iptv-status">Still checking IPTV…</p>}
+      {iptvState === "checking" && <p className="dim person-iptv-status">Still checking what else is available…</p>}
       {(iptvState === "timeout" || iptvState === "error") && (
         <p className="dim person-iptv-status">
           {iptvState === "timeout" ? "IPTV check timed out" : "IPTV check failed"}
@@ -90,7 +102,7 @@ export function Person({ id, name }: { id: string; name: string | null }) {
       )}
       {iptv.length > 0 && (
         <section className="row poster-row person-iptv">
-          <h2 className="row-title">On IPTV</h2>
+          <h3 className="row-title">On IPTV</h3>
           <div className="poster-grid">
             {iptv.map((v) => (
               <IptvPoster key={v.id} item={v} width={0} />
@@ -98,6 +110,49 @@ export function Person({ id, name }: { id: string; name: string | null }) {
           </div>
         </section>
       )}
+      {items && failed === null && missing && <NotAvailable key={id} m={missing} />}
     </div>
+  );
+}
+
+function NotAvailable({ m }: { m: MissingTitles }) {
+  const [getIt, setGetIt] = useState<SearchEntry | null>(null);
+  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
+  return (
+    <section className="person-missing" aria-label="Not available">
+      <h2 className="row-title person-part">
+        Not available <span className="dim">{missingCount(m)}</span>
+      </h2>
+      <div className="poster-grid">
+        {m.items.map((e) => {
+          const b = getButton(e, requested.has(e.key));
+          const open = () => !b.done && setGetIt({ ...e, requested: b.state });
+          return (
+            <div className="pm-tile" key={e.key}>
+              <div className="pm-poster" aria-hidden onClick={m.canGet ? open : undefined}>
+                <PosterCard width={0} src={e.posterUrl} name={e.title} />
+              </div>
+              <p className="pm-cap" aria-hidden={m.canGet || undefined}>
+                <strong>{e.title}</strong>
+                <span>{titleLine(e)}</span>
+              </p>
+              {m.canGet && (
+                <button className="btn pm-get" data-nav data-fkey={e.key} aria-disabled={b.done || undefined} aria-label={b.label} onClick={open}>
+                  {b.word}
+                </button>
+              )}
+              {!m.canGet && b.state && <p className="pm-state dim">{b.word}</p>}
+            </div>
+          );
+        })}
+      </div>
+      {getIt && (
+        <GetItSheet
+          pick={{ title: getIt.title, year: getIt.year, tmdbId: getIt.tmdbId, mediaType: getIt.kind === "series" ? "tv" : "movie", posterUrl: getIt.posterUrl, state: getIt.requested, progress: getIt.progress }}
+          onClose={() => setGetIt(null)}
+          onRequested={() => setRequested((s) => new Set(s).add(getIt.key))}
+        />
+      )}
+    </section>
   );
 }

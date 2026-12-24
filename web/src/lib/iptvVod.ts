@@ -254,11 +254,11 @@ export function vodTech(v: { tech?: string[]; quality?: string[] }): string[] {
 /** Route to an IPTV title's details. */
 export const vodPath = (id: string) => `/iptv/item?id=${encodeURIComponent(id)}`;
 
-/** GET /v1/people/{id}/credits → the person's titles the library lacks but the caller's IPTV has, and whether more is still being checked. */
+/** GET /v1/people/{id}/credits → the person's films and shows the library lacks but the caller's IPTV has, and whether more is still being checked. */
 export function parseCredits(raw: unknown): { iptvItems: VodItem[]; pending: boolean } {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const iptv = r.iptv && typeof r.iptv === "object" ? (r.iptv as Record<string, unknown>) : {};
-  return { iptvItems: parseVodItems(iptv.iptvItems), pending: r.pending === true };
+  return { iptvItems: [...parseVodItems(iptv.iptvItems), ...parseVodItems(iptv.moreItems)], pending: r.pending === true };
 }
 
 /** Key the server stores (and /v1/me/reactions returns) for an IPTV title, so reactions load straight into the buttons: the TMDB id when known (one rating across copies and the library), else the IPTV id. */

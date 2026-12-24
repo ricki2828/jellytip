@@ -1,5 +1,6 @@
 // IPTV (companion /v1/iptv/*; contract: ~/ai/plans/jellytip-iptv.md). Needs the person's own Jellyfin token; providers
 // are private to their owner. Credentials go up once and never come back (the server shows the host only).
+import { parseMissing, type MissingTitles } from "../lib/personMissing";
 import { noteLogin } from "./loginHealth";
 import { failureMessage } from "../lib/loadError";
 import { answerText } from "../lib/iptvPlay";
@@ -421,7 +422,7 @@ export async function personCredits(jellyfinPersonId: string): Promise<{ iptvIte
   return a.status === 200 ? parseCredits(a.data) : null;
 }
 
-export type CreditsCheck = { kind: "ok"; iptvItems: VodItem[]; pending: boolean } | { kind: "missing" } | { kind: "denied" } | { kind: "error" };
+export type CreditsCheck = { kind: "ok"; iptvItems: VodItem[]; missing: MissingTitles | null; pending: boolean } | { kind: "missing" } | { kind: "denied" } | { kind: "error" };
 
 /** Like personCredits but tells "no such route" (404/501) from a failed call, and can be cancelled. */
 export async function personCreditsChecked(jellyfinPersonId: string, signal?: AbortSignal): Promise<CreditsCheck> {
@@ -429,7 +430,7 @@ export async function personCreditsChecked(jellyfinPersonId: string, signal?: Ab
   if (a.status === 404 || a.status === 501) return { kind: "missing" };
   if (a.status === 401 || a.status === 403) return { kind: "denied" };
   const c = a.status === 200 ? parseCredits(a.data) : null;
-  return c ? { kind: "ok", ...c } : { kind: "error" };
+  return c ? { kind: "ok", ...c, missing: parseMissing(a.data) } : { kind: "error" };
 }
 
 // ---------- channel pruning inside a group ----------
