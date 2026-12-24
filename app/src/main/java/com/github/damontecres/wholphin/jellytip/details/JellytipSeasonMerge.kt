@@ -113,24 +113,15 @@ fun seriesIsSplit(
     tiles: List<IptvSeasons.SeasonTile>,
 ): Boolean = merged.any { it.source == SeasonSource.IPTV } || tiles.any { it is IptvSeasons.SeasonTile.Iptv }
 
-/** The hero badge of a split series; null (no badge) otherwise. */
-fun splitSourceBadge(split: Boolean): String? = if (split) "Library + IPTV" else null
-
 /**
- * The small line under an episode tile's title: nothing at all unless the series is [split]; then "Library" or "IPTV",
- * and an IPTV episode's failure note after the mark ("IPTV · Failed 2 h ago").
+ * The small line under an episode tile's title: only an IPTV episode's failure note ("Failed 2 h ago") on a [split] series.
+ * Where an episode plays from is not said: each episode is on the page once, so there is nothing to tell apart.
  */
 fun episodeSourceMark(
     split: Boolean,
     iptv: Boolean,
     failNote: String? = null,
-): String? =
-    when {
-        !split -> null
-        !iptv -> "Library"
-        failNote != null -> "IPTV · $failNote"
-        else -> "IPTV"
-    }
+): String? = failNote?.takeIf { split && iptv }
 
 /** Where the page last was on the IPTV side: the picked IPTV-only season and the IPTV episode last played (Back lands on it). */
 data class IptvSeasonPosition(
