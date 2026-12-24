@@ -6,11 +6,16 @@
 }
 .person-part {
   margin: 26px 0 12px;
+  padding: 0 var(--pad);
 }
 .person-part .dim {
   margin-left: 8px;
   font-size: 14px;
   font-weight: 400;
+}
+/* the shows and films on IPTV belong to Available: a sub heading, clear of the posters above */
+.person-page .person-iptv {
+  margin-top: 26px;
 }
 /* ---------- what is not available: quieter than what plays ---------- */
 .person-missing {
@@ -47,11 +52,17 @@
 }
 .pm-get {
   width: 100%;
+  min-height: 44px;
   margin-top: auto;
   padding: 0 6px;
+  border-radius: 12px;
   font-size: 14px;
   font-weight: 600;
   /* "Downloading 40%" is wider than a phone tile */
   line-height: 1.15;
   white-space: normal;
+}
+.pm-get[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
 }
