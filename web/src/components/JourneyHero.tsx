@@ -8,19 +8,19 @@ import {
   askLabel, askText, btnLabel, canAsk, dot, getButtonLabel, journeyPath, kicker, meta, pathWindow, progress, progressLabel, yourJourneyLine, type JvAsk, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 import { useMemo } from "react";
-import { offeredIndex, offeredTitle } from "../api/journeysV1";
+import { offeredIndex, offeredStep } from "../api/journeysV1";
 import { stepStableKey } from "../lib/journeyOrder";
 import { playTonight, useResumable } from "../screens/journeyPlay";
 import { askKey } from "../screens/useAsks";
 import "../screens/Journeys.css";
 
-/** The step's art, else the journey's, else the library's own backdrop, else the IPTV copy's; null = the gradient. */
+/** The step's own art: TMDB's, the library's, the IPTV copy's; never another film's. Without a step the journey's. Null = the gradient. */
 export function heroArt(s: JvSummary, step: JvStep | null): string | null {
+  if (!step) return s.backdrop;
   return (
-    step?.backdrop ??
-    s.backdrop ??
-    (step?.source === "library" && step.itemId ? imageUrl(step.itemId, "Backdrop", { maxWidth: 1920 }) : null) ??
-    step?.iptv?.backdrop ??
+    step.backdrop ??
+    (step.source === "library" && step.itemId ? imageUrl(step.itemId, "Backdrop", { maxWidth: 1920 }) : null) ??
+    step.iptv?.backdrop ??
     null
   );
 }
@@ -154,12 +154,15 @@ export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number
 
 /** A journey in a row: its poster (or a titled gradient), title, a progress bar and tonight's film. */
 export function JourneyCard({ s }: { s: JvSummary }) {
-  const film = offeredTitle(s.id);
+  // (steps not here yet: an active journey shows its name, not the first film's poster, which is not the one offered)
+  const step = offeredStep(s.id);
+  const film = step?.title;
+  const poster = step ? step.poster : step === undefined && s.status === "active" && s.nowIndex != null ? null : s.poster;
   const next = s.status === "done" || s.nowTitle == null ? "Every step seen" : film ? `Next: ${film}` : null;
   return (
     <button className="jv-card" data-nav data-jid={s.id} onClick={() => go(journeyPath(s.id))} aria-label={`${s.title}, ${progressLabel(s)} seen.${next ? ` ${next}` : ""}`}>
       <span className="jv-card-art">
-        {s.poster ? <img src={s.poster} alt="" loading="lazy" draggable={false} /> : <span className="jv-card-fallback">{s.title}</span>}
+        {poster ? <img src={poster} alt="" loading="lazy" draggable={false} /> : <span className="jv-card-fallback">{s.title}</span>}
         {s.curated && <span className="jv-pill on-art">Curated</span>}
       </span>
       <span className="jv-card-title">{s.title}</span>

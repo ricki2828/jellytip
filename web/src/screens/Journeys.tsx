@@ -17,6 +17,9 @@ const ROWS: { key: "yours" | "start" | "finish"; title: string }[] = [
   { key: "finish", title: "Finish what you started" },
 ];
 
+/** His own journeys whose steps the page loads by itself. */
+const YOURS_LOADED = 8;
+
 export function Journeys() {
   const L = useJourneysHome();
   const home = L.value;
@@ -42,6 +45,20 @@ export function Journeys() {
     else go();
     return () => document.removeEventListener("visibilitychange", go);
   }, [!!home]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The steps of his own journeys, one after the other, so their cards show the film each offers (and its poster)
+  const yours = home?.yours.slice(0, YOURS_LOADED).join("|") ?? "";
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      for (const id of yours ? yours.split("|") : []) {
+        if (!alive || document.hidden) return;
+        if (!peekJourney(id)) await fetchJourney(id).catch(() => undefined);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [yours]);
   const hj = useJourney(heroId);
   useEffect(() => {
     if (heroId && hj.missing) setGone((g) => (g.includes(heroId) ? g : [...g, heroId]));

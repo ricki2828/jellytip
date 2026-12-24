@@ -40,7 +40,9 @@ export function pickStep(steps: readonly JvStep[], st: PickState, rnd: () => num
   const pinned = st.pinned == null ? undefined : can.find((i) => keyAt(steps, i) === st.pinned);
   if (pinned !== undefined) return pinned;
   // Not one of the last offered (at most half of what is left, so there is always a choice)
-  const lately = new Set(st.recent.slice(-Math.floor(can.length / 2) || st.recent.length));
+  const keys = new Set(can.map((i) => keyAt(steps, i)));
+  const back = Math.floor(can.length / 2);
+  const lately = new Set(back ? st.recent.filter((k) => keys.has(k)).slice(-back) : []); // (films seen since take no place)
   const pool = can.filter((i) => !lately.has(keyAt(steps, i)));
   const from = pool.length ? pool : can;
   return from[Math.min(from.length - 1, Math.floor(rnd() * from.length))];
@@ -49,4 +51,35 @@ export function pickStep(steps: readonly JvStep[], st: PickState, rnd: () => num
 /** The list of offered films with [key] as the newest, each once; [max] kept. */
 export function offered(recent: readonly string[], key: string, max: number): string[] {
   return [...recent.filter((k) => k !== key), key].slice(-Math.max(1, max));
+}
+
+export interface OfferStore {
+  recent(user: string, journey: string): string[];
+  save(user: string, journey: string, recent: string[]): void;
+  /** His own order for this journey, if he made one. */
+  order(user: string, journey: string): readonly string[] | null;
+}
+
+/** Holds this visit's film per person and journey: the first ask picks, every later one gets the same while it can be offered. */
+export function createOffers(store: OfferStore, rnd: () => number, max = 100): (user: string, journey: string, steps: readonly JvStep[]) => number | null {
+  const pins = new Map<string, string>();
+  return (user, journey, steps) => {
+    const pin = `${user}|${journey}`;
+    const order = store.order(user, journey);
+    const recent = store.recent(user, journey);
+    const i = pickStep(steps, { pinned: pins.get(pin) ?? null, recent, order }, rnd);
+    if (i == null) return null;
+    const key = keyAt(steps, i);
+    if (pins.get(pin) !== key) {
+      pins.set(pin, key);
+      if (!order?.length) store.save(user, journey, offered(recent, key, max));
+    }
+    return i;
+  };
+}
+
+/** What Play on a button that names a film starts: that film, or null when it was seen or went away meanwhile (then no other one). */
+export function playIndex(steps: readonly JvStep[], shown: string): number | null {
+  const i = steps.findIndex((s, n) => !s.seen && isPlayable(s.source) && keyAt(steps, n) === shown);
+  return i >= 0 ? i : null;
 }

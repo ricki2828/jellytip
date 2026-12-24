@@ -12,7 +12,7 @@ import { NativePlayer, nativeIptvPlayer } from "../lib/native";
 import { isPlayable, journeyPath, oneAtATime, sayWhenSaved, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
 import { fetchJourney, freshJourney, journeyAction, journeyEvent, offeredIndex, peekJourney, statusForPlay } from "../api/journeysV1";
 import { vodItem } from "../api/iptv";
-import { stepStableKey } from "../lib/journeyOrder";
+import { playIndex } from "../lib/journeyPick";
 import { filmPath } from "../lib/filmPlace";
 import { vodPath } from "../lib/iptvVod";
 import { PLACE_NOTE, stillHere } from "./filmPlay";
@@ -174,7 +174,7 @@ export function playStep(j: JvJourney, index: number): boolean {
  * Home / the list hero: tonight's step of a journey. A fresh memo plays at once; otherwise a short fetch (3 s) for where it has
  * moved to, falling back to what the memo had; with neither (or no step to play), the path page opens, which has its own Retry. Own gate.
  */
-/** [shown]: the key of the film on the button. That one plays, unless it has been seen meanwhile. */
+/** [shown]: the key of the film on the button: that one plays, never another. Seen or gone meanwhile: the path page. */
 export function playTonight(id: string, shown?: string | null): void {
   tonightGate.run(async () => {
     let j = freshJourney(id);
@@ -186,8 +186,7 @@ export function playTonight(id: string, shown?: string | null): void {
       j = r.kind === "ok" ? r.value : peekJourney(id)?.value ?? null;
     }
     if (!j) return go(journeyPath(id)); // as the TV (Slide:134-135): the path page has its own Retry; no flash note over Home
-    const at = shown ? j.steps.findIndex((s, i) => !s.seen && isPlayable(s.source) && stepStableKey(s, i) === shown) : -1;
-    const now = at >= 0 ? at : offeredIndex(j);
+    const now = shown ? playIndex(j.steps, shown) : offeredIndex(j);
     if (now == null) return go(journeyPath(id));
     const found = j;
     // the step gate too, so a Play tap on the path page right after this one can't send a second start

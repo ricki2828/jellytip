@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { candidates, offered, pickStep, type PickState } from "../src/lib/journeyPick.ts";
+import { candidates, createOffers, offered, pickStep, playIndex, type PickState } from "../src/lib/journeyPick.ts";
 import { kicker, parseStep, yourJourneyLine, type JvStep } from "../src/lib/journeysV1.ts";
 
 const step = (n: number, o: Partial<JvStep> = {}): JvStep => ({ ...parseStep({ n, tmdbId: n, title: `Film ${n}`, source: "library", itemId: `a${n}` }, "")!, ...o });
@@ -61,6 +61,53 @@ test("one left, only skipped ones left, none left", () => {
   steps[2] = step(3, { seen: true });
   assert.equal(pickStep(steps, st(), () => 0), null);
 });
+/** A store in memory, as localStorage keeps it over visits. */
+const store = (order: string[] | null = null) => {
+  const m = new Map<string, string[]>();
+  return { m, recent: (u: string, j: string) => m.get(`${u}|${j}`) ?? [], save: (u: string, j: string, r: string[]) => void m.set(`${u}|${j}`, r), order: () => order };
+};
+test("one film for the whole visit, another on the next one", () => {
+  const s = store();
+  const rnd = seeded(3);
+  let last = -1;
+  for (let v = 0; v < 30; v++) {
+    const offer = createOffers(s, rnd); // a page load
+    const first = offer("u", "j", path(8));
+    for (let n = 0; n < 5; n++) assert.equal(offer("u", "j", path(8)), first);
+    assert.notEqual(first, last);
+    last = first!;
+  }
+  assert.ok(s.m.get("u|j")!.length > 4);
+});
+test("each person and each journey has its own film and its own list", () => {
+  const s = store();
+  const dice = [0, 0.4, 0.8];
+  const offer = createOffers(s, () => dice.shift()!);
+  assert.deepEqual([offer("a", "j", path(10)), offer("b", "j", path(10)), offer("a", "k", path(10))], [0, 4, 8]);
+  assert.deepEqual([offer("a", "j", path(10)), offer("b", "j", path(10)), offer("a", "k", path(10))], [0, 4, 8]);
+  assert.deepEqual([...s.m.values()], [["tmdb:1"], ["tmdb:5"], ["tmdb:9"]]);
+});
+test("his own order leaves the list of offered films alone", () => {
+  const s = store(["tmdb:2", "tmdb:1"]);
+  assert.equal(createOffers(s, () => 0.9)("u", "j", path(3)), 1);
+  assert.equal(s.m.size, 0);
+});
+test("seen films take no place among the last offered", () => {
+  const steps = path(6).map((x, i) => (i < 2 ? { ...x, seen: true } : x)); // four left: the last two of them stay away
+  const recent = ["tmdb:3", "tmdb:4", "tmdb:1", "tmdb:2"];
+  for (const r of [0, 0.5, 0.999]) assert.ok(pickStep(steps, st({ recent }), () => r)! >= 4);
+});
+test("two left: they take turns", () => {
+  assert.equal(pickStep(path(2), st({ recent: ["tmdb:1"] }), () => 0), 1);
+  assert.equal(pickStep(path(2), st({ recent: ["tmdb:1", "tmdb:2"] }), () => 0.999), 0);
+});
+test("Play starts the film on the button or none", () => {
+  const steps = path(4);
+  assert.equal(playIndex(steps, "tmdb:3"), 2);
+  steps[2] = step(3, { seen: true });
+  assert.equal(playIndex(steps, "tmdb:3"), null);
+  assert.equal(playIndex(steps, "tmdb:99"), null);
+});
 test("the list of offered films: each once, newest last, capped", () => {
   assert.deepEqual(offered(["a", "b", "c"], "a", 9), ["b", "c", "a"]);
   assert.deepEqual(offered(["a", "b", "c"], "d", 2), ["c", "d"]);
@@ -81,4 +128,6 @@ test("every screen asks the one offered film, and playing another skips nothing"
     assert.doesNotMatch(src(f), /\bnowIndex\(/, f);
   }
   assert.doesNotMatch(src("screens/journeyPlay.ts"), /"skip"/);
+  assert.match(src("screens/journeyPlay.ts"), /shown \? playIndex\(j\.steps, shown\) : offeredIndex\(j\)/);
+  assert.match(src("api/journeysV1.ts"), /const now = offeredIndex\(j\);\n {2}return now == null \? null : \{ journey: j/); // the Home slide
 });

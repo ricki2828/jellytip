@@ -125,6 +125,7 @@ function Monograph({ j }: { j: JvJourney }) {
     const keys = playable.map((p) => p.key);
     const nextKeys = moveKey(keys, activePos, delta);
     if (!nextKeys) return;
+    setSelectedKey(keys[activePos]); // the page stays on the film that moved
     setCustomOrder(nextKeys);
     writeJourneyOrder(userId, id, nextKeys);
     flashNote(delta < 0 ? `Moved ${activeEntry?.step.title} earlier` : `Moved ${activeEntry?.step.title} later`);
