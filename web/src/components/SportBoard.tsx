@@ -223,7 +223,8 @@ function useGlide(root: RefObject<HTMLElement | null>, order: string) {
 }
 
 // ---------- Home ----------
-function GameCard({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number; nowMs: number; onOpen: () => void }) {
+/** `photos`: the row has pictures, so every card has the place for one. */
+function GameCard({ g, pos, nowMs, photos, onOpen }: { g: BoardGame; pos: number; nowMs: number; photos: boolean; onOpen: () => void }) {
   const nowS = nowMs / 1000;
   const on = isOn(g, nowS);
   const watch = canWatch(g, nowS);
@@ -235,23 +236,34 @@ function GameCard({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number; nowMs:
   const tag = tagOf(g, nowMs);
   const meta = [g.stage ?? g.league, on && !watch ? "no channel yet" : !on && rem?.on ? "Reminder on" : null].filter(Boolean).join(" · ");
   const p = Math.min(100, Math.max(3, ((nowS - g.start) / Math.max(1, g.stop - g.start)) * 100));
+  const labels = (
+    <>
+      <span className="sb-tag">
+        <i aria-hidden />
+        {tag}
+      </span>
+      {g.yours && <span className="sb-star">★ Yours</span>}
+    </>
+  );
   return (
     <li className="sb-slot" data-key={g.key} ref={li}>
       <MuteButton
         target={{ title: g.title, league: g.league, sportName: muteSport(g) }}
-        className={`sb-card${on ? " live" : ""}${photo ? " pic" : ""}${g.gone ? " gone" : ""}`}
+        className={`sb-card${on ? " live" : ""}${photos ? " pics" : ""}${g.gone ? " gone" : ""}`}
         data-nav
         data-fkey={`sport-${g.key}`}
         aria-label={[g.title, tag, g.yours ? "your team or league" : null, meta, watch ? "Watch" : "Open"].filter(Boolean).join(", ")}
         onClick={() => (watch ? watchGame(g, "home_row") : g.gone ? undefined : onOpen())}
       >
-        {photo}
         <span className="sb-fill" aria-hidden />
-        <span className="sb-tag">
-          <i aria-hidden />
-          {tag}
-        </span>
-        {g.yours && <span className="sb-star">★ Yours</span>}
+        {photos ? (
+          <span className="sb-band">
+            {photo ?? <JtIcon name="sport" size={30} />}
+            {labels}
+          </span>
+        ) : (
+          labels
+        )}
         {sides ? (
           sides.map((t, i) => (
             <span key={i} className="sb-team">
@@ -281,6 +293,7 @@ export function SportRow() {
   const gamesOf = useGames(v.board);
   const keys = slots[0]?.keys ?? [];
   useGlide(root, keys.join("|"));
+  const photos = !!v.board?.row.some((g) => g.art);
   if (!v.board && !v.failing) return null;
   if (v.board && boardEmpty(v.board)) return null;
   return (
@@ -297,7 +310,7 @@ export function SportRow() {
           {!keys.length && <p className="sb-empty">{emptyText("live", v.board, nowMs)}</p>}
           <ul className="row-scroll sb-cards" ref={root}>
             {gamesOf(keys).map((g, i) => (
-              <GameCard key={g.key} g={g} pos={i + 1} nowMs={nowMs} onOpen={() => setOpen(g)} />
+              <GameCard key={g.key} g={g} pos={i + 1} nowMs={nowMs} photos={photos} onOpen={() => setOpen(g)} />
             ))}
           </ul>
         </>

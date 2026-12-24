@@ -101,7 +101,7 @@
   cursor: pointer;
   -webkit-touch-callout: none;
 }
-.sb-card > :not(.sb-photo):not(.sb-fill):not(.sb-star):not(.sb-prog) {
+.sb-card > :not(.sb-fill):not(.sb-star):not(.sb-prog) {
   position: relative;
 }
 .sb-fill {
@@ -114,45 +114,50 @@
 .sb-card.live .sb-fill {
   transform: none;
 }
-/* A photo that shows the sport, darkest where the words are; red over it when the game is on. Contrast is measured on the brightest photos. */
+/* A photo that shows the sport. It is clear, with nothing over it but the two small dark labels; the names stand under it on the card's own colour. */
 .sb-photo {
   position: absolute;
   inset: 0;
-  z-index: -2;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: 50% 30%;
 }
-.sb-card.pic {
-  isolation: isolate; /* the photo and its shade stay between the card's own colour and its words */
+.sb-band {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(100% + 28px);
+  height: 84px;
+  margin: 0 -14px 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(242, 240, 236, 0.4);
 }
-.sb-card.pic::before {
-  content: "";
+.sb-card.pics {
+  height: 204px;
+  padding: 0 14px 12px;
+}
+.sb-band .sb-tag,
+.sb-band .sb-star {
   position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(180deg, rgba(15, 15, 20, 0.5), transparent 30%, transparent 70%, rgba(15, 15, 20, 0.55)), linear-gradient(90deg, rgba(15, 15, 20, 0.92), rgba(15, 15, 20, 0.8) 45%, rgba(15, 15, 20, 0.67) 70%, rgba(15, 15, 20, 0.6) 87%, rgba(15, 15, 20, 0.16));
-}
-.sb-card.pic > .sb-fill {
-  background: linear-gradient(90deg, rgba(100, 18, 42, 0.8), rgba(84, 18, 36, 0.5) 48%, rgba(110, 20, 45, 0.06) 85%);
-}
-/* the last strip on the right is left to the photo */
-.sb-card.pic .sb-team,
-.sb-card.pic .sb-solo {
-  padding-right: 18px;
-}
-.sb-card.pic .sb-star {
-  top: 11px;
-  right: 10px;
-  padding: 3px 8px;
+  top: 8px;
+  height: 22px;
+  padding: 0 9px;
   border-radius: var(--r-pill);
-  background: rgba(15, 15, 20, 0.78);
+  background: rgba(15, 15, 20, 0.8);
+  color: var(--ink-primary);
+  line-height: 22px;
 }
-.sb-card.pic .sb-name,
-.sb-card.pic .sb-solo,
-.sb-card.pic .sb-meta,
-.sb-card.pic .sb-tag {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+.sb-band .sb-tag {
+  left: 8px;
+}
+.sb-band .sb-star {
+  right: 8px;
+  color: var(--accent-gold);
+}
+.sb-card.pics .sb-team {
+  margin-top: 7px;
 }
 .sb-tag {
   display: inline-flex;
@@ -250,6 +255,24 @@
 .sb-all:focus-visible {
   outline: 3px solid var(--ink-primary);
   outline-offset: -3px;
+}
+/* over the photo and the red, which an outline inside the edge would disappear under */
+.sb-card:focus-visible,
+.sb-main:focus-visible {
+  outline-color: transparent;
+}
+.sb-main {
+  position: relative;
+}
+.sb-card:focus-visible::after,
+.sb-main:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 3px solid var(--ink-primary);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .sb-act.go:focus-visible,
 .sb-chip.on:focus-visible {
@@ -355,7 +378,6 @@
 /* the photo at the start of a line, the crests one above the other beside it */
 .sb-thumb {
   position: relative;
-  isolation: isolate;
   display: grid;
   flex: none;
   align-self: stretch;
