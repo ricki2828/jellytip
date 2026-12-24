@@ -95,6 +95,12 @@ class IptvDetailAnswerTest {
     }
 
     @Test
+    fun `the words about the place are true for a title never started`() {
+        assertEquals("Your IPTV provider isn't answering right now. Any place you had is kept. Try again in a minute.", IptvDetailTrouble.PROVIDER_DOWN.text)
+        assertTrue(IptvDetailTrouble.entries.none { "is saved" in it.text })
+    }
+
+    @Test
     fun `each failure has its own sentence`() {
         assertEquals(IptvDetailTrouble.PROVIDER_DOWN, trouble(502 to """{"error":"timed out","code":"provider_error"}"""))
         assertEquals(IptvDetailTrouble.PROVIDER_AUTH, trouble(502 to """{"error":"refused","code":"provider_auth"}"""))

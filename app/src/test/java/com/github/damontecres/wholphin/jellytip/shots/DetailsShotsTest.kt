@@ -111,6 +111,7 @@ import org.jellyfin.sdk.model.api.PersonKind
 import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
 import io.mockk.coEvery
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -1190,11 +1191,12 @@ class DetailsShotsTest {
     @Test
     fun iptvTryAgainThenPlay() {
         fun served(n: String) = javaClass.classLoader!!.getResource("jellytip/iteminfo-$n.json")!!.readText()
-        val answers = ArrayDeque(listOf(502 to served("show-502"), 200 to served("film-missing")))
+        var asked = 0
+        val second = CompletableDeferred<Pair<Int, String>?>()
         val api =
             mockk<JellytipApi>(relaxed = true) {
                 coEvery { companionBase() } returns "https://x.example/api"
-                coEvery { userCall(any(), any(), any(), any(), any()) } answers { answers.removeFirst() }
+                coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers { if (asked++ == 0) 502 to served("show-502") else second.await() }
             }
         val went = mutableListOf<Destination>()
         val nav = mockk<NavigationManager>(relaxed = true) { every { navigateTo(any(), any()) } answers { went += firstArg<Destination>() } }
@@ -1209,8 +1211,16 @@ class DetailsShotsTest {
         shot(name, steps = {
             compose.onNodeWithText(IptvDetailTrouble.PROVIDER_DOWN.text).assertIsDisplayed()
             pressOk(name)
+            advance(500)
+            assertEquals("asked again", 2, asked)
+            // Still waiting: the button keeps focus, and OK on it does nothing
+            compose.onNode(hasClickAction() and (hasText("Trying again…") or hasAnyDescendant(hasText("Trying again…")))).assertIsFocused()
+            pressOk(name)
+            advance(100)
+            assertEquals("one question at a time", 2, asked)
+            compose.onRoot().captureRoboImage(out("details-iptv-trying-again"))
+            second.complete(200 to served("film-missing"))
             advance(1_500)
-            assertEquals("asked twice", 0, answers.size)
             compose.onAllNodes(hasText(IptvDetailTrouble.PROVIDER_DOWN.text)).assertCountEquals(0)
             pressOk(name)
             advance(300)

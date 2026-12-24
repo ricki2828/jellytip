@@ -381,6 +381,7 @@ fun JellytipIptvDetailsPage(
         title = title,
         detail = detail,
         trouble = trouble,
+        retrying = tries > 0 && trouble == null,
         onRetry = {
             trouble = null
             tries++
@@ -417,6 +418,8 @@ fun JellytipIptvDetailsContent(
     startSeason: Int? = null,
     /** Ask again (the button under [trouble]). */
     onRetry: () -> Unit = {},
+    /** Asked again and waiting: the button stays (it does nothing), so focus has somewhere to be. */
+    retrying: Boolean = false,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val d = detail
@@ -701,7 +704,9 @@ fun JellytipIptvDetailsContent(
                 onMore = { moreOpen = true },
             )
         } else if (stuck != null && stuck != IptvDetailTrouble.GONE) {
-            JellytipHeroActions(playLabel = "Try again", onPlay = onRetry)
+            JellytipHeroActions(playLabel = "Try again", onPlay = onRetry, playIcon = false)
+        } else if (d == null && retrying) {
+            JellytipHeroActions(playLabel = "Trying again…", onPlay = {}, playIcon = false)
         } else {
             JellytipHeroActions(playLabel = null, onPlay = null)
         }
