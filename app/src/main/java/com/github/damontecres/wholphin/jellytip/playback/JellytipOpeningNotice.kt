@@ -71,7 +71,7 @@ internal fun JellytipStartWait(
         snapshotFlow { window.isWindowFocused }.drop(1).collect { focused -> if (!focused) IptvFilmStart.moved() }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { page() }.drop(1).collect { IptvFilmStart.moved() }
+        snapshotFlow { page() }.drop(1).collect { IptvFilmStart.pageChanged(it) }
     }
     JellytipOpeningNotice(title, modifier, afterMs = 500L)
 }

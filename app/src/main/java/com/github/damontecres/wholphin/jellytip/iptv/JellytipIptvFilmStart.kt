@@ -57,6 +57,9 @@ internal object IptvFilmStart {
     /** Counts what ends a wait (see [moved]). */
     private var moves = 0
 
+    /** The page the last wait began on. */
+    private var page: Any? = null
+
     /** The title whose place is being asked for; null = none. */
     val opening = MutableStateFlow<String?>(null)
 
@@ -107,7 +110,7 @@ internal object IptvFilmStart {
         return Place(if (p.resumable) exact else 0L, if (p.played) 0L else exact)
     }
 
-    /** One recording's place in the list's answer (each has `progress`, null = never played). From 90 % on it starts over. */
+    /** One recording's place in the list's answer (each has `progress`, null = never played). From 90 % of the whole recording on it starts over. */
     fun parseRecording(
         code: Int,
         body: String,
@@ -123,7 +126,9 @@ internal object IptvFilmStart {
                 else ->
                     IptvVodParse.progress(o.getJSONObject("progress"))?.let { p ->
                         val exact = (p.positionSecs * 1000).toLong()
-                        Place(if (p.durationSecs > 0 && p.positionSecs >= p.durationSecs * 0.9) 0L else exact, if (p.played) 0L else exact)
+                        val done = watchedToTheEnd(o, p)
+                        // `played` alone says nothing here: near the end of what was recorded so far sets it too
+                        Place(if (done) 0L else exact, if (done && p.played) 0L else exact)
                     }
             }
         }.getOrNull()
@@ -139,6 +144,23 @@ internal object IptvFilmStart {
             for (j in 0 until eps.length()) eps.optJSONObject(j)?.takeIf { it.optString("id") == id }?.let { return it }
         }
         return null
+    }
+
+    /**
+     * While a recording runs, the length saved with the place is only what was recorded by then: its own times decide. The saved
+     * length counts when it was saved after the end (it is then the file's), or when the times are not known.
+     */
+    private fun watchedToTheEnd(
+        o: JSONObject,
+        p: IptvProgress,
+    ): Boolean {
+        fun near(length: Double) = length > 0 && p.positionSecs >= length * 0.9
+        val r = IptvParse.recording(o) ?: return near(p.durationSecs)
+        if (r.state == "recording") return near(((r.stopPadded ?: r.stop) - (r.began ?: r.start)).toDouble())
+        val began = r.began
+        val ended = r.ended
+        if (began == null || ended == null || ended <= began) return near(p.durationSecs)
+        return near((ended - began).toDouble()) || (o.getJSONObject("progress").optLong("at") > ended && near(p.durationSecs))
     }
 
     /**
@@ -201,10 +223,19 @@ internal object IptvFilmStart {
     /** True while the same person is still on the page they pressed Play on, and did nothing else there ([moved]). */
     fun stillHere(): () -> Boolean {
         val from = NavigationManager.shared?.backStack?.lastOrNull()
+        page = from
         val user = JellytipApi.shared?.currentUserKey()
         val at = moves
         // The same page opened again is equal to the one that was left, but not the same one
         return { moves == at && NavigationManager.shared?.backStack?.lastOrNull() === from && JellytipApi.shared?.currentUserKey() == user }
+    }
+
+    /**
+     * [top] is the page on screen now. A start that first goes back to the page below (the second film of "Play both") hears of
+     * its own going back here: that page is the one it waits on, so the wait goes on.
+     */
+    fun pageChanged(top: Any?) {
+        if (top !== page) moved()
     }
 
     /** The person opened a menu or trailer, chose another copy, went to another page or left the app: what was waiting must not start. */

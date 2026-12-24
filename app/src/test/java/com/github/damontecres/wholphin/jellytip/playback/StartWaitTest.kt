@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.jellytip.playback
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -12,6 +13,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer
+import com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
+import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
@@ -44,12 +49,18 @@ class StartWaitTest {
 
     private val window = Window()
     private var page by mutableStateOf("Home")
+    private var top by mutableStateOf<() -> Any?>({ page })
+    private val second =
+        IptvVodItem(
+            id = "p1:m:949", kind = "movie", tmdbId = null, title = "Night Harbour", year = 1981, quality = emptyList(), poster = null, backdrop = null,
+            overview = "", rating = null, providerName = null, progress = null,
+        )
 
     @Before
     fun setUp() {
         IptvFilmStart.read = { _, _ -> answer.await() }
         rule.mainClock.autoAdvance = false
-        rule.setContent { CompositionLocalProvider(LocalWindowInfo provides window) { JellytipStartWait(top = { page }) } }
+        rule.setContent { CompositionLocalProvider(LocalWindowInfo provides window) { JellytipStartWait(top = { top() }) } }
         rule.mainClock.advanceTimeBy(100)
         press()
     }
@@ -57,6 +68,7 @@ class StartWaitTest {
     @After
     fun tearDown() {
         IptvFilmStart.moved()
+        JellytipSleepTimer.reset()
         IptvFilmStart.read = realRead
     }
 
@@ -108,6 +120,39 @@ class StartWaitTest {
         press()
         later(100)
         assertEquals(1, went.size)
+    }
+
+    @Test
+    fun `Play both - going back from the first film does not end the wait for the second`() {
+        val nav = NavigationManager()
+        val below = Destination.JellytipIptvDetails(id = "p1:m:1", title = "Slack Water")
+        nav.backStack = mutableStateListOf(below, Destination.JellytipIptvPlay(title = "Slack Water", vodId = "p1:m:1"))
+        top = { nav.backStack.lastOrNull() }
+        later(100)
+        rule.runOnUiThread { JellytipDoubleBill.startSecond(JellytipDoubleBill.IptvHalf(second), nav, "test") }
+        later(700)
+        assertEquals("the first film is left", listOf<Destination>(below), nav.backStack.toList())
+        rule.onNodeWithText(sign).assertIsDisplayed()
+        answered()
+        val play = nav.backStack.last() as Destination.JellytipIptvPlay
+        assertEquals("p1:m:949" to 600_000L, play.vodId to play.resumeMs)
+    }
+
+    @Test
+    fun `Play both - leaving the page below ends the wait for the second`() {
+        val nav = NavigationManager()
+        val below = Destination.JellytipIptvDetails(id = "p1:m:1", title = "Slack Water")
+        nav.backStack = mutableStateListOf(Destination.Home(), below, Destination.JellytipIptvPlay(title = "Slack Water", vodId = "p1:m:1"))
+        top = { nav.backStack.lastOrNull() }
+        later(100)
+        rule.runOnUiThread { JellytipDoubleBill.startSecond(JellytipDoubleBill.IptvHalf(second), nav, "test") }
+        later(100)
+        rule.runOnUiThread { nav.goBack() }
+        later(100)
+        rule.runOnUiThread { nav.backStack.add(below) }
+        later(100)
+        answered()
+        assertEquals(2, nav.backStack.size)
     }
 
     @Test
