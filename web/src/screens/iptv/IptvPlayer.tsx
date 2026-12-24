@@ -1093,6 +1093,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const nAlt = extras?.alternates?.length ?? 0;
   const othersRef = useRef({ open: false, n: 0 });
   othersRef.current = { open: others, n: nAlt };
+  useEffect(() => { if (state.kind === "error") setOthers(false); }, [state.kind]); // the error screen has its own list
   const switchAlt = (i: number) => {
     const alts = extras!.alternates!;
     go(livePath(alts[i].id, alts[i].name, switchExtras(extras!, alts[i].id, { id: target.channel!, name: title })), true);
