@@ -155,12 +155,12 @@ data class IptvCastMember(
 enum class IptvDetailTrouble(
     val text: String,
 ) {
-    PROVIDER_DOWN("Your IPTV provider isn't answering right now. Any place you had is kept. Try again in a minute."),
-    PROVIDER_AUTH("The provider refused your IPTV login. Any place you had is kept. Check the login in Settings › Live TV on the web."),
+    PROVIDER_DOWN("Your IPTV provider isn't answering right now. Your place is saved. Try again in a minute."),
+    PROVIDER_AUTH("The provider refused your IPTV login. Your place is saved. Check the login in Settings › Live TV on the web."),
     GONE("Your IPTV provider doesn't have this title any more."),
 
     /** No answer in time, or one that can't be read: it is not known who is at fault. */
-    NOT_LOADED("This title couldn't be loaded right now. Any place you had is kept. Try again in a minute."),
+    NOT_LOADED("This title couldn't be loaded right now. Your place is saved. Try again in a minute."),
 }
 
 /** What `GET /v1/iptv/vod/<id>` came to: a [detail], or the [trouble] that stands in its place. */

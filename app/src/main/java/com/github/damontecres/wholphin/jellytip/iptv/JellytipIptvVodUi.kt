@@ -381,7 +381,7 @@ fun JellytipIptvDetailsPage(
         title = title,
         detail = detail,
         trouble = trouble,
-        retrying = tries > 0 && trouble == null,
+        retrying = false,
         onRetry = {
             trouble = null
             tries++
