@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.askchat.ChatTitle
 import com.github.damontecres.wholphin.jellytip.askchat.toVodItem
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleSources
@@ -31,6 +32,7 @@ import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -202,11 +204,17 @@ class IptvFilmStartTest {
 
     // ---- a film step in a journey ----
 
-    private fun playStep(): List<String> {
+    private val toasts = mutableListOf<String>()
+    private val library = "%032x".format(949)
+
+    private fun playStep(
+        source: JvSource = JvSource.IPTV,
+        libraryPlace: Long? = 0L,
+    ): List<String> {
         val step =
             JvStep(
-                n = 1, tmdbId = 949, title = "Night Harbour", year = 1981, runtimeMin = null, rating = null, why = null, source = JvSource.IPTV,
-                itemId = null, iptv = chatCard(), seen = false, rewatch = false, skipped = false, poster = null, backdrop = null,
+                n = 1, tmdbId = 949, title = "Night Harbour", year = 1981, runtimeMin = null, rating = null, why = null, source = source,
+                itemId = library, iptv = chatCard(), seen = false, rewatch = false, skipped = false, poster = null, backdrop = null,
             )
         val summary =
             JvSummary(
@@ -221,7 +229,10 @@ class IptvFilmStartTest {
         val said = mutableListOf<String>()
         val service = mockk<JellytipJourneysV1Service>(relaxed = true)
         every { service.signals(any(), any()) } answers { said += firstArg<String>() }
-        jvPlay(CoroutineScope(Dispatchers.Unconfined), service, mockk(relaxed = true), nav, JvJourney(summary, null, null, listOf(step)), 0)
+        every { service.toast(any()) } answers { toasts += firstArg<String>() }
+        val api = mockk<JellytipApi>(relaxed = true)
+        coEvery { api.libraryResumeMsOrNull(any()) } returns libraryPlace
+        jvPlay(CoroutineScope(Dispatchers.Unconfined), service, api, nav, JvJourney(summary, null, null, listOf(step)), 0)
         return said
     }
 
@@ -229,13 +240,22 @@ class IptvFilmStartTest {
     fun `a journey's film plays from the saved place`() {
         assertEquals("the journey hears of the play", listOf("cur:harbour"), playStep())
         assertEquals(play(best, 3_120_000L), went)
+        assertEquals(emptyList<String>(), toasts)
     }
 
     @Test
-    fun `a journey's film whose place can't be read opens its page, and the journey hears of no play`() {
+    fun `a journey's film whose place can't be read opens its page and says why, and the journey hears of no play`() {
         saved(null)
         assertEquals(emptyList<String>(), playStep())
         assertEquals(page(best), went)
+        assertEquals(listOf("Couldn't check where you stopped. Try again."), toasts)
+    }
+
+    @Test
+    fun `the same for a journey's library film`() {
+        assertEquals(emptyList<String>(), playStep(JvSource.LIBRARY, libraryPlace = null))
+        assertEquals(listOf<Destination>(Destination.MediaItem(UUID(0, 949), BaseItemKind.MOVIE)), went)
+        assertEquals(listOf("Couldn't check where you stopped. Try again."), toasts)
     }
 
     // ---- a library film's menu, Play from IPTV ----
