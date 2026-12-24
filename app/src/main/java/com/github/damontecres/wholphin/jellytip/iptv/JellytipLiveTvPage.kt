@@ -523,7 +523,7 @@ class JellytipLiveTvViewModel
             private const val FETCH_BEFORE_SECS = 60 * 60L
             private const val FETCH_AFTER_SECS = 3 * 60 * 60L
 
-            /** "|NZ| SPORTS ✪" → "NZ Sports"-ish: provider tags and stars out, the name kept readable. */
+            /** "|NZ| ORB SPORTS ✪" → "NZ Orb Sports"-ish: provider tags and stars out, the name kept readable. */
             fun cleanGroupName(raw: String): String {
                 val tag = Regex("""^\s*\|([A-Z]{2,3})\|\s*""").find(raw)?.groupValues?.get(1)
                 val body = raw.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), "").replace("✪", "").trim()

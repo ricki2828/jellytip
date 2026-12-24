@@ -24,11 +24,11 @@ class IptvRulesTest {
     @Test
     fun darkEventChannels() {
         val none = IptvNowNext(null, null)
-        assertTrue(IptvRules.isDark("|AU| KAYO 3", "|AU| KAYO PPV", none))
-        assertFalse(IptvRules.isDark("NRL 01: Storm v Broncos", "|UK| NRL TV PPV", none))
-        assertFalse(IptvRules.isDark("|AU| KAYO 3", "|AU| KAYO PPV", IptvNowNext(p(1, 2), null)))
+        assertTrue(IptvRules.isDark("|AU| JUNO 3", "|AU| JUNO PPV", none))
+        assertFalse(IptvRules.isDark("NRL 01: Storm v Broncos", "|UK| ORB TV PPV", none))
+        assertFalse(IptvRules.isDark("|AU| JUNO 3", "|AU| JUNO PPV", IptvNowNext(p(1, 2), null)))
         // A normal channel is never hidden, even without a guide
-        assertFalse(IptvRules.isDark("|UK| SKY SPORTS MAIN EVENT HD", "|UK| SPORTS", none))
+        assertFalse(IptvRules.isDark("|UK| ORB SPORTS MAIN EVENT HD", "|UK| ORB SPORTS", none))
     }
 
     @Test
@@ -39,9 +39,9 @@ class IptvRulesTest {
 
     @Test
     fun sportGuess() {
-        assertTrue(IptvRules.looksLikeSport("|NZ| SKY SPORT 1 NRL: Storm v Broncos"))
+        assertTrue(IptvRules.looksLikeSport("|NZ| ORB SPORT 1 NRL: Storm v Broncos"))
         assertTrue(IptvRules.looksLikeSport("Kayo 3"))
-        assertFalse(IptvRules.looksLikeSport("|UK| BBC ONE The News at Six"))
+        assertFalse(IptvRules.looksLikeSport("|UK| WOB ONE The News at Six"))
     }
 
     @Test
