@@ -97,6 +97,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import okhttp3.OkHttpClient
@@ -1070,6 +1071,7 @@ class DetailsShotsTest {
         detail: IptvVodDetail?,
         trouble: IptvDetailTrouble? = null,
         onRetry: () -> Unit = {},
+        onBack: () -> Unit = {},
         onNavigate: (Destination, String?) -> Unit = { _, _ -> },
     ) {
         JellytipIptvDetailsContent(
@@ -1078,6 +1080,7 @@ class DetailsShotsTest {
             detail = detail,
             trouble = trouble,
             onRetry = onRetry,
+            onBack = onBack,
             trailerSettings = JellytipSettings(trailerAutoplay = false),
             httpClient = OkHttpClient(),
             onShowCopy = {},
@@ -1132,23 +1135,24 @@ class DetailsShotsTest {
         }
     }
 
-    /** The page of a title that can't be loaded: one sentence, whole, and Try again under the thumb. */
+    private fun assertButtonFocused(text: String) {
+        compose.onNode(hasClickAction() and (hasText(text) or hasAnyDescendant(hasText(text)))).assertIsFocused()
+    }
+
+    /** The page of a title that can't be loaded: one sentence, whole, and a button under the thumb: Try again, or Go back. */
     private fun stuck(
         name: String,
         trouble: IptvDetailTrouble,
     ) {
-        var asked = 0
+        val button = if (trouble == IptvDetailTrouble.GONE) "Go back" else "Try again"
+        val pressed = mutableListOf<String>()
         shot(name, steps = {
             compose.onNodeWithText(trouble.text).assertIsDisplayed()
-            if (trouble == IptvDetailTrouble.GONE) {
-                compose.onAllNodes(hasText("Try again") and hasClickAction()).assertCountEquals(0)
-            } else {
-                compose.onNode(hasClickAction() and (hasText("Try again") or hasAnyDescendant(hasText("Try again")))).assertIsFocused()
-                pressOk(name)
-                advance(300)
-                assertEquals("OK asks again", 1, asked)
-            }
-        }) { IptvPage(null, trouble = trouble, onRetry = { asked++ }) }
+            assertButtonFocused(button)
+            pressOk(name)
+            advance(300)
+            assertEquals(listOf(button), pressed)
+        }) { IptvPage(null, trouble = trouble, onRetry = { pressed += "Try again" }, onBack = { pressed += "Go back" }) }
         assertTextDrawn(name)
     }
 
@@ -1225,6 +1229,35 @@ class DetailsShotsTest {
             pressOk(name)
             advance(300)
             assertEquals(listOf(Destination.JellytipIptvPlay(title = "Title 11", vodId = "aaaaaaa1:m:11", resumeMs = 1_234_000L)), went)
+        }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
+    }
+
+    /** Try again, and the server now says the title isn't there: the button under the thumb becomes Go back, and works. */
+    @Test
+    fun iptvTryAgainThenGone() {
+        fun served(n: String) = javaClass.classLoader!!.getResource("jellytip/iteminfo-$n.json")!!.readText()
+        var asked = 0
+        val api =
+            mockk<JellytipApi>(relaxed = true) {
+                coEvery { companionBase() } returns "https://x.example/api"
+                coEvery { userCall(any(), any(), any(), any(), any()) } answers { if (asked++ == 0) 502 to served("show-502") else 404 to served("gone") }
+            }
+        val nav = mockk<NavigationManager>(relaxed = true)
+        val vm =
+            mockk<JellytipIptvVodViewModel>(relaxed = true) {
+                every { vod } returns JellytipIptvVodService(api)
+                every { navigationManager } returns nav
+                every { httpClient } returns OkHttpClient()
+                every { trailerSettings } returns MutableStateFlow(JellytipSettings())
+            }
+        val name = "details-iptv-try-again-gone"
+        shot(name, steps = {
+            pressOk(name)
+            advance(1_500)
+            assertButtonFocused("Go back")
+            pressOk(name)
+            advance(300)
+            verify(exactly = 1) { nav.goBack() }
         }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
     }
 

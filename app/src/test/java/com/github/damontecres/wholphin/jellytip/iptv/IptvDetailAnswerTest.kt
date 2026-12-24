@@ -1,9 +1,15 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import androidx.datastore.core.DataStore
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.preferences.AppPreferences
+import com.github.damontecres.wholphin.services.hilt.AppModule
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import org.jellyfin.sdk.api.client.ApiClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,6 +17,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 
 /**
  * `GET /v1/iptv/vod/<id>` while the IPTV provider is slow, down, refusing or without the title: from today's server (502, no
@@ -46,17 +55,35 @@ class IptvDetailAnswerTest {
 
     private fun trouble(res: Pair<Int, String>?) = page(res).also { assertNull(it.detail) }.trouble
 
+    /** The app's real client against a server that says nothing for 12 s, as for a show it has never read, and then why. */
     @Test
     fun `the page outlasts the 12 s the server may wait for a show it has never read`() =
         runBlocking {
-            val asked = mutableListOf<Long>()
-            val api =
-                mockk<JellytipApi>(relaxed = true) {
-                    coEvery { companionBase() } returns "https://x.example/api"
-                    coEvery { userCall(any(), any(), capture(asked), any(), any()) } returns null
+            val server = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+            val body = served("show-502")
+            thread(isDaemon = true) {
+                server.accept().use { s ->
+                    val lines = s.getInputStream().bufferedReader()
+                    while (!lines.readLine().isNullOrEmpty()) Unit
+                    Thread.sleep(12_000)
+                    s.getOutputStream().write("HTTP/1.1 502 Bad Gateway\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
+                    s.getOutputStream().flush()
                 }
-            JellytipIptvVodService(api).answer(show)
-            assertTrue("waited ${asked.single()} ms", asked.single() >= 14_000L)
+            }
+            // The companion's address must be https: sent to the local server instead
+            val client =
+                AppModule.okHttpClient().newBuilder().addInterceptor { chain ->
+                    val r = chain.request()
+                    chain.proceed(r.newBuilder().url(r.url.newBuilder().scheme("http").host("127.0.0.1").port(server.localPort).build()).build())
+                }.build()
+            val prefs = mockk<DataStore<AppPreferences>> { every { data } returns flowOf(AppPreferences.getDefaultInstance()) }
+            val jellyfin = mockk<ApiClient>(relaxed = true) { every { accessToken } returns "t" }
+            val api = JellytipApi(client, prefs, jellyfin, mockk(relaxed = true))
+            try {
+                assertEquals(IptvDetailTrouble.PROVIDER_DOWN, JellytipIptvVodService(api).answer(show).trouble)
+            } finally {
+                server.close()
+            }
         }
 
     @Test
@@ -96,7 +123,7 @@ class IptvDetailAnswerTest {
 
     @Test
     fun `the words about the place are true for a title never started`() {
-        assertEquals("Your IPTV provider isn't answering right now. Any place you had is kept. Try again in a minute.", IptvDetailTrouble.PROVIDER_DOWN.text)
+        assertEquals("Your IPTV provider didn't send this title. Any place you had is kept. Try again in a minute.", IptvDetailTrouble.PROVIDER_DOWN.text)
         assertTrue(IptvDetailTrouble.entries.none { "is saved" in it.text })
     }
 

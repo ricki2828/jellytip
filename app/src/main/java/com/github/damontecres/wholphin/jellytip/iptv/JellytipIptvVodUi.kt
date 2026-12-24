@@ -382,6 +382,7 @@ fun JellytipIptvDetailsPage(
         detail = detail,
         trouble = trouble,
         retrying = tries > 0 && trouble == null,
+        onBack = { viewModel.navigationManager.goBack() },
         onRetry = {
             trouble = null
             tries++
@@ -420,6 +421,8 @@ fun JellytipIptvDetailsContent(
     onRetry: () -> Unit = {},
     /** Asked again and waiting: the button stays (it does nothing), so focus has somewhere to be. */
     retrying: Boolean = false,
+    /** Leave (the button of a title that isn't there: asking again won't help, and focus needs somewhere to be). */
+    onBack: () -> Unit = {},
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val d = detail
@@ -703,7 +706,9 @@ fun JellytipIptvDetailsContent(
                 // ⋯ always shows (Ricki, 16-Dec): an empty sheet carries one "nothing more" line (IptvTileMenu)
                 onMore = { moreOpen = true },
             )
-        } else if (stuck != null && stuck != IptvDetailTrouble.GONE) {
+        } else if (stuck == IptvDetailTrouble.GONE) {
+            JellytipHeroActions(playLabel = "Go back", onPlay = onBack, playIcon = false)
+        } else if (stuck != null) {
             JellytipHeroActions(playLabel = "Try again", onPlay = onRetry, playIcon = false)
         } else if (d == null && retrying) {
             JellytipHeroActions(playLabel = "Trying again…", onPlay = {}, playIcon = false)
