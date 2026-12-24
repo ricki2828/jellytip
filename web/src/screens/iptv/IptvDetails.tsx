@@ -16,7 +16,7 @@ import { useIsPhone } from "../../lib/device";
 import { targetPath, type PlayTarget } from "../../lib/iptvPlay";
 import { vodTech, type VodDetail, type VodEpisode } from "../../lib/iptvVod";
 import { back, go } from "../../lib/router";
-import { NO_EPISODES, titleFailure, titleRetry } from "../../lib/titleLoad";
+import { loadTitle, NO_EPISODES } from "../../lib/titleLoad";
 import { LoadError } from "../../components/LoadError";
 import { focusFirst } from "../../lib/spatial";
 import { detailBadges } from "../../lib/techBadges";
@@ -55,6 +55,7 @@ export function IptvDetails({ id }: { id: string }) {
   const [d, setD] = useState<VodDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [retryAt, setRetryAt] = useState<number | null>(null);
+  const [retrying, setRetrying] = useState(false); // the page's own repeat is out
   const [attempt, setAttempt] = useState(0);
   const [season, setSeason] = useState<number | null>(null);
   const phone = useIsPhone();
@@ -71,11 +72,10 @@ export function IptvDetails({ id }: { id: string }) {
   const onTrailerTime = useTrailerWatch(!!trailerUrl, sigTarget);
 
   useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     setD(null);
     setErr(null);
     setRetryAt(null);
+    setRetrying(false);
     setTrailerUrl(null);
     setOverviewOpen(false);
     setActionsOpen(false);
@@ -85,39 +85,32 @@ export function IptvDetails({ id }: { id: string }) {
       setErr(EPISODE_LINK);
       return;
     }
-    const load = (n: number) => {
-      const failed = (status: number, code?: string | null) => {
-        if (!alive) return;
-        const { wait, show } = titleRetry(status, code, n);
-        if (wait != null) timer = setTimeout(() => load(n + 1), wait);
-        if (show) setErr(titleFailure(status, code));
-        setRetryAt(show && wait != null ? Date.now() + wait : null);
-      };
-      vodItem(id).then(
-        (a) => {
-          if (!alive) return;
-          if (a.status === 200 && a.data) {
-            // The copy this person picked for the title last time opens first (replace: Back does not bounce between the two pages)
-            const to = rememberedTarget(recallPick(pickKey(a.data)), a.data.id, a.data.copies, Date.now() / 1000);
-            if (to) return go(vodPath(to), true);
-            setErr(null);
-            setD(a.data);
-            setFav(a.data.favourite ?? null);
-            seedTaste({ id: a.data.id, kind: a.data.kind, tmdbId: a.data.tmdbId }, a.data.thumb, a.data.notInterested);
-          } else if (a.status === 404) setErr(GONE);
-          else {
-            errorText(a); // (keeps the raw error in the debug log; the page never shows it)
-            failed(a.status, a.data?.code);
-          }
-        },
-        () => failed(0),
-      );
+    const ask = async () => {
+      const a = await vodItem(id);
+      if (a.status !== 200) errorText(a); // (keeps the raw error in the debug log; the page never shows it)
+      return a;
     };
-    load(0);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
+    return loadTitle(ask, {
+      answer: (a) => {
+        if (a.status === 404 || !a.data) return setErr(GONE);
+        // The copy this person picked for the title last time opens first (replace: Back does not bounce between the two pages)
+        const to = rememberedTarget(recallPick(pickKey(a.data)), a.data.id, a.data.copies, Date.now() / 1000);
+        if (to) return go(vodPath(to), true);
+        setErr(null);
+        setD(a.data);
+        setFav(a.data.favourite ?? null);
+        seedTaste({ id: a.data.id, kind: a.data.kind, tmdbId: a.data.tmdbId }, a.data.thumb, a.data.notInterested);
+      },
+      failed: (message, at) => {
+        setErr(message);
+        setRetryAt(at);
+        setRetrying(false);
+      },
+      again: () => {
+        setRetryAt(null);
+        setRetrying(true);
+      },
+    });
   }, [id, attempt]);
 
   // Focus starts on the primary button once the page is drawn (after the commit, so the button exists)
@@ -151,7 +144,9 @@ export function IptvDetails({ id }: { id: string }) {
         ) : err === GONE ? (
           <LoadError title="Not found" message={GONE} onBack={() => back()} />
         ) : (
-          <LoadError title="Couldn't load this title" message={err} retryAt={retryAt} onRetry={() => setAttempt((n) => n + 1)} onBack={() => back()} />
+          <LoadError title="Couldn't load this title" message={err} retryAt={retryAt} onRetry={() => setAttempt((n) => n + 1)} onBack={() => back()}>
+            {retrying && <p className="load-error-retry">Trying again now...</p>}
+          </LoadError>
         )}
       </div>
     );
