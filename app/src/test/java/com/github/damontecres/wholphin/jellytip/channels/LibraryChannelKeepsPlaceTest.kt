@@ -205,6 +205,9 @@ class LibraryChannelKeepsPlaceTest {
         return went.single() as Destination.Playback
     }
 
+    /** The channel's next slot is not a library title, so nothing is queued and the show's own next episode follows. */
+    private fun tunedAlone(item: BaseItemDto) = tuned(listOf(item)).copy(jellytipThenItemId = null)
+
     // ---- the library player ----
 
     private suspend fun TestScope.open(destination: Destination): PlaybackViewModel {
@@ -343,7 +346,7 @@ class LibraryChannelKeepsPlaceTest {
     @Test
     fun `the episode that follows by itself on a channel is not reported`() =
         runTest(dispatcher) {
-            val vm = open(tuned(listOf(e1)))
+            val vm = open(tunedAlone(e1))
             watch()
             vm.playNextUp()
             testScheduler.advanceUntilIdle()
@@ -356,7 +359,7 @@ class LibraryChannelKeepsPlaceTest {
     @Test
     fun `an episode he picks on a channel is his, and so is what follows it`() =
         runTest(dispatcher) {
-            val vm = open(tuned(listOf(e1)))
+            val vm = open(tunedAlone(e1))
             watch()
             vm.playNextUp(byHand = true)
             testScheduler.advanceUntilIdle()
@@ -371,7 +374,7 @@ class LibraryChannelKeepsPlaceTest {
     @Test
     fun `an episode he picks from the queue of a channel is his`() =
         runTest(dispatcher) {
-            val vm = open(tuned(listOf(e1)))
+            val vm = open(tunedAlone(e1))
             watch()
             vm.playItemInPlaylist(BaseItem(e3))
             testScheduler.advanceUntilIdle()
