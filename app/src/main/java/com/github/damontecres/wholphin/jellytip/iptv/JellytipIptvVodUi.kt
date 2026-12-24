@@ -301,6 +301,8 @@ internal fun IptvVodRowContent(
     onOpen: (IptvVodItem) -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** A page's own mark on a tile (the one Back lands on). */
+    tileModifier: (IptvVodItem) -> Modifier = { Modifier },
 ) {
     val h = heightDp.dp
     val w = if (poster) h * 2f / 3f else h * 16f / 9f
@@ -320,7 +322,7 @@ internal fun IptvVodRowContent(
                         height = h,
                         poster = poster,
                         onClick = { onOpen(item) },
-                        modifier = Modifier.onFocusChanged { if (it.isFocused) onFocusTile() },
+                        modifier = Modifier.onFocusChanged { if (it.isFocused) onFocusTile() }.then(tileModifier(item)),
                     )
                 }
             }

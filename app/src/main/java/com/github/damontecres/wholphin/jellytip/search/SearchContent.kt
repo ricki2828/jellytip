@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -101,6 +102,7 @@ internal class SearchActions(
 
 private val POSTER_W = 104.dp
 private val POSTER_H = 156.dp
+private const val QUIET_ALPHA = 0.55f
 private val WIDE_W = 236.dp
 
 /** With a button in it. */
@@ -578,7 +580,7 @@ private fun HelperRow(
 }
 
 @Composable
-private fun PosterTile(
+internal fun PosterTile(
     url: String?,
     title: String,
     line: String,
@@ -587,8 +589,11 @@ private fun PosterTile(
     modifier: Modifier,
     onHold: (() -> Unit)?,
     onClick: () -> Unit,
+    /** A person's titles that are not available: the picture is dimmed until it has the focus, and [line] may have two lines. */
+    quiet: Boolean = false,
 ) {
     val shape = RoundedCornerShape(8.dp)
+    var focused by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.width(POSTER_W)) {
         Surface(
             onClick = onClick,
@@ -597,10 +602,10 @@ private fun PosterTile(
             colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF141414), focusedContainerColor = Color(0xFF141414), pressedContainerColor = Color(0xFF141414)),
             border = jellytipTileBorder(shape),
             scale = jellytipTileScale(POSTER_W),
-            modifier = modifier.size(POSTER_W, POSTER_H).semantics { contentDescription = listOfNotNull(title, line, word).joinToString(", ") },
+            modifier = modifier.onFocusChanged { if (quiet) focused = it.isFocused }.size(POSTER_W, POSTER_H).semantics { contentDescription = listOfNotNull(title, line, word).joinToString(", ") },
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Poster(url, title)
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (quiet && !focused) QUIET_ALPHA else 1f }, contentAlignment = Alignment.Center) { Poster(url, title) }
                 if (word != null) {
                     Text(
                         word,
@@ -623,7 +628,7 @@ private fun PosterTile(
         }
         Column {
             Text(title, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(line, color = JellytipPalette.Vanilla.copy(alpha = JellytipLayout.TEXT_ALPHA), fontFamily = JellytipFontFamily, fontSize = JellytipLayout.MinText, lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, color = JellytipPalette.Vanilla.copy(alpha = JellytipLayout.TEXT_ALPHA), fontFamily = JellytipFontFamily, fontSize = JellytipLayout.MinText, lineHeight = 15.sp, maxLines = if (quiet) 2 else 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
