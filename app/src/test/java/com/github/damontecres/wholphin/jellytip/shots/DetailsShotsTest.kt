@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -65,6 +68,7 @@ import com.github.damontecres.wholphin.jellytip.cache.ImagePick
 import com.github.damontecres.wholphin.jellytip.details.JellytipEpisodeTile
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.iptv.IptvCastMember
+import com.github.damontecres.wholphin.jellytip.iptv.IptvDetailTrouble
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.jellytip.iptv.IptvCopy
 import com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode
@@ -94,6 +98,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import okhttp3.OkHttpClient
@@ -108,6 +113,14 @@ import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PersonKind
 import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
+import io.mockk.coEvery
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodViewModel
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodService
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvDetailsPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1083,14 +1096,19 @@ class DetailsShotsTest {
 
     @Composable
     private fun IptvPage(
-        detail: IptvVodDetail,
+        detail: IptvVodDetail?,
+        trouble: IptvDetailTrouble? = null,
+        onRetry: () -> Unit = {},
+        onBack: () -> Unit = {},
         onNavigate: (Destination, String?) -> Unit = { _, _ -> },
     ) {
         JellytipIptvDetailsContent(
-            id = detail.item.id,
-            title = detail.item.title,
+            id = detail?.item?.id ?: "p1:m:42",
+            title = detail?.item?.title ?: "Night Harbour",
             detail = detail,
-            failed = false,
+            trouble = trouble,
+            onRetry = onRetry,
+            onBack = onBack,
             trailerSettings = JellytipSettings(trailerAutoplay = false),
             httpClient = OkHttpClient(),
             onShowCopy = {},
@@ -1145,6 +1163,183 @@ class DetailsShotsTest {
         } finally {
             available.value = before
         }
+    }
+
+    private fun assertButtonFocused(text: String) {
+        compose.onNode(hasClickAction() and (hasText(text) or hasAnyDescendant(hasText(text)))).assertIsFocused()
+    }
+
+    /** The page of a title that can't be loaded: one sentence, whole, and a button under the thumb: Try again, or Go back. */
+    private fun stuck(
+        name: String,
+        trouble: IptvDetailTrouble,
+    ) {
+        val button = if (trouble == IptvDetailTrouble.GONE) "Go back" else "Try again"
+        val pressed = mutableListOf<String>()
+        shot(name, steps = {
+            compose.onNodeWithText(trouble.text).assertIsDisplayed()
+            assertButtonFocused(button)
+            pressOk(name)
+            advance(300)
+            assertEquals(listOf(button), pressed)
+        }) { IptvPage(null, trouble = trouble, onRetry = { pressed += "Try again" }, onBack = { pressed += "Go back" }) }
+        assertTextDrawn(name)
+    }
+
+    /** The picture really has light text on it: a faded-out hero still counts as "displayed" to the test framework. */
+    private fun assertTextDrawn(name: String) {
+        val b = android.graphics.BitmapFactory.decodeFile(out(name))
+        val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val light = px.count { android.graphics.Color.red(it) > 180 && android.graphics.Color.green(it) > 180 && android.graphics.Color.blue(it) > 180 }
+        assertTrue("$name: only $light light pixels, the text is not drawn", light > 2_000)
+    }
+
+    @Test
+    fun iptvProviderDown() = stuck("details-iptv-provider-down", IptvDetailTrouble.PROVIDER_DOWN)
+
+    @Test
+    fun iptvNoEpisodesSent() = stuck("details-iptv-provider-no-episodes", IptvDetailTrouble.NO_EPISODES)
+
+    @Test
+    fun iptvNotSent() = stuck("details-iptv-provider-no-title", IptvDetailTrouble.NOT_SENT)
+
+    @Test
+    fun iptvProviderRefused() = stuck("details-iptv-provider-refused", IptvDetailTrouble.PROVIDER_AUTH)
+
+    @Test
+    fun iptvTitleGone() = stuck("details-iptv-gone", IptvDetailTrouble.GONE)
+
+    @Test
+    fun iptvNotLoaded() = stuck("details-iptv-not-loaded", IptvDetailTrouble.NOT_LOADED)
+
+    /** Today's server sends a show the provider gave no episodes for as an ordinary page without any. */
+    @Test
+    fun iptvNoEpisodes() {
+        val name = "details-iptv-no-episodes"
+        val show = iptvSeriesDetail()
+        shot(name, steps = {
+            compose.onNodeWithText("Your IPTV provider didn't send any episodes for this show. Try again later.").assertIsDisplayed()
+            compose.onAllNodes(hasText("No episodes are available.")).assertCountEquals(0)
+        }) { IptvPage(show.copy(seasons = emptyList())) }
+        assertTextDrawn(name)
+    }
+
+    /**
+     * The whole page: the provider is down (502), Try again gets the new server's answer without the provider, and Play starts
+     * at the saved place in it.
+     */
+    @Test
+    fun iptvTryAgainThenPlay() {
+        fun served(n: String) = javaClass.classLoader!!.getResource("jellytip/iteminfo-$n.json")!!.readText()
+        var asked = 0
+        val second = CompletableDeferred<Pair<Int, String>?>()
+        val api =
+            mockk<JellytipApi>(relaxed = true) {
+                coEvery { companionBase() } returns "https://x.example/api"
+                coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers { if (asked++ == 0) 502 to served("show-502") else second.await() }
+            }
+        val went = mutableListOf<Destination>()
+        val nav = mockk<NavigationManager>(relaxed = true) { every { navigateTo(any(), any()) } answers { went += firstArg<Destination>() } }
+        val vm =
+            mockk<JellytipIptvVodViewModel>(relaxed = true) {
+                every { vod } returns JellytipIptvVodService(api)
+                every { navigationManager } returns nav
+                every { httpClient } returns OkHttpClient()
+                every { trailerSettings } returns MutableStateFlow(JellytipSettings())
+            }
+        val name = "details-iptv-try-again"
+        shot(name, steps = {
+            compose.onNodeWithText(IptvDetailTrouble.PROVIDER_DOWN.text).assertIsDisplayed()
+            pressOk(name)
+            advance(500)
+            assertEquals("asked again", 2, asked)
+            // Still waiting: the button keeps focus, and OK on it does nothing
+            compose.onNode(hasClickAction() and (hasText("Trying again…") or hasAnyDescendant(hasText("Trying again…")))).assertIsFocused()
+            pressOk(name)
+            advance(100)
+            assertEquals("one question at a time", 2, asked)
+            compose.onRoot().captureRoboImage(out("details-iptv-trying-again"))
+            second.complete(200 to served("film-missing"))
+            advance(200)
+            // The same button is Resume now: an OK meant for Try again must not start the film
+            assertButtonFocused("Resume")
+            pressOk(name)
+            advance(100)
+            assertEquals(emptyList<Destination>(), went)
+            advance(1_500)
+            compose.onAllNodes(hasText(IptvDetailTrouble.PROVIDER_DOWN.text)).assertCountEquals(0)
+            pressOk(name)
+            advance(300)
+            assertEquals(listOf(Destination.JellytipIptvPlay(title = "Title 11", vodId = "aaaaaaa1:m:11", resumeMs = 1_234_000L)), went)
+        }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
+    }
+
+    /** A normal first open never ignores OK. */
+    @Test
+    fun iptvFirstOpenPlaysAtOnce() {
+        val first = CompletableDeferred<Pair<Int, String>?>()
+        val api =
+            mockk<JellytipApi>(relaxed = true) {
+                coEvery { companionBase() } returns "https://x.example/api"
+                coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers { first.await() }
+            }
+        val nav = mockk<NavigationManager>(relaxed = true)
+        val vm =
+            mockk<JellytipIptvVodViewModel>(relaxed = true) {
+                every { vod } returns JellytipIptvVodService(api)
+                every { navigationManager } returns nav
+                every { httpClient } returns OkHttpClient()
+                every { trailerSettings } returns MutableStateFlow(JellytipSettings())
+            }
+        val name = "details-iptv-first-open"
+        shot(name, steps = {
+            first.complete(200 to javaClass.classLoader!!.getResource("jellytip/iteminfo-film-missing.json")!!.readText())
+            advance(200)
+            assertButtonFocused("Resume")
+            pressOk(name)
+            advance(100)
+            verify(exactly = 1) { nav.navigateTo(any(), any()) }
+        }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
+    }
+
+    /** Try again, and the server now says the title isn't there: the button under the thumb becomes Go back, and works. */
+    @Test
+    fun iptvTryAgainThenGone() {
+        fun served(n: String) = javaClass.classLoader!!.getResource("jellytip/iteminfo-$n.json")!!.readText()
+        var asked = 0
+        val api =
+            mockk<JellytipApi>(relaxed = true) {
+                coEvery { companionBase() } returns "https://x.example/api"
+                coEvery { userCall(any(), any(), any(), any(), any()) } answers { if (asked++ == 0) 502 to served("show-502") else 404 to served("gone") }
+            }
+        val nav = mockk<NavigationManager>(relaxed = true)
+        val vm =
+            mockk<JellytipIptvVodViewModel>(relaxed = true) {
+                every { vod } returns JellytipIptvVodService(api)
+                every { navigationManager } returns nav
+                every { httpClient } returns OkHttpClient()
+                every { trailerSettings } returns MutableStateFlow(JellytipSettings())
+            }
+        val name = "details-iptv-try-again-gone"
+        shot(name, steps = {
+            pressOk(name)
+            advance(1_500)
+            assertButtonFocused("Go back")
+            pressOk(name)
+            advance(300)
+            verify(exactly = 1) { nav.goBack() }
+        }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
+    }
+
+    @Test
+    fun iptvSlow() {
+        val name = "details-iptv-slow"
+        shot(name, steps = {
+            compose.onNodeWithText("Loading…").assertIsDisplayed()
+            advance(3_000)
+            compose.onNodeWithText("Still loading. This is taking longer than usual.").assertIsDisplayed()
+        }) { IptvPage(null) }
+        assertTextDrawn(name)
     }
 
     // The page's own copy failed lately, so Play takes the other one: that copy has its own saved place, which the player would

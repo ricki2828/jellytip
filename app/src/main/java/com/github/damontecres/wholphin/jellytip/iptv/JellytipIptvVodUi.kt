@@ -332,8 +332,19 @@ fun JellytipIptvDetailsPage(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var shownId by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(id) }
     var redirected by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(false) }
-    val detail by produceState<IptvVodDetail?>(null, shownId) {
-        val got = viewModel.vod.detail(shownId)
+    var tries by remember(id) { mutableIntStateOf(0) }
+    var trouble by remember(id) { mutableStateOf<IptvDetailTrouble?>(null) }
+    // Try again just worked: its button is Play now, and an impatient OK must not start the film
+    var justRetried by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(justRetried) {
+        if (justRetried) {
+            kotlinx.coroutines.delay(IGNORE_OK_MS)
+            justRetried = false
+        }
+    }
+    val detail by produceState<IptvVodDetail?>(null, shownId, tries) {
+        val answer = viewModel.vod.answer(shownId)
+        val got = answer.detail
         if (got == null && shownId != id) {
             // The other copy didn't load: back to the one that was opened
             shownId = id
@@ -364,19 +375,28 @@ fun JellytipIptvDetailsPage(
                 return@produceState
             }
         }
+        if (got != null && value == null && tries > 0) justRetried = true
         value = got
+        trouble = answer.trouble
+        answer.trouble?.let { JellytipTrace.log("iptv", "details: $shownId not loaded: $it") }
     }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        kotlinx.coroutines.delay(10_000)
-        if (detail == null) failed = true
+    LaunchedEffect(id, tries) {
+        kotlinx.coroutines.delay(JellytipIptvVodService.PAGE_WAIT_MS)
+        if (detail == null && trouble == null) trouble = IptvDetailTrouble.NOT_LOADED
     }
     val trailerSettings by viewModel.trailerSettings.collectAsState(com.github.damontecres.wholphin.jellytip.JellytipSettings())
     JellytipIptvDetailsContent(
         id = id,
         title = title,
         detail = detail,
-        failed = failed,
+        trouble = trouble,
+        retrying = tries > 0 && trouble == null,
+        justRetried = justRetried,
+        onBack = { viewModel.navigationManager.goBack() },
+        onRetry = {
+            trouble = null
+            tries++
+        },
         trailerSettings = trailerSettings,
         httpClient = viewModel.httpClient,
         onShowCopy = { shownId = it },
@@ -388,7 +408,7 @@ fun JellytipIptvDetailsPage(
 }
 
 /**
- * The IPTV details page itself, from plain values: [detail] null = loading (or [failed]); every action is a lambda.
+ * The IPTV details page itself, from plain values: [detail] null = loading (or [trouble]); every action is a lambda.
  * Split from [JellytipIptvDetailsPage] so a test can render it without Hilt.
  *
  * Built on the same scaffold as the library pages: the hero (title / logo, info line, one-line synopsis, buttons) and the
@@ -399,7 +419,7 @@ fun JellytipIptvDetailsContent(
     id: String,
     title: String,
     detail: IptvVodDetail?,
-    failed: Boolean,
+    trouble: IptvDetailTrouble?,
     trailerSettings: com.github.damontecres.wholphin.jellytip.JellytipSettings,
     httpClient: okhttp3.OkHttpClient,
     onShowCopy: (String) -> Unit,
@@ -407,6 +427,14 @@ fun JellytipIptvDetailsContent(
     setFavourite: suspend (String, Boolean) -> Boolean?,
     modifier: Modifier = Modifier,
     startSeason: Int? = null,
+    /** Ask again (the button under [trouble]). */
+    onRetry: () -> Unit = {},
+    /** Asked again and waiting: the button stays (it does nothing), so focus has somewhere to be. */
+    retrying: Boolean = false,
+    /** The page came a moment ago after Try again: Play ignores OK. */
+    justRetried: Boolean = false,
+    /** Leave (the button of a title that isn't there: asking again won't help, and focus needs somewhere to be). */
+    onBack: () -> Unit = {},
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val d = detail
@@ -421,6 +449,22 @@ fun JellytipIptvDetailsContent(
             placed = true
             withFrameNanos { }
             rowReq.tryRequestFocus()
+        }
+    }
+    val stuck = trouble.takeIf { detail == null }
+    LaunchedEffect(stuck) {
+        if (stuck != null) {
+            withFrameNanos { }
+            rowReq.tryRequestFocus()
+        }
+    }
+    // A provider that doesn't answer keeps the page waiting: say so, never a still "Loading…"
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(detail == null && stuck == null) {
+        slow = false
+        if (detail == null && stuck == null) {
+            kotlinx.coroutines.delay(3_000)
+            slow = true
         }
     }
     // Taste signals: details dwell on this IPTV title
@@ -582,17 +626,20 @@ fun JellytipIptvDetailsContent(
     // The hero: one model for every source (see iptvHeroOf)
     androidx.compose.ui.platform.LocalConfiguration.current // a language change re-resolves the "Directed by" string
     val resources = ctx.resources
+    // A show without a single episode is half an answer from the provider: say that, not that there are none
+    val noEpisodes = d != null && d.item.isSeries && d.seasons.none { it.episodes.isNotEmpty() }
     val statusLine =
-        if (d != null && d.item.isSeries) {
-            seriesStatusLine(d.seasons.map { it.season }, resolved?.season, resolved?.episode?.episode) ?: "No episodes are available."
+        if (d != null && d.item.isSeries && !noEpisodes) {
+            seriesStatusLine(d.seasons.map { it.season }, resolved?.season, resolved?.episode?.episode)
         } else {
             null
         }
     val hero =
         if (d != null) {
             iptvHeroOf(d, title, statusLine) { resources.getString(R.string.directed_by, it) }
+                .let { if (noEpisodes) it.copy(note = IPTV_NO_EPISODES) else it }
         } else {
-            JellytipDetailsHero(title = title, infoText = if (failed) "This title isn't available right now." else "Loading…")
+            JellytipDetailsHero(title = title, note = stuck?.text ?: if (slow) IPTV_DETAILS_SLOW else "Loading…")
         }
     val playWord = stringResource(R.string.play)
     val resumeWord = stringResource(R.string.resume)
@@ -664,13 +711,19 @@ fun JellytipIptvDetailsContent(
             }
             JellytipHeroActions(
                 playLabel = playLabel,
-                onPlay = onPlay,
+                onPlay = if (justRetried && onPlay != null) ({}) else onPlay,
                 myListOn = IptvMyList.isOn(item),
                 onMyList = { toggleMyList(item) },
                 onTrailer = if (d.trailer != null) playTrailer else null,
                 // ⋯ always shows (Ricki, 16-Dec): an empty sheet carries one "nothing more" line (IptvTileMenu)
                 onMore = { moreOpen = true },
             )
+        } else if (stuck == IptvDetailTrouble.GONE) {
+            JellytipHeroActions(playLabel = "Go back", onPlay = onBack, playIcon = false)
+        } else if (stuck != null) {
+            JellytipHeroActions(playLabel = "Try again", onPlay = onRetry, playIcon = false)
+        } else if (d == null && retrying) {
+            JellytipHeroActions(playLabel = "Trying again…", onPlay = {}, playIcon = false)
         } else {
             JellytipHeroActions(playLabel = null, onPlay = null)
         }
@@ -717,6 +770,7 @@ fun JellytipIptvDetailsContent(
         )
     Box(modifier.fillMaxSize()) {
         JellytipDetailsScaffold(
+            heroOnly = d == null,
             modifier = Modifier.fillMaxSize(),
             state = scaffoldState,
             backdrop = { _, dimmed ->
@@ -801,6 +855,15 @@ fun JellytipIptvDetailsContent(
 
 /** The More sheet's only line when it has nothing else to offer (OK closes it). */
 internal const val IPTV_SHEET_EMPTY = "Nothing more for this title yet"
+
+/** How long Play ignores OK after Try again brought the page. */
+private const val IGNORE_OK_MS = 500L
+
+/** The details page's line when the title has not come after a few seconds. */
+internal const val IPTV_DETAILS_SLOW = "Still loading. This is taking longer than usual."
+
+/** A show the provider sent without episodes. "Later": today's server keeps that empty list for a day. */
+internal const val IPTV_NO_EPISODES = "Your IPTV provider didn't send any episodes for this show. Try again later."
 
 /** Key of the series' Episodes section. */
 private const val EPISODES_SECTION = "episodes"

@@ -1,0 +1,154 @@
+{
+ "id": "aaaaaaa1:s:21",
+ "source": "iptv",
+ "kind": "series",
+ "tmdbId": 521,
+ "title": "Title 21",
+ "year": 2020,
+ "releaseDate": null,
+ "quality": [
+  "1080p"
+ ],
+ "languages": [
+  "en"
+ ],
+ "originalLanguage": null,
+ "genreIds": [],
+ "poster": null,
+ "backdrop": "b.jpg",
+ "overview": "Words.",
+ "rating": null,
+ "votes": null,
+ "added": 1,
+ "providerId": "aaaaaaa1",
+ "providerName": "PROVIDER",
+ "category": "All",
+ "copies": [
+  {
+   "id": "aaaaaaa1:s:21",
+   "providerTitle": "Title 21",
+   "providerId": "aaaaaaa1",
+   "providerName": "PROVIDER",
+   "quality": [
+    "1080p"
+   ],
+   "res": "fhd",
+   "lang": "unknown",
+   "langCode": null,
+   "langLabel": "Language unknown",
+   "opted": true,
+   "current": true,
+   "seekable": null,
+   "container": null,
+   "hasCues": null,
+   "playsOk": 0,
+   "tech": [],
+   "rank": 1,
+   "best": true,
+   "kind": "series",
+   "tmdbId": 521
+  },
+  {
+   "id": "bbbbbbb2:s:21",
+   "providerTitle": "Title 21",
+   "providerId": "bbbbbbb2",
+   "providerName": "PROVIDER",
+   "quality": [
+    "1080p"
+   ],
+   "res": "fhd",
+   "lang": "unknown",
+   "langCode": null,
+   "langLabel": "Language unknown",
+   "opted": true,
+   "current": false,
+   "seekable": null,
+   "container": null,
+   "hasCues": null,
+   "playsOk": 0,
+   "tech": [],
+   "rank": 2,
+   "best": false,
+   "kind": "series",
+   "tmdbId": 521
+  }
+ ],
+ "inLibrary": false,
+ "certification": null,
+ "runtime": null,
+ "tech": [],
+ "providerTitle": "Title 21",
+ "progress": null,
+ "favourite": false,
+ "played": false,
+ "info": {
+  "state": "stale",
+  "reason": "provider_down"
+ },
+ "seasons": [
+  {
+   "season": 1,
+   "episodes": [
+    {
+     "episodeId": "101",
+     "episode": 1,
+     "title": "Part 1",
+     "ext": "mkv",
+     "runtime": 30,
+     "secs": 1800,
+     "overview": null,
+     "still": null,
+     "audio": "aac",
+     "id": "aaaaaaa1:e:101",
+     "progress": null,
+     "played": false,
+     "seriesId": "aaaaaaa1:s:21",
+     "seriesTmdbId": 521,
+     "season": 1,
+     "lastPlayedAt": null
+    },
+    {
+     "episodeId": "102",
+     "episode": 2,
+     "title": "Part 2",
+     "ext": "mkv",
+     "runtime": 30,
+     "secs": 1800,
+     "overview": null,
+     "still": null,
+     "audio": "aac",
+     "id": "aaaaaaa1:e:102",
+     "progress": {
+      "position": 777.0,
+      "duration": 5400.0,
+      "played": false,
+      "at": 1798073749
+     },
+     "played": false,
+     "seriesId": "aaaaaaa1:s:21",
+     "seriesTmdbId": 521,
+     "season": 1,
+     "lastPlayedAt": 1798073749
+    },
+    {
+     "episodeId": "103",
+     "episode": 3,
+     "title": "Part 3",
+     "ext": "mkv",
+     "runtime": 30,
+     "secs": 1800,
+     "overview": null,
+     "still": null,
+     "audio": "aac",
+     "id": "aaaaaaa1:e:103",
+     "progress": null,
+     "played": false,
+     "seriesId": "aaaaaaa1:s:21",
+     "seriesTmdbId": 521,
+     "season": 1,
+     "lastPlayedAt": null
+    }
+   ]
+  }
+ ]
+}
