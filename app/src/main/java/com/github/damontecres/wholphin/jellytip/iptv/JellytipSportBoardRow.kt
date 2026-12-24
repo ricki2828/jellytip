@@ -305,7 +305,7 @@ private fun SportBoardCard(
         Box(if (on) Modifier.fillMaxSize().background(BoardColours.Live) else Modifier.fillMaxSize()) {
             if (photos) {
                 Box(Modifier.fillMaxWidth().height(PHOTO_H)) {
-                    BoardPhoto(g.art, Modifier.fillMaxSize()) { Box(Modifier.padding(top = 26.dp)) { SportSign() } } // below the labels
+                    BoardPhoto(g.art, Modifier.fillMaxSize()) { Box(Modifier.padding(top = 26.dp)) { NoPhotoSign() } } // below the labels
                     Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BoardTag(SportBoardRules.tag(g, now, zone), live = on && SportBoardRules.isSure(g), modifier = OnPhoto)
                         Spacer(Modifier.weight(1f))
