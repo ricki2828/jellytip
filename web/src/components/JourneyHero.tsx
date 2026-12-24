@@ -9,7 +9,7 @@ import {
 } from "../lib/journeysV1";
 import { useMemo } from "react";
 import { offeredIndex, offeredStep } from "../api/journeysV1";
-import { stepStableKey } from "../lib/journeyOrder";
+import { seenLast, stepStableKey } from "../lib/journeyOrder";
 import { playTonight, useResumable } from "../screens/journeyPlay";
 import { askKey } from "../screens/useAsks";
 import "../screens/Journeys.css";
@@ -99,7 +99,9 @@ const DOT_WORD = { done: "Seen", now: "Tonight", next: "Next", gap: "Not here ye
 /** The path under the hero: up to 5 steps around tonight's ("+n" either side), in a row that scrolls sideways on a phone. */
 export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number) => void; asks?: Record<string, JvAsk> }) {
   const now = offeredIndex(j);
-  const w = pathWindow(j.steps.length, now);
+  // Seen films at the back, as on the journey's page; shown[p] is the step's own index, which Get / asks / dots keep using
+  const shown = seenLast(j.steps);
+  const w = pathWindow(shown.length, now == null ? null : shown.indexOf(now));
   if (w.to < 0) return null;
   const open = () => go(journeyPath(j.summary.id));
   return (
@@ -111,32 +113,33 @@ export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number
             +{w.before}
           </button>
         )}
-        {j.steps.slice(w.from, w.to + 1).map((st, k) => {
-          const i = w.from + k;
+        {shown.slice(w.from, w.to + 1).map((i, k) => {
+          const st = j.steps[i];
+          const place = w.from + k + 1;
           const d = dot(j.steps, i, now);
           const word = d === "gap" && st.source === "missing" ? "Not available" : DOT_WORD[d];
           if (onGet && st.source === "gettable") {
             // admin: a gettable step on the strip is a "Get it" chip (or how the ask went), as on the TV (V1Page:544-549)
             const a = asks?.[askKey(st, i)];
             return (
-              <button key={`${st.n}:${st.tmdbId ?? st.title}`} className={`jv-step-chip gap jv-get-chip${a ? ` st-${a.state}` : ""}`} data-nav disabled={!canAsk(a)} onClick={() => onGet(i)} aria-label={`Step ${i + 1}: ${st.title}. ${getButtonLabel("it", a)}`}>
+              <button key={`${st.n}:${st.tmdbId ?? st.title}`} className={`jv-step-chip gap jv-get-chip${a ? ` st-${a.state}` : ""}`} data-nav disabled={!canAsk(a)} onClick={() => onGet(i)} aria-label={`Step ${place}: ${st.title}. ${getButtonLabel("it", a)}`}>
                 <span className="jv-dot" aria-hidden>
                   ○
                 </span>
                 <span className="jv-chip-text">
-                  <span className="jv-chip-n">{i + 1}</span> {st.title}
+                  <span className="jv-chip-n">{place}</span> {st.title}
                 </span>
                 <span className="jv-chip-state">{askLabel(a)}</span>
               </button>
             );
           }
           return (
-            <button key={`${st.n}:${st.tmdbId ?? st.title}`} className={`jv-step-chip ${d}`} data-nav onClick={open} aria-label={`Step ${i + 1}: ${st.title}, ${word}`}>
+            <button key={`${st.n}:${st.tmdbId ?? st.title}`} className={`jv-step-chip ${d}`} data-nav onClick={open} aria-label={`Step ${place}: ${st.title}, ${word}`}>
               <span className="jv-dot" aria-hidden>
                 {DOT_MARK[d]}
               </span>
               <span className="jv-chip-text">
-                <span className="jv-chip-n">{i + 1}</span> {st.title}
+                <span className="jv-chip-n">{place}</span> {st.title}
               </span>
               <span className="jv-chip-state">{word}</span>
             </button>

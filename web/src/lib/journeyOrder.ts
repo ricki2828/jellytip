@@ -49,6 +49,25 @@ export function moveKey(keys: readonly string[], index: number, delta: -1 | 1): 
   return copy;
 }
 
+/**
+ * Films already seen go to the back, after the unseen ones, each group in its own order; also after his own reorder
+ * (Ricki 17-Dec and 24-Dec). The TV's rule: JourneyOrder.watchedLast. One in progress is not seen.
+ */
+export const watchedLast = (items: readonly IndexedStep[]): IndexedStep[] => [...items.filter((x) => !x.step.seen), ...items.filter((x) => x.step.seen)];
+
+/** The same for a plain step list: the indices of `steps`, unseen first. */
+export const seenLast = (steps: readonly JvStep[]): number[] => {
+  const all = steps.map((_, i) => i);
+  return [...all.filter((i) => !steps[i].seen), ...all.filter((i) => steps[i].seen)];
+};
+
+/** Whether the film at `index` can move by `delta`: not past the ends, nor across the line between unseen and seen (it would snap back). */
+export function canMove(items: readonly IndexedStep[], index: number, delta: -1 | 1): boolean {
+  const a = items[index];
+  const b = items[index + delta];
+  return !!a && !!b && a.step.seen === b.step.seen;
+}
+
 /** Partition steps into playable (ordered for the filmstrip) vs unavailable (collapsed out of the way). */
 export function partitionSteps(steps: JvStep[], savedPlayableOrder: readonly string[] | null): {
   playable: IndexedStep[];
@@ -62,8 +81,8 @@ export function partitionSteps(steps: JvStep[], savedPlayableOrder: readonly str
     else unavailable.push(entry);
   });
   return {
-    playable: applyStepOrder(playableRaw, savedPlayableOrder),
-    unavailable,
+    playable: watchedLast(applyStepOrder(playableRaw, savedPlayableOrder)),
+    unavailable: watchedLast(unavailable),
   };
 }
 
