@@ -76,7 +76,7 @@ class PersonRemoteTest {
         open(full)
         compose.downTo(tv(1))
         assertEquals(card(20), compose.press(Key.DirectionDown))
-        compose.onNodeWithText("Not available (57)").assertIsDisplayed()
+        compose.onNodeWithText("Not available (the 12 best known of 57)").assertIsDisplayed()
         assertEquals("the end of the page", card(20), compose.press(Key.DirectionDown))
         assertEquals(tv(1), compose.press(Key.DirectionUp))
     }
@@ -174,11 +174,12 @@ class PersonRemoteTest {
             }
         }
         open(full, RowLoadingState.Loading)
-        compose.downTo(tv(1))
-        assertEquals("the last row", tv(1), compose.press(Key.DirectionDown))
+        // (under the header's button is the second card)
+        compose.downTo(tv(2))
+        assertEquals("the last row", tv(2), compose.press(Key.DirectionDown))
         compose.runOnIdle { library = films("Glass Harbour") }
         compose.waitForIdle()
-        assertEquals(tv(1), compose.focusedTag())
+        assertEquals(tv(2), compose.focusedTag())
         compose.downTo(card(20))
         compose.runOnIdle { library = RowLoadingState.Error("made up") }
         compose.waitForIdle()

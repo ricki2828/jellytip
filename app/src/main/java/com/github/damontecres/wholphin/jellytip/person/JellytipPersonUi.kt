@@ -77,7 +77,7 @@ fun JellytipPersonMissing(
     val entry = remember { FocusRequester() }
     val entryAt = (opened ?: 0).coerceIn(credits.missing.indices)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = modifier.padding(bottom = JellytipLayout.PageBottom)) {
-        PersonSectionHeading(PersonWords.missing(credits.missingTotal))
+        PersonSectionHeading(PersonWords.missing(credits.missingTotal, credits.missing.size))
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap),
             contentPadding = jellytipRowPadding(16.dp, JellytipLayout.FocusRoom),

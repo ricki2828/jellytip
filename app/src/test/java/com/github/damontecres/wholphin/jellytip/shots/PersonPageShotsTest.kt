@@ -16,6 +16,7 @@ import com.github.damontecres.wholphin.jellytip.person.beATv
 import com.github.damontecres.wholphin.jellytip.person.downTo
 import com.github.damontecres.wholphin.jellytip.search.press
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.json.JSONObject
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -39,14 +40,16 @@ class PersonPageShotsTest {
         beATv()
     }
 
-    private val films = listOf(iptv(1, "Salt"), iptv(2, "Low Tide"))
-    private val shows = listOf(iptv(3, "Salt Harbour", "series"))
+    private fun JSONObject.pictured() = put("backdrop", "https://image.tmdb.org/t/p/w780/made-up-${optInt("tmdbId")}.jpg")
+
+    private val films = listOf(iptv(1, "Salt").pictured(), iptv(2, "Low Tide").pictured())
+    private val shows = listOf(iptv(3, "Salt Harbour", "series").pictured())
     private val gone =
         listOf(
             missing(20, "Storm Road", 2024),
             missing(21, "Kestrel", 2022, role = "Director"),
             // Only a dub of it plays
-            missing(2, "Low Tide", 2014).put("original", true),
+            missing(29, "Winter Pier", 2014).put("original", true),
             missing(22, "The Lamp Room", 2020, kind = "series"),
             missing(23, "Rock Island", 2018),
             missing(24, "Fog Signal", 2015, role = "Director"),
@@ -117,5 +120,5 @@ class PersonPageShotsTest {
     fun stillChecking() = shot("still-checking", new(films, missing = null, pending = true).credits(), lands = "person-iptv-p1:m:1")
 
     @Test
-    fun olderServer() = shot("older-server", old(iptv(1, "Salt"), iptv(2, "Low Tide")).credits(), lands = "person-iptv-p1:m:1")
+    fun olderServer() = shot("older-server", old(*films.toTypedArray()).credits(), lands = "person-iptv-p1:m:1")
 }

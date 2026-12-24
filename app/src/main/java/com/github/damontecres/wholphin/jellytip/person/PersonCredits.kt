@@ -111,7 +111,11 @@ object PersonWords {
     const val AVAILABLE = "Available"
     const val CHECKING = "Still checking what else is available…"
 
-    fun missing(total: Int): String = "Not available ($total)"
+    /** [shown] is less than [total] when the server sends only the best known. */
+    fun missing(
+        total: Int,
+        shown: Int,
+    ): String = if (shown < total) "Not available (the $shown best known of $total)" else "Not available ($total)"
 
     /** Under a title: "2019 · Film", and what this person did in it. */
     fun line(r: SearchResult): String = listOfNotNull(SearchWords.titleLine(r), r.role).joinToString("\n")
