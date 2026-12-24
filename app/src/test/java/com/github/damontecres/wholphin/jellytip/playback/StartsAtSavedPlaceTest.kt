@@ -481,6 +481,20 @@ class StartsAtSavedPlaceTest {
         }
 
     @Test
+    fun `a title he went back in after its end starts at its place when he returns to it`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+            go { vm.onPlaybackStateChanged(Player.STATE_READY) } // back to 10:00, and watched on
+            places[e1.id] = 1_200_000L
+            go { vm.playNextUp(byHand = true) }
+            go { vm.playPrevious() }
+            assertEquals(e1.id, vm.itemId)
+            assertEquals(1_200_000L, starts.last())
+            leave(vm)
+        }
+
+    @Test
     fun `a title that ended on a channel keeps his own place`() =
         runTest(dispatcher) {
             places[e1.id] = 2_400_000L
@@ -520,6 +534,85 @@ class StartsAtSavedPlaceTest {
     }
 
     @Test
+    fun `when the title has ended and the next one can't be opened, the player is left`() {
+        for (unreachable in listOf(true, false)) {
+            starts.clear()
+            runTest(dispatcher) {
+                val vm = open(from(e2))
+                go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+                assertEquals("its card is up", e3.id, vm.state.value.nextUp?.id)
+                go { vm.playPreviousAtTheFirst() }
+                infoFails = unreachable
+                coEvery { choices.chooseSource(match { it.id == e3.id }, any()) } returns direct.takeIf { unreachable }
+                go { vm.playNextUp() } // the card's countdown ran out
+                assertEquals("unreachable=$unreachable", listOf<Destination>(Destination.Home()), nav.backStack.toList())
+                assertFalse(vm.jellytipMoving)
+                infoFails = false
+                leave(vm)
+            }
+        }
+    }
+
+    private fun unplayable(item: BaseItemDto) = coEvery { choices.chooseSource(match { it.id == item.id }, any()) } returns null
+
+    @Test
+    fun `when the title ends while the last one of the queue is being opened, and that one can't be played, the player is left`() =
+        runTest(dispatcher) {
+            val vm = open(from(e2))
+            unplayable(e3)
+            slow = 1_000 // its place is being read
+            vm.playItemInPlaylist(BaseItem(e3))
+            testScheduler.advanceTimeBy(500)
+            assertTrue(vm.jellytipMoving)
+            vm.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            assertEquals(listOf<Destination>(Destination.Home()), nav.backStack.toList())
+            assertFalse(vm.jellytipMoving)
+            leave(vm)
+        }
+
+    @Test
+    fun `an unplayable pick from the queue in the middle of a title doesn't close the player, and the one after it is next`() {
+        for (last in listOf(true, false)) {
+            starts.clear()
+            runTest(dispatcher) {
+                val pick = if (last) e3 else e2
+                val vm = open(from(e1))
+                unplayable(pick)
+                go { vm.playItemInPlaylist(BaseItem(pick)) }
+                assertEquals("still in the player", 2, nav.backStack.size)
+                assertEquals("last=$last", if (last) 1 else 2, starts.size)
+                if (!last) assertEquals(e3.id, vm.itemId)
+                assertFalse(vm.jellytipMoving)
+                coEvery { choices.chooseSource(any(), any()) } returns direct
+                leave(vm)
+            }
+        }
+    }
+
+    /** Nothing before it: the press does nothing, also at the end of the title. */
+    private fun PlaybackViewModel.playPreviousAtTheFirst() {
+        assertFalse(state.value.hasPrevious)
+        playPrevious()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("still in the player", 2, nav.backStack.size)
+    }
+
+    @Test
+    fun `when Next fails in the middle of a title, it plays on`() =
+        runTest(dispatcher) {
+            val vm = open(from(e2))
+            go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+            go { vm.onPlaybackStateChanged(Player.STATE_READY) } // he went back in it
+            infoFails = true
+            go { vm.playNextUp(byHand = true) }
+            assertEquals("still in the player", 2, nav.backStack.size)
+            assertFalse(vm.jellytipMoving)
+            infoFails = false
+            leave(vm)
+        }
+
+    @Test
     fun `a title that is over as soon as it opens has ended itself`() =
         runTest(dispatcher) {
             val vm = open(from(e1))
@@ -534,6 +627,17 @@ class StartsAtSavedPlaceTest {
         }
 
     // ---- presses until it plays ----
+
+    @Test
+    fun `an Error while the next title is opened does not block the keys`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            coEvery { choices.chooseSource(match { it.id == e2.id }, any()) } throws NoClassDefFoundError("no such library")
+            go { vm.playNextUp(byHand = true) }
+            assertFalse(vm.jellytipMoving)
+            assertNull(vm.jellytipOpening.value)
+            leave(vm)
+        }
 
     @Test
     fun `presses count again once the title is ready to play, or after five seconds`() {
@@ -917,7 +1021,8 @@ class StartsAtSavedPlaceTest {
                 "BaseItem.kt" to 3, // a trailer or extra; live channels
                 "ContextMenu.kt" to 1, // Play from start
                 "DvrSchedule.kt" to 1, // a live channel
-                "JellytipIptvVodUi.kt" to 2, // Play from start
+                "JellytipIptvResume.kt" to 3, // Start from beginning
+                "JellytipIptvVodUi.kt" to 4, // Play from start
                 "SearchPage.kt" to 1, // a live channel
                 "TrailerService.kt" to 1,
                 "TvGuideGrid.kt" to 3, // live channels
@@ -927,16 +1032,65 @@ class StartsAtSavedPlaceTest {
         // Pages and lists that were loaded with the title's own place: 0 there means it has none
         assertEquals(
             sortedMapOf(
-                "JellytipIptvVodUi.kt" to 3,
-                "JellytipLiveTvPage.kt" to 1, // a recording
-                "JellytipRecordingsHome.kt" to 1,
                 "JellytipSearchPage.kt" to 2,
-                "SeriesDetails.kt" to 2,
             ).toMap(),
             fallback.toMap(),
         )
         val double = File(root, "jellytip/iptv/JellytipIptvVodUi.kt").readText()
         assertEquals("Play both asks for the place", 1, Regex("""playMovie\(fromStart = true""").findAll(double).count())
+    }
+
+    /** A place a page or list was loaded with may be old: he may have watched on elsewhere while it was open. */
+    @Test
+    fun `only these screens start a library title at a place they bring themselves`() {
+        val brings = sortedMapOf<String, Int>()
+        File("src/main/java/com/github/damontecres/wholphin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val text = file.readText()
+            Regex("""Destination\s*\.Playback\(""").findAll(text).forEach { m ->
+                val call = text.substring(m.range.last + 1, closing(text, m.range.last)).trim().trimEnd(',')
+                val atZero = Regex("""(,\s*0L?\s*(,|$)|positionMs = 0L?\b)""").containsMatchIn(call)
+                if ("," in call && "placeOf" !in call && !atZero) brings.merge(file.name, 1, Int::plus)
+            }
+        }
+        assertEquals(
+            sortedMapOf(
+                "JellytipIptvVodUi.kt" to 1, // the further place of two, just read
+                "JellytipJourneysV1Page.kt" to 1, // just read
+                "JellytipMyChannelsPage.kt" to 1, // the channel's clock
+                "JellytipSearchPage.kt" to 2,
+                "KidsShell.kt" to 4,
+                "MovieDetails.kt" to 1, // a chapter
+            ).toMap(),
+            brings.toMap(),
+        )
+    }
+
+    /** The same for IPTV titles, whose player saves over the place too. */
+    @Test
+    fun `only these screens start an IPTV title at a place they bring themselves`() {
+        val brings = sortedMapOf<String, Int>()
+        File("src/main/java/com/github/damontecres/wholphin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val text = file.readText()
+            Regex("""Destination\s*\.JellytipIptvPlay\(""").findAll(text).forEach { m ->
+                val call = text.substring(m.range.last + 1, closing(text, m.range.last))
+                val place = Regex("""resumeMs = ([^,]+)""").find(call)?.groupValues?.get(1)?.trim()
+                if (place != null && place != "0L") brings.merge(file.name, 1, Int::plus)
+            }
+        }
+        assertEquals(
+            sortedMapOf(
+                // Just read
+                "JellytipIptvFilmStart.kt" to 3,
+                "JellytipIptvPlayPage.kt" to 1,
+                "JellytipJourneysV1Page.kt" to 1,
+                "JellytipLibraryNextIptv.kt" to 2,
+                "JellytipSearchPage.kt" to 2,
+                "JellytipSpecialsUi.kt" to 1,
+                // The channel's clock
+                "JellytipMyChannelsPage.kt" to 2,
+            ).toMap(),
+            brings.toMap(),
+        )
     }
 
     /** Where the bracket at [open] closes. */

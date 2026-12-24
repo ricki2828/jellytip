@@ -313,6 +313,9 @@ class JellytipJourneysV1ViewModel
         }
     }
 
+/** Says why its page opened and nothing plays (the player says the same). */
+private const val PLACE_UNREADABLE = "Couldn't check where you stopped. Try again."
+
 /**
  * Play step [index] of [j]: library or IPTV alike. Navigate first; only a navigation that went counts as a play (pattern
  * navigate-before-play): then start the journey if it wasn't active, and the play.
@@ -348,7 +351,7 @@ internal fun jvPlay(
                 JellytipNavGate.markOk() // the gate's window starts at the navigation, not before the wait
                 if (place == null) {
                     // Its page; nothing plays, so no start / skip / play signals
-                    navigationManager.navigateToChecked(Destination.JellytipIptvDetails(v.id, step.title, pick = true), "journey step ${j.summary.id} #${step.n}: place not readable")
+                    if (navigationManager.navigateToChecked(Destination.JellytipIptvDetails(v.id, step.title, pick = true), "journey step ${j.summary.id} #${step.n}: place not readable")) service.toast(PLACE_UNREADABLE)
                     return@launch
                 }
                 Destination.JellytipIptvPlay(title = step.title, vodId = v.id, resumeMs = place.ms)
@@ -360,10 +363,12 @@ internal fun jvPlay(
                 JellytipNavGate.markOk()
                 if (resume == null) {
                     // Its page; nothing plays, so no start / skip / play signals
-                    navigationManager.navigateToChecked(
-                        Destination.MediaItem(uuid, org.jellyfin.sdk.model.api.BaseItemKind.MOVIE),
-                        "journey step ${j.summary.id} #${step.n}: place not readable",
-                    )
+                    val opened =
+                        navigationManager.navigateToChecked(
+                            Destination.MediaItem(uuid, org.jellyfin.sdk.model.api.BaseItemKind.MOVIE),
+                            "journey step ${j.summary.id} #${step.n}: place not readable",
+                        )
+                    if (opened) service.toast(PLACE_UNREADABLE)
                     return@launch
                 }
                 Destination.Playback(uuid, resume)

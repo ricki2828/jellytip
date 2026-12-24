@@ -71,11 +71,12 @@ class JellytipRecordingsHomeViewModel
         /** Bumped after a cancel so the row reloads at once. */
         val reload = MutableStateFlow(0)
 
-        fun play(r: IptvRecording) {
+        fun play(
+            r: IptvRecording,
+            unreadable: () -> Unit,
+        ) {
             JellytipTrailerControl.stop()
-            val pos = r.positionSecs ?: 0.0
-            val resume = (pos * 1000).toLong().takeIf { r.durationSecs == null || pos < r.durationSecs * 0.9 } ?: 0L
-            navigationManager.navigateTo(Destination.JellytipIptvPlay(title = r.title, recordingId = r.id, resumeMs = resume), "home recording OK ${r.id}")
+            IptvFilmStart.playRecording(r.title, r.id, go = { navigationManager.navigateTo(it, "home recording OK ${r.id}") }, unreadable = unreadable)
         }
 
         fun delete(r: IptvRecording) {
@@ -130,6 +131,8 @@ fun JellytipRecordingsRow(
             value = nowSec()
         }
     }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val play: (IptvRecording) -> Unit = { viewModel.play(it) { IptvFilmStart.sayUnreadable(context) } }
     var sheet by remember { mutableStateOf<IptvRecording?>(null) }
     var confirmDelete by remember { mutableStateOf<IptvRecording?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,7 +146,7 @@ fun JellytipRecordingsRow(
                 RecordingCard(
                     r,
                     now,
-                    onClick = { if (r.playable && r.state != "recording") viewModel.play(r) else sheet = r },
+                    onClick = { if (r.playable && r.state != "recording") play(r) else sheet = r },
                     onLongClick = { sheet = r },
                     modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
                 )
@@ -153,7 +156,7 @@ fun JellytipRecordingsRow(
     sheet?.let { r ->
         val options =
             buildList {
-                addAll(recordingSheetItems(r, onPlay = { viewModel.play(r) }, onCancel = { viewModel.cancel(r) }))
+                addAll(recordingSheetItems(r, onPlay = { play(r) }, onCancel = { viewModel.cancel(r) }))
                 if (!r.upcoming && r.state != "recording") add(DialogItem("Delete", dismissOnClick = true) { confirmDelete = r })
                 add(
                     DialogItem("All recordings", dismissOnClick = true) {

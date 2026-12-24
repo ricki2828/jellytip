@@ -192,13 +192,13 @@ object KidsHomeParse {
 
 /**
  * What a tap on a tile opens. Pure, so it is unit tested; null = nothing kids-safe to open (the tile does nothing). There is no
- * kids page for an IPTV series, and the adult one is never shown to a kid: an IPTV film plays, an IPTV series is a no-op (and the
+ * kids page for an IPTV series, and the adult one is never shown to a kid: an IPTV film has no page either, it plays ([KidsPlayer]), an IPTV series is a no-op (and the
  * parser drops IPTV series so no dead tile is drawn).
  */
 object KidsOpen {
     fun destination(tile: KidsTile): Destination? =
         when (tile.source) {
-            "iptv" -> if (tile.kind == KidsKind.MOVIE) Destination.JellytipIptvPlay(title = tile.name, vodId = tile.id, resumeMs = tile.resumeMs) else null
+            "iptv" -> null
 
             else ->
                 when (tile.kind) {

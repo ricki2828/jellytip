@@ -40,11 +40,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.PersonKind
-import org.jellyfin.sdk.model.extensions.ticks
 import org.jellyfin.sdk.model.serializer.UUIDSerializer
 import org.jellyfin.sdk.model.serializer.toUUID
 import java.util.UUID
-import kotlin.time.Duration
 
 @Serializable
 data class SeasonEpisode(
@@ -231,16 +229,7 @@ fun SeriesOverview(
                 },
                 onClick = {
                     rowFocused = EPISODE_ROW
-                    val resumePosition =
-                        it.data.userData
-                            ?.playbackPositionTicks
-                            ?.ticks ?: Duration.ZERO
-                    viewModel.navigateTo(
-                        Destination.Playback(
-                            it.id,
-                            resumePosition.inWholeMilliseconds,
-                        ),
-                    )
+                    viewModel.navigateTo(Destination.Playback(it))
                 },
                 onLongClick = { ep ->
                     showContextMenu =
@@ -256,16 +245,11 @@ fun SeriesOverview(
                             actions = contextActions,
                         )
                 },
-                playOnClick = { resume ->
+                playOnClick = {
                     rowFocused = EPISODE_ROW
                     episodeList?.getOrNull(position.episodeRowIndex)?.let {
                         viewModel.release()
-                        viewModel.navigateTo(
-                            Destination.Playback(
-                                it.id,
-                                resume.inWholeMilliseconds,
-                            ),
-                        )
+                        viewModel.navigateTo(Destination.Playback(it))
                     }
                 },
                 watchOnClick = {

@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import android.os.Looper
 import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.test.episode
@@ -8,6 +9,7 @@ import com.github.damontecres.wholphin.ui.successResponse
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -26,6 +28,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** IPTV Continue Watching, the episode is in the library too: that copy plays, at the further of the two places. */
@@ -56,11 +59,21 @@ class ContinueLibraryCopyTest {
             seriesSources = listOf(IptvSource("library", series.toString())),
         )
 
+    private val realRead = IptvFilmStart.read
+
     @Before
-    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        IptvFilmStart.read = { _, _ -> IptvFilmStart.Place(1_500_000L) }
+    }
 
     @After
-    fun tearDown() = Dispatchers.resetMain()
+    fun tearDown() {
+        IptvFilmStart.read = realRead
+        Dispatchers.resetMain()
+    }
+
+    private fun page() = JellytipIptvVodViewModel(mockk(relaxed = true), nav, api, mockk(relaxed = true), mockk(relaxed = true))
 
     private fun opened(library: BaseItemDto): Destination {
         nav.backStack = mutableListOf(Destination.Home())
@@ -68,7 +81,8 @@ class ContinueLibraryCopyTest {
             shows.getEpisodes(seriesId = series, season = any(), isMissing = any(), enableUserData = any(), limit = any())
         } returns successResponse(BaseItemDtoQueryResult(listOf(library), 1, 0))
         JellytipNavGate.markOk()
-        JellytipIptvVodViewModel(mockk(relaxed = true), nav, api, mockk(relaxed = true), mockk(relaxed = true)).openResume(entry)
+        page().openResume(entry) {}
+        shadowOf(Looper.getMainLooper()).idle()
         return nav.backStack.last()
     }
 
@@ -84,9 +98,34 @@ class ContinueLibraryCopyTest {
     }
 
     @Test
-    fun `without the library copy's place the IPTV copy plays`() {
+    fun `without the library copy's place the IPTV copy plays, from its place now`() {
         val play = opened(copy.copy(userData = null)) as Destination.JellytipIptvPlay
         assertEquals(entry.id, play.episodeId)
-        assertEquals(300_000L, play.resumeMs)
+        assertEquals(1_500_000L, play.resumeMs)
+    }
+
+    @Test
+    fun `nothing starts when a menu opened, or the page was left and opened again, during the library lookup`() {
+        val ways =
+            mapOf<String, () -> Unit>(
+                "menu" to { IptvFilmStart.moved() },
+                "page opened again" to { nav.backStack = mutableListOf(Destination.Home(), Destination.JellytipIptvDetails(id = "p1:s:9", title = "Tidewater")) },
+            )
+        for ((what, move) in ways) {
+            nav.backStack = mutableListOf(Destination.Home(), Destination.JellytipIptvDetails(id = "p1:s:9", title = "Tidewater"))
+            val lookup = CompletableDeferred<Unit>()
+            coEvery {
+                shows.getEpisodes(seriesId = series, season = any(), isMissing = any(), enableUserData = any(), limit = any())
+            } coAnswers {
+                lookup.await()
+                successResponse(BaseItemDtoQueryResult(listOf(at(2_400_000L)), 1, 0))
+            }
+            JellytipNavGate.markOk()
+            page().openResume(entry) {}
+            move()
+            lookup.complete(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(what, 2, nav.backStack.size)
+        }
     }
 }
