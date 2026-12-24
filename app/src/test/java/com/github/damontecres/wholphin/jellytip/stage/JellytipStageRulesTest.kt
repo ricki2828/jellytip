@@ -149,7 +149,7 @@ class JellytipStageRulesTest {
 
     private val kickoff = at("2026-12-02T20:15:00+13:00") / 1000
     private val fx = JellytipStageRules.LiveGame("fx1", "Home", "Away", kickoffSec = kickoff, league = "NRL")
-    private val journey = JellytipStageRules.ActiveJourney("jv1", "The Road to Heat", "Thief", step = 3, total = 6)
+    private val journey = JellytipStageRules.ActiveJourney("jv1", "The Road to Heat", "Thief", seen = 3, total = 6)
 
     @Test
     fun carouselLiveGameFirstAndTheTimelinesCopyDropped() {
@@ -204,7 +204,7 @@ class JellytipStageRulesTest {
         val j = free[1]
         assertEquals("CONTINUE JOURNEY", j.label)
         assertEquals("Thief", j.title)
-        assertEquals("Step 3 of 6", j.time)
+        assertEquals("3 of 6 seen", j.time)
         assertEquals("The Road to Heat", j.sub)
         assertEquals(Target.Journey("jv1"), j.target)
         assertEquals(listOf("j:jv1"), JellytipStageRules.slots(null, nz, now, emptyList(), journey).map { it.key })

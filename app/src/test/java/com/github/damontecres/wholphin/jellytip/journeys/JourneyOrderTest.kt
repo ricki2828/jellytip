@@ -37,6 +37,12 @@ class JourneyOrderTest {
         backdrop = null,
     )
 
+    /** Tonight in the strip for someone who follows [saved] (null = the journey's own order). */
+    private fun tonight(
+        steps: List<JvStep>,
+        saved: List<String>? = null,
+    ): Int? = JourneyOrder.tonight(JourneyOrder.partition(steps, saved).strip, JourneyPick.choose(steps, saved ?: JourneyOrder.keys(steps), null, emptyList(), kotlin.random.Random(1)))
+
     private fun titles(l: List<JvEntry>) = l.map { it.step.title }
 
     @Test
@@ -99,22 +105,22 @@ class JourneyOrderTest {
                 mk("Heat", JvSource.LIBRARY, 4),
             )
         val server = JourneyOrder.partition(steps, null)
-        assertEquals("Thief", server.strip[JourneyOrder.tonight(server.strip)!!].step.title)
-        // Same answer as the server rule when there is no custom order
-        assertEquals(JourneysV1.nowIndex(steps), server.strip[JourneyOrder.tonight(server.strip)!!].orig)
-        val mine = JourneyOrder.partition(steps, listOf("tmdb:4", "tmdb:1", "tmdb:2", "tmdb:3"))
-        val t = JourneyOrder.tonight(mine.strip)!!
+        assertEquals("Thief", server.strip[tonight(steps)!!].step.title)
+        val his = listOf("tmdb:4", "tmdb:1", "tmdb:2", "tmdb:3")
+        val mine = JourneyOrder.partition(steps, his)
+        val t = tonight(steps, his)!!
         assertEquals(0, t)
         assertEquals("Heat", mine.strip[t].step.title)
         // Skipped steps are passed over in his order too
-        val skipped = JourneyOrder.partition(steps.map { if (it.title == "Heat") it.copy(skipped = true) else it }, listOf("tmdb:4", "tmdb:3"))
-        assertEquals("Thief", skipped.strip[JourneyOrder.tonight(skipped.strip)!!].step.title)
+        val passed = steps.map { if (it.title == "Heat") it.copy(skipped = true) else it }
+        val skipped = JourneyOrder.partition(passed, listOf("tmdb:4", "tmdb:3"))
+        assertEquals("Thief", skipped.strip[tonight(passed, listOf("tmdb:4", "tmdb:3"))!!].step.title)
         // Nothing playable unseen: no tonight
-        assertNull(JourneyOrder.tonight(JourneyOrder.partition(listOf(mk("G", JvSource.GETTABLE, 9)), null).strip))
+        assertNull(tonight(listOf(mk("G", JvSource.GETTABLE, 9))))
     }
 
     @Test
-    fun skippedIsItsOwnMarkBelowSeenAndTonight() {
+    fun skippedIsItsOwnMarkBelowSeen() {
         val steps =
             listOf(
                 mk("Seen and skipped", JvSource.LIBRARY, 1, seen = true, skipped = true),
@@ -123,12 +129,13 @@ class JourneyOrderTest {
                 mk("Skipped gettable", JvSource.GETTABLE, 4, skipped = true),
             )
         val strip = JourneyOrder.partition(steps, null).strip
-        val t = JourneyOrder.tonight(strip)
+        val t = tonight(steps)
         assertEquals(listOf(JvMark.SKIPPED, JvMark.TONIGHT, JvMark.SKIPPED, JvMark.SEEN), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
-        // Every playable step skipped: tonight falls back to the first skipped one, and TONIGHT wins over Skipped
-        val allSkipped = JourneyOrder.partition(listOf(mk("A", JvSource.LIBRARY, 1, skipped = true), mk("B", JvSource.LIBRARY, 2, skipped = true)), null).strip
-        val t2 = JourneyOrder.tonight(allSkipped)
-        assertEquals(listOf(JvMark.TONIGHT, JvMark.SKIPPED), allSkipped.mapIndexed { i, e -> JourneyOrder.mark(e, i, t2) })
+        // Every playable step skipped: one is offered again, and still says it was skipped
+        val both = listOf(mk("A", JvSource.LIBRARY, 1, skipped = true), mk("B", JvSource.LIBRARY, 2, skipped = true))
+        val allSkipped = JourneyOrder.partition(both, null).strip
+        val t2 = tonight(both)
+        assertEquals(listOf(JvMark.SKIPPED, JvMark.SKIPPED), allSkipped.mapIndexed { i, e -> JourneyOrder.mark(e, i, t2) })
     }
 
     @Test
@@ -149,11 +156,7 @@ class JourneyOrderTest {
         assertEquals(listOf(1, 3, 4, 0, 2), JourneyOrder.seenLast(steps.map { it }))
         // In progress (not seen) stays up front; tonight is the first unseen playable
         val strip = JourneyOrder.partition(steps, null).strip
-        assertEquals("Thief", strip[JourneyOrder.tonight(strip)!!].step.title)
-        // Replaying a seen film at the back passes nothing over: no skip of tonight
-        assertEquals(listOf(JourneysV1.Signal.Play(1)), JourneyOrder.playSignals("active", strip, 3))
-        // Playing an unseen later one still skips tonight
-        assertEquals(listOf(JourneysV1.Signal.Skip(2), JourneysV1.Signal.Play(5)), JourneyOrder.playSignals("active", strip, 2))
+        assertEquals("Thief", strip[tonight(steps)!!].step.title)
     }
 
     @Test
@@ -182,25 +185,14 @@ class JourneyOrderTest {
     fun onlyOneMarkPerTile() {
         val steps = listOf(mk("Seen", JvSource.LIBRARY, 1, seen = true), mk("Thief", JvSource.LIBRARY, 2), mk("Get", JvSource.GETTABLE, 3), mk("Heat", JvSource.IPTV, 4))
         val strip = JourneyOrder.partition(steps, null).strip
-        val t = JourneyOrder.tonight(strip)
+        val t = tonight(steps)
         assertEquals(listOf(JvMark.TONIGHT, JvMark.GET, JvMark.NONE, JvMark.SEEN), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
     }
 
     @Test
-    fun playingAMovedFilmNeverSkipsTheServersTonight() {
+    fun theStripIsPlayedInHisOrder() {
         val steps = listOf(mk("Thief", JvSource.LIBRARY, 3), mk("Heat", JvSource.LIBRARY, 4))
-        // Server order: playing Heat passes over Thief (a skip), as JourneysV1.playSignals does
-        val server = JourneyOrder.partition(steps, null).strip
-        assertEquals(
-            listOf(JourneysV1.Signal.Skip(3), JourneysV1.Signal.Play(4)),
-            JourneyOrder.playSignals("active", server, 1),
-        )
-        assertEquals(JourneysV1.playSignals("active", steps, 1), JourneyOrder.playSignals("active", server, 1))
-        // He moved Heat first: playing it is tonight's, no skip of Thief
         val mine = JourneyOrder.partition(steps, listOf("tmdb:4", "tmdb:3")).strip
-        assertEquals(listOf(JourneysV1.Signal.Play(4)), JourneyOrder.playSignals("active", mine, 0))
-        assertEquals(listOf(JourneysV1.Signal.Start, JourneysV1.Signal.Play(4)), JourneyOrder.playSignals("none", mine, 0))
-        // asPlayed hands jvPlay the strip in his order
         val j = JvJourney(JvSummary("x", "list", "X", false, "active", 0, 2, 2, null, null, 0, "Thief", null), null, null, steps)
         assertEquals(listOf("Heat", "Thief"), JourneyOrder.asPlayed(j, mine).steps.map { it.title })
     }
@@ -210,23 +202,22 @@ class JourneyOrderTest {
         assertEquals("CHAPTER 03 OF 06 · TONIGHT'S SELECTION", JourneyOrder.eyebrow(2, 6, 2, false))
         assertEquals("CHAPTER 01 OF 06 · SEEN", JourneyOrder.eyebrow(0, 6, 2, true))
         assertEquals("CHAPTER 04 OF 06", JourneyOrder.eyebrow(3, 6, 2, false))
+        assertEquals("CHAPTER 04 OF 06 · SKIPPED", JourneyOrder.eyebrow(3, 6, 2, false, skipped = true))
+        assertEquals("CHAPTER 03 OF 06 · TONIGHT'S SELECTION · SKIPPED", JourneyOrder.eyebrow(2, 6, 2, false, skipped = true))
         assertEquals("1981 · 2h 02m", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = 122)))
         assertEquals("1981", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = null)))
-        val strip =
-            JourneyOrder.partition(
-                listOf(
-                    mk("Seen", JvSource.LIBRARY, 1, seen = true),
-                    mk("Seen too", JvSource.IPTV, 2, seen = true),
-                    mk("Thief", JvSource.LIBRARY, 3),
-                    mk("Get", JvSource.GETTABLE, 4),
-                    mk("Heat", JvSource.IPTV, 5),
-                    mk("Gone", JvSource.MISSING, 6),
-                ),
-                null,
-            ).strip
-        // Counted on the strip (5 tiles, the missing one isn't), so the header agrees with "CHAPTER n OF 05"
-        assertEquals("2 of 5 watched · 2 ready to play", JourneyOrder.counts(strip))
-        assertEquals("0 of 1 watched", JourneyOrder.counts(JourneyOrder.partition(listOf(mk("Get", JvSource.GETTABLE, 4)), null).strip))
+        val steps =
+            listOf(
+                mk("Seen", JvSource.LIBRARY, 1, seen = true),
+                mk("Thief", JvSource.LIBRARY, 3),
+                mk("Get", JvSource.GETTABLE, 4),
+                mk("Seen too", JvSource.IPTV, 2, seen = true),
+                mk("Heat", JvSource.IPTV, 5),
+                mk("Gone", JvSource.MISSING, 6),
+            )
+        // Every step counts, as on Home and the Journeys page
+        assertEquals("2 of 6 seen · 2 ready to play", JourneyOrder.counts(steps))
+        assertEquals("0 of 1 seen", JourneyOrder.counts(listOf(mk("Get", JvSource.GETTABLE, 4))))
     }
 
     @Test
@@ -239,57 +230,6 @@ class JourneyOrderTest {
         assertNull(JourneyOrder.decode("[]"))
         assertEquals(listOf("a"), JourneyOrder.decode("[\"a\", 3, null]"))
         assertEquals("order.u1.cur:road-to-heat", JourneyOrder.storeKey("u1", "cur:road-to-heat"))
-    }
-
-    // ---------- his order on the list hero and Home slide (P2-1) ----------
-
-    private val sum = JvSummary("j", "list", "J", false, "active", 1, 5, 3, null, null, 1, "Thief", null)
-
-    private val five =
-        listOf(
-            mk("Seen", JvSource.LIBRARY, 1, seen = true),
-            mk("Thief", JvSource.LIBRARY, 3),
-            mk("Missing", JvSource.MISSING, 5),
-            mk("Get me", JvSource.GETTABLE, 2),
-            mk("Heat", JvSource.LIBRARY, 4),
-        )
-
-    @Test
-    fun withoutAnOrderEverySurfaceMatchesTheServer() {
-        val j = JvJourney(sum, null, null, five)
-        assertEquals(JourneysV1.nowIndex(five), JourneyOrder.tonightOrig(five, null))
-        val (pj, pos) = JourneyOrder.tonightPlay(j, null)!!
-        assertEquals("Thief", pj.steps[pos].title)
-        assertEquals(JourneysV1.playSignals("active", five, 1), JourneysV1.playSignals("active", pj.steps, pos))
-        assertEquals(sum, JourneyOrder.slideSummary(sum, j, null))
-    }
-
-    @Test
-    fun hisOrderMovesTonightOnTheListHeroAndHome() {
-        val j = JvJourney(sum, null, null, five)
-        val mine = listOf("tmdb:4", "tmdb:1", "tmdb:3", "tmdb:2")
-        // List hero: tonight is Heat, at its server index
-        assertEquals(4, JourneyOrder.tonightOrig(five, mine))
-        // Home Play: Heat, with no skip of Thief
-        val (pj, pos) = JourneyOrder.tonightPlay(j, mine)!!
-        assertEquals("Heat", pj.steps[pos].title)
-        assertEquals(listOf(JourneysV1.Signal.Play(4)), JourneysV1.playSignals("active", pj.steps, pos))
-        // Playing a server index (list hero) in his order: Thief after Heat skips Heat, not the other way round
-        val (pj2, pos2) = JourneyOrder.playOrig(j, 1, mine)
-        assertEquals("Thief", pj2.steps[pos2].title)
-        assertEquals(listOf(JourneysV1.Signal.Skip(4), JourneysV1.Signal.Play(3)), JourneysV1.playSignals("active", pj2.steps, pos2))
-        // A step outside the strip plays as before
-        assertEquals(j to 2, JourneyOrder.playOrig(j, 2, mine))
-        // Home slide: Heat, chapter 1 of the 4-tile strip, 1 seen
-        val slide = JourneyOrder.slideSummary(sum, j, mine)
-        assertEquals("Heat", slide.nowTitle)
-        assertEquals(0, slide.nowIndex)
-        assertEquals(4, slide.total)
-        assertEquals(1, slide.done)
-        // Nothing left to play: no slide
-        val done = JvJourney(sum, null, null, five.map { it.copy(seen = true) })
-        assertNull(JourneyOrder.slideSummary(sum, done, mine).nowIndex)
-        assertNull(JourneyOrder.tonightPlay(done, mine))
     }
 
     @Test
@@ -316,31 +256,4 @@ class JourneyOrderTest {
         assertNull(store.read("cur:heat"))
         assertTrue(prefs.all.isEmpty())
     }
-
-    @Test
-    fun homeSlideCacheKeepsOnFailureAndForgetsOnResetOrRewrite() =
-        kotlinx.coroutines.runBlocking {
-            JourneySlideCache.clear()
-            val j = JvJourney(sum, null, null, five)
-            val mine = listOf("tmdb:4", "tmdb:1", "tmdb:3", "tmdb:2")
-            // His order, fetched: Heat
-            val first = JourneySlideCache.refresh("u1", sum, mine) { j }
-            assertEquals("Heat", first?.nowTitle)
-            assertEquals("Heat", JourneySlideCache["u1", "j"]?.nowTitle)
-            // A failed refetch keeps the last result (title and Play agree)
-            assertEquals("Heat", JourneySlideCache.refresh("u1", sum, mine) { null }?.nowTitle)
-            // Another person never sees it
-            assertNull(JourneySlideCache["u2", "j"])
-            // Reset (no saved order): dropped, the server's summary shows
-            assertNull(JourneySlideCache.refresh("u1", sum, null) { j })
-            assertNull(JourneySlideCache["u1", "j"])
-            // Writing a new order forgets the old result, so a failed refetch can't bring back the old tonight
-            JourneySlideCache.refresh("u1", sum, mine) { j }
-            val prefs = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("jv-slide-test", android.content.Context.MODE_PRIVATE)
-            assertTrue(JourneyOrderPrefs(prefs) { "u1" }.write("j", listOf("tmdb:3", "tmdb:4")))
-            assertNull(JourneySlideCache["u1", "j"])
-            assertNull(JourneySlideCache.refresh("u1", sum, listOf("tmdb:3", "tmdb:4")) { null })
-            // ...and the next good fetch follows the new order
-            assertEquals("Thief", JourneySlideCache.refresh("u1", sum, listOf("tmdb:3", "tmdb:4")) { j }?.nowTitle)
-        }
 }

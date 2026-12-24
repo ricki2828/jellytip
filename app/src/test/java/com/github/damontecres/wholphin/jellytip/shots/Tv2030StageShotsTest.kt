@@ -209,7 +209,7 @@ class Tv2030StageShotsTest {
     fun ribbonLabelsFit() {
         val longTime = later.copy(key = "g:3", time = "11:30 am – 1:05 pm")
         // The three longest labels: UP NEXT · FITS BEDTIME, CONTINUE JOURNEY, LATER TONIGHT
-        val journey = JellytipStageRules.journeySlot(JellytipStageRules.ActiveJourney("jv1", "The 21st Century's 100 Greatest Films", "Inside Llewyn Davis", step = 11, total = 102))
+        val journey = JellytipStageRules.journeySlot(JellytipStageRules.ActiveJourney("jv1", "The 21st Century's 100 Greatest Films", "Inside Llewyn Davis", seen = 11, total = 102))
         val slots = listOf(fits, journey, longTime)
         shot("tv2030-ribbon-labels", "ribbon-f:1") {
             Box(Modifier.fillMaxSize().padding(48.dp)) { JellytipNightRibbonView(slots, restoreKey = null, onFocusSlot = {}, onOpen = {}) }
@@ -229,7 +229,7 @@ class Tv2030StageShotsTest {
         val zone = java.time.ZoneId.of("Pacific/Auckland")
         val kick = java.time.OffsetDateTime.parse("2026-12-02T19:40:00+13:00").toEpochSecond()
         val match = JellytipStageRules.liveSlot(JellytipStageRules.LiveGame("fx1", "Panthers", "Warriors", kickoffSec = kick, league = "NRL"), zone)
-        val journey = JellytipStageRules.journeySlot(JellytipStageRules.ActiveJourney("jv1", "The Road to Heat", "Thief (1981)", step = 3, total = 6))
+        val journey = JellytipStageRules.journeySlot(JellytipStageRules.ActiveJourney("jv1", "The Road to Heat", "Thief (1981)", seen = 3, total = 6))
         shot("tv2030-ribbon-kept", "ribbon-m:fx1") {
             Box(Modifier.fillMaxSize().padding(48.dp)) { JellytipNightRibbonView(listOf(match, fits, journey), restoreKey = null, onFocusSlot = {}, onOpen = {}) }
         }

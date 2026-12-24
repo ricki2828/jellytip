@@ -45,10 +45,12 @@ data class JvSummary(
     val playable: Int,
     val poster: String?,
     val backdrop: String?,
-    /** 0-based index of tonight's step; null = none playable / finished. */
+    /** 0-based index of the step; null = none playable / finished. From the server: the first unseen one, which is not the film offered ([JourneyPicks]). */
     val nowIndex: Int?,
     val nowTitle: String?,
     val touchedAt: Long?,
+    /** The offered film's step ([JourneyOrder.keys]), set by [JourneyPicks]; the server's own answer never has it. */
+    val nowKey: String? = null,
 )
 
 data class JvStep(
@@ -67,6 +69,9 @@ data class JvStep(
     val skipped: Boolean,
     val poster: String?,
     val backdrop: String?,
+    /** Started, not finished, and when he last played it (epoch seconds). false / null = no, or a server that doesn't say. */
+    val resume: Boolean = false,
+    val resumeAt: Long? = null,
 )
 
 enum class JvStepAction { PLAY, GET, NONE }
@@ -87,6 +92,8 @@ data class JvJourney(
     val premise: String?,
     val maxRating: String?,
     val steps: List<JvStep>,
+    /** The step it offers this visit ([JourneyOrder.keys]), set by [JourneyPicks.offer]: the one marked, shown and played. null = nothing left. */
+    val pick: String? = null,
 )
 
 data class JvHome(
@@ -118,7 +125,7 @@ enum class JvDot {
     /** Not playable for this person yet (gettable / missing): greyed, "Get it" for an admin. */
     GAP,
 
-    /** Passed over ("Skip this one" / a later step was picked). */
+    /** Skipped with "Skip this one" (path page). */
     SKIPPED,
 }
 
@@ -216,6 +223,8 @@ object JourneysV1 {
             skipped = o.optBoolean("skipped", false),
             poster = art(base, o.str("poster")),
             backdrop = art(base, o.str("backdrop")),
+            resume = o.optBoolean("resume", false),
+            resumeAt = o.longOrNull("resumeAt"),
         )
     }
 
@@ -229,17 +238,6 @@ object JourneysV1 {
         val steps = (0 until a.length()).mapNotNull { step(a.optJSONObject(it), base) }
         return JvJourney(s, o.str("premise"), o.str("maxRating"), steps)
     }
-
-    // ---------- tonight's step ----------
-
-    /**
-     * Tonight's step: the first step not seen, not skipped and playable. Earlier unseen steps that can't play yet are passed
-     * over (the path offers the next playable one meanwhile, plan §4). When every unseen playable step was skipped, the first
-     * skipped one is offered again (spec: never null just from skips). Null = nothing left to play.
-     */
-    fun nowIndex(steps: List<JvStep>): Int? =
-        steps.indexOfFirst { !it.seen && !it.skipped && it.source.playable }.takeIf { it >= 0 }
-            ?: steps.indexOfFirst { !it.seen && it.source.playable }.takeIf { it >= 0 }
 
     /** The step "Get it" fetches (admin): the first unseen gettable one, as the server's /get picks it. */
     fun getIndex(steps: List<JvStep>): Int? = steps.indexOfFirst { !it.seen && it.source == JvSource.GETTABLE }.takeIf { it >= 0 }
@@ -279,15 +277,16 @@ object JourneysV1 {
             JvBtn.DROP_CANCEL -> "Keep it"
         }
 
-    /** The confirmation line once a journey is yours: "Your journey: Heat · step 3 of 6" (null unless active). */
+    /** The confirmation line once a journey is yours: "Your journey: Heat · 2 of 6 seen" (null unless active). */
     fun yourJourneyLine(
         title: String,
         status: String,
         now: Int?,
+        done: Int,
         size: Int,
     ): String? {
         if (status != "active") return null
-        return if (now == null) "Your journey: $title · every step seen" else "Your journey: $title · step ${now + 1} of $size"
+        return if (now == null) "Your journey: $title · every step seen" else "Your journey: $title · ${seenLine(done, size)}"
     }
 
     /** The status a start / pause / drop leaves the journey in (painted at once; rolled back if the server refuses). */
@@ -301,6 +300,14 @@ object JourneysV1 {
     const val TOAST_ADDED = "Added to your journeys"
     const val TOAST_REMOVED = "Removed from your journeys. Your progress is kept."
     const val TOAST_DROPPED = "Dropped"
+    fun skippedToast(title: String) = "Skipped $title"
+
+    /** Only skipped films are left: they are offered again. */
+    const val TOAST_SKIPPED_LAST = "That was the last one. Skipped films can come up again."
+
+    /** Skip is for a film the journey could offer: here, unseen and not skipped yet (the server knows it by tmdbId). */
+    fun canSkip(st: JvStep): Boolean = st.source.playable && !st.seen && !st.skipped && st.tmdbId != null
+
     const val TOAST_NOT_SAVED = "Couldn't save that. Try again."
 
     // ---------- Get it for any step (Ricki 23-Nov: "select one not available and get it") ----------
@@ -368,7 +375,7 @@ object JourneysV1 {
     fun dot(
         steps: List<JvStep>,
         i: Int,
-        now: Int? = nowIndex(steps),
+        now: Int?,
     ): JvDot {
         val s = steps[i]
         return when {
@@ -380,12 +387,18 @@ object JourneysV1 {
         }
     }
 
-    /** "THE ROAD TO HEAT · STEP 3 OF 6": the position among the steps this person sees (authored numbers can have gaps). */
+    /** "9 of 182 seen": wherever the seen ones are on the path (films come in shuffled order, so a step number says nothing). */
+    fun seenLine(
+        done: Int,
+        total: Int,
+    ) = "$done of $total seen"
+
+    /** "THE ROAD TO HEAT · 2 OF 6 SEEN". */
     fun kicker(
         title: String,
-        index: Int,
+        done: Int,
         total: Int,
-    ): String = "${title.uppercase()} · STEP ${index + 1} OF $total"
+    ): String = "$title · ${seenLine(done, total)}".uppercase()
 
     fun runtime(min: Int?): String? =
         min?.takeIf { it > 0 }?.let {
@@ -412,8 +425,8 @@ object JourneysV1 {
             if (s.rewatch) "Rewatch" else null,
         ).joinToString(" · ")
 
-    /** "2/6": the card's progress label; fraction for its bar. */
-    fun progressLabel(s: JvSummary) = "${s.done}/${s.total}"
+    /** "2 of 6 seen": the card's progress label; fraction for its bar. */
+    fun progressLabel(s: JvSummary) = seenLine(s.done, s.total)
 
     fun progress(s: JvSummary): Float = if (s.total <= 0) 0f else (s.done.toFloat() / s.total).coerceIn(0f, 1f)
 
@@ -478,36 +491,27 @@ object JourneysV1 {
     // ---------- events ----------
 
     /**
-     * The hero's backdrop: the step's art, the IPTV copy's, the journey's, and last the library item's own Backdrop image
-     * (web JourneyHero.heroArt), so a step without TMDB art still has a picture. A built URL makes no request until it is drawn.
+     * The backdrop: the step's own (TMDB's, else the library's: the service fills that in), else the IPTV copy's. Never the
+     * journey's, which is another film's; that only without a step. null = the plain background.
      */
     fun heroArt(
         step: JvStep?,
         summary: JvSummary?,
-        libraryBackdrop: String?,
-    ): String? = step?.backdrop ?: step?.iptv?.backdrop ?: summary?.backdrop ?: libraryBackdrop
+    ): String? = if (step == null) summary?.backdrop else step.backdrop ?: step.iptv?.backdrop
 
-    /** Playing step [i] while tonight's is [now] (earlier, unseen): that one was passed over, a skip. Replaying a seen film passes nothing over (seen films sit at the back). */
-    fun skipFor(
-        steps: List<JvStep>,
-        i: Int,
-        now: Int? = nowIndex(steps),
-    ): JvStep? = if (now != null && i > now && steps.getOrNull(i)?.seen != true) steps[now] else null
-
-    /** One server signal of a play, sent in this order (web journeyPlay.ts:80-84: start first, it clears skips). */
+    /** One server signal of a play, sent in this order (web journeyPlay.ts: start first). */
     sealed interface Signal {
         data object Start : Signal
-
-        data class Skip(
-            val tmdbId: Int,
-        ) : Signal
 
         data class Play(
             val tmdbId: Int,
         ) : Signal
     }
 
-    /** The signals for playing step [i]: start (if it starts the journey), then the passed-over skip, then the play. */
+    /**
+     * The signals for playing step [i]: start (if it starts the journey), then the play. Another film than the offered one skips
+     * nothing (Ricki 24-Dec: any order is fine): only the Skip button does.
+     */
     fun playSignals(
         status: String,
         steps: List<JvStep>,
@@ -515,12 +519,11 @@ object JourneysV1 {
     ): List<Signal> =
         buildList {
             if (startsOnPlay(status)) add(Signal.Start)
-            skipFor(steps, i)?.tmdbId?.let { add(Signal.Skip(it)) }
             steps.getOrNull(i)?.tmdbId?.let { add(Signal.Play(it)) }
         }
 
     /**
-     * An IPTV step that is a series has no single thing to play: it opens the series' page and sends no start / skip / play
+     * An IPTV step that is a series has no single thing to play: it opens the series' page and sends no start / play
      * (web journeyPlay.ts:70-73). Nothing is marked at open; the server's own play signal comes when an episode is played.
      */
     fun opensSeriesPage(step: JvStep): Boolean = step.source == JvSource.IPTV && step.iptv?.kind == "series"
