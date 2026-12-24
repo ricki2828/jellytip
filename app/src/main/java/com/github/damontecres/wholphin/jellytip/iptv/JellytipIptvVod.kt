@@ -151,6 +151,24 @@ data class IptvCastMember(
     val profile: String?,
 )
 
+/** Why a title's page has nothing to show, in one plain sentence. The place is on the server, whatever the provider does. */
+enum class IptvDetailTrouble(
+    val text: String,
+) {
+    PROVIDER_DOWN("Your IPTV provider isn't answering right now. Your place is saved. Try again in a minute."),
+    PROVIDER_AUTH("The provider refused your IPTV login. Your place is saved. Check the login in Settings › Live TV on the web."),
+    GONE("Your IPTV provider doesn't have this title any more."),
+
+    /** No answer in time, or one that can't be read: it is not known who is at fault. */
+    NOT_LOADED("This title couldn't be loaded right now. Your place is saved. Try again in a minute."),
+}
+
+/** What `GET /v1/iptv/vod/<id>` came to: a [detail], or the [trouble] that stands in its place. */
+data class IptvDetailAnswer(
+    val detail: IptvVodDetail?,
+    val trouble: IptvDetailTrouble?,
+)
+
 object IptvVodParse {
     /** Companion base for relative image paths in payloads parsed without one (rows); updated once it is known. */
     @Volatile
@@ -328,6 +346,31 @@ object IptvVodParse {
         )
     }
 
+    /**
+     * [res] = (HTTP code, body), null when nothing came in time. A server that knows the title without its provider answers
+     * 200 with an extra `info` key: that is a normal page, and Play works from its saved place.
+     */
+    fun answer(
+        res: Pair<Int, String>?,
+        base: String,
+    ): IptvDetailAnswer {
+        val (code, body) = res ?: return IptvDetailAnswer(null, IptvDetailTrouble.NOT_LOADED)
+        if (code == 200) {
+            val d = runCatching { detail(body, base) }.getOrNull()
+            return IptvDetailAnswer(d, if (d == null) IptvDetailTrouble.NOT_LOADED else null)
+        }
+        val why = runCatching { JSONObject(body).str("code") }.getOrNull()
+        return IptvDetailAnswer(
+            null,
+            when {
+                why == "provider_auth" -> IptvDetailTrouble.PROVIDER_AUTH
+                why == "provider_error" -> IptvDetailTrouble.PROVIDER_DOWN
+                code == 404 -> IptvDetailTrouble.GONE
+                else -> IptvDetailTrouble.NOT_LOADED
+            },
+        )
+    }
+
     private val VOD_ID_RE = Regex("^[A-Za-z0-9_-]{1,40}:[ms]:[A-Za-z0-9_.-]{1,64}$")
 
     /** A film or series id (`pid:m:sid` / `pid:s:sid`), not an episode or a recording. */
@@ -405,10 +448,11 @@ class JellytipIptvVodService
             return if (code == 200) IptvChapterSkip.parse(body) else null
         }
 
-        suspend fun detail(id: String): IptvVodDetail? {
+        suspend fun detail(id: String): IptvVodDetail? = answer(id).detail
+
+        /** [detail], and when there is none, why. */
+        suspend fun answer(id: String): IptvDetailAnswer {
             val b = base()
-            val (code, body) = api.userCall("v1/iptv/vod/${URLEncoder.encode(id, "UTF-8")}") ?: return null
-            if (code != 200) return null
-            return runCatching { IptvVodParse.detail(body, b) }.getOrNull()
+            return IptvVodParse.answer(api.userCall("v1/iptv/vod/${URLEncoder.encode(id, "UTF-8")}"), b)
         }
     }

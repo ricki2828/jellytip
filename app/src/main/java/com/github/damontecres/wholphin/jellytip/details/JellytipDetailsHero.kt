@@ -27,6 +27,8 @@ data class JellytipDetailsHero(
     val statusLine: String? = null,
     /** "2019  ·  15  ·  2h 4m  ·  4K  ·  Drama, Thriller"; empty when nothing is known. */
     val infoText: String = "",
+    /** A sentence that is read whole (why the page has nothing to show), so it wraps; the lines above are cut at one. */
+    val note: String? = null,
     /** Quiet file-detail badges drawn after the info text. */
     val badges: List<String> = emptyList(),
     /** "Directed by X  ·  Country" */

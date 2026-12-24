@@ -254,6 +254,16 @@ fun JellytipDetailsBlockContent(
                     }
                 }
 
+                hero.note?.let {
+                    Text(
+                        text = it,
+                        style = body,
+                        color = quiet.copy(alpha = 0.9f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
                 // Second dim line: director and country
                 hero.dimLine?.let { dim ->
                     Text(

@@ -35,6 +35,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -65,6 +68,7 @@ import com.github.damontecres.wholphin.jellytip.cache.ImagePick
 import com.github.damontecres.wholphin.jellytip.details.JellytipEpisodeTile
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.iptv.IptvCastMember
+import com.github.damontecres.wholphin.jellytip.iptv.IptvDetailTrouble
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.jellytip.iptv.IptvCopy
 import com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode
@@ -1055,14 +1059,17 @@ class DetailsShotsTest {
 
     @Composable
     private fun IptvPage(
-        detail: IptvVodDetail,
+        detail: IptvVodDetail?,
+        trouble: IptvDetailTrouble? = null,
+        onRetry: () -> Unit = {},
         onNavigate: (Destination, String?) -> Unit = { _, _ -> },
     ) {
         JellytipIptvDetailsContent(
-            id = detail.item.id,
-            title = detail.item.title,
+            id = detail?.item?.id ?: "p1:m:42",
+            title = detail?.item?.title ?: "Night Harbour",
             detail = detail,
-            failed = false,
+            trouble = trouble,
+            onRetry = onRetry,
             trailerSettings = JellytipSettings(trailerAutoplay = false),
             httpClient = OkHttpClient(),
             onShowCopy = {},
@@ -1115,6 +1122,47 @@ class DetailsShotsTest {
         } finally {
             available.value = before
         }
+    }
+
+    /** The page of a title that can't be loaded: one sentence, whole, and Try again under the thumb. */
+    private fun stuck(
+        name: String,
+        trouble: IptvDetailTrouble,
+    ) {
+        var asked = 0
+        shot(name, steps = {
+            compose.onNodeWithText(trouble.text).assertIsDisplayed()
+            if (trouble == IptvDetailTrouble.GONE) {
+                compose.onAllNodes(hasText("Try again") and hasClickAction()).assertCountEquals(0)
+            } else {
+                compose.onNode(hasClickAction() and (hasText("Try again") or hasAnyDescendant(hasText("Try again")))).assertIsFocused()
+                pressOk(name)
+                advance(300)
+                assertEquals("OK asks again", 1, asked)
+            }
+        }) { IptvPage(null, trouble = trouble, onRetry = { asked++ }) }
+    }
+
+    @Test
+    fun iptvProviderDown() = stuck("details-iptv-provider-down", IptvDetailTrouble.PROVIDER_DOWN)
+
+    @Test
+    fun iptvProviderRefused() = stuck("details-iptv-provider-refused", IptvDetailTrouble.PROVIDER_AUTH)
+
+    @Test
+    fun iptvTitleGone() = stuck("details-iptv-gone", IptvDetailTrouble.GONE)
+
+    @Test
+    fun iptvNotLoaded() = stuck("details-iptv-not-loaded", IptvDetailTrouble.NOT_LOADED)
+
+    @Test
+    fun iptvSlow() {
+        val name = "details-iptv-slow"
+        shot(name, steps = {
+            compose.onNodeWithText("Loading…").assertIsDisplayed()
+            advance(3_000)
+            compose.onNodeWithText("Still loading. This is taking longer than usual.").assertIsDisplayed()
+        }) { IptvPage(null) }
     }
 
     // The page's own copy failed lately, so Play takes the other one: that copy has its own saved place, which the player would
