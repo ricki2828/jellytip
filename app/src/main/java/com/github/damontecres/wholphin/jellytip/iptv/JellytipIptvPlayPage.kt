@@ -482,17 +482,8 @@ fun JellytipIptvPlayPage(
                             .takeThenAfterIptv(target.vodId)
                     if (next != null) {
                         JellytipTrace.player("iptv", "play both: next after ${target.label}")
-                        viewModel.navigationManager.goBack()
-                        when (next) {
-                            is com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.LibHalf ->
-                                viewModel.navigationManager.navigateTo(Destination.Playback(next.id, 0L), "play both second half")
-
-                            is com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf ->
-                                viewModel.navigationManager.navigateTo(
-                                    Destination.JellytipIptvPlay(title = next.item.title, vodId = next.item.id),
-                                    "play both second half",
-                                )
-                        }
+                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
+                            .startSecond(next, viewModel.navigationManager, "play both second half")
                         return@LaunchedEffect
                     }
                 }

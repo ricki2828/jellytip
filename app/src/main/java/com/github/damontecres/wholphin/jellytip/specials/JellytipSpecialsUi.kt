@@ -160,6 +160,38 @@ object JellytipDoubleBill {
     fun takeThenAfterLib(id: UUID): Half? = then?.takeIf { it.after.isLib(id) }?.next?.also { then = null }
 
     fun takeThenAfterIptv(vodId: String): Half? = then?.takeIf { it.after.isIptv(vodId) }?.next?.also { then = null }
+
+    /**
+     * The first film ended: leave its player, then start [next]. An IPTV half starts at its saved place (the player saves its
+     * position over it); when that can't be read its page opens instead. The player is left first: the place is read from the
+     * page under it, and nothing starts if the person moves on from there meanwhile.
+     */
+    fun startSecond(
+        next: Half,
+        nav: com.github.damontecres.wholphin.services.NavigationManager,
+        reason: String,
+    ) {
+        nav.goBack()
+        startSecondFrom(next, nav, reason)
+    }
+
+    /** [startSecond] when the first film's player is already left. */
+    fun startSecondFrom(
+        next: Half,
+        nav: com.github.damontecres.wholphin.services.NavigationManager,
+        reason: String,
+    ) = when (next) {
+        is LibHalf ->
+            nav.navigateTo(
+                com.github.damontecres.wholphin.ui.nav.Destination
+                    .Playback(next.id, 0L),
+                reason,
+            )
+
+        is IptvHalf ->
+            com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+                .play(next.item.title, next.item.id, go = { nav.navigateTo(it, reason) })
+    }
 }
 
 /** Sizes in dp; every special fits the ~230 dp the home leaves below the hero text. Shared with the image prefetcher. */
