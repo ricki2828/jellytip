@@ -4,3 +4,54 @@
   gap: 10px;
   margin: 8px 0;
 }
+.person-part {
+  margin: 26px 0 12px;
+}
+.person-part .dim {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 400;
+}
+/* ---------- what is not available: quieter than what plays ---------- */
+.person-missing {
+  margin-top: 34px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.pm-tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pm-poster .poster {
+  opacity: 0.55;
+  filter: grayscale(0.45);
+}
+.pm-cap {
+  margin: 7px 0 8px;
+}
+.pm-cap strong,
+.pm-cap span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pm-cap strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.pm-cap span {
+  color: var(--dim, rgba(255, 255, 255, 0.62));
+  font-size: 12px;
+}
+.pm-get {
+  width: 100%;
+  margin-top: auto;
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  /* "Downloading 40%" is wider than a phone tile */
+  line-height: 1.15;
+  white-space: normal;
+}
