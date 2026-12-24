@@ -117,6 +117,8 @@ internal class JvMonoActions(
     val play: (JvJourney, Int) -> Unit,
     /** Get it for step [orig] of the server's journey (the /get body checks index + tmdbId). */
     val get: (JvJourney, Int) -> Unit,
+    /** Skip step [orig] of the server's journey; returns the key of the film the journey offers now. */
+    val skip: (JvJourney, Int) -> String?,
     val action: (JvJourney, String) -> Unit,
     /** A library / IPTV step's own details page. */
     val details: (JvStep) -> Unit,
@@ -165,6 +167,7 @@ internal fun JourneyMonograph(
     var toFirstAction by remember { mutableIntStateOf(0) }
     var toMore by remember { mutableIntStateOf(0) }
     var toDrop by remember { mutableIntStateOf(0) }
+    var toPlay by remember { mutableIntStateOf(0) }
     var toMissing by remember { mutableIntStateOf(0) }
 
     val reqs = remember(s.id) { HashMap<String, FocusRequester>() }
@@ -288,6 +291,17 @@ internal fun JourneyMonograph(
                                 },
                                 onGet = { sel?.let { actions.get(j, it.orig) } },
                                 onDetails = { sel?.let { openDetails(it) } },
+                                onSkip = {
+                                    sel?.let {
+                                        val next = actions.skip(j, it.orig)
+                                        // The offered film skipped: on to the one offered instead. Another tile: he stays on it
+                                        if (pos == tonight && next != null) {
+                                            selectedKey = next
+                                            actions.focused(next)
+                                        }
+                                        toPlay++ // the Skip button is gone
+                                    }
+                                },
                                 onMore = {
                                     menu = true
                                     toFirstAction++
@@ -334,6 +348,7 @@ internal fun JourneyMonograph(
                         selectedKey = sel?.key,
                         tonight = tonight,
                         moving = moving,
+                        toView = toPlay,
                         asks = asks,
                         isAdmin = isAdmin,
                         req = ::req,
@@ -402,6 +417,12 @@ internal fun JourneyMonograph(
         LaunchedEffect(toMore) {
             withFrameNanos { }
             moreReq.tryRequestFocus()
+        }
+    }
+    if (toPlay > 0) {
+        LaunchedEffect(toPlay) {
+            withFrameNanos { }
+            if (!playReq.tryRequestFocus()) firstAction.tryRequestFocus()
         }
     }
     if (toDrop > 0) {
@@ -511,6 +532,7 @@ private fun FrameBody(
     onPlay: () -> Unit,
     onGet: () -> Unit,
     onDetails: () -> Unit,
+    onSkip: () -> Unit,
     onMore: () -> Unit,
     onReorder: () -> Unit,
     onReset: () -> Unit,
@@ -585,6 +607,7 @@ private fun FrameBody(
                     JvStepAction.NONE -> Unit
                 }
                 GhostButton("Details", (if (act == JvStepAction.NONE) Modifier.focusRequester(reqs.first) else Modifier).then(down).testTag("jv-btn-details"), onDetails)
+                if (JourneysV1.canSkip(st)) GhostButton("Skip", down.testTag("jv-btn-skip"), onSkip)
                 RoundMore(Modifier.focusRequester(reqs.more).then(down).testTag("jv-btn-more"), onMore)
             }
         }
@@ -664,6 +687,8 @@ private fun MonoStrip(
     selectedKey: String?,
     tonight: Int?,
     moving: String?,
+    /** Bumped when the page chose another tile by itself: it is brought into view (Down from the buttons lands on it). */
+    toView: Int,
     asks: Map<Int, JvAsk>,
     isAdmin: Boolean,
     req: (String) -> FocusRequester,
@@ -680,13 +705,16 @@ private fun MonoStrip(
     val row = rememberLazyListState(initialFirstVisibleItemIndex = (strip.indexOfFirst { it.key == selectedKey } - 2).coerceAtLeast(0))
     // The held tile stays in view while it moves
     val heldAt = moving?.let { k -> strip.indexOfFirst { it.key == k } } ?: -1
-    LaunchedEffect(heldAt) {
-        if (heldAt < 0) return@LaunchedEffect
+
+    suspend fun bringIntoView(at: Int) {
+        if (at < 0) return
         val visible = row.layoutInfo.visibleItemsInfo
-        val v = visible.firstOrNull { it.index == heldAt }
+        val v = visible.firstOrNull { it.index == at }
         val vp = row.layoutInfo.viewportEndOffset
-        if (v == null || v.offset < 0 || v.offset + v.size > vp) row.animateScrollToItem((heldAt - 1).coerceAtLeast(0))
+        if (v == null || v.offset < 0 || v.offset + v.size > vp) row.animateScrollToItem((at - 1).coerceAtLeast(0))
     }
+    LaunchedEffect(heldAt) { bringIntoView(heldAt) }
+    LaunchedEffect(toView) { if (toView > 0) bringIntoView(strip.indexOfFirst { it.key == selectedKey }) }
     val up = Modifier.focusProperties { up = upTo }
     // Leaving the strip (Up / Down while a tile is held) cancels the move: no focus trap. Only a real had-focus -> lost change counts.
     var had by remember { mutableStateOf(false) }

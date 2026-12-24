@@ -44,7 +44,7 @@ import javax.inject.Inject
 
 /*
  * One journey: the System 2030 "Journeys Monograph" (JellytipJourneyMonograph.kt). Play Step N plays the chosen tile (any one; it
- * skips nothing), the film the journey offers this visit is marked, Get it for an admin on a gettable step, Details opens the step's
+ * skips nothing, only Skip does), the film the journey offers this visit is marked, Get it for an admin on a gettable step, Details opens the step's
  * page, ⋯ holds Reorder / Reset order / Remove / Add back / Drop. His order is kept on this device, per person and journey.
  * Back from the player or a details page lands on the same tile.
  */
@@ -76,6 +76,9 @@ class JellytipJourneyV1ViewModel
         /** The tile last focused ([JourneyOrder] key): Back lands on it. */
         var lastKey: String? = null
 
+        /** Skips on their way (tmdbId): an answer asked for before one of them must not bring the film back. */
+        private val skipping = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
         /** Per person (the Jellyfin user id, stable across re-logins) and per journey: the shared store. */
         private fun readOrder(journeyId: String): List<String>? = service.orders.read(journeyId)
 
@@ -97,6 +100,7 @@ class JellytipJourneyV1ViewModel
                 this.id = id
                 who = u
                 lastKey = null
+                skipping.clear()
                 _state.value = JvJourneyState(order = readOrder(id))
             }
             if (job?.isActive == true) return
@@ -107,7 +111,8 @@ class JellytipJourneyV1ViewModel
                         val r = service.journey(id)
                         val had = _state.value.load is JvLoad.Ok
                         if (r is JvLoad.Failed && had) return@launch // a page already up keeps its steps
-                        _state.update { it.copy(load = r, retrying = false) }
+                        val now = if (r is JvLoad.Ok && skipping.isNotEmpty()) JvLoad.Ok(marked(r.value, skipping.toSet(), true)) else r
+                        _state.update { it.copy(load = now, retrying = false) }
                         if (r !is JvLoad.Failed) return@launch
                         delay(JourneysV1.backoffMs(attempt++))
                     }
@@ -190,6 +195,54 @@ class JellytipJourneyV1ViewModel
             }
         }
 
+        /** [j] with the films [tmdbIds] skipped or not, and the film it offers then. */
+        private fun marked(
+            j: JvJourney,
+            tmdbIds: Set<Int>,
+            skipped: Boolean,
+        ): JvJourney =
+            service.reordered(
+                j.copy(steps = j.steps.map { if (it.tmdbId != null && it.tmdbId in tmdbIds) it.copy(skipped = skipped) else it }),
+                readOrder(j.summary.id),
+            )
+
+        private fun mark(
+            tmdbId: Int,
+            skipped: Boolean,
+        ) = _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(marked(it.value, setOf(tmdbId), skipped))) } ?: s }
+
+        /**
+         * Skip step [i] of [j]: shown at once, and the journey offers another film. A skip the server didn't take is put back.
+         * Returns the key of the film offered now.
+         */
+        fun skip(
+            j: JvJourney,
+            i: Int,
+        ): String? {
+            val jid = j.summary.id
+            val step = j.steps.getOrNull(i) ?: return null
+            val tmdbId = step.tmdbId ?: return null
+            if (id != jid || !skipping.add(tmdbId)) return null
+            val u = who
+            job?.cancel()
+            job = null
+            mark(tmdbId, true)
+            viewModelScope.launch {
+                val ok = service.skip(jid, tmdbId)
+                if (id != jid || who != u) return@launch // another journey or person meanwhile
+                skipping -= tmdbId
+                if (!ok) mark(tmdbId, false)
+                service.toast(if (ok) JourneysV1.skippedToast(step.title) else JourneysV1.TOAST_NOT_SAVED)
+                // What the server has now, once the last skip is through
+                if (skipping.isEmpty()) {
+                    job?.cancel()
+                    job = null
+                    load(jid)
+                }
+            }
+            return (_state.value.load as? JvLoad.Ok)?.value?.pick
+        }
+
         private fun setStatus(status: String) {
             _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(it.value.copy(summary = it.value.summary.copy(status = status)))) } ?: s }
         }
@@ -212,6 +265,7 @@ fun JellytipJourneyV1Page(
             JvMonoActions(
                 play = viewModel::play,
                 get = { j, i -> viewModel.getIt(j, i) },
+                skip = viewModel::skip,
                 action = viewModel::action,
                 details = viewModel::details,
                 saveOrder = viewModel::saveOrder,

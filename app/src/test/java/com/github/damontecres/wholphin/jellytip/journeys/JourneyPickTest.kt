@@ -16,7 +16,10 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.spyk
 import io.mockk.unmockkObject
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -288,6 +291,9 @@ class JourneyPickTest {
     private val went = mutableListOf<Destination>()
     private val nav = mockk<NavigationManager>(relaxed = true)
     private var onAsk: () -> Unit = {}
+
+    /** The server refuses what is sent; and the row of each journey ("yours" unless said otherwise). */
+    private var refuses = false
     private val inStart = mutableSetOf<String>()
     private val images =
         mockk<ImageUrlService> {
@@ -325,7 +331,12 @@ class JourneyPickTest {
             when {
                 body != null -> {
                     synchronized(sent) { sent += path.substringAfterLast('/') + " " + body }
-                    200 to "{}"
+                    val o = JSONObject(body)
+                    if (!refuses && o.optString("type") == "skip") {
+                        val id = java.net.URLDecoder.decode(path.substringBeforeLast('/').substringAfterLast('/'), "UTF-8")
+                        server[id] = server.getValue(id).map { if (it.tmdbId == o.getInt("tmdbId")) it.copy(skipped = true) else it }
+                    }
+                    if (refuses) 500 to "" else 200 to "{}"
                 }
                 path == "v1/journeys" ->
                     200 to
@@ -437,6 +448,67 @@ class JourneyPickTest {
         server["cur:harbour"] = films(6).map { it.copy(resume = "tmdb:${it.n}" != home.nowKey) }
         playTonight(home, CoroutineScope(Dispatchers.Unconfined), nav)
         assertEquals(listOf<Destination>(played(home.nowKey)), went)
+    }
+
+    @Test
+    fun `Skip puts another film everywhere at once, also a started one, and a skip that was not saved is put back`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        for (refused in listOf(false, true)) {
+            refuses = refused
+            sent.clear()
+            // He gave film 4 up: it holds the journey until he skips it
+            server["cur:harbour"] = films(6).map { it.copy(resume = it.n == 4) }
+            val (real, api) = service()
+            val service = spyk(real)
+            val path = JellytipJourneyV1ViewModel(service, api, nav)
+            path.load("cur:harbour")
+
+            fun onPath() = (path.state.value.load as JvLoad.Ok).value
+            assertEquals("tmdb:4", onPath().pick)
+            val next = path.skip(onPath(), 3)
+            assertNotNull(next)
+            assertTrue("another film", next != "tmdb:4")
+            if (!refused) {
+                assertEquals(next, onPath().pick)
+                assertEquals("Home too", next, service.picks.slide(journey(films(6)).summary)?.nowKey)
+            }
+            verify(timeout = 5_000) { service.toast(if (refused) "Couldn't save that. Try again." else "Skipped Film 4") }
+            assertEquals(listOf("event " + JSONObject().put("type", "skip").put("tmdbId", 4)), synchronized(sent) { sent.toList() })
+            // The server's own answer afterwards says the same
+            val until = System.currentTimeMillis() + 5_000
+            while (System.currentTimeMillis() < until && onPath().steps[3].skipped == refused) Thread.sleep(20)
+            assertEquals(!refused, onPath().steps[3].skipped)
+            assertEquals(if (refused) "tmdb:4" else next, onPath().pick)
+            path.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `an answer from before a skip does not bring the film back`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(6)
+        val (real, api) = service()
+        val service = spyk(real)
+        val sending = CompletableDeferred<Boolean>()
+        coEvery { service.skip(any(), any()) } coAnswers { sending.await() }
+        val path = JellytipJourneyV1ViewModel(service, api, nav)
+        path.load("cur:harbour")
+
+        fun onPath() = (path.state.value.load as JvLoad.Ok).value
+        val first = JourneyOrder.tonightOrig(onPath())!!
+        val next = path.skip(onPath(), first)
+        path.pause()
+        path.load("cur:harbour") // back from a details page while the skip is on its way
+        assertTrue(onPath().steps[first].skipped)
+        assertEquals(next, onPath().pick)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `Skip is for a film that could be offered`() {
+        val st = film(1)
+        assertTrue(JourneysV1.canSkip(st))
+        assertTrue(listOf(st.copy(seen = true), st.copy(skipped = true), st.copy(source = JvSource.GETTABLE), st.copy(tmdbId = null)).none { JourneysV1.canSkip(it) })
     }
 
     @Test

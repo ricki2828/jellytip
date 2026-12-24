@@ -121,7 +121,7 @@ class JourneyMonographShotsTest {
         heat.copy(summary = heat.summary.copy(total = 8, playable = 5), steps = art + vice + insider)
     }
 
-    private val noop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
+    private val noop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
 
     private val keyboardMode =
         object : InputModeManager {
@@ -259,7 +259,7 @@ class JourneyMonographShotsTest {
     @Test
     fun aFilmFarAlongThePathIsInView() {
         val played = mutableListOf<String>()
-        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
+        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(longOne.copy(pick = "tmdb:20080"))), isAdmin = false, restoreKey = null, actions = actions, onRetry = {}) }
@@ -353,7 +353,7 @@ class JourneyMonographShotsTest {
     @Test
     fun moveThenOkSavesHisOrder() {
         val saved = mutableListOf<List<String>?>()
-        val actions = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = { saved += it }, focused = {})
+        val actions = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = { saved += it }, focused = {})
         val keys = JourneyOrder.keys(road.steps)
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -373,6 +373,51 @@ class JourneyMonographShotsTest {
         assertEquals(listOf(keys[4], keys[2], keys[3], keys[6], keys[0], keys[1]), saved.single())
         assertEquals("move mode ends", 0, count(hasTestTag("jv-held")))
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
+    }
+
+    /** Skip on the offered film: the next one is on screen at once, Play has focus, and its tile is in view. On another tile he stays. */
+    @Test
+    fun skipMovesOnToTheFilmOfferedInstead() {
+        val skipped = mutableListOf<Int>()
+        val state = androidx.compose.runtime.mutableStateOf(longOne.copy(pick = "tmdb:20080"))
+        val actions =
+            JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {}, skip = { j, i ->
+                skipped += j.steps[i].tmdbId!!
+                state.value = j.copy(pick = "tmdb:20050", steps = j.steps.mapIndexed { n, st -> if (n == i) st.copy(skipped = true) else st })
+                "tmdb:20050"
+            })
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(state.value)), isAdmin = false, restoreKey = null, actions = actions, onRetry = {}) }
+        }
+        advance(700)
+        val skip = bounds(hasTestTag("jv-btn-skip"))
+        assertEquals("on one line with Details", bounds(hasTestTag("jv-btn-details")).top.value, skip.top.value, 1f)
+        assertTrue("Skip squeezed", (skip.right - skip.left).value >= 48f)
+        assertTrue("not past the frame", bounds(hasTestTag("jv-btn-more")).right <= bounds(hasTestTag("jv-frame")).right)
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        compose.onNode(hasTestTag("jv-btn-skip")).assertIsFocused()
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        advance(700)
+        assertEquals(listOf(20080), skipped)
+        assertEquals("the next one is on screen", 1, count(hasText("Film 50 (1967)")))
+        compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
+        press(Key.DirectionDown)
+        compose.onNode(hasTestTag("jv-tile-49")).assertIsFocused()
+        // Another tile than the offered one
+        press(Key.DirectionRight)
+        compose.onNode(hasTestTag("jv-tile-50")).assertIsFocused()
+        compose.onNode(hasTestTag("jv-btn-skip")).requestFocus()
+        advance(200)
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        advance(700)
+        assertEquals(listOf(20080, 20051), skipped)
+        assertEquals("he stays on it", 1, count(hasText("Film 51 (1967)")))
+        assertEquals("skipped once is enough", 0, count(hasTestTag("jv-btn-skip")))
+        compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
     }
 
     /** Behind the ⋯ menu the chosen film's picture stays: the journey's own is another film's. */
@@ -439,7 +484,7 @@ class JourneyMonographShotsTest {
         val played = mutableListOf<String>()
         val state = androidx.compose.runtime.mutableStateOf(JvJourneyState(load = JvLoad.Ok(road)))
         val actions =
-            JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = {}, focused = {}, saveOrder = { keys ->
+            JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, focused = {}, saveOrder = { keys ->
                 // As the view model: his order now offers its first film
                 state.value = state.value.copy(order = keys, load = JvLoad.Ok(road.copy(pick = JourneyPick.choose(road.steps, keys, null, emptyList(), kotlin.random.Random(1)))))
             })
@@ -498,7 +543,7 @@ class JourneyMonographShotsTest {
     fun playRecordsTheStepForBack() {
         val focused = mutableListOf<String>()
         val played = mutableListOf<String>()
-        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = { focused += it })
+        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = { focused += it })
         val keys = JourneyOrder.keys(road.steps)
         compose.mainClock.autoAdvance = false
         compose.setContent {

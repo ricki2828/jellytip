@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.serializer.toUUID
 import org.json.JSONObject
@@ -150,6 +151,19 @@ class JellytipJourneysV1Service
             } catch (e: Exception) {
                 JvLoad.Failed(null)
             }
+        }
+
+        /** Skip a film of the journey: true when the server took it. Sent to the end also when he leaves the page meanwhile. */
+        suspend fun skip(
+            id: String,
+            tmdbId: Int,
+        ): Boolean {
+            JellytipTrace.log("journeys", "skip $id $tmdbId")
+            return scope
+                .async {
+                    val r = runCatching { api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("skip", tmdbId)) }.getOrNull()
+                    r != null && r.first in 200..299
+                }.await()
         }
 
         /** start | pause | drop: true when the server took it (2xx). The caller rolls back and says so on false (web api:243-256). */

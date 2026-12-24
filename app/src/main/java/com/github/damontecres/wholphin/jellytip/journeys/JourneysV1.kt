@@ -125,7 +125,7 @@ enum class JvDot {
     /** Not playable for this person yet (gettable / missing): greyed, "Get it" for an admin. */
     GAP,
 
-    /** Skipped with "Skip this one" (web / phone; the TV has no such button). */
+    /** Skipped with "Skip this one" (path page). */
     SKIPPED,
 }
 
@@ -300,6 +300,11 @@ object JourneysV1 {
     const val TOAST_ADDED = "Added to your journeys"
     const val TOAST_REMOVED = "Removed from your journeys. Your progress is kept."
     const val TOAST_DROPPED = "Dropped"
+    fun skippedToast(title: String) = "Skipped $title"
+
+    /** Skip is for a film the journey could offer: here, unseen and not skipped yet (the server knows it by tmdbId). */
+    fun canSkip(st: JvStep): Boolean = st.source.playable && !st.seen && !st.skipped && st.tmdbId != null
+
     const val TOAST_NOT_SAVED = "Couldn't save that. Try again."
 
     // ---------- Get it for any step (Ricki 23-Nov: "select one not available and get it") ----------
@@ -502,7 +507,7 @@ object JourneysV1 {
 
     /**
      * The signals for playing step [i]: start (if it starts the journey), then the play. Another film than the offered one skips
-     * nothing (Ricki 24-Dec: any order is fine); the TV has no Skip button, so it never sends a skip.
+     * nothing (Ricki 24-Dec: any order is fine): only the Skip button does.
      */
     fun playSignals(
         status: String,

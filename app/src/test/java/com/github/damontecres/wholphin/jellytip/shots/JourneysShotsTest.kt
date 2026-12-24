@@ -514,7 +514,7 @@ class JourneysShotsTest {
 
     private fun withStatus(status: String) = heat.copy(summary = heat.summary.copy(status = status))
 
-    private val monoNoop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
+    private val monoNoop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
 
     private fun stepCard(title: String) = hasClickAction() and hasAnyAncestor(hasTestTag("jv-steps")) and hasText(title, substring = true)
 

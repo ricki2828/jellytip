@@ -24,7 +24,7 @@ object JourneyPick {
 
     /**
      * The key ([JourneyOrder.keys]) of the step to offer; null = nothing left. A started film ([JvStep.resume]: only the server's
-     * word, which stops after 30 days, so a film given up long ago can't hold the journey) goes first, the newest. With his own
+     * word: at least 5 minutes in, played in the last 7 days, so a film given up long ago can't hold the journey) goes first, the newest. With his own
      * order ([saved]) the first of it, never shuffled. Else the visit's film ([pinned]) while it can still be offered. Else a random
      * one that is not among the last offered ([recent], newest last; at most half of what is left, so there is always a choice).
      */
