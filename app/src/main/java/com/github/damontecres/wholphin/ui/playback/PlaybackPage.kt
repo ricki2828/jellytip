@@ -184,6 +184,7 @@ fun PlaybackPageContent(
             leftMs = { if (player.isPlaying && player.duration > 0) player.duration - player.currentPosition else null },
         )
     }
+    LaunchedEffect(player) { viewModel.jellytipKeepNextReady() }
     val userDto by viewModel.currentUserDto.collectAsState()
 
     var showDebugInfo by remember { mutableStateOf(prefs.showDebugInfo) }
@@ -273,7 +274,9 @@ fun PlaybackPageContent(
     }
     // Sleep timer: a manual Next counts against the kids "more episodes" (at the limit it stops instead)
     val sleepNext: (() -> Unit) -> Unit = { go ->
-        if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
+        if (viewModel.jellytipMoving && !com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) {
+            // The press before is still being answered: not a second title, and not a second count
+        } else if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
             com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
             com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
             player.stop()
@@ -681,6 +684,9 @@ fun PlaybackPageContent(
                 viewModel.navigationManager.goBack()
             },
         )
+        val opening by viewModel.jellytipOpening.collectAsState()
+        com.github.damontecres.wholphin.jellytip.playback
+            .JellytipOpeningNotice(opening, Modifier.align(Alignment.TopCenter))
         // Next up episode
         BackHandler(state.nextUp != null) {
             if (player.isPlaying) {

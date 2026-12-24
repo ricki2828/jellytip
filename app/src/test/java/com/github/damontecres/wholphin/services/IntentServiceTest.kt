@@ -431,6 +431,7 @@ class IntentServiceTest {
 
             assertEquals(itemId, first.itemId)
             assertEquals(itemId, second.itemId)
+            assertEquals("no position given: the saved place", first.type, second.placeOf)
 
             coVerify { userLibraryApi.getItem(itemId) }
         }
@@ -464,7 +465,43 @@ class IntentServiceTest {
             assertEquals(itemId, second.itemId)
             assertEquals(shuffle, second.shuffle)
             assertEquals(position, second.positionMs)
+            assertEquals("a position given is the one used", null, second.placeOf)
 
             coVerify { userLibraryApi.getItem(itemId) }
+        }
+
+    @Test
+    fun `a continue card asks the server for the place, the card's own can be old`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+                .set(
+                    mockk<org.jellyfin.sdk.model.api.UserPolicy>(relaxed = true) {
+                        every { maxParentalRating } returns null
+                        every { blockedTags } returns null
+                        every { blockUnratedItems } returns null
+                    },
+                )
+            val intent =
+                Intent().apply {
+                    putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, currentUser.user.id.toString())
+                    putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, 300_000L)
+                    putExtra(IntentService.INTENT_ITEM_ID, itemId.toString())
+                    putExtra(IntentService.INTENT_ITEM_TYPE, "Movie")
+                }
+            val result = intentService.parseIntent(intent)
+            com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+                .clear()
+            assertIs<IntentResult.Target>(result)
+            val play = result.destinations.last()
+            assertIs<Destination.Playback>(play)
+            assertEquals(org.jellyfin.sdk.model.api.BaseItemKind.MOVIE, play.placeOf)
+            // What the player makes of it: the server's place, not the card's
+            val now = movie(itemId).copy(userData = org.jellyfin.sdk.model.api.UserItemDataDto(playbackPositionTicks = 24_000_000_000L, playCount = 0, isFavorite = false, played = false, key = "", itemId = itemId))
+            assertEquals(
+                2_400_000L,
+                com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace
+                    .firstMs(play, com.github.damontecres.wholphin.data.model.BaseItem(now)),
+            )
         }
 }

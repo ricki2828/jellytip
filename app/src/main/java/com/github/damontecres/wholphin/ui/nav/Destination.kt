@@ -20,6 +20,7 @@ import com.github.damontecres.wholphin.util.RequestHandler
 import com.github.damontecres.wholphin.util.SEERR_PAGE_SIZE
 import kotlinx.serialization.Contextual
 import com.github.damontecres.wholphin.jellytip.discover.DiscoverTitle
+import com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -105,8 +106,13 @@ sealed class Destination(
         val jellytipThenItemId: String? = null,
         /** My Channels is showing it: it follows the channel's clock, so nothing is saved to the person's history. */
         val channel: Boolean = false,
+        /**
+         * Start at the saved place, which the player reads as it loads the title ([positionMs] is then not used). The kind says
+         * which page opens when it can't be read. Null = start at [positionMs] exactly ("Play from start", a channel).
+         */
+        val placeOf: BaseItemKind? = null,
     ) : Destination(true) {
-        constructor(item: BaseItem) : this(item.id, item.resumeMs)
+        constructor(item: BaseItem) : this(item.id, item.resumeMs, placeOf = JellytipStartPlace.pageKind(item.type))
     }
 
     @Serializable
@@ -319,6 +325,8 @@ sealed class Destination(
         val seriesId: String? = null,
         val episodeId: String? = null,
         val resumeMs: Long = 0,
+        /** [resumeMs] is an older answer (the saved place can't be read now): nothing is saved until it is known and passed. */
+        val placeUnsure: Boolean = false,
     ) : Destination(true)
 
     /** Jellytip: a franchise (TMDB collection) page: series hero, blurb, progress, films in series order. */

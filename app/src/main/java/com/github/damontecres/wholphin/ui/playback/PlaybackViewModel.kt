@@ -43,6 +43,10 @@ import com.github.damontecres.wholphin.preferences.PlayerBackend
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.jellytip.iptv.jellytipOfferIptvNext
 import com.github.damontecres.wholphin.jellytip.iptv.jellytipPrefetchIptvNext
+import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+import com.github.damontecres.wholphin.jellytip.playback.JellytipReadyPlace
+import com.github.damontecres.wholphin.jellytip.playback.JellytipSaveHold
+import com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.preferences.enabled
@@ -129,6 +133,7 @@ import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
 import java.util.Date
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -216,6 +221,154 @@ class PlaybackViewModel
             val d = destination as? Destination.Playback
             return !byHand || next is PlaylistItem.Intro || next.id == d?.itemId || next.id.toString() == d?.jellytipThenItemId
         }
+
+        /** Jellytip: what plays now started without its saved place being known, so it is not saved yet. Null = it is saved. */
+        @Volatile
+        private var saveHold: JellytipSaveHold? = null
+
+        /** Jellytip: the place of the title that follows, read before this one ends. */
+        internal val jellytipReady = JellytipReadyPlace()
+
+        /** Jellytip: "Play from start" with intros before the film: the film still starts at 0:00 after them. */
+        @Volatile
+        private var startOver: UUID? = null
+
+        /**
+         * Jellytip: what the player holds, set together with its media. While the next title is being opened, [currentItem],
+         * [onChannel] and [saveHold] are that one's already and this is still the one on screen.
+         */
+        private class OnScreen(
+            val id: UUID,
+            val isMedia: Boolean,
+            val onChannel: Boolean,
+            val hold: JellytipSaveHold?,
+        )
+
+        @Volatile
+        private var onScreen: OnScreen? = null
+
+        /** Jellytip: titles that played to their end here. Going back to one starts it again, even before the server knows. */
+        private val endedHere: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+        /** Jellytip: the title being opened by Next, Previous, the queue or the end of this one; null = none. */
+        val jellytipOpening = MutableStateFlow<String?>(null)
+        private val moving = AtomicBoolean(false)
+
+        /** The number of the title being opened: a late timer of the one before must not let go of it. */
+        private val moveNo = java.util.concurrent.atomic.AtomicInteger()
+
+        /** play() is about to give the player the new title; from then on [awaitsPicture] until it is ready to play. */
+        @Volatile
+        private var loadsNext = false
+
+        @Volatile
+        private var awaitsPicture = false
+
+        /** The title on screen ended while the next one was being opened: it is on its way. If that fails, the end still counts. */
+        @Volatile
+        private var endedOnTheWay = false
+
+        /** True from the press until that title plays: another press then means the same one. */
+        val jellytipMoving: Boolean get() = moving.get()
+
+        /** False when a title is being opened already. */
+        internal fun jellytipBeginMove(title: String?): Boolean {
+            if (!moving.compareAndSet(false, true)) return false
+            moveNo.incrementAndGet()
+            awaitsPicture = false
+            jellytipOpening.value = title.takeIf { JellytipStartPlace.follows(destination) }
+            return true
+        }
+
+        internal fun jellytipEndMove() {
+            jellytipOpening.value = null
+            awaitsPicture = false
+            moving.set(false)
+        }
+
+        /** The title on screen has ended and the next one could not be opened: out of the player, not a frozen last picture. */
+        private fun leaveEnded() {
+            endedOnTheWay = false
+            if (navigationManager.backStack.lastOrNull() == destination) navigationManager.goBack()
+        }
+
+        private data class Start(
+            val ms: Long,
+            val hold: JellytipSaveHold? = null,
+        )
+
+        /** Where [next] starts when the player moves on to it. The title on screen plays on while its place is read. */
+        private suspend fun startOf(next: PlaylistItem): Start {
+            if (next is PlaylistItem.Intro || !JellytipStartPlace.follows(destination)) return Start(0L)
+            val id = next.id
+            if (startOver == id) {
+                startOver = null
+                return Start(0L)
+            }
+            if (id in endedHere) return Start(0L)
+            val ms = jellytipReady.take(id.toString()) ?: JellytipStartPlace.read(api, id)
+            return if (ms != null) Start(ms) else Start(0L, JellytipSaveHold { JellytipStartPlace.read(api, id) })
+        }
+
+        /** Play [item]; what plays now goes on while its place is read. [again] runs when it can't be played. */
+        private fun moveTo(
+            item: PlaylistItem,
+            index: Int,
+            byHand: Boolean,
+            again: () -> Unit,
+        ) {
+            playlistJob?.cancel()
+            playlistJob =
+                viewModelScope.launchDefault {
+                    val move = moveNo.get()
+                    val played =
+                        try {
+                            val channel = staysOnChannel(item, byHand)
+                            if (channel) jellytipOpening.value = null // a channel looks as it always did
+                            val start = if (channel) Start(0L) else startOf(item)
+                            _state.update { it.copy(playlistIndex = index) }
+                            onChannel = channel
+                            saveHold = start.hold
+                            endedHere.remove(item.id)
+                            play(item, start.ms)
+                        } catch (ex: Exception) {
+                            jellytipEndMove()
+                            if (ex is CancellationException || !endedOnTheWay) throw ex
+                            Timber.w(ex, "Could not open %s after the end of the one before", item.id)
+                            leaveEnded()
+                            return@launchDefault
+                        }
+                    if (played && awaitsPicture && !JellytipKids.active) {
+                        // Until it is ready to play (onPlaybackStateChanged); one that never is doesn't block the keys for good
+                        delay(JellytipStartPlace.WAIT_FOR_PICTURE_MS)
+                        if (moveNo.get() == move) jellytipEndMove()
+                        return@launchDefault
+                    }
+                    jellytipEndMove()
+                    if (!played) again() else endedOnTheWay = false
+                }
+        }
+
+        /** Runs on the player's page: the next title's place is read in this one's last minute, or while its card is up. */
+        suspend fun jellytipKeepNextReady() =
+            JellytipStartPlace.keepReady(
+                ready = jellytipReady,
+                next = {
+                    val iptv = jellytipIptvNext.value ?: jellytipIptvPending
+                    when {
+                        onChannel || !JellytipStartPlace.follows(destination) -> null
+                        iptv != null -> JellytipStartPlace.keyOf(iptv) to suspend { JellytipStartPlace.read(iptv) }
+                        else -> (state.value.nextItem() as? PlaylistItem.Media)?.id?.let { id -> id.toString() to suspend { JellytipStartPlace.read(api, id) } }
+                    }
+                },
+                leftMs = {
+                    when {
+                        state.value.nextUp != null || jellytipIptvNext.value != null -> 0L
+                        this@PlaybackViewModel::player.isInitialized && player.duration > 0 -> player.duration - player.currentPosition
+                        else -> null
+                    }
+                },
+            )
 
         /** Jellytip taste signals: the watch of the item playing now (real playing time, closed once). */
         private val jellytipWatch = com.github.damontecres.wholphin.jellytip.signals.WatchSession()
@@ -342,19 +495,16 @@ class PlaybackViewModel
                 preferences.appPreferences.playbackPreferences.controllerTimeoutMs
             this.forceTranscoding =
                 (destination as? Destination.Playback)?.forceTranscoding ?: false
-            val positionMs: Long
             val forceTranscoding: Boolean
 
             val itemId =
                 when (val d = destination) {
                     is Destination.Playback -> {
-                        positionMs = d.positionMs
                         forceTranscoding = d.forceTranscoding
                         d.itemId
                     }
 
                     is Destination.PlaybackList -> {
-                        positionMs = 0
                         forceTranscoding = false
                         d.itemId
                     }
@@ -364,7 +514,18 @@ class PlaybackViewModel
                     }
                 }
             this.itemId = itemId
-            val queriedItem = api.userLibraryApi.getItem(itemId).content
+            val queriedItem =
+                try {
+                    api.userLibraryApi.getItem(itemId).content
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    // Jellytip: its saved place can't be read either, so nothing plays (over it)
+                    if (!onMain { JellytipStartPlace.openPageInstead(navigationManager, destination) }) throw ex
+                    Timber.w(ex, "Could not read %s", itemId)
+                    showToast(context, "Couldn't check where you stopped. Try again.", Toast.LENGTH_LONG)
+                    return
+                }
             val playlistItem =
                 if (queriedItem.type.playable) {
                     PlaylistItem.Media(BaseItem(queriedItem, false))
@@ -413,6 +574,16 @@ class PlaybackViewModel
                     }
                 }
 
+            val positionMs =
+                if (JellytipStartPlace.mustAsk(destination, playlistItem.item)) {
+                    val id = playlistItem.id
+                    val ms = JellytipStartPlace.read(api, id)
+                    if (ms == null) saveHold = JellytipSaveHold { JellytipStartPlace.read(api, id) }
+                    ms ?: 0L
+                } else {
+                    JellytipStartPlace.firstMs(destination, playlistItem.item)
+                }
+
             viewModelScope.launch(ExceptionHandler()) { controllerViewState.observe() }
 
             val intros =
@@ -432,6 +603,9 @@ class PlaybackViewModel
             val firstItem =
                 if (intros.isNotEmpty()) {
                     Timber.v("Got %s intros", intros.size)
+                    // A place that could not be read is asked for again after them, and not saved over
+                    if (saveHold == null) startOver = playlistItem.id
+                    saveHold = null
                     _state.update {
                         it.copy(playlist = Playlist(intros + it.playlist.items))
                     }
@@ -740,6 +914,7 @@ class PlaybackViewModel
                     )
                 }
                 withContext(WholphinDispatchers.Main) {
+                    loadsNext = true
                     changeStreams(
                         item = item,
                         audioIndex = audioIndex,
@@ -966,6 +1141,7 @@ class PlaybackViewModel
                                 player = player,
                                 getState = { playbackItemState },
                                 onChannel = onChannel,
+                                hold = saveHold,
                             )
                         player.addListener(activityListener)
                         this@PlaybackViewModel.activityListener = activityListener
@@ -975,6 +1151,18 @@ class PlaybackViewModel
                                 loading = LoadingState.Success,
                                 currentPlayback = playback,
                             )
+                        }
+                        onScreen =
+                            OnScreen(
+                                id = itemId,
+                                isMedia = this@PlaybackViewModel::currentItem.isInitialized && currentItem is PlaylistItem.Media,
+                                onChannel = onChannel,
+                                hold = saveHold,
+                            )
+                        if (loadsNext) {
+                            loadsNext = false
+                            endedOnTheWay = false
+                            awaitsPicture = moving.get()
                         }
                         player.setMediaItem(
                             mediaItem,
@@ -1221,9 +1409,18 @@ class PlaybackViewModel
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("playback", "state=$playbackState item=${runCatching { itemId }.getOrNull()}")
+            if (playbackState == Player.STATE_READY && awaitsPicture) jellytipEndMove()
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 jellytipEndWatch(true)
+                // The title that was on screen, not the one being opened. A channel leaves his own place in it alone
+                onScreen?.let { if (it.isMedia && !it.onChannel && it.hold?.open != false) endedHere += it.id }
+                if (awaitsPicture) jellytipEndMove() // the new one itself, over at once
+                // Next was pressed just before the end: that title is on its way
+                if (jellytipMoving && !JellytipKids.active) {
+                    endedOnTheWay = true
+                    return
+                }
                 viewModelScope.launchDefault {
                     // Jellytip: a split series whose next episode is on IPTV (the shared split list, not Jellyfin's next up,
                     // which skips IPTV episodes): offer that one instead of the playlist's next or leaving
@@ -1473,6 +1670,7 @@ class PlaybackViewModel
 
         /** [byHand] = the person asked for it (not the end of an item or a countdown). */
         fun playNextUp(byHand: Boolean = false) {
+            if (!jellytipBeginMove(state.value.nextItem()?.item?.name) && !JellytipKids.active) return
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
                     val state = state.value
@@ -1480,18 +1678,11 @@ class PlaybackViewModel
                         cancelUpNextEpisode()
                         val nextIndex = state.playlistIndex + 1
                         val item = state.playlist.items[nextIndex]
-                        _state.update { it.copy(playlistIndex = nextIndex) }
-                        playlistJob?.cancel()
-                        onChannel = staysOnChannel(item, byHand)
-                        playlistJob =
-                            viewModelScope.launchDefault {
-                                val played = play(item, 0)
-                                if (!played) {
-                                    playNextUp()
-                                }
-                            }
+                        moveTo(item, nextIndex, byHand) { playNextUp() }
                     } else {
+                        jellytipEndMove()
                         Timber.w("Attempting to play next, but there are no more items")
+                        if (endedOnTheWay) leaveEnded()
                         return@launchDefault
                     }
                 }
@@ -1499,6 +1690,8 @@ class PlaybackViewModel
         }
 
         fun playPrevious() {
+            val before = state.value.let { it.playlist.items.getOrNull(it.playlistIndex - 1) }
+            if (!jellytipBeginMove(before?.item?.name) && !JellytipKids.active) return
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
                     val state = state.value
@@ -1506,18 +1699,11 @@ class PlaybackViewModel
                         cancelUpNextEpisode()
                         val previousIndex = state.playlistIndex - 1
                         val item = state.playlist.items[previousIndex]
-                        _state.update { it.copy(playlistIndex = previousIndex) }
-                        playlistJob?.cancel()
-                        onChannel = staysOnChannel(item, byHand = true)
-                        playlistJob =
-                            viewModelScope.launchDefault {
-                                val played = play(item, 0)
-                                if (!played) {
-                                    playPrevious()
-                                }
-                            }
+                        moveTo(item, previousIndex, byHand = true) { playPrevious() }
                     } else {
+                        jellytipEndMove()
                         Timber.w("Attempting to play previous, but there is none")
+                        if (endedOnTheWay) leaveEnded()
                         return@launchDefault
                     }
                 }
@@ -1529,23 +1715,16 @@ class PlaybackViewModel
         }
 
         fun playItemInPlaylist(item: BaseItem) {
+            if (!jellytipBeginMove(item.name) && !JellytipKids.active) return
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
                     val state = state.value
                     val index = state.playlist.items.indexOfFirst { it.id == item.id }
                     if (index in state.playlist.items.indices) {
                         val toPlay = state.playlist.items[index]
-                        _state.update { it.copy(playlistIndex = index) }
-                        playlistJob?.cancel()
-                        onChannel = staysOnChannel(toPlay, byHand = true)
-                        playlistJob =
-                            viewModelScope.launchDefault {
-                                val played = play(toPlay, 0)
-                                if (!played) {
-                                    playNextUp()
-                                }
-                            }
+                        moveTo(toPlay, index, byHand = true) { playNextUp() }
                     } else {
+                        jellytipEndMove()
                         Timber.w("Item not found in playlist %s", item.id)
                         return@launchDefault
                     }
@@ -1609,6 +1788,9 @@ class PlaybackViewModel
 
         fun release() {
             Timber.v("release")
+            // A title still on its way must not start behind another page
+            playlistJob?.cancel()
+            jellytipEndMove()
             jellytipEndWatch(false)
             jellytipWatchJob?.cancel()
             jellytipWatchJob = null

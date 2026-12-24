@@ -121,8 +121,8 @@ class JellytipIptvVodViewModel
     ) : ViewModel() {
         /**
          * OK on an IPTV Continue Watching entry. An episode whose series is in the library, with that exact episode there too,
-         * plays from the library (it seeks, has subtitles; "source less important") at the IPTV copy's position (same episode,
-         * so the timestamp is close enough). Otherwise, or when the lookup is slow / fails, the IPTV player as before.
+         * plays from the library (it seeks, has subtitles; "source less important") at the further of the two copies' places (same
+         * episode, so the timestamp is close enough), so neither is moved back. Otherwise, or when the lookup is slow / fails, the IPTV player as before.
          */
         private var resumeJob: kotlinx.coroutines.Job? = null
 
@@ -140,12 +140,15 @@ class JellytipIptvVodViewModel
                     val lib =
                         try {
                             kotlinx.coroutines.withTimeoutOrNull(IptvResumeLibrary.LOOKUP_MS) {
-                                val eps =
+                                val items =
                                     api.tvShowsApi
-                                        .getEpisodes(seriesId = series, season = r.season, isMissing = false, limit = 200)
+                                        .getEpisodes(seriesId = series, season = r.season, isMissing = false, enableUserData = true, limit = 200)
                                         .content.items
-                                        .map { IptvResumeLibrary.Ep(it.id, it.parentIndexNumber, it.indexNumber) }
-                                IptvResumeLibrary.pick(eps, r.season, r.episode)
+                                val id = IptvResumeLibrary.pick(items.map { IptvResumeLibrary.Ep(it.id, it.parentIndexNumber, it.indexNumber) }, r.season, r.episode)
+                                // Without its own place the library copy could be saved over: the IPTV copy then
+                                items
+                                    .firstOrNull { it.id == id && it.userData != null }
+                                    ?.let { it.id to maxOf((r.pos * 1000).toLong(), com.github.damontecres.wholphin.data.model.BaseItem(it).resumeMs) }
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -159,8 +162,9 @@ class JellytipIptvVodViewModel
                         return@launch
                     }
                     if (lib != null) {
-                        JellytipTrace.log("iptv", "continue: ${r.id} S${r.season}E${r.episode} plays from the library $lib at ${r.pos.toLong()} s")
-                        navigationManager.navigateTo(Destination.Playback(itemId = lib, positionMs = (r.pos * 1000).toLong()), "continue IPTV episode -> library")
+                        val (id, ms) = lib
+                        JellytipTrace.log("iptv", "continue: ${r.id} S${r.season}E${r.episode} plays from the library $id at ${ms / 1000} s (IPTV ${r.pos.toLong()} s)")
+                        navigationManager.navigateTo(Destination.Playback(itemId = id, positionMs = ms), "continue IPTV episode -> library")
                     } else {
                         navigationManager.navigateTo(r.destination(), "continue IPTV ${r.kind}")
                     }
@@ -658,13 +662,21 @@ fun JellytipIptvDetailsContent(
     val doublePlay: (() -> Unit)? =
         if (item != null && partner != null) {
             {
-                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then =
-                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.Then(
-                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf(item),
-                        partner,
-                    )
-                // The double bill names this copy: never auto-skip to another one here
-                playMovie(fromStart = true, manual = true)
+                // The double bill names this copy: never auto-skip to another one here. Its place is asked for now
+                IptvFilmStart.play(
+                    item.title,
+                    item.id,
+                    go = {
+                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then =
+                            com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.Then(
+                                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf(item),
+                                partner,
+                            )
+                        onNavigate(it, "iptv details Play both")
+                    },
+                ) {
+                    android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         } else {
             null
@@ -1268,10 +1280,10 @@ internal fun IptvTileMenu(
 
                         JellytipTitleMenu.Id.PLAY_OTHER -> {
                             {
-                                // Continue where the library copy was left (a series starts at 0, as the library tile's Play does): one GET, in a scope that outlives the dialog
+                                // Continue where the library copy was left (the player finds a series' episode): one GET, in a scope that outlives the dialog
                                 libraryUuid?.let { uuid ->
                                     menuScope.launch {
-                                        // A series starts at 0; a film resumes where the library copy was left. A slow or failed GET must not
+                                        // A series starts at its episode's saved place, which the player reads; a film resumes where the library copy was left. A slow or failed GET must not
                                         // restart the film (and the nav gate drops a browse -> player jump > 3 s after OK): open its page instead.
                                         val pos =
                                             if (item.isSeries) {
@@ -1284,7 +1296,10 @@ internal fun IptvTileMenu(
                                         // The dialog click already marked OK (Dialogs.kt); mark again so the gate's window starts at the navigation
                                         com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate.markOk()
                                         if (pos != null) {
-                                            nav(Destination.Playback(uuid, pos), "iptv tile menu Play from library")
+                                            nav(
+                                                Destination.Playback(uuid, pos, placeOf = org.jellyfin.sdk.model.api.BaseItemKind.SERIES.takeIf { item.isSeries }),
+                                                "iptv tile menu Play from library",
+                                            )
                                         } else {
                                             nav(Destination.MediaItem(itemId = uuid, type = org.jellyfin.sdk.model.api.BaseItemKind.MOVIE), "iptv tile menu Play from library (no resume position)")
                                         }

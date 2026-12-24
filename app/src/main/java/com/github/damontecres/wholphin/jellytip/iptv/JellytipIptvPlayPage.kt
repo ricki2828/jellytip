@@ -334,9 +334,31 @@ fun JellytipIptvPlayPage(
         val top = viewModel.navigationManager.backStack.lastOrNull() as? Destination.JellytipIptvPlay
         if (top != null && top.episodeId == target.episodeId) viewModel.navigationManager.goBack()
     }
+    // The next episode's saved place, read in this one's last minute; asked for on the press before that
+    val nextPlace = remember(target) { com.github.damontecres.wholphin.jellytip.playback.JellytipReadyPlace() }
+    var opening by remember(target) { mutableStateOf<String?>(null) }
+    LaunchedEffect(target) {
+        com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.keepReady(
+            ready = nextPlace,
+            next = {
+                upNext
+                    ?.takeIf { it.ep.source == NextEpisode.Source.IPTV && !com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active }
+                    ?.let { up ->
+                        com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.keyOf(up) to
+                            suspend { com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.read(up) }
+                    }
+            },
+            leftMs = {
+                val total = playback.durationMs()
+                if (ended) 0L else if (playback.holds(target) && total > 0) total - playback.positionMs() else null
+            },
+        )
+    }
+
     /** Leave for the next episode: an IPTV one replaces this page's target, a library one opens the library player. */
     fun playNext(how: String) {
         val up = upNext ?: return
+        if (opening != null) return // the press before is still being answered
         // Sleep timer: a manual Next counts for the kids count (the auto advance at an episode's end was counted already)
         if (how != "auto" && !sleepCounted[0] && com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
             com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
@@ -350,16 +372,43 @@ fun JellytipIptvPlayPage(
         NextEpisodeLoader.trace(up, how)
         playback.saveProgress(target)
         when (up.ep.source) {
-            NextEpisode.Source.IPTV ->
-                viewModel.navigationManager.replaceTop(
-                    Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = up.resumeMs),
-                )
+            NextEpisode.Source.IPTV -> {
+                fun open(
+                    ms: Long,
+                    unsure: Boolean = false,
+                ) =
+                    viewModel.navigationManager.replaceTop(
+                        Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = ms, placeUnsure = unsure),
+                    )
+                val known =
+                    if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) {
+                        up.resumeMs
+                    } else {
+                        nextPlace.take(com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.keyOf(up))
+                    }
+                if (known != null) {
+                    open(known)
+                } else {
+                    opening = up.ep.title
+                    scope.launch {
+                        val ms = com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.read(up)
+                        if (opening == null) return@launch // Back on the card meanwhile: he stays
+                        opening = null
+                        // Only while this page is still the one on top, with its own stream
+                        val here = viewModel.navigationManager.backStack.lastOrNull() as? Destination.JellytipIptvPlay
+                        if (here?.episodeId != target.episodeId || playback.state.value.target != target) return@launch
+                        playback.saveProgress(target)
+                        // Not readable now: the place it had when this episode started, and not saved over
+                        open(ms ?: up.resumeMs, unsure = ms == null)
+                    }
+                }
+            }
 
             NextEpisode.Source.LIBRARY -> {
                 val id = runCatching { java.util.UUID.fromString(up.ep.id) }.getOrNull() ?: return
                 // The IPTV stream stops now (not after the page's handover), so the library player starts alone
                 playback.stop("next: library")
-                viewModel.navigationManager.replaceTop(Destination.Playback(id, up.ep.resumeMs))
+                viewModel.navigationManager.replaceTop(Destination.Playback(id, up.ep.resumeMs, placeOf = org.jellyfin.sdk.model.api.BaseItemKind.EPISODE))
             }
         }
     }
@@ -468,6 +517,7 @@ fun JellytipIptvPlayPage(
     androidx.activity.compose.BackHandler(enabled = cardShown && !overlay) {
         upNext?.let { NextEpisodeLoader.traceCancelled(it) }
         upNextCancelled = true
+        opening = null
         countdown = null
     }
     LaunchedEffect(target) {
@@ -733,6 +783,8 @@ fun JellytipIptvPlayPage(
             )
         }
         com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(onStop = sleepStop)
+        com.github.damontecres.wholphin.jellytip.playback
+            .JellytipOpeningNotice(opening, Modifier.align(Alignment.TopCenter))
         val up = upNext
         if (cardShown && up != null) {
             JellytipUpNextCard(

@@ -587,6 +587,7 @@ class PlaybackViewModelTests {
                 Assert.assertNull(state.nextUp)
             }
             viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
             viewModel.playNextUp()
             testScheduler.advanceUntilIdle()
 
