@@ -645,7 +645,6 @@ class StartsAtSavedPlaceTest {
                 "BaseItem.kt" to 3, // a trailer or extra; live channels
                 "ContextMenu.kt" to 1, // Play from start
                 "DvrSchedule.kt" to 1, // a live channel
-                "ExtrasItem.kt" to 1,
                 "JellytipIptvVodUi.kt" to 2, // Play from start
                 "SearchPage.kt" to 1, // a live channel
                 "TrailerService.kt" to 1,
