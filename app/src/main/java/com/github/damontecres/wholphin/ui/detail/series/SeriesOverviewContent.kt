@@ -102,7 +102,7 @@ fun SeriesOverviewContent(
     onFocusEpisode: (Int) -> Unit,
     onClick: (BaseItem) -> Unit,
     onLongClick: (BaseItem) -> Unit,
-    playOnClick: (Duration) -> Unit,
+    playOnClick: () -> Unit,
     watchOnClick: () -> Unit,
     favoriteOnClick: () -> Unit,
     moreOnClick: () -> Unit,
@@ -242,7 +242,7 @@ fun SeriesOverviewContent(
                         actions =
                             JellytipHeroActions(
                                 playLabel = stringResource(if (resume > Duration.ZERO) R.string.resume else R.string.play),
-                                onPlay = { playOnClick.invoke(resume) },
+                                onPlay = { playOnClick.invoke() },
                                 myListOn = focusedEpisode?.data?.userData?.isFavorite == true,
                                 onMyList = favoriteOnClick,
                                 // Prev / Next episode and the rest live in the CinemaSheet (moreOnClick)

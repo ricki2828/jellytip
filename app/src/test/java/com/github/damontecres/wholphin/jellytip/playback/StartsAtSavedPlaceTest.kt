@@ -931,12 +931,37 @@ class StartsAtSavedPlaceTest {
                 "JellytipLiveTvPage.kt" to 1, // a recording
                 "JellytipRecordingsHome.kt" to 1,
                 "JellytipSearchPage.kt" to 2,
-                "SeriesDetails.kt" to 2,
+                "SeriesDetails.kt" to 1, // an IPTV episode
             ).toMap(),
             fallback.toMap(),
         )
         val double = File(root, "jellytip/iptv/JellytipIptvVodUi.kt").readText()
         assertEquals("Play both asks for the place", 1, Regex("""playMovie\(fromStart = true""").findAll(double).count())
+    }
+
+    /** A place a page or list was loaded with may be old: he may have watched on elsewhere while it was open. */
+    @Test
+    fun `only these screens start a library title at a place they bring themselves`() {
+        val brings = sortedMapOf<String, Int>()
+        File("src/main/java/com/github/damontecres/wholphin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val text = file.readText()
+            Regex("""Destination\s*\.Playback\(""").findAll(text).forEach { m ->
+                val call = text.substring(m.range.last + 1, closing(text, m.range.last)).trim().trimEnd(',')
+                val atZero = Regex("""(,\s*0L?\s*(,|$)|positionMs = 0L?\b)""").containsMatchIn(call)
+                if ("," in call && "placeOf" !in call && !atZero) brings.merge(file.name, 1, Int::plus)
+            }
+        }
+        assertEquals(
+            sortedMapOf(
+                "JellytipIptvVodUi.kt" to 1, // the further place of two, just read
+                "JellytipJourneysV1Page.kt" to 1, // just read
+                "JellytipMyChannelsPage.kt" to 1, // the channel's clock
+                "JellytipSearchPage.kt" to 2,
+                "KidsShell.kt" to 4,
+                "MovieDetails.kt" to 1, // a chapter
+            ).toMap(),
+            brings.toMap(),
+        )
     }
 
     /** Where the bracket at [open] closes. */

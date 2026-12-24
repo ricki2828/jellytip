@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.ui.detail.series
 
 import androidx.compose.runtime.withFrameNanos
-import org.jellyfin.sdk.model.extensions.ticks
 import androidx.compose.ui.platform.LocalDensity
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.JellytipRowFocusScope
@@ -349,11 +348,7 @@ fun SeriesDetails(
                 },
                 iptvPosition = viewModel.iptvPosition,
                 onIptvPosition = { viewModel.iptvPosition = it },
-                onPlayEpisode = { ep ->
-                    // The episode's own resume position, the same call the Overview page's tile makes
-                    val resumeMs = (ep.data.userData?.playbackPositionTicks ?: 0L).ticks.inWholeMilliseconds
-                    viewModel.navigateTo(Destination.Playback(ep.id, resumeMs))
-                },
+                onPlayEpisode = { ep -> viewModel.navigateTo(Destination.Playback(ep)) },
                 onEpisodeSelected = { index ->
                     viewModel.position.update { it.copy(episodeRowIndex = index) }
                     viewModel.returnToEpisodes = true

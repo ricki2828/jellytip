@@ -143,14 +143,7 @@ fun EpisodeDetails(
                 preferences = preferences,
                 ep = ep,
                 chosenStreams = state.chosenStreams,
-                playOnClick = {
-                    viewModel.navigateTo(
-                        Destination.Playback(
-                            ep.id,
-                            it.inWholeMilliseconds,
-                        ),
-                    )
-                },
+                playOnClick = { viewModel.navigateTo(Destination.Playback(ep)) },
                 overviewOnClick = {
                     overviewDialog =
                         ItemDetailsDialogInfo(ep)
@@ -259,7 +252,7 @@ fun EpisodeDetailsContent(
     preferences: UserPreferences,
     ep: BaseItem,
     chosenStreams: ChosenStreams?,
-    playOnClick: (Duration) -> Unit,
+    playOnClick: () -> Unit,
     overviewOnClick: () -> Unit,
     watchOnClick: () -> Unit,
     favoriteOnClick: () -> Unit,
@@ -305,7 +298,7 @@ fun EpisodeDetailsContent(
                     playLabel = stringResource(if (resumePosition > Duration.ZERO) R.string.resume else R.string.play),
                     onPlay = {
                         position = HEADER_ROW
-                        playOnClick.invoke(resumePosition)
+                        playOnClick.invoke()
                     },
                     myListOn = dto.userData?.isFavorite == true,
                     onMyList = favoriteOnClick,
