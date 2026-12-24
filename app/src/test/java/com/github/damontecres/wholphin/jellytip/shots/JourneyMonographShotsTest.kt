@@ -39,6 +39,7 @@ import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyOrder
+import com.github.damontecres.wholphin.jellytip.journeys.JourneyPick
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyV1Content
 import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1
 import com.github.damontecres.wholphin.jellytip.journeys.JvAsk
