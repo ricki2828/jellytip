@@ -110,7 +110,7 @@ export function Person({ id, name }: { id: string; name: string | null }) {
           </div>
         </section>
       )}
-      {missing && <NotAvailable key={id} m={missing} />}
+      {items && failed === null && missing && <NotAvailable key={id} m={missing} />}
     </div>
   );
 }

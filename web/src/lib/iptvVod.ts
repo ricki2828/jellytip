@@ -258,7 +258,7 @@ export const vodPath = (id: string) => `/iptv/item?id=${encodeURIComponent(id)}`
 export function parseCredits(raw: unknown): { iptvItems: VodItem[]; pending: boolean } {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const iptv = r.iptv && typeof r.iptv === "object" ? (r.iptv as Record<string, unknown>) : {};
-  return { iptvItems: [...parseVodItems(iptv.iptvItems), ...parseVodItems(iptv.seriesItems)], pending: r.pending === true };
+  return { iptvItems: [...parseVodItems(iptv.iptvItems), ...parseVodItems(iptv.moreItems)], pending: r.pending === true };
 }
 
 /** Key the server stores (and /v1/me/reactions returns) for an IPTV title, so reactions load straight into the buttons: the TMDB id when known (one rating across copies and the library), else the IPTV id. */

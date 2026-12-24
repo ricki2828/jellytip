@@ -40,10 +40,11 @@ test("the button shows where a request is", () => {
   const at = (requested: unknown, more = {}) => getButton(parseMissing(body({ missing: { total: 1, items: [item(1, "Harbour Nights", { requested, ...more })] } }))!.items[0], false);
   assert.deepEqual([at(null).word, at(null).done], ["Get it", false]);
   assert.deepEqual([at({ state: "downloading", progress: 40 }).word, at({ state: "downloading", progress: 40 }).done], ["Downloading 40%", true]);
+  assert.equal(at(null, { original: true }).word, "Get the original"); // only a foreign dub plays here
   assert.equal(at({ state: "requested" }, { kind: "series" }).done, false); // more seasons can still be asked for
 });
 
 test("their shows on IPTV join the films there", () => {
-  const c = parseCredits({ iptv: { iptvItems: [{ id: "3:m:9", title: "Harbour Nights" }], seriesItems: [{ id: "3:s:4", kind: "series", title: "The Long Pier" }] } });
+  const c = parseCredits({ iptv: { iptvItems: [{ id: "3:m:9", title: "Harbour Nights" }], moreItems: [{ id: "3:s:4", kind: "series", title: "The Long Pier" }] } });
   assert.deepEqual(c.iptvItems.map((v) => [v.id, v.kind]), [["3:m:9", "movie"], ["3:s:4", "series"]]);
 });
