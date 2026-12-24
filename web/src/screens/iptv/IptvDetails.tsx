@@ -381,7 +381,7 @@ export function IptvDetails({ id }: { id: string }) {
       </DetailsHero>
 
       <CinemaSheet open={actionsOpen} title={d.title} subtitle={facts || null} onClose={() => setActionsOpen(false)}>
-        <CinemaSheetGroup label="Viewer Actions">
+        <CinemaSheetGroup label="Viewer actions">
           {!series && resume > 0 && (
             <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); playFilm(0); }}>
               <span>Play from beginning</span>

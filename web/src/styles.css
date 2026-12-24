@@ -2191,11 +2191,9 @@ button.overview.open {
 }
 .settings-head {
   margin: 26px var(--pad) 10px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
+  color: var(--dim);
 }
 .settings-list + .settings-list {
   margin-top: 8px;
@@ -2301,11 +2299,9 @@ button.overview.open {
 }
 .taste-card h2 {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--faint);
+  color: var(--dim);
 }
 .taste-card ul {
   margin: 0;

@@ -351,7 +351,7 @@ function Monograph({ j }: { j: JvJourney }) {
       )}
 
       <CinemaSheet open={sheetOpen} title={s.title} subtitle={info} onClose={() => { setSheetOpen(false); setConfirming(false); }}>
-        <CinemaSheetGroup label="Journey Options">
+        <CinemaSheetGroup label="Journey options">
           {customOrder && (
             <button className="cs-item" data-nav type="button" onClick={() => { resetOrder(); setSheetOpen(false); }}>
               <span>Reset custom order</span>

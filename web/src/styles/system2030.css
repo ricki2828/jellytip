@@ -614,10 +614,8 @@ body::before {
   gap: 6px;
 }
 .cs-group-label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
   color: var(--ink-muted);
   padding: 0 6px;
 }

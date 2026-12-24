@@ -558,7 +558,7 @@ export function Details({ id }: { id: string }) {
         subtitle={infoLine(item)}
         onClose={() => setActionsOpen(false)}
       >
-        <CinemaSheetGroup label="Viewer Actions">
+        <CinemaSheetGroup label="Viewer actions">
           {pairId && item.Type === "Movie" && (
             <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?then=${pairId}`); }}>
               <span>Play double feature</span>
@@ -594,7 +594,7 @@ export function Details({ id }: { id: string }) {
         </CinemaSheetGroup>
 
         {(canSubs || canSeasons || getSession()?.isAdmin) && (
-          <CinemaSheetGroup label="Library Admin">
+          <CinemaSheetGroup label="Library admin">
             {canSubs && (item.Type === "Movie" || item.Type === "Episode") && (
               <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); setFindSubs(true); }}>
                 <span>Find subtitles</span>
