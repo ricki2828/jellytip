@@ -400,7 +400,7 @@ public class PlayerActivity extends AppCompatActivity {
             FrameLayout.LayoutParams ocp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
             ocp.topMargin = dp(68);
             ocp.rightMargin = dp(24);
-            root.addView(othersButton, root.indexOfChild(tracksScroll), ocp); // (the Tracks menu opens over it)
+            root.addView(othersButton, root.indexOfChild(topRight) + 1, ocp); // (the Live drawer and the Tracks menu open over it)
             overlays.add(othersButton);
         }
         // Pre-game: a card bottom-left until the event starts; hides after 10 s, any tap brings it back

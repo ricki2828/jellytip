@@ -1547,7 +1547,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
             From kick-off
           </button>
         )}
-        {isLive && nAlt > 0 && !(preNow && startsAt && cardOn) && (state.kind === "playing" || state.kind === "loading") && (
+        {isLive && nAlt > 0 && !preNow && (state.kind === "playing" || state.kind === "loading") && (
           <button className="btn small others-button" data-nav aria-expanded={others} onClick={() => setOthers((v) => !v)}>
             Other channels
           </button>
@@ -1615,7 +1615,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           )}
         </div>
       )}
-      {others && !(preNow && startsAt && cardOn) && nAlt > 0 && (
+      {others && !(preNow && startsAt && cardOn) && nAlt > 0 && state.kind !== "error" && (
         <div className="pregame-card cp-others" role="group" aria-label="Other channels">
           <span>Other channels</span>
           <div className="buttons">
