@@ -553,6 +553,43 @@ class StartsAtSavedPlaceTest {
         }
     }
 
+    private fun unplayable(item: BaseItemDto) = coEvery { choices.chooseSource(match { it.id == item.id }, any()) } returns null
+
+    @Test
+    fun `when the title ends while the last one of the queue is being opened, and that one can't be played, the player is left`() =
+        runTest(dispatcher) {
+            val vm = open(from(e2))
+            unplayable(e3)
+            slow = 1_000 // its place is being read
+            vm.playItemInPlaylist(BaseItem(e3))
+            testScheduler.advanceTimeBy(500)
+            assertTrue(vm.jellytipMoving)
+            vm.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            assertEquals(listOf<Destination>(Destination.Home()), nav.backStack.toList())
+            assertFalse(vm.jellytipMoving)
+            leave(vm)
+        }
+
+    @Test
+    fun `an unplayable pick from the queue in the middle of a title doesn't close the player, and the one after it is next`() {
+        for (last in listOf(true, false)) {
+            starts.clear()
+            runTest(dispatcher) {
+                val pick = if (last) e3 else e2
+                val vm = open(from(e1))
+                unplayable(pick)
+                go { vm.playItemInPlaylist(BaseItem(pick)) }
+                assertEquals("still in the player", 2, nav.backStack.size)
+                assertEquals("last=$last", if (last) 1 else 2, starts.size)
+                if (!last) assertEquals(e3.id, vm.itemId)
+                assertFalse(vm.jellytipMoving)
+                coEvery { choices.chooseSource(any(), any()) } returns direct
+                leave(vm)
+            }
+        }
+    }
+
     /** Nothing before it: the press does nothing, also at the end of the title. */
     private fun PlaybackViewModel.playPreviousAtTheFirst() {
         assertFalse(state.value.hasPrevious)

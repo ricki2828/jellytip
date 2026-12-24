@@ -1733,7 +1733,7 @@ class PlaybackViewModel
                     val index = state.playlist.items.indexOfFirst { it.id == item.id }
                     if (index in state.playlist.items.indices) {
                         val toPlay = state.playlist.items[index]
-                        moveTo(toPlay, index, byHand = true) { playNextUp() }
+                        moveTo(toPlay, index, byHand = true) { next(byHand = false, skipped = true) }
                     } else {
                         jellytipEndMove()
                         Timber.w("Item not found in playlist %s", item.id)
