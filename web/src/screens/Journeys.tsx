@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import { LoadError } from "../components/LoadError";
 import { failureMessage } from "../lib/loadError";
-import { fetchJourney, peekJourney, useJourney, useJourneysHome } from "../api/journeysV1";
+import { fetchJourney, freshJourney, peekJourney, useJourney, useJourneysHome } from "../api/journeysV1";
+import { stepsToLoad } from "../lib/journeyPick";
 import { getIndex, heroCandidates, isHomeEmpty, pickHero, rowOf, seedGone, shownHero } from "../lib/journeysV1";
 import { JourneyCard, JourneyHero, PathStrip } from "../components/JourneyHero";
 import { askKey, useAsks } from "./useAsks";
@@ -49,16 +50,25 @@ export function Journeys() {
   const yours = home?.yours.slice(0, YOURS_LOADED).join("|") ?? "";
   useEffect(() => {
     let alive = true;
-    void (async () => {
-      for (const id of yours ? yours.split("|") : []) {
-        if (!alive || document.hidden) return;
-        if (!peekJourney(id)) await fetchJourney(id).catch(() => undefined);
+    let busy = false;
+    const load = async () => {
+      if (busy) return;
+      busy = true;
+      for (const id of stepsToLoad(yours ? yours.split("|") : [], heroId, (x) => !!freshJourney(x))) {
+        if (!alive || document.hidden) break;
+        await fetchJourney(id).catch(() => undefined);
       }
-    })();
+      busy = false;
+    };
+    // Again when the tab comes back: what failed, was cut off or is old by then
+    const back = () => void (!document.hidden && load());
+    document.addEventListener("visibilitychange", back);
+    void load();
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", back);
     };
-  }, [yours]);
+  }, [yours, heroId]);
   const hj = useJourney(heroId);
   useEffect(() => {
     if (heroId && hj.missing) setGone((g) => (g.includes(heroId) ? g : [...g, heroId]));

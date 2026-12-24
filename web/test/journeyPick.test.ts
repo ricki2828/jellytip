@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { candidates, createOffers, offered, pickStep, playIndex, type PickState } from "../src/lib/journeyPick.ts";
+import { candidates, createOffers, offered, pickStep, playIndex, stepsToLoad, type PickState } from "../src/lib/journeyPick.ts";
 import { kicker, parseStep, yourJourneyLine, type JvStep } from "../src/lib/journeysV1.ts";
 
 const step = (n: number, o: Partial<JvStep> = {}): JvStep => ({ ...parseStep({ n, tmdbId: n, title: `Film ${n}`, source: "library", itemId: `a${n}` }, "")!, ...o });
@@ -107,6 +107,10 @@ test("Play starts the film on the button or none", () => {
   steps[2] = step(3, { seen: true });
   assert.equal(playIndex(steps, "tmdb:3"), null);
   assert.equal(playIndex(steps, "tmdb:99"), null);
+});
+test("the page asks again for journeys whose steps are old, not for the hero's", () => {
+  assert.deepEqual(stepsToLoad(["a", "b", "c", "d"], "a", (id) => id === "c"), ["b", "d"]);
+  assert.match(readFileSync(new URL("../src/screens/Journeys.tsx", import.meta.url), "utf8"), /!!freshJourney\(x\)/); // (peekJourney also gives old steps)
 });
 test("the list of offered films: each once, newest last, capped", () => {
   assert.deepEqual(offered(["a", "b", "c"], "a", 9), ["b", "c", "a"]);

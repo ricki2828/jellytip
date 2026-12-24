@@ -83,3 +83,6 @@ export function playIndex(steps: readonly JvStep[], shown: string): number | nul
   const i = steps.findIndex((s, n) => !s.seen && isPlayable(s.source) && keyAt(steps, n) === shown);
   return i >= 0 ? i : null;
 }
+
+/** Whose steps the Journeys page still asks for: his own journeys without a fresh answer (old steps would offer a film just watched); the hero loads itself. */
+export const stepsToLoad = (yours: readonly string[], hero: string | null, isFresh: (id: string) => boolean): string[] => yours.filter((id) => id !== hero && !isFresh(id));

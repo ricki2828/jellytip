@@ -62,7 +62,11 @@ export function Backdrop({ url: wanted, fallback = null, focal, kenBurns = false
         return [...prev.slice(-1), { url, focal, w: img.naturalWidth, h: img.naturalHeight }];
       });
     };
-    img.onerror = () => alive && setFailed((f) => failedAfter(f, wanted, url)); // (the fallback failing too ends it: no second round)
+    img.onerror = () => {
+      if (!alive) return;
+      if (url === wanted && fallback && fallback !== url) setFailed((f) => failedAfter(f, wanted, url));
+      else setLayers([]); // nothing left to try: no picture, rather than the last title's behind this one
+    };
     img.src = url;
     return () => {
       alive = false;
