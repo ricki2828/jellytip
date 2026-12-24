@@ -1714,6 +1714,9 @@ button.overview.open {
 
   /* details: picture on top, everything else stacked under it */
   .details-hero {
+    /* The picture, the trailer over it and the fade over both are one box: a trailer that runs on under the text shows
+       the fade's black end as a line across it */
+    --picture-h: min(66vw, 48svh);
     height: auto;
     min-height: 0;
     overflow: visible;
@@ -1723,14 +1726,18 @@ button.overview.open {
   .details-hero .backdrop {
     position: relative;
     flex: none;
-    height: min(66vw, 48svh);
+    height: var(--picture-h);
+  }
+  .details-hero .hero-trailer {
+    inset: 0 0 auto 0;
+    height: var(--picture-h);
   }
   .details-hero .scrim-left {
     display: none;
   }
   .details-hero .scrim-bottom {
     inset: 0 0 auto 0;
-    height: min(66vw, 48svh);
+    height: var(--picture-h);
     background: linear-gradient(rgba(10, 10, 10, 0.4) 0%, transparent 28%, transparent 55%, var(--night) 100%);
   }
   .details-text {
