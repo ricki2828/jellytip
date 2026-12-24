@@ -1410,7 +1410,11 @@ class PlaybackViewModel
         override fun onPlaybackStateChanged(playbackState: Int) {
             com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("playback", "state=$playbackState item=${runCatching { itemId }.getOrNull()}")
             if (playbackState == Player.STATE_READY && awaitsPicture) jellytipEndMove()
-            if (playbackState == Player.STATE_READY) ended = false // he went back in it
+            if (playbackState == Player.STATE_READY && ended) {
+                // He went back in it: it is not over, and it has a place again
+                ended = false
+                onScreen?.let { endedHere.remove(it.id) }
+            }
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 ended = true

@@ -481,6 +481,20 @@ class StartsAtSavedPlaceTest {
         }
 
     @Test
+    fun `a title he went back in after its end starts at its place when he returns to it`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+            go { vm.onPlaybackStateChanged(Player.STATE_READY) } // back to 10:00, and watched on
+            places[e1.id] = 1_200_000L
+            go { vm.playNextUp(byHand = true) }
+            go { vm.playPrevious() }
+            assertEquals(e1.id, vm.itemId)
+            assertEquals(1_200_000L, starts.last())
+            leave(vm)
+        }
+
+    @Test
     fun `a title that ended on a channel keeps his own place`() =
         runTest(dispatcher) {
             places[e1.id] = 2_400_000L
