@@ -56,6 +56,8 @@ export interface BoardGame {
   slotStart: number | null;
   slotStop: number | null;
   startOver: boolean;
+  /** A photo that shows the sport (a path on the companion's art proxy); null = none, or an older server. */
+  art: string | null;
   /** Set here, never by the server: the game left the list while its place was being held. */
   gone?: boolean;
 }
@@ -123,7 +125,7 @@ export function parseGames(raw: unknown): BoardGame[] {
       key, title, start, stop, channels,
       home: team(o.home), away: team(o.away),
       league: str(o.league), leagueKey: str(o.leagueKey), sport: str(o.sport), sportName: str(o.sportName), stage: str(o.stage),
-      state: o.state as BoardState,
+      state: o.state as BoardState, art: str(o.art),
       sure: o.sure === true, yours: o.yours === true,
       channelsTotal: Math.max(channels.length, num(o.channelsTotal) ?? 0),
       fid: str(o.fid), matchId: str(o.matchId), eventKey: str(o.eventKey),

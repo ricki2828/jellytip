@@ -1,6 +1,6 @@
 // The sport board's pieces, shared by the Home row and the Sport page (screens/iptv/SportPage): a game's crests, card, line and
 // button, and the rule that nothing changes place under a finger or a keyboard focus. Words and order: lib/sportBoard.ts.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { logoSrc } from "../api/iptv";
 import { addReminder, removeReminder, useReminders } from "../api/reminderStore";
 import { boardAge, refreshBoard, useBoardView, useNowMs } from "../api/sportBoard";
@@ -11,6 +11,7 @@ import { go } from "../lib/router";
 import { actOf, boardEmpty, canWatch, emptyText, freshness, fromStartPath, initials, isFull, isOn, liveCount, muteSport, playExtras, resolve, rowKeys, sameSlots, shortTitle, shouldHold, sidesOf, subLine, tagOf, teamLabel, toUpEvent, type Board, type BoardGame, type BoardTeam, type Slot } from "../lib/sportBoard";
 import type { SportSurface } from "../lib/sportEvents";
 import { pickPlayable, skippedNote } from "../lib/streamFail";
+import { JtIcon } from "../kit/JtIcon.tsx";
 import { GameSheet } from "./GameSheet";
 import { MuteButton } from "./SportMute";
 import { flashNote } from "./TasteButtons";
@@ -39,6 +40,23 @@ export function Crests({ g }: { g: BoardGame }) {
   return (
     <span className="sb-pair" aria-hidden>
       {s ? s.map((t, i) => <Crest key={i} team={t} label={teamLabel(t, g.leagueKey)} />) : <Crest team={null} label={g.league ?? g.sport ?? g.title} />}
+    </span>
+  );
+}
+
+/** The photo that shows which sport it is. Nothing when there is none or it fails to load: the card or line is then as it was. */
+function usePhoto(art: string | null, size: 192 | 480) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const src = art && failed !== art ? logoSrc(art, size) : null;
+  return src ? <img className="sb-photo" src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(art)} /> : null;
+}
+
+/** The picture at the start of a line of the page; a line without one keeps the same width, so the titles stay in line. */
+export function LinePhoto({ art, children }: { art: string | null; children?: ReactNode }) {
+  const photo = usePhoto(art, 192);
+  return (
+    <span className="sb-thumb" aria-hidden>
+      {photo ?? children ?? <JtIcon name="sport" size={22} />}
     </span>
   );
 }
@@ -211,6 +229,7 @@ function GameCard({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number; nowMs:
   const watch = canWatch(g, nowS);
   const rem = useGameReminder(g, "home_row");
   const li = useRef<HTMLLIElement>(null);
+  const photo = usePhoto(g.art, 480);
   useSportShown(li, placeOf(g, "home_row", pos));
   const sides = sidesOf(g);
   const tag = tagOf(g, nowMs);
@@ -220,12 +239,13 @@ function GameCard({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number; nowMs:
     <li className="sb-slot" data-key={g.key} ref={li}>
       <MuteButton
         target={{ title: g.title, league: g.league, sportName: muteSport(g) }}
-        className={`sb-card${on ? " live" : ""}${g.gone ? " gone" : ""}`}
+        className={`sb-card${on ? " live" : ""}${photo ? " pic" : ""}${g.gone ? " gone" : ""}`}
         data-nav
         data-fkey={`sport-${g.key}`}
         aria-label={[g.title, tag, g.yours ? "your team or league" : null, meta, watch ? "Watch" : "Open"].filter(Boolean).join(", ")}
         onClick={() => (watch ? watchGame(g, "home_row") : g.gone ? undefined : onOpen())}
       >
+        {photo}
         <span className="sb-fill" aria-hidden />
         <span className="sb-tag">
           <i aria-hidden />
@@ -317,13 +337,14 @@ function ActButton({ g, nowMs }: { g: BoardGame; nowMs: number }) {
   );
 }
 
-export function GameLine({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number; nowMs: number; onOpen: () => void }) {
+/** `photos`: the board has pictures, so every line starts with the place for one. */
+export function GameLine({ g, pos, nowMs, photos, onOpen }: { g: BoardGame; pos: number; nowMs: number; photos: boolean; onOpen: () => void }) {
   const on = g.state !== "replay" && isOn(g, nowMs / 1000);
   const sub = subLine(g, nowMs);
   const li = useRef<HTMLLIElement>(null);
   useSportShown(li, placeOf(g, "gamecentre", pos));
   return (
-    <li ref={li} className={`sb-line${on ? " live" : ""}${g.gone ? " gone" : ""}`} data-key={g.key} data-fid={g.fid ?? g.key}>
+    <li ref={li} className={`sb-line${on ? " live" : ""}${photos ? " pics" : ""}${g.gone ? " gone" : ""}`} data-key={g.key} data-fid={g.fid ?? g.key}>
       <MuteButton
         target={{ title: g.title, league: g.league, sportName: muteSport(g) }}
         className="sb-main"
@@ -333,6 +354,7 @@ export function GameLine({ g, pos, nowMs, onOpen }: { g: BoardGame; pos: number;
         aria-disabled={g.gone || undefined}
         onClick={g.gone ? undefined : onOpen}
       >
+        {photos && <LinePhoto art={g.art} />}
         <Crests g={g} />
         <span className="sb-text">
           <span className="sb-title">
