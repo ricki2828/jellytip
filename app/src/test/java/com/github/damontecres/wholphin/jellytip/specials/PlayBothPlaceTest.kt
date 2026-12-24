@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -229,9 +230,9 @@ class PlayBothPlaceTest {
     }
 
     @Test
-    fun `a library half starts as before`() {
+    fun `a library half starts at its saved place, which the player reads`() {
         val id = UUID.randomUUID()
         JellytipDoubleBill.startSecond(JellytipDoubleBill.LibHalf(id, "Tidewater"), nav, "test")
-        assertEquals(listOf(first, Destination.Playback(id, 0L)), nav.backStack.toList())
+        assertEquals(listOf(first, Destination.Playback(id, 0L, placeOf = BaseItemKind.MOVIE)), nav.backStack.toList())
     }
 }

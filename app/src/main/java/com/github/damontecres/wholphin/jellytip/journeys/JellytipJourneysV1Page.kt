@@ -350,7 +350,18 @@ internal fun jvPlay(
                 Destination.JellytipIptvPlay(title = step.title, vodId = v.id, resumeMs = place.ms)
             } else {
                 val uuid = step.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return@launch
-                val resume = withTimeoutOrNull(1_500) { api.libraryResumeMsOrNull(uuid) } ?: 0L
+                val here = IptvFilmStart.stillHere()
+                val resume = withTimeoutOrNull(1_500) { api.libraryResumeMsOrNull(uuid) }
+                if (!here()) return@launch
+                JellytipNavGate.markOk()
+                if (resume == null) {
+                    // Its page; nothing plays, so no start / skip / play signals
+                    navigationManager.navigateToChecked(
+                        Destination.MediaItem(uuid, org.jellyfin.sdk.model.api.BaseItemKind.MOVIE),
+                        "journey step ${j.summary.id} #${step.n}: place not readable",
+                    )
+                    return@launch
+                }
                 Destination.Playback(uuid, resume)
             }
         if (!navigationManager.navigateToChecked(dest, "journey play ${j.summary.id} #${step.n}")) return@launch

@@ -431,6 +431,7 @@ class IntentServiceTest {
 
             assertEquals(itemId, first.itemId)
             assertEquals(itemId, second.itemId)
+            assertEquals("no position given: the saved place", first.type, second.placeOf)
 
             coVerify { userLibraryApi.getItem(itemId) }
         }
@@ -464,6 +465,7 @@ class IntentServiceTest {
             assertEquals(itemId, second.itemId)
             assertEquals(shuffle, second.shuffle)
             assertEquals(position, second.positionMs)
+            assertEquals("a position given is the one used", null, second.placeOf)
 
             coVerify { userLibraryApi.getItem(itemId) }
         }

@@ -107,6 +107,12 @@ class IntentService
                                 itemId = itemId,
                                 positionMs = position ?: 0L,
                                 shuffle = shuffle,
+                                // No position given: the saved place
+                                placeOf =
+                                    item?.type?.takeIf { position == null }?.let {
+                                        com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace
+                                            .pageKind(it)
+                                    },
                             )
 
                         if (itemDestination is Destination.Playback) {

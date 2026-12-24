@@ -203,13 +203,13 @@ fun MovieDetails(
                         when (next) {
                             is JellytipDoubleBill.LibHalf ->
                                 viewModel.navigateTo(
-                                    Destination.Playback(movie.id, 0L, jellytipThenItemId = next.id.toString()),
+                                    Destination.Playback(movie.id, 0L, jellytipThenItemId = next.id.toString(), placeOf = BaseItemKind.MOVIE),
                                 )
 
                             is JellytipDoubleBill.IptvHalf -> {
                                 // The IPTV half can't join the player's queue: it starts when this film ends
                                 JellytipDoubleBill.then = JellytipDoubleBill.Then(JellytipDoubleBill.LibHalf(movie.id, movie.title ?: ""), next)
-                                viewModel.navigateTo(Destination.Playback(movie.id, 0L))
+                                viewModel.navigateTo(Destination.Playback(movie.id, 0L, placeOf = BaseItemKind.MOVIE))
                             }
                         }
                     }

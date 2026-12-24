@@ -417,7 +417,7 @@ class JellytipMovieNightViewModel
         fun play(f: MnFilm) {
             JellytipTrailerControl.stop()
             JellytipTrace.log("movienight", "play winner ${f.id}")
-            finish { navigationManager.navigateTo(Destination.Playback(f.uuid, 0L), "movie night winner") }
+            finish { navigationManager.navigateTo(Destination.Playback(f.uuid, 0L, placeOf = BaseItemKind.MOVIE), "movie night winner") }
         }
 
         fun details(f: MnFilm) = navigationManager.navigateTo(Destination.MediaItem(f.uuid, BaseItemKind.MOVIE), "movie night winner details")

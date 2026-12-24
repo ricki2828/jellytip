@@ -40,11 +40,14 @@ import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.preferences.getExternalPlayers
+import com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.api.client.ApiClient
@@ -88,16 +91,13 @@ class PlayExternalViewModel
             state.update { it.copy(loading = LoadingState.Loading) }
             viewModelScope.launchDefault {
                 val prefs = userPreferencesService.getCurrent()
-                val positionMs: Long
                 val itemId =
                     when (val d = destination) {
                         is Destination.Playback -> {
-                            positionMs = d.positionMs
                             d.itemId
                         }
 
                         is Destination.PlaybackList -> {
-                            positionMs = 0
                             d.itemId
                         }
 
@@ -106,7 +106,19 @@ class PlayExternalViewModel
                         }
                     }
                 try {
-                    val queriedItem = api.userLibraryApi.getItem(itemId).content
+                    val queriedItem =
+                        try {
+                            api.userLibraryApi.getItem(itemId).content
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            // Jellytip: its saved place can't be read either, so nothing plays (over it)
+                            val left = withContext(WholphinDispatchers.Main) { JellytipStartPlace.openPageInstead(navigationManager, destination) }
+                            if (!left) throw ex
+                            Timber.w(ex, "Could not read %s", itemId)
+                            showToast(context, "Couldn't check where you stopped. Try again.", Toast.LENGTH_LONG)
+                            return@launchDefault
+                        }
                     val playlistItem =
                         if (queriedItem.type.playable) {
                             PlaylistItem.Media(BaseItem(queriedItem))
@@ -142,6 +154,7 @@ class PlayExternalViewModel
                         } else {
                             throw IllegalArgumentException("Item is not playable and not PlaybackList: ${queriedItem.type}")
                         }
+                    val positionMs = JellytipStartPlace.firstMs(destination, playlistItem.item)
                     val playbackConfig =
                         serverRepository.currentUser?.let { user ->
                             itemPlaybackDao.getItem(user, playlistItem.id)?.let {

@@ -663,8 +663,11 @@ fun JellytipIptvDetailsContent(
                         com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf(item),
                         partner,
                     )
-                // The double bill names this copy: never auto-skip to another one here
-                playMovie(fromStart = true, manual = true)
+                // The double bill names this copy: never auto-skip to another one here. Its place is asked for now
+                IptvFilmStart.play(item.title, item.id, go = { onNavigate(it, "iptv details Play both") }) {
+                    com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.then = null
+                    android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
         } else {
             null
@@ -1268,10 +1271,10 @@ internal fun IptvTileMenu(
 
                         JellytipTitleMenu.Id.PLAY_OTHER -> {
                             {
-                                // Continue where the library copy was left (a series starts at 0, as the library tile's Play does): one GET, in a scope that outlives the dialog
+                                // Continue where the library copy was left (the player finds a series' episode): one GET, in a scope that outlives the dialog
                                 libraryUuid?.let { uuid ->
                                     menuScope.launch {
-                                        // A series starts at 0; a film resumes where the library copy was left. A slow or failed GET must not
+                                        // A series starts at its episode's saved place, which the player reads; a film resumes where the library copy was left. A slow or failed GET must not
                                         // restart the film (and the nav gate drops a browse -> player jump > 3 s after OK): open its page instead.
                                         val pos =
                                             if (item.isSeries) {
@@ -1284,7 +1287,10 @@ internal fun IptvTileMenu(
                                         // The dialog click already marked OK (Dialogs.kt); mark again so the gate's window starts at the navigation
                                         com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate.markOk()
                                         if (pos != null) {
-                                            nav(Destination.Playback(uuid, pos), "iptv tile menu Play from library")
+                                            nav(
+                                                Destination.Playback(uuid, pos, placeOf = org.jellyfin.sdk.model.api.BaseItemKind.SERIES.takeIf { item.isSeries }),
+                                                "iptv tile menu Play from library",
+                                            )
                                         } else {
                                             nav(Destination.MediaItem(itemId = uuid, type = org.jellyfin.sdk.model.api.BaseItemKind.MOVIE), "iptv tile menu Play from library (no resume position)")
                                         }

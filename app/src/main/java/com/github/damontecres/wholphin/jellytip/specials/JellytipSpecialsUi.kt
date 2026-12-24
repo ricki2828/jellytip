@@ -231,7 +231,7 @@ object JellytipDoubleBill {
             is LibHalf ->
                 nav.navigateTo(
                     com.github.damontecres.wholphin.ui.nav.Destination
-                        .Playback(next.id, 0L),
+                        .Playback(next.id, 0L, placeOf = org.jellyfin.sdk.model.api.BaseItemKind.MOVIE),
                     reason,
                 )
 

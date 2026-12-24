@@ -53,6 +53,8 @@ import org.jellyfin.sdk.api.operations.UserLibraryApi
 import org.jellyfin.sdk.api.operations.VideosApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.extensions.inWholeTicks
+import org.jellyfin.sdk.model.api.UserItemDataDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -299,5 +301,14 @@ class PlayExternalViewModelTest {
             playedElsewhere(Destination.Playback(movie.id, 0L, channel = true))
             coVerify(exactly = 0) { playStateApi.reportPlaybackStart(any()) }
             coVerify(exactly = 0) { playStateApi.reportPlaybackStopped(any()) }
+        }
+
+    @Test
+    fun `Another player starts at the saved place too, and from the beginning when he asked for that`() =
+        runTest(testDispatcher) {
+            val left = movie.copy(userData = UserItemDataDto(playbackPositionTicks = 420_000_000L, playCount = 0, isFavorite = false, played = false, key = "", itemId = movie.id))
+            coEvery { userLibraryApi.getItem(movie.id) } returns successResponse(left)
+            assertEquals(42_000, createIntent(Destination.Playback(movie.id, 0L, placeOf = BaseItemKind.MOVIE)).extras!!.get("position"))
+            assertStartFromBeginning(createIntent(Destination.Playback(movie.id, 0L)))
         }
 }

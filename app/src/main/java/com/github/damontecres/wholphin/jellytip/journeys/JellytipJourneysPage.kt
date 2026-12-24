@@ -206,7 +206,8 @@ class JellytipJourneysViewModel
             val uuid = entry.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return
             lastFilm = null // back from the player: Play next (which has moved on) takes focus
             JellytipTrailerControl.stop()
-            navigationManager.navigateTo(Destination.Playback(uuid, if (entry.inProgress) entry.positionTicks / 10_000 else 0L), "journey play next")
+            val kind = BaseItemKind.entries.firstOrNull { it.serialName == entry.type } ?: BaseItemKind.MOVIE
+            navigationManager.navigateTo(Destination.Playback(uuid, 0L, placeOf = kind), "journey play next")
         }
 
         fun details(entry: JourneyEntry) {
