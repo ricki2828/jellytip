@@ -89,7 +89,7 @@ class Tv2030DetailsShotsTest {
             officialRating = "R",
             runTimeTicks = 122 * 600_000_000L,
             genres = listOf("Crime", "Thriller"),
-            fileBadges = listOf("1080p", "HEVC", "EAC3 5.1"),
+            fileBadges = listOf("1080p"),
             directors = listOf("A. Director"),
             overview = "A safecracker wants out after one last job; the people he works for have other plans.",
         )

@@ -89,6 +89,7 @@ import com.github.damontecres.wholphin.ui.detail.series.SeriesOverviewContent
 import com.github.damontecres.wholphin.ui.detail.series.SeriesOverviewPosition
 import com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors
 import com.github.damontecres.wholphin.util.ApiRequestPager
+import com.github.damontecres.wholphin.test.TestTracks
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import io.mockk.every
@@ -103,6 +104,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.BaseItemPerson
 import org.jellyfin.sdk.model.api.ImageType
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PersonKind
 import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
@@ -531,6 +533,30 @@ class DetailsShotsTest {
         shot(name, steps = { focusText(name, "Play") }) { FilmPage(film(), withRows = true) }
     }
 
+    /** A library film whose file has all the technical facts: the page shows its picture size and nothing about codecs. */
+    @Test
+    fun filmLabels() {
+        val name = "details-film-labels"
+        val source =
+            TestTracks
+                .Builder()
+                .addVideo()
+                .addAudio(1)
+                .buildMediaSourceInfo()
+                .let { s ->
+                    s.copy(
+                        mediaStreams =
+                            s.mediaStreams.orEmpty().map {
+                                if (it.type == MediaStreamType.VIDEO) it.copy(height = 1080, width = 1920, codec = "hevc") else it.copy(codec = "eac3", channels = 6, isDefault = true)
+                            },
+                    )
+                }
+        val film = film().let { BaseItem(it.data.copy(mediaSources = listOf(source))) }
+        shot(name, steps = { focusText(name, "Play") }) { FilmPage(film, withRows = true) }
+        assertEquals("the picture size stays", 1, textCount("1080p"))
+        listOf("HEVC", "EAC3 5.1", "Library", "IPTV").forEach { assertEquals("no '$it' label", 0, textCount(it)) }
+    }
+
     @Test
     fun filmResume() {
         val name = "details-film-resume"
@@ -720,12 +746,13 @@ class DetailsShotsTest {
         val iptvPlayed = mutableListOf<String>()
         shot(name, steps = {
             focusText(name, primaryLabel)
-            assertEquals("the hero says where the series comes from", 1, textCount("Library + IPTV"))
+            assertEquals("the hero does not say where the series comes from", 0, textCount("Library + IPTV"))
             assertEquals("three seasons: the IPTV-only one counts", 1, textCount("3 seasons  \u00B7  Next: S1 E3"))
             pressDown(name)
             advance(1500)
-            assertEquals("exactly one IPTV episode is shown in season 1", 1, textCount("IPTV"))
-            assertTrue("library tiles carry the Library mark", textCount("Library") >= 1)
+            // Neither kind of episode is labelled; the IPTV one is there (OK below plays it)
+            assertEquals("no IPTV label on an episode", 0, textCount("IPTV"))
+            assertEquals("no Library label on an episode", 0, textCount("Library"))
             // OK on the IPTV tile plays it through IPTV and not the library
             runCatching { compose.onNodeWithTag("jellytip-episode-tile-4").requestFocus() }
                 .onFailure { println("shot $name: IPTV tile focus not set (${it.message?.lineSequence()?.firstOrNull()})") }
@@ -802,8 +829,9 @@ class DetailsShotsTest {
             pressOk(name)
             advance(1200)
             assertEquals("an IPTV-only season is not a library season change", emptyList<Int>(), changes)
-            assertTrue("the Season 3 tiles on screen are all IPTV", textCount("IPTV") >= 3)
-            assertEquals("no library tile in Season 3", 0, textCount("Library"))
+            assertTrue("the Season 3 tiles on screen are the IPTV ones", compose.onAllNodes(hasText("IPTV S3E", substring = true)).fetchSemanticsNodes().size >= 3)
+            assertEquals("no IPTV label on an episode", 0, textCount("IPTV"))
+            assertEquals("no Library label on an episode", 0, textCount("Library"))
         }) { SeasonStatefulSeriesPage(list, changes, librarySeasons = seasons().take(2), iptv = iptvSplitDetail()) }
     }
 
@@ -1075,6 +1103,8 @@ class DetailsShotsTest {
     fun iptvFilm() {
         val name = "details-iptv-film"
         shot(name, steps = { focusText(name, "Play") }) { IptvPage(iptvFilmDetail()) }
+        assertEquals("4K and HDR stay", 1, compose.onAllNodes(hasText("4K  \u00B7  HDR", substring = true)).fetchSemanticsNodes().size)
+        assertEquals("no IPTV label", 0, textCount("IPTV"))
     }
 
     @Test

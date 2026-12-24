@@ -8,7 +8,6 @@ import com.github.damontecres.wholphin.jellytip.details.mergeSeasons
 import com.github.damontecres.wholphin.jellytip.details.seasonTiles
 import com.github.damontecres.wholphin.jellytip.details.selectedMergedIndex
 import com.github.damontecres.wholphin.jellytip.details.seriesIsSplit
-import com.github.damontecres.wholphin.jellytip.details.splitSourceBadge
 import com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSeason
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSeasons
@@ -194,15 +193,13 @@ class JellytipSeasonMergeTest {
     }
 
     @Test
-    fun badgeAndMarks() {
-        assertNull(splitSourceBadge(false))
-        assertEquals("Library + IPTV", splitSourceBadge(true))
+    fun onlyAFailureNoteUnderAnEpisode() {
         assertNull(episodeSourceMark(split = false, iptv = false))
         assertNull(episodeSourceMark(split = false, iptv = true))
-        assertEquals("Library", episodeSourceMark(split = true, iptv = false))
-        assertEquals("IPTV", episodeSourceMark(split = true, iptv = true))
-        assertEquals("IPTV · Failed 2 h ago", episodeSourceMark(split = true, iptv = true, failNote = "Failed 2 h ago"))
+        assertNull(episodeSourceMark(split = true, iptv = false))
+        assertNull(episodeSourceMark(split = true, iptv = true))
+        assertEquals("Failed 2 h ago", episodeSourceMark(split = true, iptv = true, failNote = "Failed 2 h ago"))
         // a library tile never carries a failure note
-        assertEquals("Library", episodeSourceMark(split = true, iptv = false, failNote = "Failed 2 h ago"))
+        assertNull(episodeSourceMark(split = true, iptv = false, failNote = "Failed 2 h ago"))
     }
 }
