@@ -86,7 +86,8 @@ export interface FinalProgress {
  * is the real position, not played. Null = nothing to save (no key / length, a channel, a growing recording, under 5 s in).
  */
 export function finalProgress(o: { key: string | null; pos: number; dur: number; creditsStart: number | null; skip: boolean }): FinalProgress | null {
-  if (!o.key || o.skip || !(o.dur > 0)) return null;
+  if (!o.key || o.skip) return null;
+  if (!(o.dur > 0)) return o.pos >= 5 ? { pos: Math.floor(o.pos), dur: 0, played: false } : null; // length unknown: the place still counts
   const dur = Math.floor(o.dur);
   if (o.creditsStart != null && o.creditsStart >= o.dur * CREDITS_PLAYED_FRAC) return { pos: dur, dur, played: true };
   if (!(o.pos >= 5)) return null;

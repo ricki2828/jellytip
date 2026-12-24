@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline, heldAfterTick, reportPoint, keepHold, resumeFrom } from "../src/lib/vodRemux.ts";
 import { playQuery } from "../src/lib/iptvPlay.ts";
 
@@ -114,4 +115,17 @@ test("every reopen resumes from the hold when it is past 5 s", () => {
   assert.equal(resumeFrom({ pos: 3, dur: 3000 }, 0), 0);
   assert.equal(resumeFrom({ pos: 3, dur: 3000 }, 40), 40);
   assert.equal(resumeFrom(null, 40), 40);
+});
+
+test("a converted film without a length keeps its place through a release", () => {
+  const p = progressFor(300, 600, NaN, 0, true);
+  assert.deepEqual(p, { pos: 900, dur: 0 });
+  assert.deepEqual(reportPoint({ pos: 600, dur: 0 }, p), p); // reopened: the clock reads its base again
+  assert.deepEqual(reportPoint({ pos: 600, dur: 3000 }, p), { pos: 900, dur: 3000 });
+});
+
+test("both reports of the player send a converted film's place without a length", () => {
+  const page = readFileSync(new URL("../src/screens/iptv/IptvPlayer.tsx", import.meta.url), "utf8");
+  assert.match(page, /if \(!key \|\| !v \|\| !\(dur > 0 \|\| rm\)/);
+  assert.match(page, /skip: growRef\.current \|\| !!channelId \|\| !\(dur > 0 \|\| rm\)/);
 });

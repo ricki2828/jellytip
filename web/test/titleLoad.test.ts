@@ -26,6 +26,16 @@ test("the sentence says whose fault it is and that the place is kept", () => {
   assert.equal(titleFailure(0, "network"), "The server can't be reached.");
 });
 
+test("a provider that answered without episodes is not called silent, and is not asked again by itself", () => {
+  assert.deepEqual(titleRetry(502, "provider_empty", 0), { wait: null, show: true });
+  assert.equal(titleFailure(502, "provider_empty"), "Your IPTV provider has no episodes for this show right now.");
+  assert.equal(titleFailure(502, "provider_empty", true), "Your IPTV provider didn't send this title.");
+});
+
+test("a code from a newer server never blames the provider", () => {
+  assert.equal(titleFailure(502, "provider_something_new"), "This couldn't be loaded right now. Try again in a minute.");
+});
+
 test("the page uses both, and a show without episodes says so", () => {
   const page = readFileSync(new URL("../src/screens/iptv/IptvDetails.tsx", import.meta.url), "utf8");
   assert.match(page, /return loadTitle\(/, "the effect hands back the stop");

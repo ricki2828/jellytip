@@ -91,6 +91,7 @@ export function IptvDetails({ id }: { id: string }) {
       return a;
     };
     return loadTitle(ask, {
+      film: vodIdKind(id) !== "series",
       answer: (a) => {
         if (a.status === 404 || !a.data) return setErr(GONE);
         // The copy this person picked for the title last time opens first (replace: Back does not bounce between the two pages)

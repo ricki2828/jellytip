@@ -10,6 +10,7 @@ test("vod items: bad ids, missing titles and duplicates drop out", () => {
   assert.deepEqual(items.map((i) => [i.id, i.kind]), [["3:m:991", "movie"], ["3:s:7", "series"]]);
   assert.equal(items[0].progress, null);
   assert.deepEqual(parseVodItems("nope"), []);
+  assert.deepEqual(parseVodItems([{ ...vod, progress: { position: 900, duration: null } }])[0].progress, { position: 900, duration: 0, played: false }); // saved without a length
 });
 
 test("an iptv row has no itemIds but survives on its iptvItems", () => {
