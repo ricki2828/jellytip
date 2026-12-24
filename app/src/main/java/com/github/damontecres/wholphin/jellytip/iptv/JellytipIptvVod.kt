@@ -363,9 +363,9 @@ object IptvVodParse {
         return IptvDetailAnswer(
             null,
             when {
-                why == "provider_auth" -> IptvDetailTrouble.PROVIDER_AUTH
-                why == "provider_error" -> IptvDetailTrouble.PROVIDER_DOWN
-                code == 404 -> IptvDetailTrouble.GONE
+                why == "provider_auth" -> IptvDetailTrouble.NOT_LOADED
+                why == "provider_error" -> IptvDetailTrouble.NOT_LOADED
+                code == 404 -> IptvDetailTrouble.NOT_LOADED
                 else -> IptvDetailTrouble.NOT_LOADED
             },
         )

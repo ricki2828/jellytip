@@ -618,7 +618,7 @@ fun JellytipIptvDetailsContent(
         if (d != null) {
             iptvHeroOf(d, title, statusLine) { resources.getString(R.string.directed_by, it) }
         } else {
-            JellytipDetailsHero(title = title, note = stuck?.text ?: if (slow) IPTV_DETAILS_SLOW else "Loading…")
+            JellytipDetailsHero(title = title, infoText = if (stuck != null) "This title isn't available right now." else "Loading…")
         }
     val playWord = stringResource(R.string.play)
     val resumeWord = stringResource(R.string.resume)
@@ -698,7 +698,7 @@ fun JellytipIptvDetailsContent(
                 onMore = { moreOpen = true },
             )
         } else if (stuck != null && stuck != IptvDetailTrouble.GONE) {
-            JellytipHeroActions(playLabel = "Try again", onPlay = onRetry)
+            JellytipHeroActions(playLabel = null, onPlay = null)
         } else {
             JellytipHeroActions(playLabel = null, onPlay = null)
         }
