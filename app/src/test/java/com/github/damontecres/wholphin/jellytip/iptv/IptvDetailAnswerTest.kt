@@ -81,7 +81,7 @@ class IptvDetailAnswerTest {
             for (name in listOf("film-missing", "film-stale")) {
                 val a = page(200 to served(name))
                 assertEquals(name, 1234.0, a.detail!!.item.progress!!.positionSecs, 0.0)
-                assertEquals(name, IptvFilmStart.Place(1_234_000L), IptvFilmStart.ask("aaaaaaa1:m:11") { 200 to served(name) })
+                assertEquals(name, IptvFilmStart.Place(1_234_000L), IptvFilmStart.ask("aaaaaaa1:m:11", null) { 200 to served(name) })
             }
             assertEquals(3, page(200 to served("show-stale")).detail!!.seasons.single().episodes.size)
             assertEquals(IptvFilmStart.Place(777_000L), IptvFilmStart.ask("aaaaaaa1:s:21", "aaaaaaa1:e:102") { 200 to served("show-stale") })
