@@ -49,8 +49,10 @@ import androidx.tv.material3.Surface
 import coil3.ColorImage
 import coil3.Image
 import coil3.annotation.ExperimentalCoilApi
+import coil3.compose.AsyncImagePainter
 import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
+import coil3.request.ErrorResult
 import com.github.damontecres.wholphin.jellytip.JellytipDialog
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.JellytipRowBleed
@@ -152,7 +154,15 @@ class SportBoardShotsTest {
         compose.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             // Only the test photos are drawn; every crest stays its team's letters
-            val images = AsyncImagePreviewHandler { request -> photo.takeIf { "photo" in request.data.toString() } }
+            val images =
+                AsyncImagePreviewHandler { loader, request ->
+                    val img = photo
+                    if (img != null && "photo" in request.data.toString()) {
+                        AsyncImagePreviewHandler { img }.handle(loader, request)
+                    } else {
+                        AsyncImagePainter.State.Error(null, ErrorResult(null, request, IllegalStateException("no picture in this test")))
+                    }
+                }
             CompositionLocalProvider(LocalInspectionMode provides true, LocalInputModeManager provides keyboardMode, LocalAsyncImagePreviewHandler provides images) {
                 MaterialTheme(colorScheme = PurpleThemeColors.darkScheme) {
                     Surface(Modifier.fillMaxSize()) {
