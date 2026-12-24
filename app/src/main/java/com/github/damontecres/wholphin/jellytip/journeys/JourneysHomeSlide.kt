@@ -55,7 +55,11 @@ import kotlinx.coroutines.launch
  * nowTitle is another film than Play would start).
  */
 @Composable
-fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary? {
+fun rememberJellytipJourneySlide(
+    service: JellytipJourneysV1Service,
+    /** This slide's buttons have focus: the film stays as it is until they lose it ([JourneyHeldSlide]). */
+    held: Boolean = false,
+): JvSummary? {
     val visit by service.picks.visit.collectAsState()
     // One failed request (the network is not up yet, say) must not cost him the slide: asked again, only while Home is showing
     val showing = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
@@ -68,7 +72,41 @@ fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary?
     // Its steps, so the film can be picked; the service keeps the answer, and a failure keeps what was there
     var stepsHere by remember(base, visit) { mutableStateOf(false) }
     LaunchedEffect(base, visit, showing) { if (base != null && showing && !stepsHere) stepsHere = untilAnswered { service.journey(base.id) } }
-    return remember(base, offers) { base?.let { service.picks.slide(it) } }
+    val latest = remember(base, offers) { base?.let { service.picks.slide(it) } }
+    val slide = remember(user) { JourneyHeldSlide() }
+    return slide.next(latest, held, service.picks::stillThere)
+}
+
+/**
+ * The film on Home never changes under focus: he would press OK on one film and start another. A new one waits until focus leaves the
+ * buttons. Only a film that was just seen or went away makes room at once, and then OK does nothing for [GUARD_MS] ([justChanged]).
+ */
+internal class JourneyHeldSlide {
+    private var shown: JvSummary? = null
+
+    fun next(
+        latest: JvSummary?,
+        held: Boolean,
+        stillThere: (JvSummary) -> Boolean,
+    ): JvSummary? {
+        val s = shown
+        if (held && s != null && latest != null && (s.id != latest.id || s.nowKey != latest.nowKey)) {
+            if (stillThere(s)) return s
+            changed = latest.nowKey to android.os.SystemClock.elapsedRealtime()
+        }
+        shown = latest
+        return latest
+    }
+
+    companion object {
+        const val GUARD_MS = 1_000L
+
+        @Volatile
+        private var changed: Pair<String?, Long>? = null
+
+        /** [s] took another film's place under his finger less than [GUARD_MS] ago. */
+        fun justChanged(s: JvSummary): Boolean = changed?.let { (key, at) -> key == s.nowKey && android.os.SystemClock.elapsedRealtime() - at < GUARD_MS } == true
+    }
 }
 
 /** [ask] again after a failure, a few times with growing pauses; true when it was answered. */
@@ -147,6 +185,7 @@ internal fun playTonight(
     scope: CoroutineScope,
     navigationManager: NavigationManager,
 ) {
+    if (JourneyHeldSlide.justChanged(s)) return
     val service = JellytipJourneysV1Service.shared
     val api = JellytipApi.shared
     if (service == null || api == null) {

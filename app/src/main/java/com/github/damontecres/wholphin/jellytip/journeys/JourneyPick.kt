@@ -66,6 +66,8 @@ data class JvOffer(
     val key: String?,
     val shown: JvSummary,
     val visit: Int,
+    /** The films that can still be played: here and not seen. */
+    val left: Set<String> = emptySet(),
 )
 
 /**
@@ -134,7 +136,8 @@ class JourneyPicks(
             prefs.edit().putString(recentKey(user, id), JourneyOrder.encode(JourneyPick.remember(recent, key, j.steps))).apply()
         }
         val out = j.copy(pick = key)
-        _offers.update { it + (k to JvOffer(key, JourneyOrder.offered(j.summary, out), v)) }
+        val left = JourneyOrder.keys(j.steps).filterIndexed { i, _ -> !j.steps[i].seen && j.steps[i].source.playable }.toSet()
+        _offers.update { it + (k to JvOffer(key, JourneyOrder.offered(j.summary, out), v, left)) }
         return out
     }
 
@@ -163,6 +166,12 @@ class JourneyPicks(
     fun slide(s: JvSummary): JvSummary? {
         val u = user() ?: return null
         return _offers.value["$u|${s.id}"]?.let { put(s, it) }?.takeIf { it.nowKey != null && it.nowTitle != null }
+    }
+
+    /** False once the film [s] shows was seen or went away. */
+    fun stillThere(s: JvSummary): Boolean {
+        val u = user() ?: return false
+        return _offers.value["$u|${s.id}"]?.let { s.nowKey in it.left } == true
     }
 
     private fun put(

@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.jellytip.journeys
 
 import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -11,11 +12,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.services.NavigationManager
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -135,5 +141,58 @@ class JourneySlideTest {
         val asked = lists to details
         pass(120_000)
         assertEquals("not asked on and on", asked, lists to details)
+    }
+
+    /** The film on Home while its buttons have focus: it waits, unless it was seen; and then OK does nothing for a second. */
+    @Test
+    fun `the film does not change under focus, and one that was seen makes room without starting the next`() {
+        val api = mockk<JellytipApi>(relaxed = true)
+        every { api.currentUserKey() } returns "token"
+        coEvery { api.companionBase() } returns "https://api.example"
+        var seen = emptySet<Int>()
+        var started: Int? = null
+        val sum = """"id":"cur:harbour","title":"Harbours","status":"active","done":0,"total":9,"nowIndex":0,"nowTitle":"Film 1""""
+        coEvery { api.userCall("v1/journeys", any(), any(), any(), any()) } returns (200 to """{"active":"cur:harbour","journeys":[{$sum}],"rows":{"yours":["cur:harbour"]}}""")
+        coEvery { api.userCall(match { it.startsWith("v1/journeys/") }, any(), any(), any(), any()) } answers {
+            val steps = (1..9).joinToString(",") { """{"n":$it,"tmdbId":$it,"title":"Film $it","source":"library","itemId":"${"%032x".format(it)}","seen":${it in seen},"resume":${it == started}}""" }
+            200 to """{$sum,"steps":[$steps]}"""
+        }
+        val people = mockk<ServerRepository>(relaxed = true)
+        every { people.currentUser } returns JellyfinUser(id = UUID(0, 5), name = null, serverId = UUID(0, 1), accessToken = null)
+        mockkObject(JellytipApi.Companion)
+        every { JellytipApi.shared } returns api
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true))
+        val focused = mutableStateOf(true)
+        var slide: JvSummary? = null
+        compose.setContent { slide = rememberJellytipJourneySlide(service, held = focused.value) }
+        compose.waitUntil(5_000) { slide != null }
+        val first = slide!!.nowKey!!.removePrefix("tmdb:").toInt()
+
+        // He started another film on the phone: that one is offered now
+        started = if (first == 4) 5 else 4
+        runBlocking { service.journey("cur:harbour") }
+        compose.waitForIdle()
+        assertEquals("tmdb:$started", service.picks.of("cur:harbour")?.key)
+        assertEquals("not under his finger", "Film $first", slide?.nowTitle)
+        compose.runOnIdle { focused.value = false }
+        compose.waitForIdle()
+        assertEquals("focus has left", "Film $started", slide?.nowTitle)
+
+        // Focus is back, and the film shown is seen meanwhile
+        compose.runOnIdle { focused.value = true }
+        compose.waitForIdle()
+        seen = setOf(started!!)
+        started = null
+        runBlocking { service.journey("cur:harbour") }
+        compose.waitForIdle()
+        assertTrue("at once", slide!!.nowKey!!.removePrefix("tmdb:").toInt() !in seen)
+        val nav = mockk<NavigationManager>(relaxed = true)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        playTonight(slide!!, scope, nav)
+        verify(exactly = 0) { nav.navigateToChecked(any(), any()) }
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1_100))
+        playTonight(slide!!, scope, nav)
+        verify(exactly = 1) { nav.navigateToChecked(any(), any()) }
     }
 }
