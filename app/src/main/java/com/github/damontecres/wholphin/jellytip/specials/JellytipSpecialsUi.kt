@@ -161,36 +161,94 @@ object JellytipDoubleBill {
 
     fun takeThenAfterIptv(vodId: String): Half? = then?.takeIf { it.after.isIptv(vodId) }?.next?.also { then = null }
 
+    /** The second film while [first] plays, not taken. */
+    fun secondAfterLib(first: UUID): Half? = then?.takeIf { it.after.isLib(first) }?.next
+
+    fun secondAfterIptv(vodId: String): Half? = then?.takeIf { it.after.isIptv(vodId) }?.next
+
+    /** An IPTV film's saved place, and when it was asked for. */
+    private data class Ready(
+        val vodId: String,
+        val ms: Long,
+        val askedAt: Long,
+    )
+
+    @Volatile
+    private var ready: Ready? = null
+
+    /** Replaced in tests. */
+    internal var clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
+    const val READ_WHEN_LEFT_MS = 60_000L
+    const val READ_EVERY_MS = 15_000L
+
+    /** An older answer is not used: he may have moved his place on another screen since. */
+    const val READY_FOR_MS = 20_000L
+
+    /**
+     * Runs on the first film's page: in its last minute the IPTV half's saved place is read, and again every 15 s, so the second
+     * film starts without a wait and at the newest place. Forgotten when the page goes.
+     *
+     * @param leftMs what is left of the first film; null = not playing or not known (the place is then asked for at the end)
+     */
+    suspend fun keepPlaceReady(
+        second: () -> Half?,
+        leftMs: () -> Long?,
+    ) {
+        try {
+            while (true) {
+                val id = (second() as? IptvHalf)?.item?.id
+                val left = leftMs()
+                if (id != null && left != null && left <= READ_WHEN_LEFT_MS) {
+                    val at = clock()
+                    com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+                        .placeOf(id)
+                        ?.let { ready = Ready(id, it.ms, at) }
+                }
+                kotlinx.coroutines.delay(READ_EVERY_MS)
+            }
+        } finally {
+            ready = null
+        }
+    }
+
     /**
      * The first film ended: leave its player, then start [next]. An IPTV half starts at its saved place (the player saves its
-     * position over it); when that can't be read its page opens instead. The player is left first: the place is read from the
-     * page under it, and nothing starts if the person moves on from there meanwhile.
+     * position over it): the one read just now ([keepPlaceReady]), else it is asked for from the page under the player, and
+     * nothing starts if the person moves on from there meanwhile. When it can't be read the film's page opens instead.
      */
     fun startSecond(
         next: Half,
         nav: com.github.damontecres.wholphin.services.NavigationManager,
         reason: String,
     ) {
+        // Taken before the page goes, which forgets it
+        val known = ready?.takeIf { next.isIptv(it.vodId) && clock() - it.askedAt <= READY_FOR_MS }
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer
+            .handOver()
         nav.goBack()
-        startSecondFrom(next, nav, reason)
-    }
+        when (next) {
+            is LibHalf ->
+                nav.navigateTo(
+                    com.github.damontecres.wholphin.ui.nav.Destination
+                        .Playback(next.id, 0L),
+                    reason,
+                )
 
-    /** [startSecond] when the first film's player is already left. */
-    fun startSecondFrom(
-        next: Half,
-        nav: com.github.damontecres.wholphin.services.NavigationManager,
-        reason: String,
-    ) = when (next) {
-        is LibHalf ->
-            nav.navigateTo(
-                com.github.damontecres.wholphin.ui.nav.Destination
-                    .Playback(next.id, 0L),
-                reason,
-            )
-
-        is IptvHalf ->
-            com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
-                .play(next.item.title, next.item.id, go = { nav.navigateTo(it, reason) })
+            is IptvHalf ->
+                if (known != null) {
+                    com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
+                        .markOk()
+                    nav.navigateTo(
+                        com.github.damontecres.wholphin.ui.nav.Destination
+                            .JellytipIptvPlay(title = next.item.title, vodId = next.item.id, resumeMs = known.ms),
+                        reason,
+                    )
+                } else {
+                    com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+                        .play(next.item.title, next.item.id, go = { nav.navigateTo(it, reason) })
+                }
+        }
     }
 }
 

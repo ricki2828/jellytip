@@ -1274,7 +1274,6 @@ class PlaybackViewModel
 
                         null -> {
                             Timber.v("No next up")
-                            navigationManager.goBack()
                             // Jellytip "Play both" whose other half is on IPTV: start it now
                             val then =
                                 com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
@@ -1282,7 +1281,9 @@ class PlaybackViewModel
                             if (then is com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf) {
                                 Timber.v("Play both: IPTV half ${then.item.id}")
                                 com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
-                                    .startSecondFrom(then, navigationManager, "play both IPTV half")
+                                    .startSecond(then, navigationManager, "play both IPTV half")
+                            } else {
+                                navigationManager.goBack()
                             }
                         }
                     }
