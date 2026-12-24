@@ -60,7 +60,7 @@ class SportBoardParseTest {
         assertEquals("https://x.example/v1/img/1f.0", g(""","art":"v1/img/1f.0"""").art)
         assertNull(g("").art)
         assertNull(g(""","art":null""").art)
-        assertNull(g(""","art":"""""").art)
+        assertNull(g(""","art":""""").art)
     }
 
     @Test
