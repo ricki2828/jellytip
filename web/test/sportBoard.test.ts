@@ -115,10 +115,10 @@ test("tags and lines come from the device clock; unconfirmed is never 'Live now'
   assert.equal(B.subLine(game({ state: "live", sure: true, start: s(9) }), at(10, 42)), "NBA · started 9:00 am");
   assert.equal(B.subLine(game({ state: "live", start: s(9) }), at(10, 42)), "NBA · on now, since 9:00 am");
   assert.equal(B.subLine(game({ start: s(16, 15), state: "later" }), at(10, 42)), "NBA · 4:15 pm");
-  assert.equal(B.subLine(game({ start: s(6, 30, 26), state: "later", stage: "Third Test, day 1", channels: [chan("p1:9", { name: "Sky Sport 1" })] }), at(10, 42)), "Third Test, day 1 · Sat 6:30 am · Sky Sport 1");
+  assert.equal(B.subLine(game({ start: s(6, 30, 26), state: "later", stage: "Third Test, day 1", channels: [chan("p1:9", { name: "Orb Sport 1" })] }), at(10, 42)), "Third Test, day 1 · Sat 6:30 am · Orb Sport 1");
   assert.equal(B.subLine(game({ start: s(16, 15), state: "later", channels: [] }), at(10, 42)), "NBA · 4:15 pm · no channel yet");
   assert.equal(B.subLine(game({ state: "replay", note: "Highlights", start: s(10), channels: [chan("p1:9", { event: true, name: "A 3-1 B" })] }), at(11)), "Highlights · result hidden");
-  assert.equal(B.subLine(game({ state: "replay", note: "Replay", start: s(13), channels: [chan("p1:9", { name: "Fox Sports 505" })] }), at(11)), "Replay · Today 1:00 pm · Fox Sports 505");
+  assert.equal(B.subLine(game({ state: "replay", note: "Replay", start: s(13), channels: [chan("p1:9", { name: "Lux Sports 505" })] }), at(11)), "Replay · Today 1:00 pm · Lux Sports 505");
 });
 
 test("section words, freshness and group lines", () => {
@@ -148,8 +148,8 @@ test("names: title order, nicknames for US leagues only, other titles untouched"
   assert.equal(B.shortTitle(game({ title: "Italian Grand Prix", home: null, away: null })), "Italian Grand Prix");
   assert.equal(B.initials("Los Angeles Lakers"), "LAL");
   assert.equal(B.initials("76ers"), "76E");
-  assert.equal(B.channelLabel(game({ channels: [chan("a", { name: "NBA | DENVER NUGGETS" })] })), null); // a team's own feed is not a channel name
-  assert.equal(B.channelLabel(game({ channels: [chan("a", { name: "NZ: Sky Sport 1" })] })), "Sky Sport 1");
+  assert.equal(B.channelLabel(game({ channels: [chan("a", { name: "HPS | DENVER NUGGETS" })] })), null); // a team's own feed is not a channel name
+  assert.equal(B.channelLabel(game({ channels: [chan("a", { name: "NZ: Orb Sport 1" })] })), "Orb Sport 1");
 });
 
 test("buttons: watch only what is on and has a channel; future replays have none; reminders need an id", () => {
