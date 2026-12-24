@@ -124,7 +124,13 @@ fun JellytipDetailsScaffold(
     state: JellytipDetailsScaffoldState = rememberJellytipDetailsScaffoldState(openAt),
     /** Identity of the title (its item id): the remembered place never carries over to another title. */
     pageKey: Any? = null,
+    /**
+     * Nothing but the hero to show (still loading, or it can't be loaded). Such a hero may have no button, so no focus, and
+     * would be faded out as if the person were below it: a black page.
+     */
+    heroOnly: Boolean = false,
 ) {
+    val heroShown = state.topFocused || heroOnly
     val heroFocus = remember { FocusRequester() }
     val requesters = remember { HashMap<String, FocusRequester>() }
     val currentSections by rememberUpdatedState(sections)
@@ -232,7 +238,7 @@ fun JellytipDetailsScaffold(
             openingAt = false
         }
     }
-    val headerAlpha by animateFloatAsState(if (state.topFocused) 1f else 0f, tween(250), label = "jellytip-header")
+    val headerAlpha by animateFloatAsState(if (heroShown) 1f else 0f, tween(250), label = "jellytip-header")
 
     RestoreFocusOnResume(heroFocus, pageHasFocus || openingAt)
     Box(
@@ -243,7 +249,7 @@ fun JellytipDetailsScaffold(
                     false
                 }.onFocusChanged { pageHasFocus = it.hasFocus },
     ) {
-        backdrop(state.buttonRowFocused, !state.topFocused)
+        backdrop(state.buttonRowFocused, !heroShown)
         overlay(this) { headerAlpha }
         LazyColumn(
             state = listState,
