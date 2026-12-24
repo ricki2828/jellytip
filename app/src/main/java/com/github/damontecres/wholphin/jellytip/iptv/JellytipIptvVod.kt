@@ -157,6 +157,10 @@ enum class IptvDetailTrouble(
 ) {
     /** `provider_error`: silent, unreachable, an error of its own, or an answer without episodes. The code is the same for all. */
     PROVIDER_DOWN("Your IPTV provider didn't send this title. Any place you had is kept. Try again in a minute."),
+
+    /** `provider_empty`: the provider did answer, with a show without episodes or without the title. */
+    NO_EPISODES("Your IPTV provider has no episodes for this show right now."),
+    NOT_SENT("Your IPTV provider didn't send this title."),
     PROVIDER_AUTH("The provider refused your IPTV login. Any place you had is kept. Check the login in Settings › Live TV on the web."),
 
     /** The server says "no such item" for a title that went, one of a login not shared with this person, and one in a group that is off. */
@@ -356,6 +360,7 @@ object IptvVodParse {
     fun answer(
         res: Pair<Int, String>?,
         base: String,
+        series: Boolean = false,
     ): IptvDetailAnswer {
         val (code, body) = res ?: return IptvDetailAnswer(null, IptvDetailTrouble.NOT_LOADED)
         if (code == 200) {
@@ -368,6 +373,7 @@ object IptvVodParse {
             null,
             when {
                 why == "provider_auth" -> IptvDetailTrouble.PROVIDER_AUTH
+                why == "provider_empty" -> if (series) IptvDetailTrouble.NO_EPISODES else IptvDetailTrouble.NOT_SENT
                 why == "provider_error" -> IptvDetailTrouble.PROVIDER_DOWN
                 // Only the server's own words: a 404 from something in between says nothing about the title
                 code == 404 && o?.str("error") == "no such item" -> IptvDetailTrouble.GONE
@@ -461,7 +467,7 @@ class JellytipIptvVodService
             timeoutMs: Long = PAGE_WAIT_MS,
         ): IptvDetailAnswer {
             val b = base()
-            return IptvVodParse.answer(api.userCall("v1/iptv/vod/${URLEncoder.encode(id, "UTF-8")}", timeoutMs = timeoutMs), b)
+            return IptvVodParse.answer(api.userCall("v1/iptv/vod/${URLEncoder.encode(id, "UTF-8")}", timeoutMs = timeoutMs), b, series = ":s:" in id)
         }
 
         companion object {
