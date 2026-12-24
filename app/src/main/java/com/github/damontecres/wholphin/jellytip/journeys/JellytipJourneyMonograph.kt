@@ -117,6 +117,8 @@ internal class JvMonoActions(
     val play: (JvJourney, Int) -> Unit,
     /** Get it for step [orig] of the server's journey (the /get body checks index + tmdbId). */
     val get: (JvJourney, Int) -> Unit,
+    /** Skip step [orig] of the server's journey; returns the key of the film the journey offers now. */
+    val skip: (JvJourney, Int) -> String?,
     val action: (JvJourney, String) -> Unit,
     /** A library / IPTV step's own details page. */
     val details: (JvStep) -> Unit,
@@ -147,11 +149,11 @@ internal fun JourneyMonograph(
     var draft by remember(s.id) { mutableStateOf(movingAtStart?.let { parts.strip.map { e -> e.key } }) }
     var moving by remember(s.id) { mutableStateOf(movingAtStart) }
     val strip = draft?.let { JourneyOrder.apply(parts.strip, it) } ?: parts.strip
-    val tonight = JourneyOrder.tonight(strip)
+    val tonight = JourneyOrder.tonight(strip, j.pick)
     var selectedKey by remember(s.id) {
         mutableStateOf(
             (panelAtStart ?: movingAtStart ?: restoreKey)?.takeIf { k -> parts.strip.any { it.key == k } }
-                ?: JourneyOrder.tonight(parts.strip)?.let { parts.strip[it].key }
+                ?: JourneyOrder.tonight(parts.strip, j.pick)?.let { parts.strip[it].key }
                 ?: parts.strip.firstOrNull()?.key,
         )
     }
@@ -165,6 +167,9 @@ internal fun JourneyMonograph(
     var toFirstAction by remember { mutableIntStateOf(0) }
     var toMore by remember { mutableIntStateOf(0) }
     var toDrop by remember { mutableIntStateOf(0) }
+    var toSkip by remember { mutableIntStateOf(0) }
+    // The tile Skip was pressed on, until focus is placed again
+    var skipPressed by remember(s.id) { mutableStateOf<String?>(null) }
     var toMissing by remember { mutableIntStateOf(0) }
 
     val reqs = remember(s.id) { HashMap<String, FocusRequester>() }
@@ -175,6 +180,8 @@ internal fun JourneyMonograph(
     val attached = remember(s.id) { HashSet<String>() }
     val firstAction = remember { FocusRequester() }
     val playReq = remember { FocusRequester() }
+    val skipReq = remember { FocusRequester() }
+    val detailsReq = remember { FocusRequester() }
     val moreReq = remember { FocusRequester() }
     val dropReq = remember { FocusRequester() }
     val keepReq = remember { FocusRequester() }
@@ -239,7 +246,7 @@ internal fun JourneyMonograph(
     }
 
     Column(Modifier.fillMaxSize()) {
-        MonoHeader(j, parts.strip)
+        MonoHeader(j)
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val gap = 10.dp
@@ -248,7 +255,8 @@ internal fun JourneyMonograph(
             Column {
                 val panelStep = sel?.takeIf { panel == JvPanel.STEP }
                 MonoFrame(
-                    art = JourneysV1.heroArt(if (menu || panel == JvPanel.MISSING) null else sel?.step, s, null),
+                    // The chosen film's, also behind ⋯: the journey's own picture is another film's
+                    art = JourneysV1.heroArt(sel?.step, s),
                     modifier = Modifier.fillMaxWidth().height(frameH),
                 ) {
                     when {
@@ -269,7 +277,7 @@ internal fun JourneyMonograph(
                                 hasOrder = order != null,
                                 ask = sel?.let { asks[it.orig] },
                                 isAdmin = isAdmin,
-                                reqs = MonoReqs(firstAction, playReq, moreReq, dropReq, keepReq),
+                                reqs = MonoReqs(firstAction, playReq, skipReq, detailsReq, moreReq, dropReq, keepReq),
                                 downTo = {
                                     when {
                                         !stripShown -> null
@@ -287,6 +295,18 @@ internal fun JourneyMonograph(
                                 },
                                 onGet = { sel?.let { actions.get(j, it.orig) } },
                                 onDetails = { sel?.let { openDetails(it) } },
+                                onSkip = {
+                                    sel?.let {
+                                        skipPressed = it.key
+                                        val next = actions.skip(j, it.orig)
+                                        // The offered film skipped: on to the one offered instead. Another tile: he stays on it
+                                        if (pos == tonight && next != null) {
+                                            selectedKey = next
+                                            actions.focused(next)
+                                        }
+                                        toSkip++
+                                    }
+                                },
                                 onMore = {
                                     menu = true
                                     toFirstAction++
@@ -333,6 +353,7 @@ internal fun JourneyMonograph(
                         selectedKey = sel?.key,
                         tonight = tonight,
                         moving = moving,
+                        toView = toSkip,
                         asks = asks,
                         isAdmin = isAdmin,
                         req = ::req,
@@ -341,6 +362,7 @@ internal fun JourneyMonograph(
                         // Up during the drop confirm lands on the safe choice (Keep it), never on "Yes, drop it"
                         upTo = if (confirming) keepReq else firstAction,
                         onFocus = { e ->
+                            skipPressed = null
                             if (moving == null) {
                                 selectedKey = e.key
                                 actions.focused(e.key)
@@ -403,6 +425,16 @@ internal fun JourneyMonograph(
             moreReq.tryRequestFocus()
         }
     }
+    // After a skip focus stays on Skip while the film now shown has one, else it goes to Details: never to Play, or a second OK
+    // would start a film. Not before the skip shows: until then this tile still has its button.
+    val canSkip = sel?.let { JourneysV1.canSkip(it.step) } == true
+    LaunchedEffect(toSkip, sel?.key, canSkip) {
+        val pressed = skipPressed ?: return@LaunchedEffect
+        if (sel?.key == pressed && canSkip) return@LaunchedEffect
+        withFrameNanos { }
+        skipPressed = null
+        (if (canSkip) skipReq else detailsReq).tryRequestFocus()
+    }
     if (toDrop > 0) {
         LaunchedEffect(toDrop) {
             withFrameNanos { }
@@ -414,16 +446,15 @@ internal fun JourneyMonograph(
 internal class MonoReqs(
     val first: FocusRequester,
     val play: FocusRequester,
+    val skip: FocusRequester,
+    val details: FocusRequester,
     val more: FocusRequester,
     val drop: FocusRequester,
     val keep: FocusRequester,
 )
 
 @Composable
-private fun MonoHeader(
-    j: JvJourney,
-    strip: List<JvEntry>,
-) {
+private fun MonoHeader(j: JvJourney) {
     val s = j.summary
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(end = MonoTokens.CLOCK_ROOM).testTag("jv-header")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
@@ -443,7 +474,7 @@ private fun MonoHeader(
             Text("In your journeys", color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-yours"))
             Text("·", color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp)
         }
-        Text(JourneyOrder.counts(strip), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-counts"))
+        Text(JourneyOrder.counts(j.steps), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-counts"))
     }
 }
 
@@ -513,6 +544,7 @@ private fun FrameBody(
     onPlay: () -> Unit,
     onGet: () -> Unit,
     onDetails: () -> Unit,
+    onSkip: () -> Unit,
     onMore: () -> Unit,
     onReorder: () -> Unit,
     onReset: () -> Unit,
@@ -534,7 +566,7 @@ private fun FrameBody(
             if (confirming) Text("Drop this journey? It leaves your rows; you can still open it from here.", color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 13.sp)
         } else {
             val st = sel.step
-            Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen), Modifier.testTag("jv-eyebrow"))
+            Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen, st.skipped), Modifier.testTag("jv-eyebrow"))
             TitleLine(st.title, st.year)
             Text(JourneysV1.meta(st), color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-facts"))
             (st.why ?: st.iptv?.overview?.takeIf { it.isNotBlank() })?.let {
@@ -586,7 +618,8 @@ private fun FrameBody(
                         PlayPill(JourneyOrder.getPillLabel(ask), Modifier.focusRequester(reqs.first).then(down).testTag("jv-btn-get"), onGet, icon = false)
                     JvStepAction.NONE -> Unit
                 }
-                GhostButton("Details", (if (act == JvStepAction.NONE) Modifier.focusRequester(reqs.first) else Modifier).then(down).testTag("jv-btn-details"), onDetails)
+                GhostButton("Details", (if (act == JvStepAction.NONE) Modifier.focusRequester(reqs.first) else Modifier).focusRequester(reqs.details).then(down).testTag("jv-btn-details"), onDetails)
+                if (JourneysV1.canSkip(st)) GhostButton("Skip", Modifier.focusRequester(reqs.skip).then(down).testTag("jv-btn-skip"), onSkip)
                 RoundMore(Modifier.focusRequester(reqs.more).then(down).testTag("jv-btn-more"), onMore)
             }
         }
@@ -609,7 +642,7 @@ private fun StepPanel(
 ) {
     val st = e.step
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = 560.dp).testTag("jv-step-panel")) {
-        Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen))
+        Eyebrow(JourneyOrder.eyebrow(pos, total, tonight, st.seen, st.skipped))
         TitleLine(st.title, st.year)
         Text(JourneysV1.meta(st), color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 13.sp, maxLines = 1)
         st.why?.let { Text(it, color = MonoTokens.Ivory.copy(alpha = 0.88f), fontFamily = JellytipFontFamily, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 4, overflow = TextOverflow.Ellipsis) }
@@ -666,6 +699,8 @@ private fun MonoStrip(
     selectedKey: String?,
     tonight: Int?,
     moving: String?,
+    /** Bumped when the page chose another tile by itself: it is brought into view (Down from the buttons lands on it). */
+    toView: Int,
     asks: Map<Int, JvAsk>,
     isAdmin: Boolean,
     req: (String) -> FocusRequester,
@@ -682,13 +717,16 @@ private fun MonoStrip(
     val row = rememberLazyListState(initialFirstVisibleItemIndex = (strip.indexOfFirst { it.key == selectedKey } - 2).coerceAtLeast(0))
     // The held tile stays in view while it moves
     val heldAt = moving?.let { k -> strip.indexOfFirst { it.key == k } } ?: -1
-    LaunchedEffect(heldAt) {
-        if (heldAt < 0) return@LaunchedEffect
+
+    suspend fun bringIntoView(at: Int) {
+        if (at < 0) return
         val visible = row.layoutInfo.visibleItemsInfo
-        val v = visible.firstOrNull { it.index == heldAt }
+        val v = visible.firstOrNull { it.index == at }
         val vp = row.layoutInfo.viewportEndOffset
-        if (v == null || v.offset < 0 || v.offset + v.size > vp) row.animateScrollToItem((heldAt - 1).coerceAtLeast(0))
+        if (v == null || v.offset < 0 || v.offset + v.size > vp) row.animateScrollToItem((at - 1).coerceAtLeast(0))
     }
+    LaunchedEffect(heldAt) { bringIntoView(heldAt) }
+    LaunchedEffect(toView) { if (toView > 0) bringIntoView(strip.indexOfFirst { it.key == selectedKey }) }
     val up = Modifier.focusProperties { up = upTo }
     // Leaving the strip (Up / Down while a tile is held) cancels the move: no focus trap. Only a real had-focus -> lost change counts.
     var had by remember { mutableStateOf(false) }
@@ -786,7 +824,8 @@ private fun StripTile(
     // Seen / skipped: only the picture dims (the words and the mark stay readable), full again under focus
     val artAlpha = if (mark == JvMark.SEEN) 0.45f else if (mark == JvMark.SKIPPED) 0.6f else 1f
     val shape = RoundedCornerShape(10.dp)
-    val still = st.backdrop ?: st.iptv?.backdrop ?: st.poster ?: st.iptv?.poster
+    // The next one when one can't be loaded: a library film's own backdrop is only known to be missing once it is asked for
+    val stills = listOfNotNull(st.backdrop, st.iptv?.backdrop, st.poster, st.iptv?.poster)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -811,9 +850,10 @@ private fun StripTile(
     ) {
         Column(Modifier.padding(6.dp)) {
             Box(Modifier.fillMaxWidth().height(MonoTokens.THUMB_H).background(MonoTokens.Thumb, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp))) {
+                var failed by remember(stills) { mutableStateOf(emptySet<String>()) }
+                val still = stills.firstOrNull { it !in failed }
                 if (still != null) {
-                    var failed by remember(still) { mutableStateOf(false) }
-                    if (!failed) AsyncImage(model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (focused) 1f else artAlpha })
+                    AsyncImage(model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = failed + still }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (focused) 1f else artAlpha })
                 }
                 Text(
                     JourneyOrder.two(number),

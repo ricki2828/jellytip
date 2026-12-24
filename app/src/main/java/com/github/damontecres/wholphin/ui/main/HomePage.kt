@@ -147,7 +147,12 @@ fun HomePage(
     val context = LocalContext.current
     LifecycleStartEffect(Unit) {
         viewModel.init()
-        onStopOrDispose { viewModel.onHomeStopped() }
+        // A return after a long time away is a new visit: the journeys offer another film
+        com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service.shared?.picks?.homeShown()
+        onStopOrDispose {
+            viewModel.onHomeStopped()
+            com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service.shared?.picks?.homeLeft()
+        }
     }
     val state by viewModel.state.collectAsState()
     val loading = state.loadingState
@@ -547,7 +552,7 @@ fun HomePageContent(
     val ribbonJourney =
         remember(stageJourney) {
             stageJourney?.let {
-                com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.ActiveJourney(it.id, it.title, it.nowTitle.orEmpty(), (it.nowIndex ?: 0) + 1, it.total)
+                com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.ActiveJourney(it.id, it.title, it.nowTitle.orEmpty(), it.done, it.total)
             }
         }
     val ribbonSlots: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot> = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney, withGames = sport == null) else emptyList()
@@ -779,10 +784,13 @@ fun HomePageContent(
     // Journeys v1: the active journey is one slide (after the live game, before the mix)
     val journeysVm = if (carouselOn) androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel<com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel>() else null
     val journeysService = journeysVm?.journeys
-    val heroJourney = journeysService?.let { com.github.damontecres.wholphin.jellytip.journeys.rememberJellytipJourneySlide(it) }
+    var slideKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val heroJourney =
+        journeysService?.let {
+            com.github.damontecres.wholphin.jellytip.journeys.rememberJellytipJourneySlide(it, held = heroButtonsFocused && slideKey?.startsWith("j:") == true)
+        }
     val heroSlides = remember(liveHeroNow, heroMix, heroJourney) { com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel.slides(liveHeroNow.orEmpty(), heroMix, heroJourney) }
     var slideIndex by rememberSaveable { mutableStateOf(0) }
-    var slideKey by rememberSaveable { mutableStateOf<String?>(null) }
     // A rebuild (game starts / ends, rows refresh) keeps the slide on screen by key
     LaunchedEffect(heroSlides) {
         // Back on Home: the slides start empty and the games arrive later; don't lose a saved game slide meanwhile
