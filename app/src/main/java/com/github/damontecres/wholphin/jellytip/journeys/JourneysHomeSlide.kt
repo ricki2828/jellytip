@@ -91,7 +91,7 @@ internal class JourneyHeldSlide {
     ): JvSummary? {
         val s = shown
         if (held && s != null && latest != null && (s.id != latest.id || s.nowKey != latest.nowKey)) {
-            if (stillThere(s)) return s
+            if (stillThere(s) || s.id != "x") return s
             changed = latest.nowKey to android.os.SystemClock.elapsedRealtime()
         }
         shown = latest

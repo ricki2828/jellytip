@@ -249,7 +249,8 @@ class JellytipJourneyV1ViewModel
                     load(jid)
                 }
             }
-            return now?.pick
+            Thread.sleep(300)
+            return (_state.value.load as? JvLoad.Ok)?.value?.pick
         }
 
         private fun setStatus(status: String) {
