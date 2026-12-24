@@ -261,6 +261,7 @@ data class IptvCopy(
                 "720p" in toks || "hd" in toks -> out += "720p"
             }
             if (out.isEmpty()) res?.let { out += RES_WORD[it] ?: it.uppercase() }
+            if ("3d" in toks) out += "3D"
             if ("hdr" in toks) out += "HDR"
             if ("dv" in toks || "dolby vision" in toks) out += "Dolby Vision"
             return out

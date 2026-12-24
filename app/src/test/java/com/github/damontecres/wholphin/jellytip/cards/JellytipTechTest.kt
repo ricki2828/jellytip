@@ -20,9 +20,9 @@ class JellytipTechTest {
         assertEquals(listOf("4K DV", "ATMOS"), JellytipTech.tileBadges(all))
         assertEquals(listOf("4K HDR10+"), JellytipTech.tileBadges(tags("4K", "HDR10+", "TRUEHD")))
         assertEquals(listOf("HDR"), JellytipTech.tileBadges(tags("HDR", "DTSHDMA")))
-        assertEquals(listOf("4K", "Dolby Vision", "HDR10+", "Dolby Atmos", "DTS:X"), JellytipTech.fullNames(all))
-        assertEquals(listOf("4K", "HDR", "Dolby TrueHD"), JellytipTech.fullNames(tags("4K", "HDR", "TRUEHD")))
-        assertEquals(listOf("DTS-HD MA"), JellytipTech.fullNames(tags("DTSHDMA")))
+        assertEquals(listOf("4K", "Dolby Vision", "HDR10+", "Dolby Atmos"), JellytipTech.fullNames(all))
+        assertEquals(listOf("4K", "HDR"), JellytipTech.fullNames(tags("4K", "HDR", "TRUEHD")))
+        assertEquals(emptyList<String>(), JellytipTech.fullNames(tags("DTSHDMA")))
     }
 
     @Test
@@ -32,8 +32,11 @@ class JellytipTechTest {
     }
 
     @Test
-    fun detailsListsEverything() {
+    fun detailsNamePictureFormatsAndAtmosOnly() {
         assertEquals(listOf("4K", "Dolby Vision", "Dolby Atmos"), JellytipTech.fullNames(tags("uhd", "dovi", "hdr", "atmos", "lossless")))
-        assertEquals(listOf("HDR", "Lossless audio"), JellytipTech.fullNames(tags("hdr", "lossless")))
+        assertEquals(listOf("HDR"), JellytipTech.fullNames(tags("hdr", "lossless", "dtsx", "truehd", "dtshdma")))
+        assertEquals(listOf("HDR10+", "IMAX"), JellytipTech.fullNames(tags("hdr10+", "imax")))
+        assertEquals(listOf("4K", "3D", "HDR"), JellytipTech.fullNames(tags("3D", "4K", "HDR")))
+        assertEquals("tiles do not say 3D", listOf("4K"), JellytipTech.tileBadges(tags("4K", "3D")))
     }
 }
