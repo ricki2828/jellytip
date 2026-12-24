@@ -1685,6 +1685,10 @@ button.overview.open {
     height: 72svh;
     min-height: 420px;
   }
+  /* (1px short of the block's edge: with fractional pixels its last row stayed lit under the fade) */
+  .hero > .hero-trailer {
+    height: calc(100% - 1px);
+  }
   .hero .scrim-left,
   .details-hero .scrim-left {
     background: linear-gradient(transparent 40%, rgba(10, 10, 10, 0.55) 70%, rgba(10, 10, 10, 0.85) 100%);
@@ -1735,10 +1739,12 @@ button.overview.open {
   .details-hero .scrim-left {
     display: none;
   }
+  /* Black from 86%: a third of the trailers carry black bars (up to 13% of the height), whose hard edge would show in a
+     fade that is still half open there. 1px more than the picture: on a screen with fractional pixels its last row stayed lit */
   .details-hero .scrim-bottom {
     inset: 0 0 auto 0;
-    height: var(--picture-h);
-    background: linear-gradient(rgba(10, 10, 10, 0.4) 0%, transparent 28%, transparent 55%, var(--night) 100%);
+    height: calc(var(--picture-h) + 1px);
+    background: linear-gradient(rgba(10, 10, 10, 0.4) 0%, transparent 28%, transparent 48%, var(--night) 86%);
   }
   .details-text {
     position: relative;
