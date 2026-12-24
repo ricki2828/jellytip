@@ -190,6 +190,20 @@ class JellytipIptvPlayTest {
     }
 
     @Test
+    fun heroSays3D() {
+        fun info(
+            quality: List<String>,
+            tech: List<String> = emptyList(),
+        ): String {
+            val d = detail("movie", tech = tech)
+            return iptvHeroOf(d.copy(item = d.item.copy(quality = quality)), "f").infoText
+        }
+        assertEquals("1995  ·  2h 50m  ·  4K  ·  3D  ·  HDR  ·  Crime, Drama, Thriller", info(listOf("4k", "hdr", "3d")))
+        assertEquals("1995  ·  2h 50m  ·  3D  ·  Crime, Drama, Thriller", info(listOf("3d")))
+        assertEquals("1995  ·  2h 50m  ·  4K  ·  3D  ·  HDR  ·  Crime, Drama, Thriller", info(listOf("4k", "3d"), tech = listOf("4K", "HDR")))
+    }
+
+    @Test
     fun scoreText() {
         assertEquals("TMDB 7.4", iptvScoreText(7.44))
         assertNull(iptvScoreText(null))

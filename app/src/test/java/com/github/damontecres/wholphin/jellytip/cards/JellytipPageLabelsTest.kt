@@ -13,6 +13,7 @@ class JellytipPageLabelsTest {
         audio: String? = null,
         provider: String? = "Provider One",
         langUnknown: Boolean = false,
+        tech: List<String> = emptyList(),
     ) = IptvVodItem(
         id = id,
         kind = "movie",
@@ -28,6 +29,7 @@ class JellytipPageLabelsTest {
         progress = null,
         audio = audio,
         langUnknown = langUnknown,
+        tech = tech,
     )
 
     private fun lines(vararg c: IptvVodItem) = JellytipPageLabels.copyLines(c.toList())
@@ -38,7 +40,7 @@ class JellytipPageLabelsTest {
             mapOf(
                 "4k" to "4K", "UHD" to "4K", "2160p" to "4K", "1080P" to "1080p", "fhd" to "1080p", "720p" to "720p", "hd" to "720p", "sd" to "SD",
                 "hdr" to "HDR", "HDR10" to "HDR", "HDR10+" to "HDR10+", "DV" to "Dolby Vision", "Dolby Vision" to "Dolby Vision",
-                "imax" to "IMAX", "ATMOS" to "Dolby Atmos", "Dolby Atmos" to "Dolby Atmos",
+                "imax" to "IMAX", "3d" to "3D", "3D" to "3D", "ATMOS" to "Dolby Atmos", "Dolby Atmos" to "Dolby Atmos",
             )
         stays.forEach { (raw, word) -> assertEquals(raw, word, JellytipPageLabels.word(raw)) }
     }
@@ -51,7 +53,12 @@ class JellytipPageLabelsTest {
 
     @Test
     fun pictureSizes() {
-        assertEquals(listOf("4K", "1080p", "720p", "SD"), listOf(2160, 1080, 720, 576).map(JellytipPageLabels::size))
+        fun sizes(vararg wh: Pair<Int?, Int?>) = wh.map { (w, h) -> JellytipPageLabels.size(w, h) }
+        assertEquals(listOf("4K", "1080p", "720p", "SD"), sizes(3840 to 2160, 1920 to 1080, 1280 to 720, 720 to 576))
+        // Cropped films by width, 4:3 pictures by height
+        assertEquals(listOf("4K", "1080p", "720p"), sizes(3840 to 1600, 1920 to 800, 1280 to 536))
+        assertEquals(listOf("4K", "1080p", "720p"), sizes(2880 to 2160, 1440 to 1080, 960 to 720))
+        assertEquals(listOf(null, "1080p"), sizes(null to null, null to 1080))
     }
 
     @Test
@@ -65,6 +72,28 @@ class JellytipPageLabelsTest {
                 copy("d", listOf("hevc"), provider = "Provider Three"),
             ),
         )
+    }
+
+    @Test
+    fun everyKeptPictureWordIsShown() {
+        assertEquals(listOf("4K  \u00B7  HDR", "4K"), lines(copy("a", listOf("4k", "hdr")), copy("b", listOf("4k"))))
+        assertEquals(listOf("4K  \u00B7  Dolby Vision", "4K"), lines(copy("a", listOf("4k"), tech = listOf("DV")), copy("b", listOf("4k"))))
+        assertEquals(listOf("4K  \u00B7  Dolby Atmos", "4K"), lines(copy("a", listOf("4k"), tech = listOf("ATMOS")), copy("b", listOf("4k"))))
+        assertEquals(listOf("4K  \u00B7  3D", "3D"), lines(copy("a", listOf("3d", "4k")), copy("b", listOf("3d"))))
+        assertEquals(listOf("1080p  \u00B7  HDR10+  \u00B7  IMAX"), lines(copy("a", listOf("1080p"), tech = listOf("IMAX", "HDR10+", "HDR"))))
+        assertEquals("one size, the best", listOf("4K"), lines(copy("a", listOf("fhd", "4k"))))
+    }
+
+    @Test
+    fun soundInTechTellsCopiesApart() {
+        val plain = copy("b", listOf("4k"))
+        assertEquals(listOf("4K  \u00B7  DTS:X", "4K"), lines(copy("a", listOf("4k"), tech = listOf("DTSX")), plain))
+        assertEquals(
+            listOf("4K  \u00B7  DTS:X", "4K  \u00B7  TrueHD"),
+            lines(copy("a", listOf("4k"), tech = listOf("4K", "DTSX")), copy("b", listOf("4k"), tech = listOf("4K", "TRUEHD"))),
+        )
+        assertEquals("alone, no sound format", listOf("4K"), lines(copy("a", listOf("4k"), tech = listOf("DTSX"))))
+        assertEquals(listOf("Dolby Vision  \u00B7  HDR", "Dolby Vision"), lines(copy("a", listOf("hdr"), tech = listOf("DV")), copy("b", emptyList(), tech = listOf("DV"))))
     }
 
     @Test

@@ -68,6 +68,7 @@ object JellytipTech {
     fun fullNames(tags: Set<String>): List<String> =
         buildList {
             if (UHD in tags) add("4K")
+            if (THREE_D in tags) add("3D")
             if (DOVI in tags) add("Dolby Vision")
             if (HDR10_PLUS in tags) add("HDR10+") else if (HDR in tags && DOVI !in tags) add("HDR")
             if (IMAX in tags) add("IMAX")
@@ -88,6 +89,7 @@ object JellytipTech {
             "dtshdma", "dtshd" -> listOf(DTSHDMA)
             "lossless", "losslessaudio" -> listOf(LOSSLESS)
             "imax" -> listOf(IMAX)
+            "3d" -> listOf(THREE_D)
             else -> emptyList()
         }
 
@@ -101,4 +103,5 @@ object JellytipTech {
     const val DTSX = "dtsx"
     const val LOSSLESS = "lossless"
     const val IMAX = "imax"
+    const val THREE_D = "3d"
 }

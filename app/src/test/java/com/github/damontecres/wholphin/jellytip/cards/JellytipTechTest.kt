@@ -36,5 +36,7 @@ class JellytipTechTest {
         assertEquals(listOf("4K", "Dolby Vision", "Dolby Atmos"), JellytipTech.fullNames(tags("uhd", "dovi", "hdr", "atmos", "lossless")))
         assertEquals(listOf("HDR"), JellytipTech.fullNames(tags("hdr", "lossless", "dtsx", "truehd", "dtshdma")))
         assertEquals(listOf("HDR10+", "IMAX"), JellytipTech.fullNames(tags("hdr10+", "imax")))
+        assertEquals(listOf("4K", "3D", "HDR"), JellytipTech.fullNames(tags("3D", "4K", "HDR")))
+        assertEquals("tiles do not say 3D", listOf("4K"), JellytipTech.tileBadges(tags("4K", "3D")))
     }
 }

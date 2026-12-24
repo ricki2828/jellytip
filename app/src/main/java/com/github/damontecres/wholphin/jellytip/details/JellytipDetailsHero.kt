@@ -4,7 +4,6 @@ import androidx.compose.ui.text.AnnotatedString
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipExtras
 import com.github.damontecres.wholphin.jellytip.cards.JellytipPageLabels
-import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodDetail
 import com.github.damontecres.wholphin.jellytip.scoreLine
 import org.jellyfin.sdk.model.api.MediaStreamType
@@ -84,7 +83,7 @@ fun buildDetailsHero(
         subtitle = subtitle,
         statusLine = statusLine,
         infoText = info,
-        badges = fileBadges.filterNot { it == "4K" && "4K" in premium },
+        badges = fileBadges.filterNot { JellytipPageLabels.isSize(it) && premium.any(JellytipPageLabels::isSize) },
         dimLine = dim.takeIf { it.isNotEmpty() },
         audienceLine = audienceLine,
         overview = overview?.takeIf { it.isNotBlank() },
@@ -135,8 +134,8 @@ fun iptvScoreText(rating: Double?): String? = rating?.takeIf { it > 0 }?.let { S
 /**
  * The IPTV title adapter over [buildDetailsHero]: the same hero as a library page, drawn from what IPTV knows.
  *
- *  - info line: year, runtime (films only; a series says its seasons on the status line), premium names (else the known
- *    quality words, [JellytipPageLabels]), up to 3 genres - the library's order and separators
+ *  - info line: year, runtime (films only; a series says its seasons on the status line), the kept words of its quality
+ *    tokens and premium formats ([JellytipPageLabels.words]), up to 3 genres - the library's order and separators
  *  - "Language unknown" is the only badge (neither IPTV nor the provider is named in the hero)
  *  - dim line: "Directed by X" (no cast text); score line: the single TMDB rating as plain text
  *  - [statusLine]: a series' "3 seasons  ·  Next: S2 E4" (built by the caller from [resolveIptvSeriesPlay])
@@ -148,10 +147,6 @@ fun iptvHeroOf(
     directedBy: (String) -> String = { "Directed by $it" },
 ): JellytipDetailsHero {
     val item = d.item
-    val premium =
-        JellytipTech
-            .fullNames(item.tech.flatMap(JellytipTech::normalize).toSet())
-            .ifEmpty { item.quality.mapNotNull(JellytipPageLabels::word).distinct() }
     return buildDetailsHero(
         title = item.title.ifBlank { fallbackTitle },
         logoUrl = d.logo,
@@ -159,7 +154,7 @@ fun iptvHeroOf(
         statusLine = statusLine,
         productionYear = item.year,
         runTimeTicks = if (item.isSeries) null else d.runtimeMin?.let { it * 600_000_000L },
-        premium = premium,
+        premium = JellytipPageLabels.words(item.quality, item.tech),
         genres = d.genres.ifEmpty { listOfNotNull(d.genre) },
         fileBadges = if (item.langUnknown) listOf("Language unknown") else emptyList(),
         directors = listOfNotNull(d.director),
@@ -183,6 +178,5 @@ internal fun fileBadges(item: BaseItem): List<String> =
             ?.firstOrNull()
             ?.mediaStreams
             ?.firstOrNull { it.type == MediaStreamType.VIDEO }
-            ?.height
-            ?.let(JellytipPageLabels::size),
+            ?.let { JellytipPageLabels.size(it.width, it.height) },
     )
