@@ -129,13 +129,14 @@ class DetailsLineShotsTest {
     private fun copy(
         id: String,
         provider: String,
+        quality: List<String>,
     ) = IptvVodItem(
         id = id,
         kind = "movie",
         tmdbId = 1,
         title = "Night Harbour",
         year = 1981,
-        quality = listOf("4k"),
+        quality = quality,
         poster = null,
         backdrop = null,
         overview = "",
@@ -150,7 +151,7 @@ class DetailsLineShotsTest {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 LibraryWaysRow(
                     libraryLine = "Play",
-                    copies = listOf(copy("a", "Provider A"), copy("b", "Provider B")),
+                    copies = listOf(copy("a", "Provider A", listOf("4k", "hdr")), copy("b", "Provider A", listOf("4k"))),
                     onPlayLibrary = {},
                     onCopy = {},
                     modifier = Modifier.padding(bottom = 8.dp),
@@ -166,6 +167,8 @@ class DetailsLineShotsTest {
             }
         }
         picture("detailsline-film-rows")
+        // Two copies from one provider that differ only in HDR are told apart
+        listOf("4K  ·  HDR", "4K").forEach { assertEquals("copies saying '$it'", 1, compose.onAllNodes(hasText(it)).fetchSemanticsNodes().size) }
         val people = bounds(hasText("People", ignoreCase = true)).left
         val heading = bounds(hasText("Ways to watch", ignoreCase = true)).left
         val tile = bounds(hasText("In your library")).left

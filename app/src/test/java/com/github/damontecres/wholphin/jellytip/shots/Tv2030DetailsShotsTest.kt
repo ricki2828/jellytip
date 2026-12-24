@@ -89,7 +89,7 @@ class Tv2030DetailsShotsTest {
             officialRating = "R",
             runTimeTicks = 122 * 600_000_000L,
             genres = listOf("Crime", "Thriller"),
-            fileBadges = listOf("1080p", "HEVC", "EAC3 5.1"),
+            fileBadges = listOf("1080p"),
             directors = listOf("A. Director"),
             overview = "A safecracker wants out after one last job; the people he works for have other plans.",
         )
@@ -171,10 +171,10 @@ class Tv2030DetailsShotsTest {
         }
         compose.waitForIdle()
         advance(700)
-        val titles = listOf("VIEWER ACTIONS", "LIBRARY ADMIN")
+        val titles = listOf("Viewer actions", "Library admin")
         val shown = titles.filter { compose.onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty() }
         println("shot $name: sections=$shown")
-        assertEquals(if (admin) titles else listOf("VIEWER ACTIONS"), shown)
+        assertEquals(if (admin) titles else listOf("Viewer actions"), shown)
         // No line is lost: every row is drawn once
         rows.forEach { r -> assertEquals("$name: '${r.label}'", 1, compose.onAllNodes(hasText(r.label)).fetchSemanticsNodes().size) }
         assertLabelsWhole(name, rows)

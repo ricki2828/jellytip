@@ -1,9 +1,11 @@
 package com.github.damontecres.wholphin.ui.playback
 
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.result.ActivityResult
 import androidx.lifecycle.SavedStateHandle
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -51,6 +53,8 @@ import org.jellyfin.sdk.api.operations.UserLibraryApi
 import org.jellyfin.sdk.api.operations.VideosApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.extensions.inWholeTicks
+import org.jellyfin.sdk.model.api.UserItemDataDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -152,7 +156,9 @@ class PlayExternalViewModelTest {
         coEvery { userPreferencesService.getCurrent() } returns UserPreferences(preferences, null)
     }
 
-    private fun createIntent(destination: Destination): Intent {
+    private fun createIntent(destination: Destination): Intent = opened(destination).state.value.intent
+
+    private fun opened(destination: Destination): PlayExternalViewModel {
         val viewModel =
             PlayExternalViewModel(
                 SavedStateHandle(),
@@ -168,7 +174,7 @@ class PlayExternalViewModelTest {
         viewModel.init(destination)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(LoadingState.Success, viewModel.state.value.loading)
-        return viewModel.state.value.intent
+        return viewModel
     }
 
     private fun assertStartFromBeginning(intent: Intent) {
@@ -272,5 +278,37 @@ class PlayExternalViewModelTest {
             assertEquals(subtitleUri, intent.getParcelableExtra<Uri>("forcedsrt"))
             coVerify(exactly = 1) { playStateApi.reportPlaybackStart(any()) }
             coVerify(exactly = 0) { playStateApi.reportPlaybackStopped(any()) }
+        }
+
+    /** Jellytip: opens [destination] in another player, which comes back at 42 s. */
+    private fun playedElsewhere(destination: Destination) {
+        val viewModel = opened(destination)
+        viewModel.onResult(ActivityResult(Activity.RESULT_OK, Intent("com.mxtech.intent.result.VIEW").putExtra("position", 42_000)))
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun `A title he opens in another player is reported`() =
+        runTest(testDispatcher) {
+            playedElsewhere(Destination.Playback(movie.id, 0L))
+            coVerify(exactly = 1) { playStateApi.reportPlaybackStart(any()) }
+            coVerify(exactly = 1) { playStateApi.reportPlaybackStopped(match { it.itemId == movie.id && it.positionTicks == 420_000_000L }) }
+        }
+
+    @Test
+    fun `A channel's title in another player is not reported`() =
+        runTest(testDispatcher) {
+            playedElsewhere(Destination.Playback(movie.id, 0L, channel = true))
+            coVerify(exactly = 0) { playStateApi.reportPlaybackStart(any()) }
+            coVerify(exactly = 0) { playStateApi.reportPlaybackStopped(any()) }
+        }
+
+    @Test
+    fun `Another player starts at the saved place too, and from the beginning when he asked for that`() =
+        runTest(testDispatcher) {
+            val left = movie.copy(userData = UserItemDataDto(playbackPositionTicks = 420_000_000L, playCount = 0, isFavorite = false, played = false, key = "", itemId = movie.id))
+            coEvery { userLibraryApi.getItem(movie.id) } returns successResponse(left)
+            assertEquals(42_000, createIntent(Destination.Playback(movie.id, 0L, placeOf = BaseItemKind.MOVIE)).extras!!.get("position"))
+            assertStartFromBeginning(createIntent(Destination.Playback(movie.id, 0L)))
         }
 }

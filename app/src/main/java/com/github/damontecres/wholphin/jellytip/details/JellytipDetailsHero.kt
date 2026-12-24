@@ -3,7 +3,7 @@ package com.github.damontecres.wholphin.jellytip.details
 import androidx.compose.ui.text.AnnotatedString
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipExtras
-import com.github.damontecres.wholphin.jellytip.cards.JellytipTech
+import com.github.damontecres.wholphin.jellytip.cards.JellytipPageLabels
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodDetail
 import com.github.damontecres.wholphin.jellytip.scoreLine
 import org.jellyfin.sdk.model.api.MediaStreamType
@@ -27,7 +27,9 @@ data class JellytipDetailsHero(
     val statusLine: String? = null,
     /** "2019  ·  15  ·  2h 4m  ·  4K  ·  Drama, Thriller"; empty when nothing is known. */
     val infoText: String = "",
-    /** Quiet file-detail badges drawn after the info text. */
+    /** A sentence that is read whole (why the page has nothing to show), so it wraps; the lines above are cut at one. */
+    val note: String? = null,
+    /** Quiet badges drawn after the info text: the picture size, or "Language unknown". Never a codec or where it plays from. */
     val badges: List<String> = emptyList(),
     /** "Directed by X  ·  Country" */
     val dimLine: String? = null,
@@ -36,8 +38,6 @@ data class JellytipDetailsHero(
     val overview: String? = null,
     /** "IMDb 8.1  ·  RT 95% ..." with its marks, ready to draw. */
     val scores: AnnotatedString? = null,
-    /** Small badge after the file badges ("Library", "IPTV"). Library film leaves it null. */
-    val sourceBadge: String? = null,
 )
 
 private const val SEP = "  ·  "
@@ -67,7 +67,6 @@ fun buildDetailsHero(
     audienceLine: String? = null,
     overview: String? = null,
     scores: AnnotatedString? = null,
-    sourceBadge: String? = null,
 ): JellytipDetailsHero {
     val info =
         listOfNotNull(
@@ -86,12 +85,11 @@ fun buildDetailsHero(
         subtitle = subtitle,
         statusLine = statusLine,
         infoText = info,
-        badges = fileBadges.filterNot { it == "4K" && "4K" in premium },
+        badges = fileBadges.filterNot { JellytipPageLabels.isSize(it) && premium.any(JellytipPageLabels::isSize) },
         dimLine = dim.takeIf { it.isNotEmpty() },
         audienceLine = audienceLine,
         overview = overview?.takeIf { it.isNotBlank() },
         scores = scores,
-        sourceBadge = sourceBadge,
     )
 }
 
@@ -105,7 +103,6 @@ fun heroOf(
     subtitle: String? = null,
     statusLine: String? = null,
     audienceLine: String? = null,
-    sourceBadge: String? = null,
 ): JellytipDetailsHero {
     val dto = item.data
     return buildDetailsHero(
@@ -130,7 +127,6 @@ fun heroOf(
         audienceLine = audienceLine,
         overview = dto.overview,
         scores = scoreLine(extras),
-        sourceBadge = sourceBadge,
     )
 }
 
@@ -140,9 +136,9 @@ fun iptvScoreText(rating: Double?): String? = rating?.takeIf { it > 0 }?.let { S
 /**
  * The IPTV title adapter over [buildDetailsHero]: the same hero as a library page, drawn from what IPTV knows.
  *
- *  - info line: year, runtime (films only; a series says its seasons on the status line), premium names (else the quality
- *    words), up to 3 genres - the library's order and separators
- *  - "Language unknown" is one more badge, "IPTV" the source badge at the end of the line (the provider is not in the hero)
+ *  - info line: year, runtime (films only; a series says its seasons on the status line), the kept words of its quality
+ *    tokens and premium formats ([JellytipPageLabels.words]), up to 3 genres - the library's order and separators
+ *  - "Language unknown" is the only badge (neither IPTV nor the provider is named in the hero)
  *  - dim line: "Directed by X" (no cast text); score line: the single TMDB rating as plain text
  *  - [statusLine]: a series' "3 seasons  ·  Next: S2 E4" (built by the caller from [resolveIptvSeriesPlay])
  */
@@ -153,10 +149,6 @@ fun iptvHeroOf(
     directedBy: (String) -> String = { "Directed by $it" },
 ): JellytipDetailsHero {
     val item = d.item
-    val premium =
-        JellytipTech
-            .fullNames(item.tech.flatMap(JellytipTech::normalize).toSet())
-            .ifEmpty { listOf(item.quality.joinToString(" ") { it.uppercase(Locale.ROOT) }).filter { it.isNotEmpty() } }
     return buildDetailsHero(
         title = item.title.ifBlank { fallbackTitle },
         logoUrl = d.logo,
@@ -164,14 +156,13 @@ fun iptvHeroOf(
         statusLine = statusLine,
         productionYear = item.year,
         runTimeTicks = if (item.isSeries) null else d.runtimeMin?.let { it * 600_000_000L },
-        premium = premium,
+        premium = JellytipPageLabels.words(item.quality, item.tech),
         genres = d.genres.ifEmpty { listOfNotNull(d.genre) },
         fileBadges = if (item.langUnknown) listOf("Language unknown") else emptyList(),
         directors = listOfNotNull(d.director),
         directedBy = directedBy,
         overview = item.overview,
         scores = iptvScoreText(item.rating)?.let { AnnotatedString(it) },
-        sourceBadge = "IPTV",
     )
 }
 
@@ -182,49 +173,12 @@ internal fun runtimeText(ticks: Long?): String? {
     return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 }
 
-/** e.g. ["1080p", "HEVC", "EAC3 5.1"] from the first media source; empty when the server sent none. */
-internal fun fileBadges(item: BaseItem): List<String> {
-    val streams =
+/** The picture size of the first media source, e.g. ["1080p"] (its codecs stay in Media information); empty when unknown. */
+internal fun fileBadges(item: BaseItem): List<String> =
+    listOfNotNull(
         item.data.mediaSources
             ?.firstOrNull()
             ?.mediaStreams
-            .orEmpty()
-    val video = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
-    val audio =
-        streams.firstOrNull { it.type == MediaStreamType.AUDIO && it.isDefault }
-            ?: streams.firstOrNull { it.type == MediaStreamType.AUDIO }
-    return buildList {
-        video?.height?.let { h ->
-            add(
-                when {
-                    h >= 2000 -> "4K"
-                    h >= 1000 -> "1080p"
-                    h >= 700 -> "720p"
-                    else -> "SD"
-                },
-            )
-        }
-        video?.codec?.let { c ->
-            add(
-                when (c.lowercase()) {
-                    "hevc", "h265" -> "HEVC"
-                    "h264", "avc" -> "H.264"
-                    else -> c.uppercase()
-                },
-            )
-        }
-        audio?.let { a ->
-            val ch =
-                when (a.channels) {
-                    1 -> "1.0"
-                    2 -> "2.0"
-                    6 -> "5.1"
-                    8 -> "7.1"
-                    else -> null
-                }
-            val codec = a.codec?.uppercase()
-            val text = listOfNotNull(codec, ch).joinToString(" ")
-            if (text.isNotEmpty()) add(text)
-        }
-    }
-}
+            ?.firstOrNull { it.type == MediaStreamType.VIDEO }
+            ?.let { JellytipPageLabels.size(it.width, it.height) },
+    )

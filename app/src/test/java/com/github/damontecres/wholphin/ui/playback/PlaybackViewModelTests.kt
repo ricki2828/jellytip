@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.playback
 
 import android.content.Context
+import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
@@ -13,6 +14,9 @@ import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
+import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
+import com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.PlaybackPreferences
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
@@ -81,6 +85,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -365,6 +370,44 @@ class PlaybackViewModelTests {
             }
         }
 
+    @Test
+    fun `Play both starts the IPTV half at its saved place`() =
+        runTest(testDispatcher) {
+            setupPreferences { }
+            coEvery { mockUserLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            val second =
+                IptvVodItem(
+                    id = "p1:m:949",
+                    kind = "movie",
+                    tmdbId = null,
+                    title = "Night Harbour",
+                    year = 1981,
+                    quality = emptyList(),
+                    poster = null,
+                    backdrop = null,
+                    overview = "",
+                    rating = null,
+                    providerName = null,
+                    progress = null,
+                )
+            val realRead = IptvFilmStart.read
+            IptvFilmStart.read = { _, _ -> IptvFilmStart.Place(3_120_000L) }
+            JellytipDoubleBill.then = JellytipDoubleBill.Then(JellytipDoubleBill.LibHalf(movie.id, "Test Movie 1"), JellytipDoubleBill.IptvHalf(second))
+            try {
+                val viewModel = createViewModel(Destination.Playback(movie.id, 0L))
+                viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+                testScheduler.advanceUntilIdle()
+                shadowOf(Looper.getMainLooper()).idle()
+                verifyOrder {
+                    mockNavigationManager.goBack()
+                    mockNavigationManager.navigateTo(Destination.JellytipIptvPlay(title = "Night Harbour", vodId = "p1:m:949", resumeMs = 3_120_000L), any())
+                }
+            } finally {
+                IptvFilmStart.read = realRead
+                JellytipDoubleBill.then = null
+            }
+        }
+
     private fun setupForPlaylist() {
         coEvery { mockUserLibraryApi.getItem(playlist.id, any()) } returns
             successResponse(playlist)
@@ -544,6 +587,7 @@ class PlaybackViewModelTests {
                 Assert.assertNull(state.nextUp)
             }
             viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
             viewModel.playNextUp()
             testScheduler.advanceUntilIdle()
 

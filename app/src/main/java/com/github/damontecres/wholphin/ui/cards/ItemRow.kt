@@ -161,17 +161,23 @@ fun <T> ItemRow(
     }
 }
 
+/**
+ * Jellytip: the heading above a row or a page section, in normal letters like web and phone (.row-title in system2030.css:
+ * medium weight, slightly tight, nearly full ink, about 1.4x the tile text). The line height stays labelLarge's own, so
+ * the larger letters take no more room than the small capitals did (Home keeps a fixed space for this line).
+ */
 @Composable
 @NonRestartableComposable
 fun ItemRowTitle(
     title: String,
     modifier: Modifier = Modifier,
 ) = Text(
-    text = title.uppercase(),
+    text = title,
     style = MaterialTheme.typography.labelLarge,
+    fontSize = 16.sp,
     fontWeight = FontWeight.Medium,
-    letterSpacing = 0.08.em,
-    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f),
+    letterSpacing = (-0.014).em,
+    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.92f),
     modifier = modifier.padding(start = 8.dp),
 )
 

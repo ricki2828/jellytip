@@ -24,7 +24,6 @@ import com.github.damontecres.wholphin.jellytip.details.mergeSeasons
 import com.github.damontecres.wholphin.jellytip.details.seasonTiles
 import com.github.damontecres.wholphin.jellytip.details.selectedMergedIndex
 import com.github.damontecres.wholphin.jellytip.details.seriesIsSplit
-import com.github.damontecres.wholphin.jellytip.details.splitSourceBadge
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSeasons
 import com.github.damontecres.wholphin.jellytip.iptv.IptvStreamFail
 import com.github.damontecres.wholphin.jellytip.details.rememberJellytipDetailsScaffoldState
@@ -708,7 +707,6 @@ fun SeriesDetailsContent(
             JellytipDetailsBlock(
                 item = series,
                 statusLine = statusLine,
-                sourceBadge = splitSourceBadge(split),
                 actions =
                     JellytipHeroActions(
                         playLabel = primaryLabel,

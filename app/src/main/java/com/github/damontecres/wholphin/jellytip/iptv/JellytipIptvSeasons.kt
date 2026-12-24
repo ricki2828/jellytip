@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.NoIptvLatch
+import com.github.damontecres.wholphin.jellytip.cards.JellytipPageLabels
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.jellytipFocusRoom
@@ -396,6 +396,7 @@ internal fun LibraryWaysRow(
     onCopy: (IptvVodItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lines = remember(copies) { JellytipPageLabels.copyLines(copies) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.fillMaxWidth()) {
         ItemRowTitle("Ways to watch")
         // The shared left line, as WaysToWatchRow: the first tile starts on the title's line (focus room 12, pulled back 4)
@@ -407,14 +408,8 @@ internal fun LibraryWaysRow(
             item(key = "library") {
                 WayTile("In your library", libraryLine, onPlayLibrary)
             }
-            items(copies, key = { it.id }) { c ->
-                val words =
-                    listOfNotNull(
-                        c.qualityLabel,
-                        c.audioLabel,
-                        "Language unknown".takeIf { c.langUnknown },
-                    ).joinToString("  ·  ")
-                WayTile("IPTV · ${c.providerName ?: "copy"}", words.ifEmpty { "Watch via IPTV" }) { onCopy(c) }
+            itemsIndexed(copies, key = { _, c -> c.id }) { i, c ->
+                WayTile("IPTV · ${c.providerName ?: "copy"}", lines[i].ifEmpty { "Watch via IPTV" }) { onCopy(c) }
             }
         }
     }

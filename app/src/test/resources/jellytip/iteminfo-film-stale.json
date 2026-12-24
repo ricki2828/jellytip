@@ -1,0 +1,102 @@
+{
+ "id": "aaaaaaa1:m:11",
+ "source": "iptv",
+ "kind": "movie",
+ "tmdbId": 511,
+ "title": "Title 11",
+ "year": 2020,
+ "releaseDate": null,
+ "quality": [
+  "1080p"
+ ],
+ "languages": [
+  "en"
+ ],
+ "originalLanguage": null,
+ "genreIds": [],
+ "poster": null,
+ "backdrop": "b.jpg",
+ "overview": "Words.",
+ "rating": null,
+ "votes": null,
+ "added": 1,
+ "providerId": "aaaaaaa1",
+ "providerName": "PROVIDER",
+ "category": "All",
+ "copies": [
+  {
+   "id": "aaaaaaa1:m:11",
+   "providerTitle": "Title 11",
+   "providerId": "aaaaaaa1",
+   "providerName": "PROVIDER",
+   "quality": [
+    "1080p"
+   ],
+   "res": "fhd",
+   "lang": "unknown",
+   "langCode": null,
+   "langLabel": "Language unknown",
+   "opted": true,
+   "current": true,
+   "seekable": null,
+   "container": "mkv",
+   "hasCues": null,
+   "playsOk": 0,
+   "tech": [],
+   "rank": 1,
+   "best": true,
+   "kind": "movie",
+   "tmdbId": 511
+  },
+  {
+   "id": "bbbbbbb2:m:11",
+   "providerTitle": "Title 11",
+   "providerId": "bbbbbbb2",
+   "providerName": "PROVIDER",
+   "quality": [
+    "1080p"
+   ],
+   "res": "fhd",
+   "lang": "unknown",
+   "langCode": null,
+   "langLabel": "Language unknown",
+   "opted": true,
+   "current": false,
+   "seekable": null,
+   "container": "mkv",
+   "hasCues": null,
+   "playsOk": 0,
+   "tech": [],
+   "rank": 2,
+   "best": false,
+   "kind": "movie",
+   "tmdbId": 511
+  }
+ ],
+ "inLibrary": false,
+ "certification": null,
+ "runtime": 5400,
+ "tech": [],
+ "providerTitle": "Title 11",
+ "progress": {
+  "position": 1234.0,
+  "duration": 5400.0,
+  "played": false,
+  "at": 1798073749
+ },
+ "favourite": false,
+ "played": false,
+ "info": {
+  "state": "stale",
+  "reason": "provider_down"
+ },
+ "secs": 5400,
+ "ext": "mkv",
+ "genre": "Drama",
+ "director": "A. Person",
+ "video": "h264",
+ "audio": "aac",
+ "genres": [
+  "Drama"
+ ]
+}

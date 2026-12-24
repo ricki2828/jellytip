@@ -106,8 +106,9 @@ class NavigationManager
          */
         fun navigateToFromDrawer(destination: Destination) {
             JellytipTrace.nav("drawer", backStack.lastOrNull(), destination)
+            val page = com.github.damontecres.wholphin.jellytip.nav.JellytipEntryNonce.fromMenu(destination, backStack)
             goToHome()
-            backStack.add(destination)
+            backStack.add(page)
             log()
         }
 

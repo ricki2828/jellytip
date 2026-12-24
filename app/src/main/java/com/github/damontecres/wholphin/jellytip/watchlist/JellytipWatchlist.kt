@@ -175,6 +175,8 @@ fun JellytipWatchlistPage(
     preferences: UserPreferences,
     modifier: Modifier = Modifier,
     viewModel: JellytipWatchlistViewModel = hiltViewModel(),
+    /** The row the focus is on (a tab strip above hides while it is further down). */
+    onFocusRow: (Int) -> Unit = {},
     fallback: @Composable () -> Unit,
 ) {
     LifecycleStartEffect(Unit) {
@@ -220,7 +222,10 @@ fun JellytipWatchlistPage(
                     homeRows = if (state is WatchlistState.Loaded) merged.rows else s.rows,
                     iptvAppended = merged.appended,
                     position = position,
-                    onFocusPosition = { position = it },
+                    onFocusPosition = {
+                        position = it
+                        onFocusRow(it.row)
+                    },
                     onClickItem = { clicked, item ->
                         position = clicked
                         JellytipTrailerControl.stop()

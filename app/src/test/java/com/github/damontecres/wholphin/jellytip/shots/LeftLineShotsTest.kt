@@ -295,7 +295,7 @@ class LeftLineShotsTest {
         assertEquals("$shot: $what must start at the left line", 96f, left, 0.5f)
     }
 
-    private fun titleText(t: String) = hasText(t.uppercase())
+    private fun titleText(t: String) = hasText(t)
 
     // ---- synthetic data ----
 

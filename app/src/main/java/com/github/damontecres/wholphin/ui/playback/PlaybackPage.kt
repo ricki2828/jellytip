@@ -174,6 +174,17 @@ fun PlaybackPageContent(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     LaunchedEffect(density) { viewModel.updateDensity(density) }
+    // "Play both": the second film's saved place is read while this one ends
+    LaunchedEffect(player) {
+        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.keepPlaceReady(
+            second = {
+                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
+                    .secondAfterLib(viewModel.itemId)
+            },
+            leftMs = { if (player.isPlaying && player.duration > 0) player.duration - player.currentPosition else null },
+        )
+    }
+    LaunchedEffect(player) { viewModel.jellytipKeepNextReady() }
     val userDto by viewModel.currentUserDto.collectAsState()
 
     var showDebugInfo by remember { mutableStateOf(prefs.showDebugInfo) }
@@ -263,7 +274,9 @@ fun PlaybackPageContent(
     }
     // Sleep timer: a manual Next counts against the kids "more episodes" (at the limit it stops instead)
     val sleepNext: (() -> Unit) -> Unit = { go ->
-        if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
+        if (viewModel.jellytipMoving && !com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) {
+            // The press before is still being answered: not a second title, and not a second count
+        } else if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
             com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
             com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.stoppedBySleep()
             player.stop()
@@ -298,7 +311,7 @@ fun PlaybackPageContent(
                 onDpadSeek = onDpadSeek,
                 dpadSeekMode = prefs.dpadSeekMode,
                 // Jellytip: on a split series the next episode may be an IPTV one (the merged list, not Jellyfin's next up)
-                onSeekToNext = { sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() } },
+                onSeekToNext = { sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp(byHand = true) } },
                 onPSeekToPrevious = viewModel::playPrevious,
             )
         }
@@ -350,7 +363,7 @@ fun PlaybackPageContent(
 
             PlaybackAction.Next -> {
                 // TODO focus is lost
-                sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() }
+                sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp(byHand = true) }
             }
 
             PlaybackAction.Previous -> {
@@ -671,6 +684,9 @@ fun PlaybackPageContent(
                 viewModel.navigationManager.goBack()
             },
         )
+        val opening by viewModel.jellytipOpening.collectAsState()
+        com.github.damontecres.wholphin.jellytip.playback
+            .JellytipOpeningNotice(opening, Modifier.align(Alignment.TopCenter))
         // Next up episode
         BackHandler(state.nextUp != null) {
             if (player.isPlaying) {
@@ -725,7 +741,7 @@ fun PlaybackPageContent(
                     onClick = {
                         viewModel.reportInteraction()
                         controllerViewState.hideControls()
-                        sleepNext { viewModel.playNextUp() }
+                        sleepNext { viewModel.playNextUp(byHand = true) }
                     },
                     timeLeft = if (autoPlayEnabled) timeLeft.seconds else null,
                     runtime = it.data.runTimeTicks?.ticks,

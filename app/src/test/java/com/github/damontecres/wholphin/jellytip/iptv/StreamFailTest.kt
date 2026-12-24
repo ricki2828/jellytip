@@ -79,6 +79,7 @@ class StreamFailTest {
         assertEquals(listOf("p1:m:1", "p1:m:2"), copies.map { it.id })
         assertEquals(listOf("1080p"), copies[0].qualityWords)
         assertEquals(listOf("4K"), copies[1].qualityWords)
+        assertEquals(listOf("1080p", "3D"), copies[0].copy(quality = listOf("fhd", "3D")).qualityWords)
         assertEquals(false, copies[1].opted)
         // remembered copy that failed lately is not reopened; the current one never redirects
         assertNull(IptvStreamFail.rememberedTarget("p1:m:2", "p1:m:1", copies, now))

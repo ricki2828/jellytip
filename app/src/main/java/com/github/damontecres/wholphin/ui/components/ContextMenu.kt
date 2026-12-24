@@ -327,6 +327,7 @@ fun ContextMenu(
                         Destination.Playback(
                             itemId = item.id,
                             positionMs = item.resumeMs,
+                            placeOf = com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.pageKind(item.type),
                             forceTranscoding = transcode,
                             backend = backend,
                         ),
@@ -441,7 +442,7 @@ private fun titleMenuItems(
         val onClick: (() -> Unit)? =
             when (entry.id) {
                 JellytipTitleMenu.Id.PLAY -> {
-                    { actions.navigateTo(Destination.Playback(item.id, item.playbackPosition.inWholeMilliseconds)) }
+                    { actions.navigateTo(Destination.Playback(item)) }
                 }
 
                 JellytipTitleMenu.Id.PLAY_FROM_START -> {

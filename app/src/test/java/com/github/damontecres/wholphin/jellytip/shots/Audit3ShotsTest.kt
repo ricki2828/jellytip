@@ -23,10 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -101,6 +97,7 @@ import com.github.damontecres.wholphin.jellytip.iptv.livePreviewShown
 import com.github.damontecres.wholphin.jellytip.iptv.MoreTile
 import com.github.damontecres.wholphin.jellytip.iptv.SportFixtures
 import com.github.damontecres.wholphin.jellytip.iptv.WayTile
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.movienight.MnFilm
 import com.github.damontecres.wholphin.jellytip.movienight.MnVote
 import com.github.damontecres.wholphin.jellytip.movienight.VotePoster
@@ -713,7 +710,7 @@ class Audit3ShotsTest {
                 logBox(name, "Collections title", hasText("Collections"))
                 logBox(name, "Start a journey chip", hasText("Start a journey", substring = true))
                 logBox(name, "Movies tab chip", hasText("Movies"))
-                logBox(name, "section title", hasText("COLLECTIONS", ignoreCase = false))
+                logBox(name, "section title", hasText("Collections", ignoreCase = false))
                 logBox(name, "first tile", hasTestTag("hub-tile0"))
                 near("collections title left", bounds(hasText("Collections")).left.value, 96f)
                 atLeast("collections title top", bounds(hasText("Collections")).top.value, 27.5f)
@@ -871,11 +868,11 @@ class Audit3ShotsTest {
                     verticalArrangement = Arrangement.spacedByWithFooter(4.dp),
                     modifier = Modifier.fillMaxHeight(),
                 ) {
-                    item { IconNavItem(text = stringResource(R.string.search), icon = Icons.Default.Search, selected = false, drawerOpen = isOpen, onClick = {}) }
-                    item { IconNavItem(text = stringResource(R.string.home), icon = Icons.Default.Home, selected = true, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.search), icon = JtIcons.Ask, selected = false, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.home), icon = JtIcons.Tonight, selected = true, drawerOpen = isOpen, onClick = {}) }
                     itemsIndexed(libraries) { _, lib -> NavItem(library = lib, selected = false, moreExpanded = false, drawerOpen = isOpen, onClick = {}) }
                     item { NavItem(library = NavDrawerItem.Collections, selected = false, moreExpanded = false, drawerOpen = isOpen, onClick = {}) }
-                    item { IconNavItem(text = stringResource(R.string.settings), icon = Icons.Default.Settings, selected = false, drawerOpen = isOpen, onClick = {}) }
+                    item { IconNavItem(text = stringResource(R.string.settings), icon = JtIcons.Settings, selected = false, drawerOpen = isOpen, onClick = {}) }
                 }
             }
         }

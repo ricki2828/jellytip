@@ -9,7 +9,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import com.github.damontecres.wholphin.R
@@ -25,7 +24,6 @@ import com.github.damontecres.wholphin.ui.components.GenreCardGrid
 import com.github.damontecres.wholphin.ui.components.RecommendedTvShow
 import com.github.damontecres.wholphin.ui.components.StudioCardGrid
 import com.github.damontecres.wholphin.ui.components.TabDetails
-import com.github.damontecres.wholphin.ui.components.TabbedPage
 import com.github.damontecres.wholphin.ui.components.ViewOptionsPoster
 import com.github.damontecres.wholphin.ui.data.SeriesSortOptions
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -66,13 +64,15 @@ fun CollectionFolderTv(
 
     var showHeader by rememberSaveable { mutableStateOf(true) }
 
-    TabbedPage(
-        itemId = destination.itemId.toString(),
-        tabs = tabs,
-        modifier = modifier,
+    // Jellytip menu A (23-Dec): these tabs, and Collections / Favorites / Journeys, which used to be menu entries
+    com.github.damontecres.wholphin.jellytip.nav.JellytipRoomPage(
+        preferences = preferences,
+        libraryId = destination.itemId,
+        own = tabs,
+        onShows = true,
         showTabs = showHeader,
-        // The first tab's label (+16 dp of its own) lands on the 96 dp left line
-        tabsStartPadding = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageStart - 16.dp,
+        onShowTabs = { showHeader = it },
+        modifier = modifier,
     ) { tabIndex, tabDetails ->
         when (tabIndex) {
             // Recommended

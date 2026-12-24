@@ -186,7 +186,7 @@ object SportBoardRules {
         return (if (w.size > 2) w.take(3).joinToString("") { it.take(1) } else w.firstOrNull().orEmpty().take(3)).uppercase(Locale.ENGLISH)
     }
 
-    /** A channel's name without the country mark in front ("|NZ| SKY SPORTS 1" -> "SKY SPORTS 1"). */
+    /** A channel's name without the country mark in front ("|NZ| ORB SPORTS 1" -> "ORB SPORTS 1"). */
     fun cleanChannel(name: String): String = name.replace(Regex("""^\s*\|[A-Z]{2,3}\|+\s*"""), "").trim().ifEmpty { name }
 
     /** The best channel's name when it reads as one; null for an event's or a team's own feed, named after the game. */

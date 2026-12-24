@@ -350,7 +350,18 @@ internal fun jvPlay(
                 Destination.JellytipIptvPlay(title = step.title, vodId = v.id, resumeMs = place.ms)
             } else {
                 val uuid = step.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return@launch
-                val resume = withTimeoutOrNull(1_500) { api.libraryResumeMsOrNull(uuid) } ?: 0L
+                val here = IptvFilmStart.stillHere()
+                val resume = withTimeoutOrNull(1_500) { api.libraryResumeMsOrNull(uuid) }
+                if (!here()) return@launch
+                JellytipNavGate.markOk()
+                if (resume == null) {
+                    // Its page; nothing plays, so no start / skip / play signals
+                    navigationManager.navigateToChecked(
+                        Destination.MediaItem(uuid, org.jellyfin.sdk.model.api.BaseItemKind.MOVIE),
+                        "journey step ${j.summary.id} #${step.n}: place not readable",
+                    )
+                    return@launch
+                }
                 Destination.Playback(uuid, resume)
             }
         if (!navigationManager.navigateToChecked(dest, "journey play ${j.summary.id} #${step.n}")) return@launch
@@ -373,6 +384,8 @@ internal val jvPlayBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 fun JellytipJourneysV1Page(
     modifier: Modifier = Modifier,
     viewModel: JellytipJourneysV1ViewModel = hiltViewModel(),
+    /** Drawn under the tabs of the Movies page, which already say Journeys. */
+    underTabs: Boolean = false,
 ) {
     val state by viewModel.state.collectAsState()
     // Each visit (open, back from the player / a journey) lands once, on what he left from (taken when the page was hidden:
@@ -390,7 +403,7 @@ fun JellytipJourneysV1Page(
         return
     }
     val isAdmin by rememberIsJellytipAdmin()
-    JourneysV1Content(state, viewModel, isAdmin, viewModel.landOn, modifier, visit)
+    JourneysV1Content(state, viewModel, isAdmin, viewModel.landOn, modifier, visit, underTabs)
 }
 
 /** The page itself (pure: the shots draw it with a fixture). */
@@ -402,7 +415,9 @@ internal fun JourneysV1Content(
     restoreId: String?,
     modifier: Modifier = Modifier,
     visit: Int = 0,
+    underTabs: Boolean = false,
 ) {
+    val top = if (underTabs) 8.dp else JellytipLayout.PageTop
     val home = (state.home as? JvLoad.Ok)?.value
     val hero = state.hero
     // Tonight in his order (the journey page's own order, same store)
@@ -422,15 +437,15 @@ internal fun JourneysV1Content(
         val restore = remember { FocusRequester() }
         when {
             state.home == null -> {
-                Column(Modifier.padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop)) {
-                    Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
+                Column(Modifier.padding(start = JellytipLayout.PageStart, top = top)) {
+                    if (!underTabs) Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
                     com.github.damontecres.wholphin.jellytip.JellytipSkeleton(tileW = 128.dp, tileH = 192.dp, rows = 1, perRow = 5)
                 }
             }
 
             home == null || home.isEmpty -> {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = JellytipLayout.PageStart, top = JellytipLayout.PageTop)) {
-                    Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = JellytipLayout.PageStart, top = top)) {
+                    if (!underTabs) Text("Journeys", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = JellytipLayout.PageTitle)
                     val failed = home == null
                     Text(
                         if (failed) "Journeys aren't available right now. Trying again…" else "No journeys yet. They're built overnight from your lists and films.",
@@ -486,7 +501,7 @@ internal fun JourneysV1Content(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(JellytipLayout.RowGap),
-                    contentPadding = PaddingValues(top = JellytipLayout.PageTop, bottom = 48.dp),
+                    contentPadding = PaddingValues(top = top, bottom = 48.dp),
                     modifier =
                         Modifier
                             .fillMaxSize()
@@ -512,7 +527,7 @@ internal fun JourneysV1Content(
                                     state = rowState,
                                     horizontalArrangement = Arrangement.spacedBy(JellytipLayout.TileGap),
                                     contentPadding = PaddingValues(start = JellytipLayout.FocusRoom, end = JellytipLayout.PageEnd, top = 6.dp, bottom = 6.dp),
-                                    modifier = Modifier.jellytipFocusRoom().focusGroup().focusRestorer(),
+                                    modifier = Modifier.jellytipFocusRoom().focusRestorer(),
                                 ) {
                                     items(row, key = { it.id }) { s ->
                                         val m = if (s.id == restoreId) Modifier.focusRequester(restore) else Modifier
@@ -586,7 +601,7 @@ internal fun JvHero(
         } else {
             Text("Every step seen.", color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 30.sp)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp).focusGroup()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp).focusRestorer().focusGroup()) {
             val playM = Modifier.focusRequester(first).then(if (restore != null) Modifier.focusRequester(restore) else Modifier)
             val pathM = (if (restorePath != null) Modifier.focusRequester(restorePath) else Modifier).onFocusChanged { if (it.isFocused) actions.focused("hero:path") }
             if (step != null) {
