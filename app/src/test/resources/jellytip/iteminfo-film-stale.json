@@ -21,14 +21,14 @@
  "votes": null,
  "added": 1,
  "providerId": "aaaaaaa1",
- "providerName": "Provider A",
+ "providerName": "PROVIDER",
  "category": "All",
  "copies": [
   {
    "id": "aaaaaaa1:m:11",
    "providerTitle": "Title 11",
    "providerId": "aaaaaaa1",
-   "providerName": "Provider A",
+   "providerName": "PROVIDER",
    "quality": [
     "1080p"
    ],
@@ -52,7 +52,7 @@
    "id": "bbbbbbb2:m:11",
    "providerTitle": "Title 11",
    "providerId": "bbbbbbb2",
-   "providerName": "Provider A",
+   "providerName": "PROVIDER",
    "quality": [
     "1080p"
    ],
