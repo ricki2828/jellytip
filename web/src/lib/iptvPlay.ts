@@ -99,6 +99,8 @@ export function failureText(code: string | null | undefined, fallback: string): 
     case "provider_refused":
     case "provider_error":
       return "The provider couldn't start this stream.";
+    case "provider_empty":
+      return "The provider has nothing to play for this title right now.";
     case "no_catchup":
       return "This channel has no catch-up for that time.";
     case "bad_token":
