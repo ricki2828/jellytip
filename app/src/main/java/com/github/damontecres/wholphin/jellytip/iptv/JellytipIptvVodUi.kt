@@ -608,15 +608,18 @@ fun JellytipIptvDetailsContent(
     // The hero: one model for every source (see iptvHeroOf)
     androidx.compose.ui.platform.LocalConfiguration.current // a language change re-resolves the "Directed by" string
     val resources = ctx.resources
+    // A show without a single episode is half an answer from the provider: say that, not that there are none
+    val noEpisodes = d != null && d.item.isSeries && d.seasons.none { it.episodes.isNotEmpty() }
     val statusLine =
-        if (d != null && d.item.isSeries) {
-            seriesStatusLine(d.seasons.map { it.season }, resolved?.season, resolved?.episode?.episode) ?: "No episodes are available."
+        if (d != null && d.item.isSeries && !noEpisodes) {
+            seriesStatusLine(d.seasons.map { it.season }, resolved?.season, resolved?.episode?.episode)
         } else {
             null
         }
     val hero =
         if (d != null) {
             iptvHeroOf(d, title, statusLine) { resources.getString(R.string.directed_by, it) }
+                .let { if (noEpisodes) it.copy(note = IPTV_NO_EPISODES) else it }
         } else {
             JellytipDetailsHero(title = title, note = stuck?.text ?: if (slow) IPTV_DETAILS_SLOW else "Loading…")
         }
@@ -833,6 +836,9 @@ internal const val IPTV_SHEET_EMPTY = "Nothing more for this title yet"
 
 /** The details page's line when the title has not come after a few seconds. */
 internal const val IPTV_DETAILS_SLOW = "Still loading. This is taking longer than usual."
+
+/** A show the provider sent without episodes. "Later": today's server keeps that empty list for a day. */
+internal const val IPTV_NO_EPISODES = "Your IPTV provider didn't send any episodes for this show. Try again later."
 
 /** Key of the series' Episodes section. */
 private const val EPISODES_SECTION = "episodes"

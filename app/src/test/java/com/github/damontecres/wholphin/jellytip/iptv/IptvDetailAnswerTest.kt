@@ -30,6 +30,9 @@ class IptvDetailAnswerTest {
 
     private fun info(state: String) = ""","info":{"state":"$state","reason":"provider_down"}"""
 
+    /** An answer of the server with `info`, taken from its own offline tests (provider unreachable). */
+    private fun served(name: String) = javaClass.classLoader!!.getResource("jellytip/iteminfo-$name.json")!!.readText()
+
     /** What the page gets, through the service. */
     private fun page(res: Pair<Int, String>?): IptvDetailAnswer =
         runBlocking {
@@ -73,6 +76,18 @@ class IptvDetailAnswerTest {
     }
 
     @Test
+    fun `the server's own answers without its provider carry the place, for the page and for Play`() =
+        runBlocking {
+            for (name in listOf("film-missing", "film-stale")) {
+                val a = page(200 to served(name))
+                assertEquals(name, 1234.0, a.detail!!.item.progress!!.positionSecs, 0.0)
+                assertEquals(name, IptvFilmStart.Place(1_234_000L), IptvFilmStart.ask("aaaaaaa1:m:11") { 200 to served(name) })
+            }
+            assertEquals(3, page(200 to served("show-stale")).detail!!.seasons.single().episodes.size)
+            assertEquals(IptvFilmStart.Place(777_000L), IptvFilmStart.ask("aaaaaaa1:s:21", "aaaaaaa1:e:102") { 200 to served("show-stale") })
+        }
+
+    @Test
     fun `a show with an older episode list is a page with its episodes`() {
         val a = page(200 to showBody(info("stale")))
         assertEquals(listOf("p1:e:7"), a.detail!!.seasons.flatMap { s -> s.episodes.map { it.id } })
@@ -84,6 +99,10 @@ class IptvDetailAnswerTest {
         assertEquals(IptvDetailTrouble.PROVIDER_DOWN, trouble(502 to """{"error":"timed out","code":"provider_error"}"""))
         assertEquals(IptvDetailTrouble.PROVIDER_AUTH, trouble(502 to """{"error":"refused","code":"provider_auth"}"""))
         assertEquals(IptvDetailTrouble.GONE, trouble(404 to """{"error":"no such item"}"""))
+        assertEquals("the server's own answer", IptvDetailTrouble.GONE, trouble(404 to served("gone")))
+        assertEquals("the server's own answer", IptvDetailTrouble.PROVIDER_DOWN, trouble(502 to served("show-502")))
+        assertEquals("a tunnel's 404 is not about the title", IptvDetailTrouble.NOT_LOADED, trouble(404 to "<html>Not found</html>"))
+        assertEquals("nor is a missing login", IptvDetailTrouble.NOT_LOADED, trouble(404 to """{"error":"no IPTV login","code":"no_provider"}"""))
         assertEquals("nothing came in time", IptvDetailTrouble.NOT_LOADED, trouble(null))
         assertEquals("a tunnel's own error page", IptvDetailTrouble.NOT_LOADED, trouble(502 to "<html>"))
         assertEquals("cut off half way", IptvDetailTrouble.NOT_LOADED, trouble(200 to filmBody().take(60)))

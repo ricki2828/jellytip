@@ -110,6 +110,13 @@ import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.PersonKind
 import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
+import io.mockk.coEvery
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodViewModel
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodService
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvDetailsPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1163,6 +1170,53 @@ class DetailsShotsTest {
 
     @Test
     fun iptvNotLoaded() = stuck("details-iptv-not-loaded", IptvDetailTrouble.NOT_LOADED)
+
+    /** Today's server sends a show the provider gave no episodes for as an ordinary page without any. */
+    @Test
+    fun iptvNoEpisodes() {
+        val name = "details-iptv-no-episodes"
+        val show = iptvSeriesDetail()
+        shot(name, steps = {
+            compose.onNodeWithText("Your IPTV provider didn't send any episodes for this show. Try again later.").assertIsDisplayed()
+            compose.onAllNodes(hasText("No episodes are available.")).assertCountEquals(0)
+        }) { IptvPage(show.copy(seasons = emptyList())) }
+        assertTextDrawn(name)
+    }
+
+    /**
+     * The whole page: the provider is down (502), Try again gets the new server's answer without the provider, and Play starts
+     * at the saved place in it.
+     */
+    @Test
+    fun iptvTryAgainThenPlay() {
+        fun served(n: String) = javaClass.classLoader!!.getResource("jellytip/iteminfo-$n.json")!!.readText()
+        val answers = ArrayDeque(listOf(502 to served("show-502"), 200 to served("film-missing")))
+        val api =
+            mockk<JellytipApi>(relaxed = true) {
+                coEvery { companionBase() } returns "https://x.example/api"
+                coEvery { userCall(any(), any(), any(), any(), any()) } answers { answers.removeFirst() }
+            }
+        val went = mutableListOf<Destination>()
+        val nav = mockk<NavigationManager>(relaxed = true) { every { navigateTo(any(), any()) } answers { went += firstArg<Destination>() } }
+        val vm =
+            mockk<JellytipIptvVodViewModel>(relaxed = true) {
+                every { vod } returns JellytipIptvVodService(api)
+                every { navigationManager } returns nav
+                every { httpClient } returns OkHttpClient()
+                every { trailerSettings } returns MutableStateFlow(JellytipSettings())
+            }
+        val name = "details-iptv-try-again"
+        shot(name, steps = {
+            compose.onNodeWithText(IptvDetailTrouble.PROVIDER_DOWN.text).assertIsDisplayed()
+            pressOk(name)
+            advance(1_500)
+            assertEquals("asked twice", 0, answers.size)
+            compose.onAllNodes(hasText(IptvDetailTrouble.PROVIDER_DOWN.text)).assertCountEquals(0)
+            pressOk(name)
+            advance(300)
+            assertEquals(listOf(Destination.JellytipIptvPlay(title = "Title 11", vodId = "aaaaaaa1:m:11", resumeMs = 1_234_000L)), went)
+        }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
+    }
 
     @Test
     fun iptvSlow() {
