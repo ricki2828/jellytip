@@ -574,6 +574,11 @@ class JellytipIptvService
             api.userCall("v1/iptv/progress", body)
         }
 
+        /** A Direct film / episode is still playing: renews its hold on the connection like [saveProgress], and saves nothing. */
+        suspend fun keepAlive(item: String) {
+            api.userCall("v1/iptv/direct/ping", JSONObject().put("id", item).toString())
+        }
+
         suspend fun play(query: String): IptvPlayResult {
             val res = api.userCall(query) ?: return IptvPlayResult.Failed("network", "The server can't be reached.")
             return IptvParse.play(res.first, res.second)
