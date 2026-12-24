@@ -16,7 +16,7 @@ import {
   askLabel, askText, btnLabel, canAsk, dot, facts, kicker, missingReason, pathButtons, pathInfo, stepAction, stepDetailsPath, TOAST_ADDED,
   sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
-import { moveKey, partitionSteps, readJourneyOrder, writeJourneyOrder } from "../lib/journeyOrder";
+import { canMove, moveKey, partitionSteps, readJourneyOrder, writeJourneyOrder } from "../lib/journeyOrder";
 import { playStep, useResumable } from "./journeyPlay";
 import { playWord } from "../lib/playLabel";
 import { askKey, useAsks } from "./useAsks";
@@ -121,7 +121,7 @@ function Monograph({ j }: { j: JvJourney }) {
   };
 
   const reorder = (delta: -1 | 1) => {
-    if (activePos < 0) return;
+    if (!canMove(playable, activePos, delta)) return;
     const keys = playable.map((p) => p.key);
     const nextKeys = moveKey(keys, activePos, delta);
     if (!nextKeys) return;
@@ -216,7 +216,7 @@ function Monograph({ j }: { j: JvJourney }) {
                     className="btn icon-btn"
                     type="button"
                     data-nav
-                    disabled={activePos <= 0}
+                    disabled={!canMove(playable, activePos, -1)}
                     onClick={() => reorder(-1)}
                     aria-label="Move earlier in journey"
                     title="Move earlier"
@@ -227,7 +227,7 @@ function Monograph({ j }: { j: JvJourney }) {
                     className="btn icon-btn"
                     type="button"
                     data-nav
-                    disabled={activePos >= playable.length - 1}
+                    disabled={!canMove(playable, activePos, 1)}
                     onClick={() => reorder(1)}
                     aria-label="Move later in journey"
                     title="Move later"
