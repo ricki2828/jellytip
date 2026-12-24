@@ -48,6 +48,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -1405,6 +1406,38 @@ class DetailsShotsTest {
         pressOk(name)
         advance(300)
         return went
+    }
+
+    /** While the place is asked for the page says so, and choosing another copy ends it: the first one must not start after that. */
+    @Test
+    fun iptvOtherCopyWhileWaiting() {
+        val name = "details-iptv-waiting"
+        val went = mutableListOf<Destination>()
+        val answer = CompletableDeferred<IptvFilmStart.Place?>()
+        IptvFilmStart.read = { _, _ -> answer.await() }
+        shot(name, steps = {
+            focusText(name, "Play")
+            pressOk(name)
+            advance(700)
+            compose.onNodeWithText("Opening Heat\u2026").assertIsDisplayed()
+            compose.onRoot().captureRoboImage(out("$name-sign"))
+            pressDown(name)
+            advance(1500)
+            compose
+                .onNode(hasClickAction() and (hasText("Provider Two") or hasAnyDescendant(hasText("Provider Two"))))
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            advance(300)
+            compose.onAllNodes(hasText("Opening Heat\u2026")).assertCountEquals(0)
+            answer.complete(IptvFilmStart.Place(600_000L))
+            advance(300)
+            assertEquals(emptyList<Destination>(), went)
+        }) {
+            IptvPage(iptvFilmDetail(), onNavigate = { dest, _ -> went.add(dest) })
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                com.github.damontecres.wholphin.jellytip.playback
+                    .JellytipStartWait(top = { "page" }, modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter))
+            }
+        }
     }
 
     @Test
