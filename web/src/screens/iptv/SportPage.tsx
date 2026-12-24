@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { boardAge, findByFid, groupState, refreshBoard, retryGroup, toggleGroup, useBoardMode, useBoardView, useNowMs } from "../../api/sportBoard";
 import { GameSheet } from "../../components/GameSheet";
 import { LoadError } from "../../components/LoadError";
-import { Crest, GameLine, useGames, useHeldSlots } from "../../components/SportBoard";
+import { Crest, GameLine, LinePhoto, useGames, useHeldSlots, useOnce } from "../../components/SportBoard";
 import { legacyForced } from "../../lib/gameCentre";
 import { failureMessage } from "../../lib/loadError";
 import { go, isRestoring, useRoute } from "../../lib/router";
@@ -132,6 +132,7 @@ function SportPage({ waiting }: { waiting: boolean }) {
     void refreshBoard(true).finally(() => setRetrying(false));
   }, []);
 
+  const photos = useOnce(!!b && SECTION_KEYS.some((k) => b.sections[k].items.some((g) => g.art)));
   const head = (
     <div className="page-head sb-page-head">
       <h1 className="page-title">Sport</h1>
@@ -183,10 +184,10 @@ function SportPage({ waiting }: { waiting: boolean }) {
               {keys.map((key, i) => {
                 if (key.startsWith(GROUP)) {
                   const group = groupsSeen[k].find((g) => GROUP + g.key === key);
-                  return group ? <GroupLines key={key} k={k} group={group} shown={b.sections[k].items.filter((g) => g.leagueKey === group.key).length} games={gamesOf(keysOf(`${k}|${group.key}`))} nowMs={nowMs} onOpen={setOpen} /> : null;
+                  return group ? <GroupLines key={key} k={k} group={group} shown={b.sections[k].items.filter((g) => g.leagueKey === group.key).length} games={gamesOf(keysOf(`${k}|${group.key}`))} nowMs={nowMs} photos={photos} onOpen={setOpen} /> : null;
                 }
                 const g = gamesOf([key])[0];
-                return g ? <GameLine key={key} g={g} pos={i + 1} nowMs={nowMs} onOpen={() => setOpen(g)} /> : null;
+                return g ? <GameLine key={key} g={g} pos={i + 1} nowMs={nowMs} photos={photos} onOpen={() => setOpen(g)} /> : null;
               })}
             </ul>
           </section>
@@ -198,17 +199,23 @@ function SportPage({ waiting }: { waiting: boolean }) {
 }
 
 /** "NBA: 10 more games on", and the league's other games under it once opened. */
-function GroupLines({ k, group, shown, games, nowMs, onOpen }: { k: SectionKey; group: BoardGroup; shown: number; games: BoardGame[]; nowMs: number; onOpen: (g: BoardGame) => void }) {
+function GroupLines({ k, group, shown, games, nowMs, photos, onOpen }: { k: SectionKey; group: BoardGroup; shown: number; games: BoardGame[]; nowMs: number; photos: boolean; onOpen: (g: BoardGame) => void }) {
   const s = groupState(k, group.key);
   const text = groupText(group, shown, k);
   const busy = !!s && !s.items && !s.failed;
   return (
     <>
-      <li className="sb-line" data-key={`${GROUP}${group.key}`}>
+      <li className={`sb-line${photos ? " pics" : ""}`} data-key={`${GROUP}${group.key}`}>
         <button className="sb-main sb-group" data-nav data-fkey={`sport-group-${k}-${group.key}`} aria-expanded={!!s} aria-label={`${text}. ${s ? "Hide" : "Show"}`} onClick={() => toggleGroup(k, group.key)}>
-          <span className="sb-pair" aria-hidden>
-            <Crest team={null} label={group.label} />
-          </span>
+          {photos ? (
+            <LinePhoto art={null}>
+              <Crest team={null} label={group.label} />
+            </LinePhoto>
+          ) : (
+            <span className="sb-pair" aria-hidden>
+              <Crest team={null} label={group.label} />
+            </span>
+          )}
           <span className="sb-text">
             <span className="sb-title">{text}</span>
             <span className="sb-sub">{!s ? "Tap to open the list" : busy ? "Loading…" : s.failed && !s.items ? "Could not load the list." : group.key === REST ? "All are listed" : `All ${group.count} are listed`}</span>
@@ -223,7 +230,7 @@ function GroupLines({ k, group, shown, games, nowMs, onOpen }: { k: SectionKey; 
           </button>
         )}
       </li>
-      {s && games.map((g, i) => <GameLine key={g.key} g={g} pos={shown + i + 1} nowMs={nowMs} onOpen={() => onOpen(g)} />)}
+      {s && games.map((g, i) => <GameLine key={g.key} g={g} pos={shown + i + 1} nowMs={nowMs} photos={photos} onOpen={() => onOpen(g)} />)}
     </>
   );
 }

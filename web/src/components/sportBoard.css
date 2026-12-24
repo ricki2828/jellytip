@@ -114,6 +114,51 @@
 .sb-card.live .sb-fill {
   transform: none;
 }
+/* A photo that shows the sport. It is clear, with nothing over it but the two small dark labels; the names stand under it on the card's own colour. */
+.sb-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+.sb-band {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(100% + 28px);
+  height: 84px;
+  margin: 0 -14px 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(242, 240, 236, 0.4);
+}
+.sb-card.pics {
+  height: 204px;
+  padding: 0 14px 12px;
+}
+.sb-band .sb-tag,
+.sb-band .sb-star {
+  position: absolute;
+  top: 8px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  background: rgba(15, 15, 20, 0.8);
+  color: var(--ink-primary);
+  line-height: 22px;
+}
+.sb-band .sb-tag {
+  left: 8px;
+}
+.sb-band .sb-star {
+  right: 8px;
+  color: var(--accent-gold);
+}
+.sb-card.pics .sb-team {
+  margin-top: 7px;
+}
 .sb-tag {
   display: inline-flex;
   align-items: center;
@@ -210,6 +255,24 @@
 .sb-all:focus-visible {
   outline: 3px solid var(--ink-primary);
   outline-offset: -3px;
+}
+/* over the photo and the red, which an outline inside the edge would disappear under */
+.sb-card:focus-visible,
+.sb-main:focus-visible {
+  outline-color: transparent;
+}
+.sb-main {
+  position: relative;
+}
+.sb-card:focus-visible::after,
+.sb-main:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 3px solid var(--ink-primary);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .sb-act.go:focus-visible,
 .sb-chip.on:focus-visible {
@@ -311,6 +374,50 @@
   text-align: left;
   cursor: pointer;
   -webkit-touch-callout: none;
+}
+/* the photo at the start of a line, the crests one above the other beside it */
+.sb-thumb {
+  position: relative;
+  display: grid;
+  flex: none;
+  align-self: stretch;
+  place-items: center;
+  width: 68px;
+  overflow: hidden;
+  border-radius: 13px 0 0 13px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(242, 240, 236, 0.4);
+}
+.sb-line.pics .sb-main {
+  gap: 10px;
+  padding: 0 10px 0 0;
+}
+.sb-line.pics .sb-text {
+  padding: 12px 0;
+}
+.sb-line.pics .sb-pair {
+  flex-direction: column;
+}
+.sb-line.pics .sb-crest {
+  width: 22px;
+  height: 22px;
+}
+/* Phones: the photo takes its place from the button and the gaps, never from the names */
+@media (max-width: 480px) {
+  .sb-line.pics {
+    padding-right: 10px;
+  }
+  .sb-line.pics .sb-thumb {
+    width: 52px;
+  }
+  .sb-line.pics .sb-main {
+    gap: 8px;
+    padding-right: 8px;
+  }
+  .sb-line.pics .sb-act.rem {
+    min-width: 96px;
+    padding: 0 8px;
+  }
 }
 .sb-line:has(> .sb-group:only-child) {
   padding-right: 0;
