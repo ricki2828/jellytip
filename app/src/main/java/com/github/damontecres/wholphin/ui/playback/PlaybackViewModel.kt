@@ -965,7 +965,7 @@ class PlaybackViewModel
                                 api = api,
                                 player = player,
                                 getState = { playbackItemState },
-                                onChannel = onChannel,
+                                onChannel = false,
                             )
                         player.addListener(activityListener)
                         this@PlaybackViewModel.activityListener = activityListener

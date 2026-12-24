@@ -146,7 +146,7 @@ class JellytipMyChannelsViewModel
                     else -> {
                         val id = uuid(t.id) ?: return
                         val then = t.thenId?.takeIf { !Channels.isIptvId(it) }?.let { uuid(it)?.toString() }
-                        Destination.Playback(id, t.startS * 1000, jellytipThenItemId = then, channel = true)
+                        Destination.Playback(id, t.startS * 1000, jellytipThenItemId = then)
                     }
                 }
             navigationManager.navigateTo(dest, "my channels ${row.def.id}")

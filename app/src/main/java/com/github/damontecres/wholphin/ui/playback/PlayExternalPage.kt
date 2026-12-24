@@ -168,7 +168,7 @@ class PlayExternalViewModel
                         Timber.w("Media source is null")
                         return@launchDefault
                     }
-                    val onChannel = (destination as? Destination.Playback)?.channel == true
+                    val onChannel = false
                     savedStateHandle[KEY_CHANNEL] = onChannel
                     savedStateHandle[KEY_ID] = playlistItem.id
                     savedStateHandle[KEY_MEDIA_ID] = mediaSource.id
