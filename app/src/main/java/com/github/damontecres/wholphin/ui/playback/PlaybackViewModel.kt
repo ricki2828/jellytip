@@ -340,7 +340,7 @@ class PlaybackViewModel
                         }
                     if (played && awaitsPicture && !JellytipKids.active) {
                         // Until it is ready to play (onPlaybackStateChanged); one that never is doesn't block the keys for good
-                        delay(JellytipStartPlace.WAIT_FOR_PICTURE_MS)
+                        delay(60_000L)
                         if (moveNo.get() == move) jellytipEndMove()
                         return@launchDefault
                     }
@@ -1682,7 +1682,6 @@ class PlaybackViewModel
                     } else {
                         jellytipEndMove()
                         Timber.w("Attempting to play next, but there are no more items")
-                        if (endedOnTheWay) leaveEnded()
                         return@launchDefault
                     }
                 }
