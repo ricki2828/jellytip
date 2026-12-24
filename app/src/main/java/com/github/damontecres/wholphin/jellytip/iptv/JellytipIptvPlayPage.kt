@@ -136,6 +136,21 @@ fun JellytipIptvPlayPage(
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
+    // "Play both": the second film's saved place is read while this one ends
+    LaunchedEffect(target) {
+        val vodId = target.vodId ?: return@LaunchedEffect
+        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.keepPlaceReady(
+            second = {
+                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
+                    .secondAfterIptv(vodId)
+            },
+            leftMs = {
+                val total = playback.durationMs()
+                if (playback.holds(target) && playback.player?.isPlaying == true && total > 0) total - playback.positionMs() else null
+            },
+        )
+    }
+
     // One owner per page: a copy swap (old page fading out while the new one opens) must not detach the new page
     val owner = remember { "item:" + java.util.UUID.randomUUID() }
     // Taste signals (web 4a830873): this IPTV film / episode's real playing time; closed when the page goes or it ends
@@ -482,17 +497,8 @@ fun JellytipIptvPlayPage(
                             .takeThenAfterIptv(target.vodId)
                     if (next != null) {
                         JellytipTrace.player("iptv", "play both: next after ${target.label}")
-                        viewModel.navigationManager.goBack()
-                        when (next) {
-                            is com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.LibHalf ->
-                                viewModel.navigationManager.navigateTo(Destination.Playback(next.id, 0L), "play both second half")
-
-                            is com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf ->
-                                viewModel.navigationManager.navigateTo(
-                                    Destination.JellytipIptvPlay(title = next.item.title, vodId = next.item.id),
-                                    "play both second half",
-                                )
-                        }
+                        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
+                            .startSecond(next, viewModel.navigationManager, "play both second half")
                         return@LaunchedEffect
                     }
                 }

@@ -174,6 +174,16 @@ fun PlaybackPageContent(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     LaunchedEffect(density) { viewModel.updateDensity(density) }
+    // "Play both": the second film's saved place is read while this one ends
+    LaunchedEffect(player) {
+        com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.keepPlaceReady(
+            second = {
+                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
+                    .secondAfterLib(viewModel.itemId)
+            },
+            leftMs = { if (player.isPlaying && player.duration > 0) player.duration - player.currentPosition else null },
+        )
+    }
     val userDto by viewModel.currentUserDto.collectAsState()
 
     var showDebugInfo by remember { mutableStateOf(prefs.showDebugInfo) }
