@@ -247,6 +247,7 @@ class TvMenuShotsTest {
                     "One coast, five ways to look at it.",
                     null,
                     films.take(5).mapIndexed { i, t -> JvStep(i + 1, null, t, 2015 + i, 110, null, "The harbour again, this time from the water.", JvSource.LIBRARY, "i$i", null, i == 0, false, false, "x://$t", "x://$t") },
+                    pick = "jf:i1",
                 ),
         )
 

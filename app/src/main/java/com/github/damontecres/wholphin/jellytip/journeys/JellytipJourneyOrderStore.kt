@@ -21,6 +21,9 @@ class JellytipJourneyOrderStore
     ) {
         private val prefs by lazy { JourneyOrderPrefs(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)) { serverRepository.currentUser?.id?.toString() } }
 
+        /** The film each journey offers this visit, for the same person, in the same file. */
+        val picks by lazy { JourneyPicks(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE), { serverRepository.currentUser?.id?.toString() }) }
+
         fun read(journeyId: String): List<String>? = prefs.read(journeyId)
 
         /** False when not saved (no signed-in user yet). */
@@ -52,8 +55,6 @@ class JourneyOrderPrefs(
         val u = userId()?.takeIf { it.isNotBlank() } ?: return false
         val k = JourneyOrder.storeKey(u, journeyId)
         prefs.edit().apply { if (keys.isNullOrEmpty()) remove(k) else putString(k, JourneyOrder.encode(keys)) }.apply()
-        // Home's slide was computed from the old order: drop it, so it never shows the old order's tonight
-        JourneySlideCache.forget(journeyId)
         return true
     }
 }

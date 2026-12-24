@@ -140,8 +140,8 @@ object JellytipStageRules {
         val id: String,
         val title: String,
         val nowTitle: String,
-        /** 1-based step. */
-        val step: Int,
+        /** Steps seen, wherever they are. */
+        val seen: Int,
         val total: Int,
     )
 
@@ -268,13 +268,13 @@ object JellytipStageRules {
             target = Target.Match(f.fid),
         )
 
-    /** The active journey as a slot: "CONTINUE JOURNEY", tonight's film, "Step n of m", the journey's name (fixed label: a long name ellipsized it). */
+    /** The active journey as a slot: "CONTINUE JOURNEY", tonight's film, "n of m seen", the journey's name (fixed label: a long name ellipsized it). */
     fun journeySlot(j: ActiveJourney): Slot =
         Slot(
             key = "j:" + j.id,
             kind = SlotKind.JOURNEY,
             label = CONTINUE,
-            time = "Step ${j.step} of ${j.total.coerceAtLeast(j.step)}",
+            time = com.github.damontecres.wholphin.jellytip.journeys.JourneysV1.seenLine(j.seen, j.total),
             title = j.nowTitle,
             sub = j.title,
             target = Target.Journey(j.id),

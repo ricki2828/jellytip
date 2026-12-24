@@ -21,7 +21,7 @@ data class JvParts(
     val notAvailable: List<JvEntry>,
 )
 
-/** A tile's single status mark (Ricki: ONE status per step: Seen / Tonight / Skipped / + Get / none, in that priority). */
+/** A tile's single status mark (Ricki: ONE status per step: Seen / Skipped / Tonight / + Get / none, in that priority). */
 enum class JvMark { TONIGHT, SEEN, SKIPPED, GET, NONE }
 
 object JourneyOrder {
@@ -115,8 +115,14 @@ object JourneyOrder {
         return JvParts(watchedLast(apply(strip, saved)), gone)
     }
 
-    /** Tonight's tile: [JourneysV1.nowIndex] applied to the strip in HIS order (first unseen, unskipped, playable). */
-    fun tonight(strip: List<JvEntry>): Int? = JourneysV1.nowIndex(strip.map { it.step })
+    /** Tonight's tile: where the film the journey offers ([JvJourney.pick]) sits in the strip. */
+    fun tonight(
+        strip: List<JvEntry>,
+        pick: String?,
+    ): Int? = strip.indexOfFirst { it.key == pick }.takeIf { it >= 0 }
+
+    /** The server index of the film [j] offers (pages that draw the steps in server order); null = nothing left. */
+    fun tonightOrig(j: JvJourney): Int? = keys(j.steps).indexOf(j.pick).takeIf { it >= 0 }
 
     fun mark(
         e: JvEntry,
@@ -125,8 +131,9 @@ object JourneyOrder {
     ): JvMark =
         when {
             e.step.seen -> JvMark.SEEN
-            pos == tonight -> JvMark.TONIGHT
+            // Also when it is offered again because only skipped films are left: else the skip seems to have done nothing
             e.step.skipped -> JvMark.SKIPPED
+            pos == tonight -> JvMark.TONIGHT
             e.step.source == JvSource.GETTABLE -> JvMark.GET
             else -> JvMark.NONE
         }
@@ -143,28 +150,28 @@ object JourneyOrder {
     /** "03": a chapter number. */
     fun two(n: Int) = n.toString().padStart(2, '0')
 
-    /** "CHAPTER 03 OF 06 · TONIGHT'S SELECTION" (the tail only on tonight's tile; "SEEN" on a watched one). */
+    /** "CHAPTER 03 OF 06 · TONIGHT'S SELECTION" (the tail only on tonight's tile; "SEEN" / "SKIPPED" on a watched / skipped one). */
     fun eyebrow(
         pos: Int,
         total: Int,
         tonight: Int?,
         seen: Boolean,
+        skipped: Boolean = false,
     ): String =
         "CHAPTER ${two(pos + 1)} OF ${two(total)}" +
             when {
                 pos == tonight -> " · TONIGHT'S SELECTION"
                 seen -> " · SEEN"
                 else -> ""
-            }
+            } + if (skipped && !seen) " · SKIPPED" else ""
 
     /**
-     * "2 of 6 watched · 3 ready to play", counted on the strip, so it agrees with "CHAPTER 03 OF 06": watched = seen tiles, ready =
-     * unseen tiles that play now (library / IPTV). The ready part only when there is something.
+     * "2 of 8 seen · 3 ready to play", counted over every step (also the ones not available), as Home and the Journeys page count:
+     * ready = unseen steps that play now (library / IPTV). The ready part only when there is something.
      */
-    fun counts(strip: List<JvEntry>): String {
-        val seen = strip.count { it.step.seen }
-        val ready = strip.count { !it.step.seen && it.step.source.playable }
-        return listOfNotNull("$seen of ${strip.size} watched", ready.takeIf { it > 0 }?.let { "$it ready to play" }).joinToString(" · ")
+    fun counts(steps: List<JvStep>): String {
+        val ready = steps.count { !it.seen && it.source.playable }
+        return listOfNotNull(JourneysV1.seenLine(steps.count { it.seen }, steps.size), ready.takeIf { it > 0 }?.let { "$it ready to play" }).joinToString(" · ")
     }
 
     /** "1981 · 2h 02m" under a tile (either part may be missing). */
@@ -177,68 +184,37 @@ object JourneyOrder {
     /** "2 not available" (null when none). */
     fun notAvailableLine(n: Int): String? = if (n <= 0) null else "$n not available"
 
-    /**
-     * The signals for playing strip tile [pos]: start (if it starts the journey), a skip of tonight's tile when a later one was
-     * picked (in HIS order, so a film he moved earlier never marks the server's tonight as skipped), then the play.
-     */
-    fun playSignals(
-        status: String,
-        strip: List<JvEntry>,
-        pos: Int,
-    ): List<JourneysV1.Signal> = JourneysV1.playSignals(status, strip.map { it.step }, pos)
-
-    /** The journey as the strip plays it: [JourneyV1Content] hands this and the tile's position to play (see [playSignals]). */
+    /** The journey as the strip plays it: [JourneyV1Content] hands this and the tile's position to play. */
     fun asPlayed(
         j: JvJourney,
         strip: List<JvEntry>,
     ): JvJourney = j.copy(steps = strip.map { it.step })
 
-    // ---------- his order wherever tonight's step shows (journeys list hero, Home slide) ----------
+    // ---------- the offered film wherever it shows (Home slide, ribbon, cards) ----------
 
-    /** Tonight in his order as something to play: the journey as the strip orders it and the tile's position; null = nothing to play. */
-    fun tonightPlay(
-        j: JvJourney,
-        saved: List<String>?,
-    ): Pair<JvJourney, Int>? {
-        val strip = partition(j.steps, saved).strip
-        val t = tonight(strip) ?: return null
-        return asPlayed(j, strip) to t
-    }
-
-    /** The server index of tonight's step in his order (pages that draw the steps in server order). */
-    fun tonightOrig(
-        steps: List<JvStep>,
-        saved: List<String>?,
-    ): Int? {
-        val strip = partition(steps, saved).strip
-        return tonight(strip)?.let { strip[it].orig }
-    }
-
-    /** Play server step [orig] in his order (skips counted against HIS tonight); a step not in the strip plays as before. */
-    fun playOrig(
-        j: JvJourney,
-        orig: Int,
-        saved: List<String>?,
-    ): Pair<JvJourney, Int> {
-        val strip = partition(j.steps, saved).strip
-        val pos = strip.indexOfFirst { it.orig == orig }
-        return if (pos >= 0) asPlayed(j, strip) to pos else j to orig
-    }
-
-    /**
-     * Home's journey slide in his order: tonight's title and its chapter in the strip (counts as the journey page shows them).
-     * No saved order = the server's summary unchanged; nothing left to play = nowIndex / nowTitle null (no slide).
-     */
-    fun slideSummary(
+    /** [s] with the film [j] offers: its place, title and pictures, and how many steps are seen. Nothing left = no film. */
+    fun offered(
         s: JvSummary,
         j: JvJourney,
-        saved: List<String>?,
     ): JvSummary {
-        if (saved.isNullOrEmpty()) return s
-        val strip = partition(j.steps, saved).strip
-        val t = tonight(strip)
-        return s.copy(nowIndex = t, nowTitle = t?.let { strip[it].step.title }, total = strip.size, done = strip.count { it.step.seen })
+        val i = tonightOrig(j)
+        val st = i?.let { j.steps[it] }
+        return s.copy(
+            nowIndex = i,
+            nowTitle = st?.title,
+            nowKey = st?.let { j.pick },
+            poster = if (st != null) st.poster else s.poster,
+            backdrop = JourneysV1.heroArt(st, s),
+            done = j.steps.count { it.seen },
+            total = j.steps.size,
+        )
     }
+
+    /** The step of the film a button named ([key]) in freshly fetched steps; null when it was seen or went away meanwhile. */
+    fun shownStep(
+        j: JvJourney,
+        key: String?,
+    ): Int? = keys(j.steps).indexOf(key).takeIf { it >= 0 && !j.steps[it].seen && j.steps[it].source.playable }
 
     // ---------- storage (SharedPreferences "jellytip_journeys"; per person, per journey) ----------
 

@@ -39,6 +39,7 @@ import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyOrder
+import com.github.damontecres.wholphin.jellytip.journeys.JourneyPick
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyV1Content
 import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1
 import com.github.damontecres.wholphin.jellytip.journeys.JvAsk
@@ -86,7 +87,7 @@ class JourneyMonographShotsTest {
 
     private val heat by lazy {
         val fixture = JSONObject(javaClass.classLoader!!.getResourceAsStream("jellytip/journeys-v1-fixture.json")!!.bufferedReader().readText())
-        JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!!
+        JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!!.copy(pick = "tmdb:11524")
     }
 
     private fun tmdb(
@@ -111,7 +112,7 @@ class JourneyMonographShotsTest {
                 iptv = IptvVodItem(id = "v:p1:m:9007", kind = "movie", tmdbId = 1489, title = "Miami Vice", year = 2006, quality = listOf("hd"), poster = null, backdrop = null, overview = "", rating = 6.1, providerName = null, progress = null),
                 seen = false,
                 rewatch = false,
-                // Passed over once (a later step was played): the Skipped mark
+                // Passed over once (on the web): the Skipped mark
                 skipped = true,
                 poster = tmdb("w342", "p7"),
                 backdrop = tmdb("w1280", "s7"),
@@ -120,7 +121,7 @@ class JourneyMonographShotsTest {
         heat.copy(summary = heat.summary.copy(total = 8, playable = 5), steps = art + vice + insider)
     }
 
-    private val noop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
+    private val noop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
 
     private val keyboardMode =
         object : InputModeManager {
@@ -226,7 +227,7 @@ class JourneyMonographShotsTest {
             assertEquals(1, count(hasText("Thief (1981)")))
             assertEquals(1, count(hasText("Play Step 1")))
             assertEquals(1, count(hasText("Journeys · The road to Heat")))
-            assertEquals(1, count(hasText("2 of 6 watched · 3 ready to play")))
+            assertEquals(1, count(hasText("2 of 8 seen · 3 ready to play")))
             assertEquals(1, count(hasTestTag("jv-mark-tonight")))
             assertEquals(2, count(hasTestTag("jv-mark-seen")))
             assertEquals(1, count(hasTestTag("jv-mark-get")))
@@ -243,14 +244,40 @@ class JourneyMonographShotsTest {
         }) { Page() }
     }
 
-    /** A 100-step journey with a long title, curated and active: the widest header the TV showed (41 of 100 watched). */
+    /** A 100-step journey with a long title, curated and active: the widest header the TV showed (41 of 100 seen). */
     private val longOne by lazy {
         val lib = road.steps.first { it.source == JvSource.LIBRARY }
         val steps = (1..100).map { i -> lib.copy(n = i, tmdbId = 20000 + i, title = "Film $i", seen = i <= 41, skipped = false) }
         road.copy(
             summary = road.summary.copy(title = "The 21st Century's 100 Greatest Films by BBC.", curated = true, status = "active", total = 100, playable = 100),
             steps = steps,
+            pick = "tmdb:20042",
         )
+    }
+
+    /** The offered film can sit anywhere on a long path now: the page opens on it, its tile in view, and Play plays it. */
+    @Test
+    fun aFilmFarAlongThePathIsInView() {
+        val played = mutableListOf<String>()
+        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(longOne.copy(pick = "tmdb:20080"))), isAdmin = false, restoreKey = null, actions = actions, onRetry = {}) }
+        }
+        advance(700)
+        compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
+        assertEquals(1, count(hasText("Film 80 (1967)")))
+        assertEquals(1, count(hasTestTag("jv-mark-tonight")))
+        // The 39th unseen tile: number 39 of 100
+        assertEquals(1, count(hasText("CHAPTER 39 OF 100 · TONIGHT'S SELECTION")))
+        press(Key.DirectionDown)
+        advance(300)
+        compose.onNode(hasTestTag("jv-tile-79")).assertIsFocused()
+        press(Key.DirectionUp)
+        advance(300)
+        press(Key.DirectionCenter)
+        advance(300)
+        assertEquals(listOf("Film 80"), played)
     }
 
     @Test
@@ -266,7 +293,7 @@ class JourneyMonographShotsTest {
     @Test
     fun headerCountsKeepClearOfTheClock() {
         shot("tv2030-journey-header-long", measure = {
-            assertEquals(1, count(hasText("41 of 100 watched", substring = true)))
+            assertEquals(1, count(hasText("41 of 100 seen", substring = true)))
             assertEquals(1, count(hasTestTag("jv-yours")))
             val c = bounds(hasTestTag("jv-counts"))
             val t = bounds(hasText("Journeys · The 21st", substring = true))
@@ -326,7 +353,7 @@ class JourneyMonographShotsTest {
     @Test
     fun moveThenOkSavesHisOrder() {
         val saved = mutableListOf<List<String>?>()
-        val actions = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = { saved += it }, focused = {})
+        val actions = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = { saved += it }, focused = {})
         val keys = JourneyOrder.keys(road.steps)
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -346,6 +373,179 @@ class JourneyMonographShotsTest {
         assertEquals(listOf(keys[4], keys[2], keys[3], keys[6], keys[0], keys[1]), saved.single())
         assertEquals("move mode ends", 0, count(hasTestTag("jv-held")))
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
+    }
+
+    private val played = mutableListOf<String>()
+    private val opened = mutableListOf<String>()
+    private val skipped = mutableListOf<Int>()
+
+    /** [first] with a Skip that works: the film is skipped and the unseen one ten before it offered; none left = the same again. */
+    private fun skipPage(first: JvJourney) {
+        val state = androidx.compose.runtime.mutableStateOf(first)
+        val actions =
+            JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = { opened += it.title }, saveOrder = {}, focused = {}, skip = { j, i ->
+                val id = j.steps[i].tmdbId!!
+                skipped += id
+                val steps = j.steps.mapIndexed { n, st -> if (n == i) st.copy(skipped = true) else st }
+                val pick = steps.find { it.tmdbId == id - 10 && !it.seen && !it.skipped }?.let { "tmdb:${id - 10}" } ?: j.pick
+                state.value = j.copy(pick = if (j.pick == "tmdb:$id") pick else j.pick, steps = steps)
+                state.value.pick
+            })
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(state.value)), isAdmin = false, restoreKey = null, actions = actions, onRetry = {}) }
+        }
+        advance(700)
+    }
+
+    private fun ok() {
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        advance(700)
+    }
+
+    /** Skip on the offered film: the next one is on screen and Skip keeps focus, so OK twice skips two films and starts none. */
+    @Test
+    fun skipMovesOnToTheFilmOfferedInstead() {
+        skipPage(longOne.copy(pick = "tmdb:20080"))
+        val skip = bounds(hasTestTag("jv-btn-skip"))
+        assertEquals("on one line with Details", bounds(hasTestTag("jv-btn-details")).top.value, skip.top.value, 1f)
+        assertTrue("Skip squeezed", (skip.right - skip.left).value >= 48f)
+        assertTrue("not past the frame", bounds(hasTestTag("jv-btn-more")).right <= bounds(hasTestTag("jv-frame")).right)
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        compose.onNode(hasTestTag("jv-btn-skip")).assertIsFocused()
+        ok()
+        assertEquals("the next one is on screen", 1, count(hasText("Film 70 (1967)")))
+        compose.onNode(hasTestTag("jv-btn-skip")).assertIsFocused()
+        ok()
+        assertEquals(listOf(20080, 20070), skipped)
+        assertEquals("nothing started", emptyList<String>(), played)
+        assertEquals(1, count(hasText("Film 60 (1967)")))
+        compose.onNode(hasTestTag("jv-btn-skip")).assertIsFocused()
+        press(Key.DirectionDown)
+        compose.onNode(hasTestTag("jv-tile-59")).assertIsFocused()
+    }
+
+    /** Skip on another tile: he stays on it, its Skip button is gone, and the second OK opens its details. */
+    @Test
+    fun skipOnAnotherTileNeverStartsIt() {
+        skipPage(longOne.copy(pick = "tmdb:20080"))
+        press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        compose.onNode(hasTestTag("jv-tile-80")).assertIsFocused()
+        compose.onNode(hasTestTag("jv-btn-skip")).requestFocus()
+        advance(200)
+        ok()
+        assertEquals("he stays on it", 1, count(hasText("Film 81 (1967)")))
+        assertEquals("skipped once is enough", 0, count(hasTestTag("jv-btn-skip")))
+        compose.onNode(hasTestTag("jv-btn-details")).assertIsFocused()
+        ok()
+        assertEquals(listOf(20081), skipped)
+        assertEquals("nothing started", emptyList<String>(), played)
+        assertEquals(listOf("Film 81"), opened)
+    }
+
+    /** The last film skipped is offered again: the page says it was skipped, and the second OK still starts nothing. */
+    @Test
+    fun skippingTheLastFilmShowsIt() {
+        skipPage(longOne.copy(pick = "tmdb:20080", steps = longOne.steps.map { it.copy(seen = it.tmdbId != 20080, skipped = false) }))
+        assertEquals(1, count(hasTestTag("jv-mark-tonight")))
+        compose.onNode(hasTestTag("jv-btn-skip")).requestFocus()
+        advance(200)
+        ok()
+        assertEquals(1, count(hasText("CHAPTER 01 OF 100 · TONIGHT'S SELECTION · SKIPPED")))
+        assertEquals(1, count(hasText("Skipped")))
+        compose.onNode(hasTestTag("jv-btn-details")).assertIsFocused()
+        ok()
+        assertEquals("nothing started", emptyList<String>(), played)
+    }
+
+    /** Behind the ⋯ menu the chosen film's picture stays: the journey's own is another film's. */
+    @Test
+    fun theMenuKeepsTheFilmsPicture() {
+        val drawn = mutableSetOf<String>()
+        val handler =
+            AsyncImagePreviewHandler { request ->
+                drawn += request.data.toString()
+                art(1)
+            }
+        val j = road.copy(summary = road.summary.copy(backdrop = "first unseen film's"))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                CompositionLocalProvider(LocalAsyncImagePreviewHandler provides handler) {
+                    JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(j)), isAdmin = true, restoreKey = null, actions = noop, onRetry = {})
+                }
+            }
+        }
+        advance(700)
+        val own = road.steps[2].let { it.backdrop ?: it.iptv?.backdrop }
+        assertTrue("Thief's picture $own in $drawn", own != null && own in drawn)
+        compose.onNode(hasTestTag("jv-btn-more")).requestFocus()
+        advance(200)
+        press(Key.DirectionCenter)
+        advance(700)
+        assertEquals("the menu is open", 1, count(hasTestTag("jv-btn-close")))
+        assertTrue("$drawn", "first unseen film's" !in drawn)
+    }
+
+    /** A library film without a backdrop anywhere: its tile shows the poster, not an empty frame. */
+    @Test
+    fun aTileWhoseBackdropIsMissingShowsThePoster() {
+        val bare = road.copy(steps = road.steps.map { if (it.n == 1) it.copy(backdrop = "lib://none", poster = "own poster") else it })
+        val drawn = mutableSetOf<String>()
+        val handler =
+            object : AsyncImagePreviewHandler {
+                override suspend fun handle(
+                    imageLoader: coil3.ImageLoader,
+                    request: coil3.request.ImageRequest,
+                ): coil3.compose.AsyncImagePainter.State {
+                    drawn += request.data.toString()
+                    return coil3.compose.AsyncImagePainter.State.Error(null, coil3.request.ErrorResult(null, request, IllegalStateException("no picture")))
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                CompositionLocalProvider(LocalAsyncImagePreviewHandler provides handler) {
+                    JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(bare)), isAdmin = true, restoreKey = null, actions = noop, onRetry = {})
+                }
+            }
+        }
+        advance(700)
+        advance(300)
+        assertTrue("$drawn", "lib://none" in drawn)
+        assertTrue("$drawn", "own poster" in drawn)
+    }
+
+    /** Moving the offered film makes his own order, whose first film is offered next: the page and Play stay on the one he moved. */
+    @Test
+    fun thePageStaysOnTheFilmHeMoved() {
+        val played = mutableListOf<String>()
+        val state = androidx.compose.runtime.mutableStateOf(JvJourneyState(load = JvLoad.Ok(road)))
+        val actions =
+            JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, focused = {}, saveOrder = { keys ->
+                // As the view model: his order now offers its first film
+                state.value = state.value.copy(order = keys, load = JvLoad.Ok(road.copy(pick = JourneyPick.choose(road.steps, keys, null, emptyList(), kotlin.random.Random(1)))))
+            })
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { JourneyV1Content(state = state.value, isAdmin = true, restoreKey = null, actions = actions, onRetry = {}, movingAtStart = "tmdb:11524") }
+        }
+        advance(700)
+        press(Key.DirectionRight)
+        press(Key.DirectionRight)
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        advance(400)
+        assertEquals("another film is offered now", "tmdb:949", (state.value.load as JvLoad.Ok).value.pick)
+        compose.onNode(hasTestTag("jv-tile-2")).assertIsFocused()
+        assertEquals(1, count(hasText("Thief (1981)")))
+        press(Key.DirectionUp)
+        press(Key.DirectionCenter)
+        advance(300)
+        assertEquals(listOf("Thief"), played)
     }
 
     /** OK on a gettable tile opens its detail with "+ Get it" focused; Back closes it onto the same tile (P1-1). */
@@ -384,7 +584,7 @@ class JourneyMonographShotsTest {
     fun playRecordsTheStepForBack() {
         val focused = mutableListOf<String>()
         val played = mutableListOf<String>()
-        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = { focused += it })
+        val actions = JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = { focused += it })
         val keys = JourneyOrder.keys(road.steps)
         compose.mainClock.autoAdvance = false
         compose.setContent {
