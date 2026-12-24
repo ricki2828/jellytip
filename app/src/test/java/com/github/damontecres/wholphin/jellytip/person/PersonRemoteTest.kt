@@ -8,11 +8,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.jellytip.discover.RequestState
 import com.github.damontecres.wholphin.jellytip.person.PersonJson.credits
 import com.github.damontecres.wholphin.jellytip.person.PersonJson.iptv
@@ -60,11 +62,12 @@ class PersonRemoteTest {
     private fun open(
         c: PersonCredits,
         movies: RowLoadingState = library,
+        discover: List<DiscoverItem> = emptyList(),
     ): StateRestorationTester {
         credits = c
         library = movies
         val page = StateRestorationTester(compose)
-        page.setContent { PersonStage(credits, library, requests, onOpenIptv = { opened += it.title }, onOpenMissing = { opened += it.title }) }
+        page.setContent { PersonStage(credits, library, requests, onOpenIptv = { opened += it.title }, onOpenMissing = { opened += it.title }, discovered = discover) }
         compose.waitForIdle()
         return page
     }
@@ -150,6 +153,25 @@ class PersonRemoteTest {
         assertEquals(before, before.keys.associateWith(::bounds))
         compose.onNodeWithTag("person-checking").assertDoesNotExist()
         compose.downTo(card(20))
+    }
+
+    @Test
+    fun `the answer leaves a focused Discover card where it is`() {
+        val looking = new(onTv, missing = null, pending = true).credits()
+        open(looking, discover = discovered("Winter Pier", "The Lamp Room", "Rock Island"))
+        compose.downTo(tv(1))
+        compose.press(Key.DirectionDown)
+
+        fun focused() = compose.onNode(isFocused()).fetchSemanticsNode()
+        val on = focused().id
+        val at = focused().boundsInRoot
+        val heading = compose.onNodeWithText("Discover").fetchSemanticsNode().boundsInRoot
+        assertTrue("under Discover's heading: $at, $heading", at.top >= heading.top && at.top - heading.bottom < at.height)
+        compose.runOnIdle { credits = new(onTv, missing = gone).credits().after(looking) }
+        compose.waitForIdle()
+        assertEquals(on, focused().id)
+        assertEquals(at, focused().boundsInRoot)
+        assertEquals("the new row is under it", card(20), compose.press(Key.DirectionDown))
     }
 
     @Test

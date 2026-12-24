@@ -175,6 +175,13 @@ class PersonCreditsTest {
         assertEquals(listOf("Salt") to emptyList<String>(), old(iptv(1, "Salt")).credits().after(full).names())
     }
 
+    @Test
+    fun `an older server's later answer replaces the first`() {
+        val first = old(iptv(1, "Salt"), iptv(2, "Low Tide"), pending = true).credits()
+        val c = old(iptv(9, "Kestrel"), iptv(1, "Salt")).credits().after(first)
+        assertEquals(listOf("Kestrel", "Salt") to emptyList<String>(), c.names())
+    }
+
     // ---- asking again ----
 
     private val looking = new(films = listOf(iptv(1, "Salt")), missing = null, pending = true).credits()
@@ -201,8 +208,43 @@ class PersonCreditsTest {
             assertEquals(1 + PersonCreditsRun.RETRIES, asked)
             assertFalse(run.credits.value.pending)
             assertEquals(listOf("Salt") to emptyList<String>(), run.credits.value.names())
+        }
+
+    @Test
+    fun `after giving up each visit asks once more, at once`() =
+        runTest {
+            var asked = 0
+            var answer: PersonCredits? = looking
+            val run = PersonCreditsRun { asked++; answer }
             run.watch()
-            assertEquals(1 + PersonCreditsRun.RETRIES, asked)
+            val gaveUpAt = currentTime
+            for ((visit, a) in listOf(looking, null, known, known).withIndex()) {
+                answer = a
+                run.watch()
+                // Known on the third visit: the fourth asks nothing
+                assertEquals("visit $visit", 1 + PersonCreditsRun.RETRIES + minOf(visit + 1, 3), asked)
+                assertFalse("visit $visit", run.credits.value.pending)
+            }
+            assertEquals("without a pause", gaveUpAt, currentTime)
+            assertEquals(known.names(), run.credits.value.names())
+        }
+
+    @Test
+    fun `one plain answer in between drops titles but does not end the asking`() =
+        runTest {
+            val plain = old(iptv(1, "Salt")).credits()
+            val seen = mutableListOf<PersonCredits>()
+            val answers = ArrayDeque(listOf(looking, plain, known))
+            lateinit var run: PersonCreditsRun
+            run =
+                PersonCreditsRun {
+                    seen += run.credits.value
+                    answers.removeFirst()
+                }
+            run.watch()
+            assertEquals(3, seen.size)
+            assertFalse("the plain answer was on the page", seen[2].sorted)
+            assertEquals(known.names(), run.credits.value.names())
         }
 
     @Test

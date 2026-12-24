@@ -43,8 +43,8 @@ data class PersonCredits(
      * shown as available is never called missing as well, unless what plays is only a foreign dub of it.
      */
     fun after(before: PersonCredits): PersonCredits {
-        // The rights changed meanwhile: nothing of the fuller answer stays
-        if (before.sorted && !sorted) return this
+        // An older server, a kid, or the rights changed meanwhile: just this answer, nothing of a fuller one stays
+        if (!sorted) return this
         val now = iptv.associateBy { it.id }
         val old = before.iptv.mapTo(HashSet()) { it.id }
         val all = before.iptv.map { now[it.id] ?: it } + iptv.filter { it.id !in old }
@@ -132,7 +132,8 @@ object PersonWords {
 }
 
 /**
- * Asks for one person's credits, and again while the server is still looking titles up: after 5, 10, 20 and 40 s, then no more.
+ * Asks for one person's credits, and again while the server is still looking titles up: after 5, 10, 20 and 40 s, then no more
+ * until he comes back to the page: once each time.
  * One instance is one person's page. Main thread (or one test thread) only.
  */
 class PersonCreditsRun(
@@ -142,24 +143,27 @@ class PersonCreditsRun(
     val credits: StateFlow<PersonCredits> = _credits.asStateFlow()
     private var answered = false
     private var retries = 0
+    private var gaveUp = false
     private var done = false
 
     /**
      * Runs while the page is on screen; leaving it cancels this, coming back goes on where it stopped. Once everything is known
-     * nothing is asked again, so the page he comes back to is the one he left.
+     * nothing is asked again, so the page he comes back to is the one he left. After giving up, coming back asks once, at once.
      */
     suspend fun watch() {
+        var atOnce = gaveUp
         while (!done) {
-            if (answered) {
+            if (answered && !atOnce) {
                 if (retries >= RETRIES) {
                     // Still not sure: the unknown titles stay unnamed
                     _credits.update { it.copy(pending = false) }
-                    done = true
+                    gaveUp = true
                     return
                 }
                 delay(JellytipBackoff.delayMs(retries))
                 retries++
             }
+            atOnce = false
             val a = ask()
             currentCoroutineContext().ensureActive() // he left, even when the call itself could not be stopped
             if (a == null) {
@@ -167,8 +171,10 @@ class PersonCreditsRun(
                 continue
             }
             answered = true
+            // The server fell back to the plain answer for this call: what it knew is asked for again
+            val lost = _credits.value.sorted && !a.sorted
             _credits.value = a.after(_credits.value)
-            done = !a.pending
+            done = !a.pending && !lost
         }
     }
 

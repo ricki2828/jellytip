@@ -602,10 +602,14 @@ internal fun PosterTile(
             colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF141414), focusedContainerColor = Color(0xFF141414), pressedContainerColor = Color(0xFF141414)),
             border = jellytipTileBorder(shape),
             scale = jellytipTileScale(POSTER_W),
-            modifier = modifier.onFocusChanged { if (quiet) focused = it.isFocused }.size(POSTER_W, POSTER_H).semantics { contentDescription = listOfNotNull(title, line, word).joinToString(", ") },
+            modifier = modifier.then(if (quiet) Modifier.onFocusChanged { focused = it.isFocused } else Modifier).size(POSTER_W, POSTER_H).semantics { contentDescription = listOfNotNull(title, line, word).joinToString(", ") },
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (quiet && !focused) QUIET_ALPHA else 1f }, contentAlignment = Alignment.Center) { Poster(url, title) }
+                if (quiet) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (focused) 1f else QUIET_ALPHA }, contentAlignment = Alignment.Center) { Poster(url, title) }
+                } else {
+                    Poster(url, title)
+                }
                 if (word != null) {
                     Text(
                         word,

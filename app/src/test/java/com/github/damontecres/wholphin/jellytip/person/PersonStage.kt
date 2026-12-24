@@ -5,6 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.data.model.SeerrAvailability
+import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.jellytip.discover.RequestState
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.search.SearchResult
@@ -34,6 +37,24 @@ internal fun films(vararg names: String): RowLoadingState =
         },
     )
 
+/** Cards of the page's own Discover row (only with a Seerr server). */
+internal fun discovered(vararg names: String): List<DiscoverItem> =
+    names.mapIndexed { i, n ->
+        DiscoverItem(
+            id = 500 + i,
+            type = SeerrItemType.MOVIE,
+            title = n,
+            subtitle = null,
+            overview = null,
+            availability = SeerrAvailability.UNKNOWN,
+            releaseDate = null,
+            posterUrl = "made-up-discover-$i",
+            backDropUrl = null,
+            logoUrl = null,
+            jellyfinItemId = null,
+        )
+    }
+
 /** The person page as it is drawn, for an invented person. */
 @Composable
 internal fun PersonStage(
@@ -42,6 +63,7 @@ internal fun PersonStage(
     requests: Map<String, RequestState> = emptyMap(),
     onOpenIptv: (IptvVodItem) -> Unit = {},
     onOpenMissing: (SearchResult) -> Unit = {},
+    discovered: List<DiscoverItem> = emptyList(),
 ) = SearchStage {
     PersonPageContent(
         preferences = UserPreferences(AppPreferences.getDefaultInstance(), null),
@@ -56,7 +78,7 @@ internal fun PersonStage(
         movies = movies,
         series = RowLoadingState.Success(emptyList()),
         episodes = RowLoadingState.Success(emptyList()),
-        discovered = emptyList(),
+        discovered = discovered,
         onClickItem = { _, _ -> },
         overviewOnClick = {},
         favoriteOnClick = {},

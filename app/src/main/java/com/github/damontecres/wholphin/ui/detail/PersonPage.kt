@@ -384,18 +384,18 @@ fun PersonPageContent(
     val focusRequester = remember { FocusRequester() }
     // Jellytip: the card of the IPTV or "Not available" row that a page was opened from (Discover's row holds the other one always)
     val openedFocusRequester = remember { FocusRequester() }
-    val openedRowFocused = remember { booleanArrayOf(false) }
+    val pageFocused = remember { booleanArrayOf(false) }
     val headerFocusRequester = remember { FocusRequester() }
     var position by rememberPosition()
     LaunchedEffect(Unit) {
         if (position.row == IPTV_ROW || position.row == MISSING_ROW) {
-            // A card that is not laid out yet can't take the focus: ask until it has it
+            // A card that is not laid out yet can't take the focus: ask until it has it, or he has gone to something else on the page
             var frames = 0
-            while (!openedRowFocused[0] && frames++ < RETURN_FRAMES) {
+            do {
                 openedFocusRequester.tryRequestFocus()
                 withFrameNanos { }
-            }
-            if (!openedRowFocused[0]) headerFocusRequester.tryRequestFocus()
+            } while (!pageFocused[0] && ++frames < RETURN_FRAMES)
+            if (!pageFocused[0]) headerFocusRequester.tryRequestFocus()
         } else if (position.row > HEADER_ROW) {
             focusRequester.tryRequestFocus()
         } else {
@@ -406,7 +406,7 @@ fun PersonPageContent(
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         userScrollEnabled = !focusedOnHeader,
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { pageFocused[0] = it.hasFocus },
     ) {
         item {
             Box(Modifier.fillMaxWidth()) {
@@ -506,29 +506,12 @@ fun PersonPageContent(
                         position = RowColumn(IPTV_ROW, index)
                         onOpenIptv.invoke(item)
                     },
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (position.row == IPTV_ROW) openedRowFocused[0] = it.hasFocus },
-                )
-            }
-        }
-        // Jellytip: their titles that are nowhere here, or a line while the server is still looking
-        if (PersonWords.show(credits, listOf(movies, series, episodes))) {
-            item(key = "jellytip-missing") {
-                JellytipPersonMissing(
-                    credits = credits,
-                    requests = requests,
-                    opened = position.column.takeIf { position.row == MISSING_ROW },
-                    focus = openedFocusRequester,
-                    onOpen = { index, item ->
-                        position = RowColumn(MISSING_ROW, index)
-                        onOpenMissing.invoke(item)
-                    },
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (position.row == MISSING_ROW) openedRowFocused[0] = it.hasFocus },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
         if (discovered.isNotEmpty()) {
-            // Keyed: it is the same row when one arrives above it
-            item(key = "discover") {
+            item {
                 DiscoverRow(
                     row =
                         DiscoverRowData(
@@ -548,6 +531,23 @@ fun PersonPageContent(
                         position = RowColumn(DISCOVER_ROW, discovered.size)
                         onClickViewMoreDiscover.invoke()
                     },
+                )
+            }
+        }
+        // Jellytip: their titles that are nowhere here, or a line while the server is still looking. Last, so that
+        // it moves nothing when it comes; keyed, because the Discover row can come after it
+        if (PersonWords.show(credits, listOf(movies, series, episodes))) {
+            item(key = "jellytip-missing") {
+                JellytipPersonMissing(
+                    credits = credits,
+                    requests = requests,
+                    opened = position.column.takeIf { position.row == MISSING_ROW },
+                    focus = openedFocusRequester,
+                    onOpen = { index, item ->
+                        position = RowColumn(MISSING_ROW, index)
+                        onOpenMissing.invoke(item)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
