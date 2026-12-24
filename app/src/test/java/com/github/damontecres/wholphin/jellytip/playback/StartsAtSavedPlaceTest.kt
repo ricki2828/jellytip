@@ -1021,7 +1021,8 @@ class StartsAtSavedPlaceTest {
                 "BaseItem.kt" to 3, // a trailer or extra; live channels
                 "ContextMenu.kt" to 1, // Play from start
                 "DvrSchedule.kt" to 1, // a live channel
-                "JellytipIptvVodUi.kt" to 3, // Play from start
+                "JellytipIptvResume.kt" to 3, // Start from beginning
+                "JellytipIptvVodUi.kt" to 4, // Play from start
                 "SearchPage.kt" to 1, // a live channel
                 "TrailerService.kt" to 1,
                 "TvGuideGrid.kt" to 3, // live channels
@@ -1031,9 +1032,6 @@ class StartsAtSavedPlaceTest {
         // Pages and lists that were loaded with the title's own place: 0 there means it has none
         assertEquals(
             sortedMapOf(
-                "JellytipIptvVodUi.kt" to 1, // a tile's menu
-                "JellytipLiveTvPage.kt" to 1, // a recording
-                "JellytipRecordingsHome.kt" to 1,
                 "JellytipSearchPage.kt" to 2,
             ).toMap(),
             fallback.toMap(),
@@ -1082,7 +1080,7 @@ class StartsAtSavedPlaceTest {
         assertEquals(
             sortedMapOf(
                 // Just read
-                "JellytipIptvFilmStart.kt" to 2,
+                "JellytipIptvFilmStart.kt" to 3,
                 "JellytipIptvPlayPage.kt" to 1,
                 "JellytipJourneysV1Page.kt" to 1,
                 "JellytipLibraryNextIptv.kt" to 2,
@@ -1090,13 +1088,6 @@ class StartsAtSavedPlaceTest {
                 "JellytipSpecialsUi.kt" to 1,
                 // The channel's clock
                 "JellytipMyChannelsPage.kt" to 2,
-                // The place their row was loaded with
-                "JellytipIptvResume.kt" to 3,
-                "JellytipIptvVodUi.kt" to 1,
-                "JellytipLiveTvPage.kt" to 1,
-                "JellytipRecordingsHome.kt" to 1,
-                "KidsModels.kt" to 1,
-                "KidsShell.kt" to 1,
             ).toMap(),
             brings.toMap(),
         )

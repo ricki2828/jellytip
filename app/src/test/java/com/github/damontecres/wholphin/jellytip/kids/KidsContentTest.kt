@@ -140,9 +140,6 @@ class KidsContentTest {
         assertEquals(0L, hero("").resumeMs)
         assertEquals(0L, hero(",\"resumeMs\":-5").resumeMs)
         assertEquals(0L, KidsHomeParse.item(org.json.JSONObject(item(extra = ",\"resumeMs\":9000")), base, resolver)!!.resumeMs)
-        // and it reaches the player destination
-        val d = KidsOpen.destination(hero(",\"resumeMs\":754000")) as Destination.JellytipIptvPlay
-        assertEquals(754_000L, d.resumeMs)
     }
 
     @Test
@@ -213,10 +210,10 @@ class KidsContentTest {
         // a collection opens the kids collection grid (a BoxSet destination the shell routes there); not a UUID = nothing
         assertEquals(Destination.MediaItem(UUID.fromString(id1), BaseItemKind.BOX_SET), KidsOpen.destination(KidsTile(id1, "library", KidsKind.COLLECTION, "Pals")))
         assertNull(KidsOpen.destination(KidsTile("c1", "library", KidsKind.COLLECTION, "Pals")))
-        // no kids page for an IPTV series: nothing opens (never the adult page); an IPTV film plays
+        // no kids page for an IPTV series: nothing opens (never the adult page), nor for an IPTV film: it plays (RowsPlayFromThePlaceNowTest)
         assertNull(KidsOpen.destination(KidsTile("p:s:1", "iptv", KidsKind.SERIES, "Cartoon Show")))
         assertNull(KidsOpen.destination(KidsTile("p:e:1", "iptv", KidsKind.EPISODE, "Ep", seriesId = "p:s:1")))
-        assertEquals(Destination.JellytipIptvPlay(title = "Cartoon", vodId = "p:m:1"), KidsOpen.destination(KidsTile("p:m:1", "iptv", KidsKind.MOVIE, "Cartoon")))
+        assertNull(KidsOpen.destination(KidsTile("p:m:1", "iptv", KidsKind.MOVIE, "Cartoon")))
     }
 
     private fun ep(
