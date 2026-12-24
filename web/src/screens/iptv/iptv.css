@@ -3307,3 +3307,28 @@
   outline: 2px solid var(--jelly);
   border-radius: 6px;
 }
+/* "Other channels" of a live game: in the top bar; on a phone on the line under it, opposite Audio & subtitles (the bar is full there) */
+.player-top .others-button {
+  flex: none;
+  white-space: nowrap;
+}
+.player-top .others-button[aria-expanded="true"],
+.player-top .others-button:focus:hover {
+  background: var(--vanilla);
+  color: var(--night);
+}
+.others-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-width: 640px;
+  margin: 4px auto 12px;
+}
+@media (max-width: 900px) {
+  .player-top .others-button {
+    position: absolute;
+    top: 4.5rem;
+    left: max(var(--pad), env(safe-area-inset-left, 0px));
+  }
+}
