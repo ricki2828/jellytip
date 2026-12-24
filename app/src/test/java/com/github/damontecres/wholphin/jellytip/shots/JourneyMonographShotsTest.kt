@@ -375,6 +375,35 @@ class JourneyMonographShotsTest {
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
     }
 
+    /** A library film without a backdrop anywhere: its tile shows the poster, not an empty frame. */
+    @Test
+    fun aTileWhoseBackdropIsMissingShowsThePoster() {
+        val bare = road.copy(steps = road.steps.map { if (it.n == 1) it.copy(backdrop = "lib://none", poster = "own poster") else it })
+        val drawn = mutableSetOf<String>()
+        val handler =
+            object : AsyncImagePreviewHandler {
+                override suspend fun handle(
+                    imageLoader: coil3.ImageLoader,
+                    request: coil3.request.ImageRequest,
+                ): coil3.compose.AsyncImagePainter.State {
+                    drawn += request.data.toString()
+                    return coil3.compose.AsyncImagePainter.State.Error(null, coil3.request.ErrorResult(null, request, IllegalStateException("no picture")))
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                CompositionLocalProvider(LocalAsyncImagePreviewHandler provides handler) {
+                    JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(bare)), isAdmin = true, restoreKey = null, actions = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, focused = {}), onRetry = {})
+                }
+            }
+        }
+        advance(700)
+        advance(300)
+        assertTrue("$drawn", "lib://none" in drawn)
+        assertTrue("$drawn", "own poster" in drawn)
+    }
+
     /** Moving the offered film makes his own order, whose first film is offered next: the page and Play stay on the one he moved. */
     @Test
     fun thePageStaysOnTheFilmHeMoved() {

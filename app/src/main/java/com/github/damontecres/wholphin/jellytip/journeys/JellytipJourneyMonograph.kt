@@ -783,7 +783,8 @@ private fun StripTile(
     // Seen / skipped: only the picture dims (the words and the mark stay readable), full again under focus
     val artAlpha = if (mark == JvMark.SEEN) 0.45f else if (mark == JvMark.SKIPPED) 0.6f else 1f
     val shape = RoundedCornerShape(10.dp)
-    val still = st.backdrop ?: st.iptv?.backdrop ?: st.poster ?: st.iptv?.poster
+    // The next one when one can't be loaded: a library film's own backdrop is only known to be missing once it is asked for
+    val stills = listOfNotNull(st.backdrop, st.iptv?.backdrop, st.poster, st.iptv?.poster)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -808,9 +809,10 @@ private fun StripTile(
     ) {
         Column(Modifier.padding(6.dp)) {
             Box(Modifier.fillMaxWidth().height(MonoTokens.THUMB_H).background(MonoTokens.Thumb, RoundedCornerShape(6.dp)).clip(RoundedCornerShape(6.dp))) {
+                var failed by remember(stills) { mutableStateOf(emptySet<String>()) }
+                val still = stills.firstOrNull { it !in failed }
                 if (still != null) {
-                    var failed by remember(still) { mutableStateOf(false) }
-                    if (!failed) AsyncImage(model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (focused) 1f else artAlpha })
+                    AsyncImage(model = still, contentDescription = null, contentScale = ContentScale.Crop, onError = { failed = failed + still }, modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (focused) 1f else artAlpha })
                 }
                 Text(
                     JourneyOrder.two(number),
