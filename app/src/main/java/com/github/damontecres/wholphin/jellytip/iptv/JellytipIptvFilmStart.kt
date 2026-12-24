@@ -21,6 +21,9 @@ import java.net.URLEncoder
  * 30 s, so starting at 0:00 without asking loses it: the place is read first, and when it can't be read nothing plays.
  */
 internal object IptvFilmStart {
+    /** For a page that stays when the place can't be read. */
+    const val UNREADABLE = "Couldn't check where you stopped. Try again."
+
     /** Longest wait for the saved place after OK. */
     const val WAIT_MS = 3_000L
 
@@ -103,13 +106,14 @@ internal object IptvFilmStart {
         go(Destination.JellytipIptvPlay(title = title, vodId = copyId, resumeMs = maxOf(shownMs, place.ms)))
     }
 
-    /** The same for one episode; the series' page opens when its place can't be read. */
+    /** The same for one episode. [unreadable] runs when its place can't be read: the series' page opens, unless said otherwise. */
     fun playEpisode(
         title: String,
         seriesId: String,
         episodeId: String,
         go: (Destination) -> Unit,
-    ) = start("episode $episodeId", { placeOf(seriesId, episodeId) }, { go(Destination.JellytipIptvDetails(id = seriesId, title = title, pick = true)) }) { place ->
+        unreadable: () -> Unit = { go(Destination.JellytipIptvDetails(id = seriesId, title = title, pick = true)) },
+    ) = start("episode $episodeId", { placeOf(seriesId, episodeId) }, unreadable) { place ->
         go(Destination.JellytipIptvPlay(title = title, seriesId = seriesId, episodeId = episodeId, resumeMs = place.ms))
     }
 

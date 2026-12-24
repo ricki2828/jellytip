@@ -1230,7 +1230,7 @@ internal fun IptvTileMenu(
                 nav(Destination.JellytipIptvPlay(title = item.title, seriesId = item.id, episodeId = ep.id, resumeMs = 0L), "iptv tile menu Play")
             } else {
                 // The tile's progress is the series', not this episode's: ask
-                IptvFilmStart.playEpisode(item.title, item.id, ep.id) { dest -> nav(dest, "iptv tile menu Play") }
+                IptvFilmStart.playEpisode(item.title, item.id, ep.id, go = { dest -> nav(dest, "iptv tile menu Play") })
             }
         } else if (!fromStart && (playCopy != item.id || item.progress == null)) {
             // A chat card and some rows say nothing about a saved place, and another copy has its own: ask before playing

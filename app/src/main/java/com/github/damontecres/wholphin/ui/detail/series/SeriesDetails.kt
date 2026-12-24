@@ -61,7 +61,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -250,7 +249,7 @@ fun SeriesDetails(
         is DataLoadingState.Success<BaseItem> -> {
             androidx.compose.runtime.LaunchedEffect(Unit) { com.github.damontecres.wholphin.jellytip.loadfail.JellytipLoadFail.shared.reset("series:${destination.itemId}") }
             // Shows of the page: the first one uses the cached IPTV copy, every later one (back from playback) asks again
-            var shows by remember(destination.itemId) { mutableIntStateOf(0) }
+            var shows by viewModel.shows
             LifecycleResumeEffect(destination.itemId) {
                 viewModel.onResumePage()
                 shows++
@@ -337,14 +336,23 @@ fun SeriesDetails(
                 seriesNextClaim = seriesNextClaim,
                 iptv = iptvDetail,
                 onPlayIptvEpisode = { d, e ->
-                    // Same destination and arguments the old IPTV strips used; Back lands on the episode row like a library tile
-                    val resume = e.progress?.takeIf { p -> p.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L
+                    // The page's copy may be old, and the player saves over the place: it is read at the press
                     com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
                         .log("iptv", "series page: IPTV episode E${e.episode} ${e.id}")
-                    viewModel.returnToEpisodes = true
-                    viewModel.navigateTo(
-                        Destination.JellytipIptvPlay(title = "${series.name ?: d.item.title} \u00B7 ${e.title}", seriesId = d.item.id, episodeId = e.id, resumeMs = resume),
-                    )
+                    com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart.playEpisode(
+                        title = "${series.name ?: d.item.title} \u00B7 ${e.title}",
+                        seriesId = d.item.id,
+                        episodeId = e.id,
+                        go = {
+                            // Back lands on the episode row like a library tile
+                            viewModel.returnToEpisodes = true
+                            viewModel.navigateTo(it)
+                        },
+                    ) {
+                        android.widget.Toast
+                            .makeText(context, com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart.UNREADABLE, android.widget.Toast.LENGTH_LONG)
+                            .show()
+                    }
                 },
                 iptvPosition = viewModel.iptvPosition,
                 onIptvPosition = { viewModel.iptvPosition = it },

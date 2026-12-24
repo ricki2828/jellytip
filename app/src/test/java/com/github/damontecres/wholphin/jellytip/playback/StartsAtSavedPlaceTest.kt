@@ -998,7 +998,6 @@ class StartsAtSavedPlaceTest {
                 "JellytipLiveTvPage.kt" to 1, // a recording
                 "JellytipRecordingsHome.kt" to 1,
                 "JellytipSearchPage.kt" to 2,
-                "SeriesDetails.kt" to 1, // an IPTV episode
             ).toMap(),
             fallback.toMap(),
         )
