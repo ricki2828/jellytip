@@ -16,6 +16,8 @@ import {
   apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, createWrites, getBody, unskipped, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
   type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
+import { readJourneyOrder, stepStableKey } from "../lib/journeyOrder";
+import { candidates, offered, pickStep } from "../lib/journeyPick";
 
 export type Load<T> = { kind: "ok"; value: T } | { kind: "missing" } | { kind: "failed"; status: number };
 
@@ -71,6 +73,55 @@ export const freshJourney = (id: string): JvJourney | null => {
   const m = journeyMemo.get(id);
   return fresh(m, me()) ? m!.value : null;
 };
+
+// ---------- the film a journey offers (lib/journeyPick) ----------
+
+/** This visit's film per person and journey: a page load, so Back and every screen show the same one. */
+const pins = new Map<string, string>();
+const OFFERED_KEY = (u: string, id: string) => `jt.jvOffered.${u}.${id}`;
+const RECENT_MAX = 100;
+function readOffered(u: string, id: string): string[] {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(OFFERED_KEY(u, id)) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The index of the step this journey offers now; null = nothing left. The ONE answer for the Home slide, the hub hero, the card
+ * line, the marked step on the path and Play. Picked on the first ask of a visit, kept while it can still be offered.
+ */
+export function offeredIndex(j: JvJourney): number | null {
+  const u = me() ?? "anon";
+  const id = j.summary.id;
+  const pin = `${u}|${id}`;
+  const order = readJourneyOrder(u, id);
+  const recent = readOffered(u, id);
+  const i = pickStep(j.steps, { pinned: pins.get(pin) ?? null, recent, order }, Math.random);
+  if (i == null) return null;
+  const key = stepStableKey(j.steps[i], i);
+  if (pins.get(pin) !== key) {
+    pins.set(pin, key);
+    if (!order) {
+      try {
+        window.localStorage.setItem(OFFERED_KEY(u, id), JSON.stringify(offered(recent, key, Math.min(RECENT_MAX, candidates(j.steps).length))));
+      } catch {
+        // private mode / storage full: a film may come back sooner
+      }
+    }
+  }
+  return i;
+}
+
+/** The offered film's title for a card, when the journey's steps are at hand; undefined = not known yet. */
+export function offeredTitle(id: string): string | null | undefined {
+  const j = peekJourney(id)?.value;
+  if (!j) return undefined;
+  const i = offeredIndex(j);
+  return i == null ? null : j.steps[i].title;
+}
 
 // ---------- reads ----------
 
@@ -295,7 +346,7 @@ export function activeJourney(): ActiveJourney | null {
   if (!a) return null;
   const j = peekJourney(a.id)?.value;
   if (!j || j.summary.status !== "active") return null;
-  const now = nowIndex(j.steps);
+  const now = offeredIndex(j);
   return now == null ? null : { journey: j, now, step: j.steps[now] };
 }
 

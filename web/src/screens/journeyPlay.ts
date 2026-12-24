@@ -1,16 +1,18 @@
 // Playing a journey step (the Journeys page, See the path and the Home hero slide). Play is the way in: it opens the player at
-// once and, behind it, starts the journey and sends the skip / play events in order (start clears skips, so it goes first).
+// once and, behind it, starts the journey and sends the play event (start clears skips, so it goes first). Films come in shuffled
+// order: playing another one than the offered one skips nothing; only the Skip button does.
 // Library steps play /play/<itemId>; IPTV steps go the way IPTV details plays a film (#/iptv/play?vod=…), which on the phone
 // is the native player. One play at a time: a play holds its gate until the route changes (or 1.5 s), so a double tap sends
-// start / skip / play once. An IPTV series step opens its page instead (nothing played yet, so no journey events).
+// start / play once. An IPTV series step opens its page instead (nothing played yet, so no journey events).
 import { useEffect, useSyncExternalStore } from "react";
 import { go } from "../lib/router";
 import { getItems, uid } from "../api/jellyfin";
 import { flashNote } from "../components/TasteButtons";
 import { NativePlayer, nativeIptvPlayer } from "../lib/native";
-import { isPlayable, journeyPath, nowIndex, oneAtATime, sayWhenSaved, skipFor, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
-import { fetchJourney, freshJourney, journeyAction, journeyEvent, peekJourney, statusForPlay } from "../api/journeysV1";
+import { isPlayable, journeyPath, oneAtATime, sayWhenSaved, stepPlayPath, TOAST_ADDED, type JvJourney, type JvStep } from "../lib/journeysV1";
+import { fetchJourney, freshJourney, journeyAction, journeyEvent, offeredIndex, peekJourney, statusForPlay } from "../api/journeysV1";
 import { vodItem } from "../api/iptv";
+import { stepStableKey } from "../lib/journeyOrder";
 import { filmPath } from "../lib/filmPlace";
 import { vodPath } from "../lib/iptvVod";
 import { PLACE_NOTE, stillHere } from "./filmPlay";
@@ -59,11 +61,11 @@ if (typeof window !== "undefined")
       libResume.clear();
       bump();
     });
-export function warmIptvResume(steps: JvStep[]): void {
+export function warmIptvResume(steps: JvStep[], first = 0): void {
   if (!uid()) return;
   const gen = resetGen;
-  // Capped at 8, tonight's step and the ones after it first
-  const from = nowIndex(steps) ?? 0;
+  // Capped at 8, the offered step and the ones after it first
+  const from = Math.max(0, first);
   const ids = [...steps.slice(from), ...steps.slice(0, from)].flatMap((x) => (x.source === "iptv" && x.iptv?.kind === "movie" && !x.iptv.resume && !iptvResume.has(x.iptv.id) ? [x.iptv.id] : []));
   for (const id of [...new Set(ids)].slice(0, 8)) {
     iptvResume.set(id, 0);
@@ -98,7 +100,7 @@ const partWatched = (st: JvStep): boolean =>
   st.source === "library" ? !!st.itemId && !!libResume.get(st.itemId) : st.iptv?.kind === "movie" && !!(st.iptv.resume || iptvResume.get(st.iptv.id));
 
 /** Warms the resume points of `steps` and says, per step, whether Play would resume it. A series step opens its page: no. */
-export function useResumable(steps: JvStep[]): (st: JvStep | null) => boolean {
+export function useResumable(steps: JvStep[], first = 0): (st: JvStep | null) => boolean {
   useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
@@ -108,7 +110,7 @@ export function useResumable(steps: JvStep[]): (st: JvStep | null) => boolean {
   );
   // Asked again when the steps change or the maps were dropped, never because an answer landed (that would walk past the cap)
   const gen = resetGen;
-  useEffect(() => warmIptvResume(steps), [steps, gen]);
+  useEffect(() => warmIptvResume(steps, first), [steps, first, gen]);
   return (st) => !!st && partWatched(st);
 }
 
@@ -123,7 +125,7 @@ function toastOverPlayer(text: string, nativeIptv: boolean) {
   } else window.setTimeout(() => flashNote(text), 600); // after the player has mounted its note
 }
 
-/** Opens the player for step `index`, then (not blocking) start + skip + play. False when the step can't play. */
+/** Opens the player for step `index`, then (not blocking) start + play. False when the step can't play. */
 async function playNow(j: JvJourney, index: number): Promise<boolean> {
   const st = j.steps[index];
   let path = st && isPlayable(st.source) ? stepPlayPath(st) : null;
@@ -136,7 +138,6 @@ async function playNow(j: JvJourney, index: number): Promise<boolean> {
   // Asked at the press: a Remove / Add back / Drop still unanswered is waited for (playback never is)
   const settled = statusForPlay(id, j.summary.status);
   const user = uid();
-  const skip = skipFor(j.steps, index);
   if (st.source === "iptv" && st.iptv) {
     const here = stillHere();
     path = await filmPath(st.iptv.id, st.title, vodItem);
@@ -155,7 +156,6 @@ async function playNow(j: JvJourney, index: number): Promise<boolean> {
     const starts = status !== "active" && status !== "done"; // never a start on a finished journey
     // "Added" is said once the start has saved (or that it didn't); playback never waits for it
     if (starts) await sayWhenSaved(journeyAction(id, "start", status), TOAST_ADDED, (t) => toastOverPlayer(t, native));
-    if (skip?.tmdbId) await journeyEvent(id, "skip", skip.tmdbId);
     await journeyEvent(id, "play", st.tmdbId);
   })().catch(() => undefined);
   return true;
@@ -174,7 +174,8 @@ export function playStep(j: JvJourney, index: number): boolean {
  * Home / the list hero: tonight's step of a journey. A fresh memo plays at once; otherwise a short fetch (3 s) for where it has
  * moved to, falling back to what the memo had; with neither (or no step to play), the path page opens, which has its own Retry. Own gate.
  */
-export function playTonight(id: string): void {
+/** [shown]: the key of the film on the button. That one plays, unless it has been seen meanwhile. */
+export function playTonight(id: string, shown?: string | null): void {
   tonightGate.run(async () => {
     let j = freshJourney(id);
     if (!j) {
@@ -185,7 +186,8 @@ export function playTonight(id: string): void {
       j = r.kind === "ok" ? r.value : peekJourney(id)?.value ?? null;
     }
     if (!j) return go(journeyPath(id)); // as the TV (Slide:134-135): the path page has its own Retry; no flash note over Home
-    const now = nowIndex(j.steps);
+    const at = shown ? j.steps.findIndex((s, i) => !s.seen && isPlayable(s.source) && stepStableKey(s, i) === shown) : -1;
+    const now = at >= 0 ? at : offeredIndex(j);
     if (now == null) return go(journeyPath(id));
     const found = j;
     // the step gate too, so a Play tap on the path page right after this one can't send a second start

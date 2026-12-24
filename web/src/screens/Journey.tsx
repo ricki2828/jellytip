@@ -4,7 +4,7 @@
 import { LoadError } from "../components/LoadError";
 import { failureMessage } from "../lib/loadError";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { journeyAction, journeyEvent, useJourney } from "../api/journeysV1";
+import { journeyAction, journeyEvent, offeredIndex, useJourney } from "../api/journeysV1";
 import { uid } from "../api/jellyfin";
 import { flashNote } from "../components/TasteButtons";
 import { Backdrop } from "../components/Backdrop";
@@ -13,7 +13,7 @@ import { heroArt } from "../components/JourneyHero";
 import { back, go, isRestoring } from "../lib/router";
 import { focusFirst } from "../lib/spatial";
 import {
-  askLabel, askText, btnLabel, canAsk, dot, facts, kicker, missingReason, nowIndex, pathButtons, pathInfo, stepAction, stepDetailsPath, TOAST_ADDED,
+  askLabel, askText, btnLabel, canAsk, dot, facts, kicker, missingReason, pathButtons, pathInfo, stepAction, stepDetailsPath, TOAST_ADDED,
   sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
 import { moveKey, partitionSteps, readJourneyOrder, writeJourneyOrder } from "../lib/journeyOrder";
@@ -55,17 +55,9 @@ function Monograph({ j }: { j: JvJourney }) {
   const [customOrder, setCustomOrder] = useState<string[] | null>(() => readJourneyOrder(userId, id));
   const { playable, unavailable } = useMemo(() => partitionSteps(j.steps, customOrder), [j.steps, customOrder]);
 
-  const defaultNowOrig = nowIndex(j.steps);
-  // Active playable step in the Monograph: first unseen playable in custom order, else server's nowIndex, else step 0
-  const tonightPos = useMemo(() => {
-    if (!playable.length) return 0;
-    if (customOrder) {
-      const firstUnseen = playable.findIndex((p) => !p.step.seen && !p.step.skipped);
-      if (firstUnseen >= 0) return firstUnseen;
-    }
-    const srvPos = defaultNowOrig != null ? playable.findIndex((p) => p.origIndex === defaultNowOrig) : -1;
-    return srvPos >= 0 ? srvPos : 0;
-  }, [playable, customOrder, defaultNowOrig]);
+  // The film this visit offers (the same one Home and Play use; his own order when he made one)
+  const nowOrig = offeredIndex(j);
+  const tonightPos = useMemo(() => Math.max(0, nowOrig == null ? 0 : playable.findIndex((p) => p.origIndex === nowOrig)), [playable, nowOrig]);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const activePos = useMemo(() => {
@@ -78,13 +70,13 @@ function Monograph({ j }: { j: JvJourney }) {
   }, [playable, selectedKey, tonightPos]);
 
   const activeEntry = activePos >= 0 ? playable[activePos] : null;
-  const activeStep = activeEntry?.step ?? (defaultNowOrig != null ? j.steps[defaultNowOrig] : null);
+  const activeStep = activeEntry?.step ?? (nowOrig != null ? j.steps[nowOrig] : null);
 
   const [showUnavailable, setShowUnavailable] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const { asks, ask } = useAsks(id, j.steps);
-  const resumes = useResumable(j.steps);
+  const resumes = useResumable(j.steps, nowOrig ?? 0);
 
   const writing = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -149,7 +141,7 @@ function Monograph({ j }: { j: JvJourney }) {
   const line =
     activePos >= 0
       ? `Chapter ${String(activePos + 1).padStart(2, "0")} of ${String(playable.length).padStart(2, "0")}${activePos === tonightPos ? " · Tonight" : activeStep?.seen ? " · Watched" : ""}`
-      : yourJourneyLine(s.title, s.status, defaultNowOrig, j.steps.length) ?? kicker(KIND[s.kind] ?? "Journey", 0, j.steps.length);
+      : yourJourneyLine(s.title, s.status, nowOrig, s.done, j.steps.length) ?? kicker(KIND[s.kind] ?? "Journey", s.done, j.steps.length);
   const info = pathInfo(s, playable.length, j.maxRating);
 
   return (
@@ -318,7 +310,7 @@ function Monograph({ j }: { j: JvJourney }) {
                 const k = askKey(st, entry.origIndex);
                 const a = asks[k];
                 const reason = missingReason(st);
-                const d = dot(j.steps, entry.origIndex, defaultNowOrig);
+                const d = dot(j.steps, entry.origIndex, nowOrig);
                 return (
                   <li key={entry.key} className={`jv-unavail-row ${d}`}>
                     <div className="jv-unavail-info">
