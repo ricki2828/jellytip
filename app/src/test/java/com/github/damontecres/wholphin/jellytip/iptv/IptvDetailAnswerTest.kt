@@ -43,17 +43,36 @@ class IptvDetailAnswerTest {
     private fun served(name: String) = javaClass.classLoader!!.getResource("jellytip/iteminfo-$name.json")!!.readText()
 
     /** What the page gets, through the service. */
-    private fun page(res: Pair<Int, String>?): IptvDetailAnswer =
+    private fun page(
+        res: Pair<Int, String>?,
+        id: String = film,
+    ): IptvDetailAnswer =
         runBlocking {
             val api =
                 mockk<JellytipApi>(relaxed = true) {
                     coEvery { companionBase() } returns "https://x.example/api"
                     coEvery { userCall(any(), any(), any(), any(), any()) } returns res
                 }
-            JellytipIptvVodService(api).answer(film)
+            JellytipIptvVodService(api).answer(id)
         }
 
-    private fun trouble(res: Pair<Int, String>?) = page(res).also { assertNull(it.detail) }.trouble
+    private fun trouble(
+        res: Pair<Int, String>?,
+        id: String = film,
+    ) = page(res, id).also { assertNull(it.detail) }.trouble
+
+    @Test
+    fun `a provider that answered without the title is never called silent`() {
+        val empty = 502 to """{"error":"the provider sent no episodes","code":"provider_empty"}"""
+        assertEquals("Your IPTV provider has no episodes for this show right now.", trouble(empty, show)!!.text)
+        assertEquals("Your IPTV provider didn't send this title.", trouble(empty, film)!!.text)
+    }
+
+    @Test
+    fun `a code this app does not know says only that the title couldn't be loaded`() {
+        assertEquals(IptvDetailTrouble.NOT_LOADED, trouble(502 to """{"error":"x","code":"provider_new"}""", show))
+        assertTrue(IptvDetailTrouble.entries.none { "answering" in it.text })
+    }
 
     /** The app's real client against a server that says nothing for 12 s, as for a show it has never read, and then why. */
     @Test

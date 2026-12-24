@@ -334,6 +334,14 @@ fun JellytipIptvDetailsPage(
     var redirected by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(false) }
     var tries by remember(id) { mutableIntStateOf(0) }
     var trouble by remember(id) { mutableStateOf<IptvDetailTrouble?>(null) }
+    // Try again just worked: its button is Play now, and an impatient OK must not start the film
+    var justRetried by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(justRetried) {
+        if (justRetried) {
+            kotlinx.coroutines.delay(IGNORE_OK_MS)
+            justRetried = false
+        }
+    }
     val detail by produceState<IptvVodDetail?>(null, shownId, tries) {
         val answer = viewModel.vod.answer(shownId)
         val got = answer.detail
@@ -367,6 +375,7 @@ fun JellytipIptvDetailsPage(
                 return@produceState
             }
         }
+        if (got != null && value == null && tries > 0) justRetried = true
         value = got
         trouble = answer.trouble
         answer.trouble?.let { JellytipTrace.log("iptv", "details: $shownId not loaded: $it") }
@@ -382,6 +391,7 @@ fun JellytipIptvDetailsPage(
         detail = detail,
         trouble = trouble,
         retrying = tries > 0 && trouble == null,
+        justRetried = justRetried,
         onBack = { viewModel.navigationManager.goBack() },
         onRetry = {
             trouble = null
@@ -421,6 +431,8 @@ fun JellytipIptvDetailsContent(
     onRetry: () -> Unit = {},
     /** Asked again and waiting: the button stays (it does nothing), so focus has somewhere to be. */
     retrying: Boolean = false,
+    /** The page came a moment ago after Try again: Play ignores OK. */
+    justRetried: Boolean = false,
     /** Leave (the button of a title that isn't there: asking again won't help, and focus needs somewhere to be). */
     onBack: () -> Unit = {},
 ) {
@@ -699,7 +711,7 @@ fun JellytipIptvDetailsContent(
             }
             JellytipHeroActions(
                 playLabel = playLabel,
-                onPlay = onPlay,
+                onPlay = if (justRetried && onPlay != null) ({}) else onPlay,
                 myListOn = IptvMyList.isOn(item),
                 onMyList = { toggleMyList(item) },
                 onTrailer = if (d.trailer != null) playTrailer else null,
@@ -843,6 +855,9 @@ fun JellytipIptvDetailsContent(
 
 /** The More sheet's only line when it has nothing else to offer (OK closes it). */
 internal const val IPTV_SHEET_EMPTY = "Nothing more for this title yet"
+
+/** How long Play ignores OK after Try again brought the page. */
+private const val IGNORE_OK_MS = 500L
 
 /** The details page's line when the title has not come after a few seconds. */
 internal const val IPTV_DETAILS_SLOW = "Still loading. This is taking longer than usual."

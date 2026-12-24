@@ -1168,6 +1168,12 @@ class DetailsShotsTest {
     fun iptvProviderDown() = stuck("details-iptv-provider-down", IptvDetailTrouble.PROVIDER_DOWN)
 
     @Test
+    fun iptvNoEpisodesSent() = stuck("details-iptv-provider-no-episodes", IptvDetailTrouble.NO_EPISODES)
+
+    @Test
+    fun iptvNotSent() = stuck("details-iptv-provider-no-title", IptvDetailTrouble.NOT_SENT)
+
+    @Test
     fun iptvProviderRefused() = stuck("details-iptv-provider-refused", IptvDetailTrouble.PROVIDER_AUTH)
 
     @Test
@@ -1224,11 +1230,45 @@ class DetailsShotsTest {
             assertEquals("one question at a time", 2, asked)
             compose.onRoot().captureRoboImage(out("details-iptv-trying-again"))
             second.complete(200 to served("film-missing"))
+            advance(200)
+            // The same button is Resume now: an OK meant for Try again must not start the film
+            assertButtonFocused("Resume")
+            pressOk(name)
+            advance(100)
+            assertEquals(emptyList<Destination>(), went)
             advance(1_500)
             compose.onAllNodes(hasText(IptvDetailTrouble.PROVIDER_DOWN.text)).assertCountEquals(0)
             pressOk(name)
             advance(300)
             assertEquals(listOf(Destination.JellytipIptvPlay(title = "Title 11", vodId = "aaaaaaa1:m:11", resumeMs = 1_234_000L)), went)
+        }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
+    }
+
+    /** A normal first open never ignores OK. */
+    @Test
+    fun iptvFirstOpenPlaysAtOnce() {
+        val first = CompletableDeferred<Pair<Int, String>?>()
+        val api =
+            mockk<JellytipApi>(relaxed = true) {
+                coEvery { companionBase() } returns "https://x.example/api"
+                coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers { first.await() }
+            }
+        val nav = mockk<NavigationManager>(relaxed = true)
+        val vm =
+            mockk<JellytipIptvVodViewModel>(relaxed = true) {
+                every { vod } returns JellytipIptvVodService(api)
+                every { navigationManager } returns nav
+                every { httpClient } returns OkHttpClient()
+                every { trailerSettings } returns MutableStateFlow(JellytipSettings())
+            }
+        val name = "details-iptv-first-open"
+        shot(name, steps = {
+            first.complete(200 to javaClass.classLoader!!.getResource("jellytip/iteminfo-film-missing.json")!!.readText())
+            advance(200)
+            assertButtonFocused("Resume")
+            pressOk(name)
+            advance(100)
+            verify(exactly = 1) { nav.navigateTo(any(), any()) }
         }) { JellytipIptvDetailsPage(id = "aaaaaaa1:m:11", title = "Title 11", pick = true, viewModel = vm) }
     }
 
