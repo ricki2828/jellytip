@@ -57,6 +57,9 @@ internal object IptvFilmStart {
     /** Counts what ends a wait (see [moved]). */
     private var moves = 0
 
+    /** The page the last wait began on. */
+    private var page: Any? = null
+
     /** The title whose place is being asked for; null = none. */
     val opening = MutableStateFlow<String?>(null)
 
@@ -220,10 +223,19 @@ internal object IptvFilmStart {
     /** True while the same person is still on the page they pressed Play on, and did nothing else there ([moved]). */
     fun stillHere(): () -> Boolean {
         val from = NavigationManager.shared?.backStack?.lastOrNull()
+        page = from
         val user = JellytipApi.shared?.currentUserKey()
         val at = moves
         // The same page opened again is equal to the one that was left, but not the same one
         return { moves == at && NavigationManager.shared?.backStack?.lastOrNull() === from && JellytipApi.shared?.currentUserKey() == user }
+    }
+
+    /**
+     * [top] is the page on screen now. A start that first goes back to the page below (the second film of "Play both") hears of
+     * its own going back here: that page is the one it waits on, so the wait goes on.
+     */
+    fun pageChanged(top: Any?) {
+        if (top !== page) moved()
     }
 
     /** The person opened a menu or trailer, chose another copy, went to another page or left the app: what was waiting must not start. */
