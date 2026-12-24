@@ -8,6 +8,7 @@ import com.github.damontecres.wholphin.ui.playback.CurrentPlayback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.hlsSegmentApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackOrder
@@ -26,12 +27,17 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Listens to playback and periodically saves playback activity to the server
+ *
+ * [onChannel] (Jellytip): My Channels is showing the title. Every report writes the person's history (a start alone counts a
+ * play, sets the last played date and clears the watched mark), so none is sent. What the reports also did for a transcode is
+ * done without them: a ping at the same moments keeps it running, and leaving ends it.
  */
 @OptIn(UnstableApi::class)
 class TrackActivityPlaybackListener(
     private val api: ApiClient,
     private val player: Player,
     private val getState: () -> PlaybackItemState?,
+    private val onChannel: Boolean = false,
 ) : Player.Listener {
     private val coroutineScope = CoroutineScope(WholphinDispatchers.Main)
     private val task: TimerTask =
@@ -51,22 +57,24 @@ class TrackActivityPlaybackListener(
     fun init() {
         launch("reportPlaybackStart") {
             getState.invoke()?.let { state ->
-                Timber.v("reportPlaybackStart for ${state.itemId}")
-                api.playStateApi.reportPlaybackStart(
-                    PlaybackStartInfo(
-                        canSeek = true,
-                        itemId = state.itemId,
-                        isPaused = withContext(WholphinDispatchers.Main) { !player.isPlaying },
-                        playMethod = state.playMethod,
-                        repeatMode = RepeatMode.REPEAT_NONE,
-                        playbackOrder = PlaybackOrder.DEFAULT,
-                        isMuted = false,
-                        audioStreamIndex = state.audioStreamIndex,
-                        subtitleStreamIndex = state.subtitleStreamIndex,
-                        playSessionId = state.playSessionId,
-                        liveStreamId = state.liveStreamId,
-                    ),
-                )
+                if (!onChannel) {
+                    Timber.v("reportPlaybackStart for ${state.itemId}")
+                    api.playStateApi.reportPlaybackStart(
+                        PlaybackStartInfo(
+                            canSeek = true,
+                            itemId = state.itemId,
+                            isPaused = withContext(WholphinDispatchers.Main) { !player.isPlaying },
+                            playMethod = state.playMethod,
+                            repeatMode = RepeatMode.REPEAT_NONE,
+                            playbackOrder = PlaybackOrder.DEFAULT,
+                            isMuted = false,
+                            audioStreamIndex = state.audioStreamIndex,
+                            subtitleStreamIndex = state.subtitleStreamIndex,
+                            playSessionId = state.playSessionId,
+                            liveStreamId = state.liveStreamId,
+                        ),
+                    )
+                }
 
                 val delay = 5.seconds.inWholeMilliseconds
                 // Every x seconds, check if the video is playing
@@ -80,6 +88,12 @@ class TrackActivityPlaybackListener(
 //        player.removeListener(this)
         task.cancel()
         TIMER.purge()
+        if (onChannel) {
+            launch("stopEncodingProcess") {
+                getState.invoke()?.transcodeSession()?.let { api.hlsSegmentApi.stopEncodingProcess(api.deviceInfo.id, it) }
+            }
+            return
+        }
         // Home's Continue Watching / Next Up changed, however short the playback was. Bumped now (in case the report
         // fails) and again once the server has the stop, so a refresh started in between still sees the final state
         com.github.damontecres.wholphin.jellytip.home.HomeStaleSignal.bump()
@@ -120,6 +134,12 @@ class TrackActivityPlaybackListener(
     }
 
     private fun saveActivity(position: Long) {
+        if (onChannel) {
+            launch("pingPlaybackSession") {
+                getState.invoke()?.transcodeSession()?.let { api.playStateApi.pingPlaybackSession(it) }
+            }
+            return
+        }
         launch("saveActivity") {
             getState.invoke()?.let { state ->
                 val calcPosition =
@@ -178,6 +198,9 @@ data class PlaybackItemState(
     val playSessionId: String? = null,
     val liveStreamId: String? = null,
 ) {
+    /** The server's transcode (or remux) of this play; null when the file is played directly. A blank id would end every one of this device. */
+    fun transcodeSession(): String? = playSessionId?.takeIf { it.isNotBlank() && playMethod != PlayMethod.DIRECT_PLAY }
+
     constructor(
         playback: CurrentPlayback,
     ) : this(

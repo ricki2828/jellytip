@@ -200,6 +200,23 @@ class PlaybackViewModel
         internal var forceTranscoding: Boolean = false
         private var activityListener: TrackActivityPlaybackListener? = null
 
+        /** Jellytip: My Channels is showing what plays now, so nothing is saved. See [staysOnChannel]. */
+        @Volatile
+        private var onChannel = (destination as? Destination.Playback)?.channel == true
+
+        /**
+         * Jellytip: what follows by itself on a channel is still the channel, and so is the title it queued however that one is
+         * reached. Any other title the person picks (Next, Previous, the queue, OK on the Up next card) is theirs from then on.
+         */
+        private fun staysOnChannel(
+            next: PlaylistItem,
+            byHand: Boolean,
+        ): Boolean {
+            if (!onChannel) return false
+            val d = destination as? Destination.Playback
+            return !byHand || next is PlaylistItem.Intro || next.id == d?.itemId || next.id.toString() == d?.jellytipThenItemId
+        }
+
         /** Jellytip taste signals: the watch of the item playing now (real playing time, closed once). */
         private val jellytipWatch = com.github.damontecres.wholphin.jellytip.signals.WatchSession()
         internal var jellytipWatchJob: kotlinx.coroutines.Job? = null
@@ -948,6 +965,7 @@ class PlaybackViewModel
                                 api = api,
                                 player = player,
                                 getState = { playbackItemState },
+                                onChannel = onChannel,
                             )
                         player.addListener(activityListener)
                         this@PlaybackViewModel.activityListener = activityListener
@@ -1451,7 +1469,8 @@ class PlaybackViewModel
                     }
             }
 
-        fun playNextUp() {
+        /** [byHand] = the person asked for it (not the end of an item or a countdown). */
+        fun playNextUp(byHand: Boolean = false) {
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
                     val state = state.value
@@ -1461,6 +1480,7 @@ class PlaybackViewModel
                         val item = state.playlist.items[nextIndex]
                         _state.update { it.copy(playlistIndex = nextIndex) }
                         playlistJob?.cancel()
+                        onChannel = staysOnChannel(item, byHand)
                         playlistJob =
                             viewModelScope.launchDefault {
                                 val played = play(item, 0)
@@ -1486,6 +1506,7 @@ class PlaybackViewModel
                         val item = state.playlist.items[previousIndex]
                         _state.update { it.copy(playlistIndex = previousIndex) }
                         playlistJob?.cancel()
+                        onChannel = staysOnChannel(item, byHand = true)
                         playlistJob =
                             viewModelScope.launchDefault {
                                 val played = play(item, 0)
@@ -1514,6 +1535,7 @@ class PlaybackViewModel
                         val toPlay = state.playlist.items[index]
                         _state.update { it.copy(playlistIndex = index) }
                         playlistJob?.cancel()
+                        onChannel = staysOnChannel(toPlay, byHand = true)
                         playlistJob =
                             viewModelScope.launchDefault {
                                 val played = play(toPlay, 0)
@@ -1639,7 +1661,7 @@ class PlaybackViewModel
                     }
 
                     PlaystateCommand.NEXT_TRACK -> {
-                        playNextUp()
+                        playNextUp(byHand = true)
                     }
 
                     PlaystateCommand.PREVIOUS_TRACK -> {
