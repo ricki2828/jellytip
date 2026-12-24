@@ -375,22 +375,39 @@ class JourneyMonographShotsTest {
         compose.onNode(hasTestTag("jv-tile-4")).assertIsFocused()
     }
 
-    /** Skip on the offered film: the next one is on screen at once, Play has focus, and its tile is in view. On another tile he stays. */
-    @Test
-    fun skipMovesOnToTheFilmOfferedInstead() {
-        val skipped = mutableListOf<Int>()
-        val state = androidx.compose.runtime.mutableStateOf(longOne.copy(pick = "tmdb:20080"))
+    private val played = mutableListOf<String>()
+    private val opened = mutableListOf<String>()
+    private val skipped = mutableListOf<Int>()
+
+    /** [first] with a Skip that works: the film is skipped and the unseen one ten before it offered; none left = the same again. */
+    private fun skipPage(first: JvJourney) {
+        val state = androidx.compose.runtime.mutableStateOf(first)
         val actions =
-            JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {}, skip = { j, i ->
-                skipped += j.steps[i].tmdbId!!
-                state.value = j.copy(pick = "tmdb:20050", steps = j.steps.mapIndexed { n, st -> if (n == i) st.copy(skipped = true) else st })
-                "tmdb:20050"
+            JvMonoActions(play = { j, i -> played += j.steps[i].title }, get = { _, _ -> }, action = { _, _ -> }, details = { opened += it.title }, saveOrder = {}, focused = {}, skip = { j, i ->
+                val id = j.steps[i].tmdbId!!
+                skipped += id
+                val steps = j.steps.mapIndexed { n, st -> if (n == i) st.copy(skipped = true) else st }
+                val pick = steps.find { it.tmdbId == id - 10 && !it.seen && !it.skipped }?.let { "tmdb:${id - 10}" } ?: j.pick
+                state.value = j.copy(pick = if (j.pick == "tmdb:$id") pick else j.pick, steps = steps)
+                state.value.pick
             })
         compose.mainClock.autoAdvance = false
         compose.setContent {
             Tv { JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(state.value)), isAdmin = false, restoreKey = null, actions = actions, onRetry = {}) }
         }
         advance(700)
+    }
+
+    private fun ok() {
+        press(Key.DirectionCenter)
+        compose.waitForIdle()
+        advance(700)
+    }
+
+    /** Skip on the offered film: the next one is on screen and Skip keeps focus, so OK twice skips two films and starts none. */
+    @Test
+    fun skipMovesOnToTheFilmOfferedInstead() {
+        skipPage(longOne.copy(pick = "tmdb:20080"))
         val skip = bounds(hasTestTag("jv-btn-skip"))
         assertEquals("on one line with Details", bounds(hasTestTag("jv-btn-details")).top.value, skip.top.value, 1f)
         assertTrue("Skip squeezed", (skip.right - skip.left).value >= 48f)
@@ -398,26 +415,35 @@ class JourneyMonographShotsTest {
         press(Key.DirectionRight)
         press(Key.DirectionRight)
         compose.onNode(hasTestTag("jv-btn-skip")).assertIsFocused()
-        press(Key.DirectionCenter)
-        compose.waitForIdle()
-        advance(700)
-        assertEquals(listOf(20080), skipped)
-        assertEquals("the next one is on screen", 1, count(hasText("Film 50 (1967)")))
-        compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
+        ok()
+        assertEquals("the next one is on screen", 1, count(hasText("Film 70 (1967)")))
+        compose.onNode(hasTestTag("jv-btn-skip")).assertIsFocused()
+        ok()
+        assertEquals(listOf(20080, 20070), skipped)
+        assertEquals("nothing started", emptyList<String>(), played)
+        assertEquals(1, count(hasText("Film 60 (1967)")))
+        compose.onNode(hasTestTag("jv-btn-skip")).assertIsFocused()
         press(Key.DirectionDown)
-        compose.onNode(hasTestTag("jv-tile-49")).assertIsFocused()
-        // Another tile than the offered one
+        compose.onNode(hasTestTag("jv-tile-59")).assertIsFocused()
+    }
+
+    /** Skip on another tile: he stays on it, its Skip button is gone, and the second OK opens its details. */
+    @Test
+    fun skipOnAnotherTileNeverStartsIt() {
+        skipPage(longOne.copy(pick = "tmdb:20080"))
+        press(Key.DirectionDown)
         press(Key.DirectionRight)
-        compose.onNode(hasTestTag("jv-tile-50")).assertIsFocused()
+        compose.onNode(hasTestTag("jv-tile-80")).assertIsFocused()
         compose.onNode(hasTestTag("jv-btn-skip")).requestFocus()
         advance(200)
-        press(Key.DirectionCenter)
-        compose.waitForIdle()
-        advance(700)
-        assertEquals(listOf(20080, 20051), skipped)
-        assertEquals("he stays on it", 1, count(hasText("Film 51 (1967)")))
+        ok()
+        assertEquals("he stays on it", 1, count(hasText("Film 81 (1967)")))
         assertEquals("skipped once is enough", 0, count(hasTestTag("jv-btn-skip")))
-        compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
+        compose.onNode(hasTestTag("jv-btn-details")).assertIsFocused()
+        ok()
+        assertEquals(listOf(20081), skipped)
+        assertEquals("nothing started", emptyList<String>(), played)
+        assertEquals(listOf("Film 81"), opened)
     }
 
     /** Behind the ⋯ menu the chosen film's picture stays: the journey's own is another film's. */

@@ -167,7 +167,9 @@ internal fun JourneyMonograph(
     var toFirstAction by remember { mutableIntStateOf(0) }
     var toMore by remember { mutableIntStateOf(0) }
     var toDrop by remember { mutableIntStateOf(0) }
-    var toPlay by remember { mutableIntStateOf(0) }
+    var toSkip by remember { mutableIntStateOf(0) }
+    // The tile Skip was pressed on, until focus is placed again
+    var skipPressed by remember(s.id) { mutableStateOf<String?>(null) }
     var toMissing by remember { mutableIntStateOf(0) }
 
     val reqs = remember(s.id) { HashMap<String, FocusRequester>() }
@@ -178,6 +180,8 @@ internal fun JourneyMonograph(
     val attached = remember(s.id) { HashSet<String>() }
     val firstAction = remember { FocusRequester() }
     val playReq = remember { FocusRequester() }
+    val skipReq = remember { FocusRequester() }
+    val detailsReq = remember { FocusRequester() }
     val moreReq = remember { FocusRequester() }
     val dropReq = remember { FocusRequester() }
     val keepReq = remember { FocusRequester() }
@@ -273,7 +277,7 @@ internal fun JourneyMonograph(
                                 hasOrder = order != null,
                                 ask = sel?.let { asks[it.orig] },
                                 isAdmin = isAdmin,
-                                reqs = MonoReqs(firstAction, playReq, moreReq, dropReq, keepReq),
+                                reqs = MonoReqs(firstAction, playReq, skipReq, detailsReq, moreReq, dropReq, keepReq),
                                 downTo = {
                                     when {
                                         !stripShown -> null
@@ -293,13 +297,14 @@ internal fun JourneyMonograph(
                                 onDetails = { sel?.let { openDetails(it) } },
                                 onSkip = {
                                     sel?.let {
+                                        skipPressed = it.key
                                         val next = actions.skip(j, it.orig)
                                         // The offered film skipped: on to the one offered instead. Another tile: he stays on it
                                         if (pos == tonight && next != null) {
                                             selectedKey = next
                                             actions.focused(next)
                                         }
-                                        toPlay++ // the Skip button is gone
+                                        toSkip++
                                     }
                                 },
                                 onMore = {
@@ -348,7 +353,7 @@ internal fun JourneyMonograph(
                         selectedKey = sel?.key,
                         tonight = tonight,
                         moving = moving,
-                        toView = toPlay,
+                        toView = toSkip,
                         asks = asks,
                         isAdmin = isAdmin,
                         req = ::req,
@@ -357,6 +362,7 @@ internal fun JourneyMonograph(
                         // Up during the drop confirm lands on the safe choice (Keep it), never on "Yes, drop it"
                         upTo = if (confirming) keepReq else firstAction,
                         onFocus = { e ->
+                            skipPressed = null
                             if (moving == null) {
                                 selectedKey = e.key
                                 actions.focused(e.key)
@@ -419,11 +425,15 @@ internal fun JourneyMonograph(
             moreReq.tryRequestFocus()
         }
     }
-    if (toPlay > 0) {
-        LaunchedEffect(toPlay) {
-            withFrameNanos { }
-            if (!playReq.tryRequestFocus()) firstAction.tryRequestFocus()
-        }
+    // After a skip focus stays on Skip while the film now shown has one, else it goes to Details: never to Play, or a second OK
+    // would start a film. Not before the skip shows: until then this tile still has its button.
+    val canSkip = sel?.let { JourneysV1.canSkip(it.step) } == true
+    LaunchedEffect(toSkip, sel?.key, canSkip) {
+        val pressed = skipPressed ?: return@LaunchedEffect
+        if (sel?.key == pressed && canSkip) return@LaunchedEffect
+        withFrameNanos { }
+        skipPressed = null
+        (if (canSkip) skipReq else detailsReq).tryRequestFocus()
     }
     if (toDrop > 0) {
         LaunchedEffect(toDrop) {
@@ -436,6 +446,8 @@ internal fun JourneyMonograph(
 internal class MonoReqs(
     val first: FocusRequester,
     val play: FocusRequester,
+    val skip: FocusRequester,
+    val details: FocusRequester,
     val more: FocusRequester,
     val drop: FocusRequester,
     val keep: FocusRequester,
@@ -606,8 +618,8 @@ private fun FrameBody(
                         PlayPill(JourneyOrder.getPillLabel(ask), Modifier.focusRequester(reqs.first).then(down).testTag("jv-btn-get"), onGet, icon = false)
                     JvStepAction.NONE -> Unit
                 }
-                GhostButton("Details", (if (act == JvStepAction.NONE) Modifier.focusRequester(reqs.first) else Modifier).then(down).testTag("jv-btn-details"), onDetails)
-                if (JourneysV1.canSkip(st)) GhostButton("Skip", down.testTag("jv-btn-skip"), onSkip)
+                GhostButton("Details", (if (act == JvStepAction.NONE) Modifier.focusRequester(reqs.first) else Modifier).focusRequester(reqs.details).then(down).testTag("jv-btn-details"), onDetails)
+                if (JourneysV1.canSkip(st)) GhostButton("Skip", Modifier.focusRequester(reqs.skip).then(down).testTag("jv-btn-skip"), onSkip)
                 RoundMore(Modifier.focusRequester(reqs.more).then(down).testTag("jv-btn-more"), onMore)
             }
         }
