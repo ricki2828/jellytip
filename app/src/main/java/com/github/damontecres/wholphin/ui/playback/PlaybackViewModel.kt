@@ -1281,7 +1281,8 @@ class PlaybackViewModel
                                     .takeThenAfterLib(currentItem.id)
                             if (then is com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.IptvHalf) {
                                 Timber.v("Play both: IPTV half ${then.item.id}")
-                                navigationManager.navigateTo(Destination.JellytipIptvPlay(title = then.item.title, vodId = then.item.id), "play both IPTV half")
+                                com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
+                                    .startSecondFrom(then, navigationManager, "play both IPTV half")
                             }
                         }
                     }
