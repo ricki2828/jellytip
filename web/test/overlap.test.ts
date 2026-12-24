@@ -29,3 +29,9 @@ test("only a country in front is taken off a channel's name", () => {
 test("on a narrow phone the player's two buttons go under Back", () => {
   assert.match(src("styles.css"), /max-width: 389px\) \{[\s\S]{0,520}\.player > \.player-track-trigger \{\s*top: calc\(60px/);
 });
+
+test("Ways to watch on a phone: the button keeps the width of its label, long text beside it wraps", () => {
+  const css = src("components/WaysToWatch.css");
+  assert.match(css, /\.way \.btn \{ flex: none; \}/);
+  assert.match(css, /\.way-text \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere/);
+});
