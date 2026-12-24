@@ -50,6 +50,10 @@ test("badge formats: server tech first, else the quality tokens", () => {
   assert.deepEqual(vodTech({ tech: ["DV"], quality: ["4k"] }), ["DV"]);
   assert.deepEqual(vodTech({ quality: ["4k", "hdr"] }), ["4K", "HDR"]);
   assert.deepEqual(vodTech({ quality: ["1080p"] }), []);
+  // 3D looks wrong on a flat screen: said whichever field carries it
+  assert.deepEqual(vodTech({ quality: ["4k", "3d"] }), ["4K", "3D"]);
+  assert.deepEqual(vodTech({ tech: ["DV"], quality: ["3D"] }), ["DV", "3D"]);
+  assert.deepEqual(vodTech({ tech: ["3D"], quality: ["3d"] }), ["3D"]);
 });
 
 import { parseVodItem as pvi } from "../src/lib/iptvVod.ts";

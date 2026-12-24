@@ -244,11 +244,11 @@ export function iptvPart(p: { source?: unknown; iptv?: unknown } | null | undefi
   return { id, title: str(i.title) ?? "", year: num(i.year), quality: strs(i.quality), tech: parseTech(i.tech), poster: str(i.poster), backdrop: str(i.backdrop), providerName: str(i.providerName) ?? undefined, rating: num(i.rating) };
 }
 
-/** Formats for badges: the server's `tech`, else what the quality tokens say (older servers). */
+/** Formats for badges: the server's `tech`, else what the quality tokens say (older servers); a "3d" token always counts. */
 export function vodTech(v: { tech?: string[]; quality?: string[] }): string[] {
-  if (v.tech?.length) return v.tech;
   const q = v.quality ?? [];
-  return [...(q.includes("4k") ? ["4K"] : []), ...(q.includes("hdr") ? ["HDR"] : [])];
+  const tech = v.tech?.length ? v.tech : [...(q.includes("4k") ? ["4K"] : []), ...(q.includes("hdr") ? ["HDR"] : [])];
+  return !tech.includes("3D") && q.some((x) => x.toLowerCase() === "3d") ? [...tech, "3D"] : tech;
 }
 
 /** Route to an IPTV title's details. */
