@@ -220,7 +220,7 @@ class LibraryChannelKeepsPlaceTest {
                 api = api,
                 navigationManager = mockk(relaxed = true),
                 playlistCreator = playlists,
-                itemPlaybackDao = mockk(relaxed = true) { coEvery { getItem(any(), any()) } returns null },
+                itemPlaybackDao = mockk(relaxed = true),
                 serverRepository = mockk(relaxed = true) { every { currentUser } returns null },
                 itemPlaybackRepository = mockk(relaxed = true),
                 playerFactory = factory,
