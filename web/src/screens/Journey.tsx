@@ -176,7 +176,7 @@ function Monograph({ j }: { j: JvJourney }) {
       {/* 2.39:1 Cinema Monograph Stage */}
       <section className="jv-monograph">
         <div className="jv-mono-frame">
-          {art ? <Backdrop url={art} focal={null} /> : <div className="jv-hero-fallback" aria-hidden />}
+          {art ? <Backdrop url={art} clearOnFail focal={null} /> : <div className="jv-hero-fallback" aria-hidden />}
           <div className="jv-mono-scrim" aria-hidden />
           <div className="jv-mono-content">
             <span className="jv-chapter-tag tabular">{line}</span>

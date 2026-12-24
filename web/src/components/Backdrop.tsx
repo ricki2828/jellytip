@@ -14,7 +14,7 @@ interface Layer {
  * Full-bleed cover image cropped around the companion's focal point (no cut heads), optional slow Ken Burns zoom.
  * The next image is preloaded and crossfaded over the current one, so changing items never flashes black.
  */
-export function Backdrop({ url: wanted, fallback = null, focal, kenBurns = false }: { url: string | null; /** Shown when `url` does not load. */ fallback?: string | null; focal: Focal | null; kenBurns?: boolean }) {
+export function Backdrop({ url: wanted, fallback = null, clearOnFail = false, focal, kenBurns = false }: { url: string | null; /** Shown when `url` does not load. */ fallback?: string | null; /** Each url is another title: when it does not load, no picture rather than the last title's. */ clearOnFail?: boolean; focal: Focal | null; kenBurns?: boolean }) {
   const [failed, setFailed] = useState<string | null>(null);
   const url = pictureToLoad(wanted, fallback, failed);
   const box = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ export function Backdrop({ url: wanted, fallback = null, focal, kenBurns = false
     img.onerror = () => {
       if (!alive) return;
       if (url === wanted && fallback && fallback !== url) setFailed((f) => failedAfter(f, wanted, url));
-      else setLayers([]); // nothing left to try: no picture, rather than the last title's behind this one
+      else if (clearOnFail) setLayers([]); // (else the picture there stays: it may be the same title's, before its ranking came)
     };
     img.src = url;
     return () => {

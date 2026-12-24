@@ -112,6 +112,13 @@ test("the page asks again for journeys whose steps are old, not for the hero's",
   assert.deepEqual(stepsToLoad(["a", "b", "c", "d"], "a", (id) => id === "c"), ["b", "d"]);
   assert.match(readFileSync(new URL("../src/screens/Journeys.tsx", import.meta.url), "utf8"), /!!freshJourney\(x\)/); // (peekJourney also gives old steps)
 });
+test("only a journey's picture is cleared when it fails; a library hero keeps the one it has", () => {
+  const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  assert.match(src("components/Backdrop.tsx"), /else if \(clearOnFail\) setLayers\(\[\]\)/);
+  assert.match(src("components/JourneyHero.tsx"), /clearOnFail/);
+  assert.match(src("screens/Journey.tsx"), /clearOnFail/);
+  assert.doesNotMatch(src("components/Hero.tsx"), /clearOnFail/);
+});
 test("the list of offered films: each once, newest last, capped", () => {
   assert.deepEqual(offered(["a", "b", "c"], "a", 9), ["b", "c", "a"]);
   assert.deepEqual(offered(["a", "b", "c"], "d", 2), ["c", "d"]);

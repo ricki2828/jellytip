@@ -49,7 +49,7 @@ export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journe
   const resumes = useResumable(useMemo(() => (step ? [step] : []), [step]));
   return (
     <div className="hero jv-hero" data-journey={s.id}>
-      {art ? <Backdrop url={tmdbHero(art, heroWidth(heroView()))} fallback={art} focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
+      {art ? <Backdrop url={tmdbHero(art, heroWidth(heroView()))} fallback={art} clearOnFail focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
       <div className="hero-click" onClick={() => go(journeyPath(s.id))} aria-hidden />
       <div className="scrim-left" />
       <div className="scrim-bottom" />
