@@ -46,6 +46,7 @@ import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.jellytip.iptv.IptvContinueRules
+import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
 import com.github.damontecres.wholphin.jellytip.iptv.IptvResume
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodTile
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvResumeStore
@@ -363,7 +364,8 @@ class JellytipTonightViewModel
             val r = c.iptv
             when {
                 item != null -> navigationManager.navigateTo(Destination.Playback(item), "tonight pick")
-                r != null -> navigationManager.navigateTo(r.destination(), "tonight pick IPTV")
+                r != null ->
+                    IptvFilmStart.resume(r, go = { navigationManager.navigateTo(it, "tonight pick IPTV") }, unreadable = { IptvFilmStart.sayUnreadable(context) })
             }
         }
     }

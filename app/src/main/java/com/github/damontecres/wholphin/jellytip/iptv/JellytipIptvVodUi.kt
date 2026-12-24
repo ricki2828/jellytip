@@ -119,22 +119,30 @@ class JellytipIptvVodViewModel
         @param:com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient val httpClient: okhttp3.OkHttpClient,
         preferences: androidx.datastore.core.DataStore<com.github.damontecres.wholphin.preferences.AppPreferences>,
     ) : ViewModel() {
+        private var resumeJob: kotlinx.coroutines.Job? = null
+        private var resumeHere: () -> Boolean = { false }
+
         /**
          * OK on an IPTV Continue Watching entry. An episode whose series is in the library, with that exact episode there too,
          * plays from the library (it seeks, has subtitles; "source less important") at the further of the two copies' places (same
-         * episode, so the timestamp is close enough), so neither is moved back. Otherwise, or when the lookup is slow / fails, the IPTV player as before.
+         * episode, so the timestamp is close enough), so neither is moved back. Otherwise, or when the lookup is slow / fails, the IPTV player at the place
+         * the server has now; [unreadable] runs when that can't be read.
          */
-        private var resumeJob: kotlinx.coroutines.Job? = null
-
-        fun openResume(r: IptvResume) {
+        fun openResume(
+            r: IptvResume,
+            unreadable: () -> Unit,
+        ) {
             // A second OK while the library lookup is out would open a second player
-            if (resumeJob?.isActive == true) return
+            if (resumeJob?.isActive == true && resumeHere()) return
+            resumeJob?.cancel()
+            val iptv = { IptvFilmStart.resume(r, go = { navigationManager.navigateTo(it, "continue IPTV ${r.kind}") }, unreadable = unreadable) }
             val series = r.seriesLibraryUuid
             if (series == null || r.season == null || r.episode == null) {
-                navigationManager.navigateTo(r.destination(), "continue IPTV ${r.kind}")
+                iptv()
                 return
             }
-            val from = navigationManager.backStack.lastOrNull()
+            val here = IptvFilmStart.stillHere()
+            resumeHere = here
             resumeJob =
                 viewModelScope.launch {
                     val lib =
@@ -157,7 +165,7 @@ class JellytipIptvVodViewModel
                             null
                         }
                     // He moved on (Back, another page) while it looked: don't pull him into a player
-                    if (navigationManager.backStack.lastOrNull() !== from) {
+                    if (!here()) {
                         JellytipTrace.log("iptv", "continue: ${r.id} lookup ended after leaving the page; not opened")
                         return@launch
                     }
@@ -166,7 +174,7 @@ class JellytipIptvVodViewModel
                         JellytipTrace.log("iptv", "continue: ${r.id} S${r.season}E${r.episode} plays from the library $id at ${ms / 1000} s (IPTV ${r.pos.toLong()} s)")
                         navigationManager.navigateTo(Destination.Playback(itemId = id, positionMs = ms), "continue IPTV episode -> library")
                     } else {
-                        navigationManager.navigateTo(r.destination(), "continue IPTV ${r.kind}")
+                        iptv()
                     }
                 }
         }
@@ -480,6 +488,8 @@ fun JellytipIptvDetailsContent(
                 ?.let(com.github.damontecres.wholphin.jellytip.signals.JellytipSignals::emit)
         }
     }
+    val unreadable: () -> Unit = { android.widget.Toast.makeText(ctx, IptvFilmStart.UNREADABLE, android.widget.Toast.LENGTH_LONG).show() }
+
     fun playMovie(
         fromStart: Boolean,
         manual: Boolean = false,
@@ -505,23 +515,23 @@ fun JellytipIptvDetailsContent(
                 go(Destination.JellytipIptvPlay(title = it.title, vodId = alt.id, resumeMs = 0L))
             } else {
                 // The other copy has a saved place of its own, not on this page
-                IptvFilmStart.play(it.title, alt.id, shownMs = resume, go = go) {
-                    android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
-                }
+                IptvFilmStart.play(it.title, alt.id, shownMs = resume, go = go, unreadable = unreadable)
             }
             return
         }
-        JellytipTrace.log("iptv", "play vod ${it.id} resume=$resume")
-        onNavigate(Destination.JellytipIptvPlay(title = it.title, vodId = it.id, resumeMs = resume), "iptv details Play")
+        JellytipTrace.log("iptv", "play vod ${it.id} fromStart=$fromStart shown=$resume")
+        val go: (Destination) -> Unit = { dest -> onNavigate(dest, "iptv details Play") }
+        if (fromStart) {
+            go(Destination.JellytipIptvPlay(title = it.title, vodId = it.id, resumeMs = 0L))
+        } else {
+            // Its place now, not the one this page was loaded with: he may have watched on elsewhere
+            IptvFilmStart.play(it.title, it.id, go = go, unreadable = unreadable)
+        }
     }
 
     fun playEpisode(e: IptvEpisode) {
         val it = item ?: return
-        val resume = e.progress?.takeIf { p -> p.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L
-        onNavigate(
-            Destination.JellytipIptvPlay(title = "${it.title} · ${e.title}", seriesId = it.id, episodeId = e.id, resumeMs = resume),
-            "iptv episode OK",
-        )
+        IptvFilmStart.playEpisode("${it.title} · ${e.title}", it.id, e.id, go = { dest -> onNavigate(dest, "iptv episode OK") }, unreadable = unreadable)
     }
     // Series: the one episode the primary button names and plays, and the season the Episodes section opens on
     val resolved = remember(d) { if (d != null && d.item.isSeries) resolveIptvSeriesPlay(d.seasons) else null }
@@ -674,9 +684,8 @@ fun JellytipIptvDetailsContent(
                             )
                         onNavigate(it, "iptv details Play both")
                     },
-                ) {
-                    android.widget.Toast.makeText(ctx, "Couldn't check where you stopped. Try again.", android.widget.Toast.LENGTH_LONG).show()
-                }
+                    unreadable = unreadable,
+                )
             }
         } else {
             null
@@ -760,6 +769,7 @@ fun JellytipIptvDetailsContent(
                         IptvStreamFail.rememberPick(ctx, IptvStreamFail.pickKey(item.kind, item.tmdbId, item.title, item.year), c.id)
                         if (c.id != item.id) {
                             JellytipTrace.log("iptv", "ways to watch: pick ${c.id}")
+                            IptvFilmStart.moved()
                             onShowCopy(c.id)
                         } else if (!item.isSeries) {
                             playMovie(fromStart = false, manual = true)
@@ -1223,20 +1233,20 @@ internal fun IptvTileMenu(
             other = libraryUuid?.let { JellytipTitleMenu.Other(JellytipTitleMenu.Direction.TO_LIBRARY) },
         )
     fun play(fromStart: Boolean) {
-        val resume = if (fromStart) 0L else item.progress?.takeIf { p -> p.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L
+        val resume = item.progress?.takeIf { p -> p.resumable }?.let { p -> (p.positionSecs * 1000).toLong() } ?: 0L
         if (item.isSeries) {
             val ep = nextUp ?: return
             if (fromStart) {
                 nav(Destination.JellytipIptvPlay(title = item.title, seriesId = item.id, episodeId = ep.id, resumeMs = 0L), "iptv tile menu Play")
             } else {
                 // The tile's progress is the series', not this episode's: ask
-                IptvFilmStart.playEpisode(item.title, item.id, ep.id) { dest -> nav(dest, "iptv tile menu Play") }
+                IptvFilmStart.playEpisode(item.title, item.id, ep.id, go = { dest -> nav(dest, "iptv tile menu Play") })
             }
-        } else if (!fromStart && (playCopy != item.id || item.progress == null)) {
-            // A chat card and some rows say nothing about a saved place, and another copy has its own: ask before playing
-            IptvFilmStart.play(item.title, playCopy, shownMs = resume, go = { dest -> nav(dest, "iptv tile menu Play") })
+        } else if (!fromStart) {
+            // The tile's place is as old as its row (a chat card has none), and another copy has its own: ask before playing
+            IptvFilmStart.play(item.title, playCopy, shownMs = if (playCopy == item.id) 0L else resume, go = { dest -> nav(dest, "iptv tile menu Play") })
         } else {
-            nav(Destination.JellytipIptvPlay(title = item.title, vodId = playCopy, resumeMs = resume), "iptv tile menu Play")
+            nav(Destination.JellytipIptvPlay(title = item.title, vodId = playCopy, resumeMs = 0L), "iptv tile menu Play")
         }
     }
     val inProgress = item.progress?.resumable == true

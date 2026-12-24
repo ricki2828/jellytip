@@ -194,5 +194,7 @@ fun ApplicationContent(
             com.github.damontecres.wholphin.jellytip.iptv.JellytipKickoffCard(kickoff.kickoff)
         }
         com.github.damontecres.wholphin.jellytip.JellytipUndoBar()
+        com.github.damontecres.wholphin.jellytip.playback
+            .JellytipStartWait(top = { navigationManager.backStack.lastOrNull() }, modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter))
     }
 }

@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.kids
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
+import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -38,6 +40,7 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.search.SearchPage
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +65,7 @@ class KidsPlayer
     constructor(
         private val navigationManager: NavigationManager,
         private val library: KidsLibraryService,
+        @param:ApplicationContext private val context: Context,
     ) {
         private val busy = AtomicBoolean(false)
 
@@ -83,31 +87,41 @@ class KidsPlayer
             withContext(WholphinDispatchers.Main) { navigationManager.navigateToChecked(destination, reason) }
         }
 
-        /** A tap on a tile: its page. */
-        suspend fun open(tile: KidsTile) = guarded { go(KidsOpen.destination(tile), "kids open ${tile.kind}") }
+        /** An IPTV film plays from the place the server has now (the tile's is as old as its row); a series opens nothing. */
+        private suspend fun playIptv(tile: KidsTile) {
+            if (tile.kind != KidsKind.MOVIE) return
+            withContext(WholphinDispatchers.Main) {
+                IptvFilmStart.play(
+                    title = tile.name,
+                    copyId = tile.id,
+                    exact = tile.resumeMs > 0,
+                    go = { navigationManager.navigateTo(it, "kids play IPTV film") },
+                    // No title page for a kid: say it and stay
+                    unreadable = { IptvFilmStart.sayUnreadable(context) },
+                )
+            }
+        }
+
+        /** A tap on a tile: its page (an IPTV film plays). */
+        suspend fun open(tile: KidsTile) = guarded { if (tile.source == "iptv") playIptv(tile) else go(KidsOpen.destination(tile), "kids open ${tile.kind}") }
 
         /** The big Play for [tile] (Home hero): the player for a film / episode, the next episode for a series. */
         suspend fun play(tile: KidsTile) =
             guarded {
+                if (tile.source == "iptv") {
+                    playIptv(tile)
+                    return@guarded
+                }
+                val id = parseId(tile.id)
                 val destination: Destination? =
-                    if (tile.source == "iptv") {
-                        // An IPTV film plays; an IPTV series / episode opens its page (it works out the episode)
-                        if (tile.kind == KidsKind.MOVIE) {
-                            Destination.JellytipIptvPlay(title = tile.name, vodId = tile.id, resumeMs = tile.resumeMs)
-                        } else {
-                            KidsOpen.destination(tile)
-                        }
-                    } else {
-                        val id = parseId(tile.id)
-                        when {
-                            id == null -> null
-                            tile.kind == KidsKind.MOVIE || tile.kind == KidsKind.EPISODE -> Destination.Playback(id, library.resumeMs(id))
-                            tile.kind == KidsKind.SERIES ->
-                                library.seriesPlayTarget(id)?.let { target -> parseId(target.itemId)?.let { Destination.Playback(it, target.resumeMs) } }
-                                    ?: KidsOpen.destination(tile)
+                    when {
+                        id == null -> null
+                        tile.kind == KidsKind.MOVIE || tile.kind == KidsKind.EPISODE -> Destination.Playback(id, library.resumeMs(id))
+                        tile.kind == KidsKind.SERIES ->
+                            library.seriesPlayTarget(id)?.let { target -> parseId(target.itemId)?.let { Destination.Playback(it, target.resumeMs) } }
+                                ?: KidsOpen.destination(tile)
 
-                            else -> KidsOpen.destination(tile)
-                        }
+                        else -> KidsOpen.destination(tile)
                     }
                 go(destination, "kids play ${tile.kind}")
             }

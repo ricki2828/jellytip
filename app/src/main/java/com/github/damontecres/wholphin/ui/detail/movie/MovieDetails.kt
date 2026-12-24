@@ -229,13 +229,8 @@ fun MovieDetails(
                         ),
                     )
                 },
-                playOnClick = {
-                    viewModel.navigateTo(
-                        Destination.Playback(
-                            movie.id,
-                            it.inWholeMilliseconds,
-                        ),
-                    )
+                playOnClick = { chapterAt ->
+                    viewModel.navigateTo(chapterAt?.let { Destination.Playback(movie.id, it.inWholeMilliseconds) } ?: Destination.Playback(movie))
                 },
                 doubleFeatureWith = JellytipDoubleBill.partnerTitle(movie.id),
                 onPlayBoth = playBoth,
@@ -371,7 +366,8 @@ fun MovieDetailsContent(
     preferences: UserPreferences,
     movie: BaseItem,
     state: MovieState,
-    playOnClick: (Duration) -> Unit,
+    /** With a chapter's position; null = Play, at the saved place the server has then. */
+    playOnClick: (Duration?) -> Unit,
     trailerOnClick: (Trailer) -> Unit,
     overviewOnClick: () -> Unit,
     watchOnClick: () -> Unit,
@@ -449,7 +445,7 @@ fun MovieDetailsContent(
                         playLabel = stringResource(if (resumePosition > Duration.ZERO) R.string.resume else R.string.play),
                         onPlay = {
                             position = HEADER_ROW
-                            playOnClick.invoke(resumePosition)
+                            playOnClick.invoke(null)
                         },
                         myListOn = dto.userData?.isFavorite == true,
                         onMyList = favoriteOnClick,
@@ -477,7 +473,7 @@ fun MovieDetailsContent(
                     com.github.damontecres.wholphin.jellytip.iptv.JellytipLibraryWaysToWatch(
                         item = movie,
                         copies = jtCopies,
-                        onPlayLibrary = { playOnClick.invoke(movie.playbackPosition) },
+                        onPlayLibrary = { playOnClick.invoke(null) },
                         modifier = Modifier.focusRequester(focus).padding(bottom = 8.dp),
                     )
                 },

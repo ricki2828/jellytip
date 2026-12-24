@@ -48,6 +48,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -121,6 +122,7 @@ import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodViewModel
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodService
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvDetailsPage
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -130,6 +132,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowToast
 import java.util.UUID
 
 /*
@@ -154,6 +157,18 @@ class DetailsShotsTest {
     @Before
     fun record() {
         System.setProperty("roborazzi.test.record", "true")
+    }
+
+    private val realRead = IptvFilmStart.read
+
+    @After
+    fun restore() {
+        IptvFilmStart.read = realRead
+    }
+
+    /** Play on an IPTV page asks [api] for the saved place. */
+    private fun placesFrom(api: JellytipApi) {
+        IptvFilmStart.read = { id, ep -> IptvFilmStart.ask(id, ep) { api.userCall(it) } }
     }
 
     private fun out(name: String) = "build/outputs/roborazzi/$name.png"
@@ -1248,6 +1263,7 @@ class DetailsShotsTest {
                 every { trailerSettings } returns MutableStateFlow(JellytipSettings())
             }
         val name = "details-iptv-try-again"
+        placesFrom(api)
         shot(name, steps = {
             compose.onNodeWithText(IptvDetailTrouble.PROVIDER_DOWN.text).assertIsDisplayed()
             pressOk(name)
@@ -1292,6 +1308,7 @@ class DetailsShotsTest {
                 every { trailerSettings } returns MutableStateFlow(JellytipSettings())
             }
         val name = "details-iptv-first-open"
+        placesFrom(api)
         shot(name, steps = {
             first.complete(200 to javaClass.classLoader!!.getResource("jellytip/iteminfo-film-missing.json")!!.readText())
             advance(200)
@@ -1373,6 +1390,68 @@ class DetailsShotsTest {
         return went
     }
 
+    // Play on the page's own copy: the page says 10:00, but he may have watched on elsewhere since it was loaded
+    private fun playOwnCopy(savedPlace: IptvFilmStart.Place?): List<Destination> {
+        val name = "details-iptv-own-copy"
+        val went = mutableListOf<Destination>()
+        IptvFilmStart.read = { id, _ -> savedPlace.takeIf { id == "p1:m:42" } }
+        val film = iptvFilmDetail()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv { Frame { IptvPage(film.copy(item = film.item.copy(progress = IptvProgress(600.0, 7800.0, false))), onNavigate = { dest, _ -> went.add(dest) }) } }
+        }
+        advance(1200)
+        focusText(name, "Resume")
+        advance(300)
+        pressOk(name)
+        advance(300)
+        return went
+    }
+
+    /** While the place is asked for the page says so, and choosing another copy ends it: the first one must not start after that. */
+    @Test
+    fun iptvOtherCopyWhileWaiting() {
+        val name = "details-iptv-waiting"
+        val went = mutableListOf<Destination>()
+        val answer = CompletableDeferred<IptvFilmStart.Place?>()
+        IptvFilmStart.read = { _, _ -> answer.await() }
+        shot(name, steps = {
+            focusText(name, "Play")
+            pressOk(name)
+            advance(700)
+            compose.onNodeWithText("Opening Heat\u2026").assertIsDisplayed()
+            compose.onRoot().captureRoboImage(out("$name-sign"))
+            pressDown(name)
+            advance(1500)
+            compose
+                .onNode(hasClickAction() and (hasText("Provider Two") or hasAnyDescendant(hasText("Provider Two"))))
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            advance(300)
+            compose.onAllNodes(hasText("Opening Heat\u2026")).assertCountEquals(0)
+            answer.complete(IptvFilmStart.Place(600_000L))
+            advance(300)
+            assertEquals(emptyList<Destination>(), went)
+        }) {
+            IptvPage(iptvFilmDetail(), onNavigate = { dest, _ -> went.add(dest) })
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                com.github.damontecres.wholphin.jellytip.playback
+                    .JellytipStartWait(top = { "page" }, modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter))
+            }
+        }
+    }
+
+    @Test
+    fun iptvFilmStartsAtItsPlaceNow() = assertEquals(listOf("p1:m:42" to 3_120_000L), startOf(playOwnCopy(IptvFilmStart.Place(3_120_000L))))
+
+    @Test
+    fun iptvFilmFinishedElsewhereStartsAtTheBeginning() = assertEquals(listOf("p1:m:42" to 0L), startOf(playOwnCopy(IptvFilmStart.Place(0L))))
+
+    @Test
+    fun iptvFilmStaysOnThePageWhenItsPlaceCannotBeRead() {
+        assertEquals(emptyList<Destination>(), playOwnCopy(null))
+        assertEquals(IptvFilmStart.UNREADABLE, ShadowToast.getTextOfLatestToast())
+    }
+
     private fun startOf(went: List<Destination>) = went.map { (it as Destination.JellytipIptvPlay).let { p -> p.vodId to p.resumeMs } }
 
     @Test
@@ -1388,6 +1467,8 @@ class DetailsShotsTest {
     fun iptvSeries() {
         val name = "details-iptv-series"
         val played = mutableListOf<Destination>()
+        var place: IptvFilmStart.Place? = null
+        IptvFilmStart.read = { id, ep -> place.takeIf { id == "p1:s:42" && ep == "p1:s:42:1:3" } }
         shot(name, steps = {
             // The primary button names the episode it plays (E1, E2 watched, E3 part-watched) and plays exactly that one
             focusText(name, "Resume S1 E3")
@@ -1396,9 +1477,14 @@ class DetailsShotsTest {
             advance(300)
             pressOk(name)
             advance(300)
+            assertEquals("its place can't be read: he stays on the page", emptyList<Destination>(), played)
+            assertEquals(IptvFilmStart.UNREADABLE, ShadowToast.getTextOfLatestToast())
+            place = IptvFilmStart.Place(1_500_000L)
+            pressOk(name)
+            advance(300)
             val dest = played.filterIsInstance<Destination.JellytipIptvPlay>().singleOrNull()
             assertEquals("OK on the primary button plays E3", "p1:s:42:1:3", dest?.episodeId)
-            assertEquals("and resumes at its position", 1_260_000L, dest?.resumeMs)
+            assertEquals("and resumes at its place now, not the page's 21:00", 1_500_000L, dest?.resumeMs)
             played.clear()
         }) { IptvPage(iptvSeriesDetail(), onNavigate = { dest, _ -> played.add(dest) }) }
     }

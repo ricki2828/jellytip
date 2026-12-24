@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.ui.detail.series
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.ChosenStreams
@@ -169,6 +170,9 @@ class SeriesViewModel
         /** The IPTV-only season picked and the IPTV episode last played on the page: Back from IPTV playback lands there. */
         @Volatile
         var iptvPosition = com.github.damontecres.wholphin.jellytip.details.IptvSeasonPosition()
+
+        /** How often the page was shown. Kept here: the page itself is built again on Back from playback. */
+        val shows = mutableIntStateOf(0)
 
         private val navPrefs by lazy { context.getSharedPreferences("jellytip_nav", Context.MODE_PRIVATE) }
 

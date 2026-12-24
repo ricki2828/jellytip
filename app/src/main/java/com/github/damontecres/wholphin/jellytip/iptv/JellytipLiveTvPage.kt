@@ -359,6 +359,12 @@ class JellytipLiveTvViewModel
             }
         }
 
+        /** Starts at the place the server has now; [unreadable] runs when that can't be read. */
+        fun playRecording(
+            r: IptvRecording,
+            unreadable: () -> Unit,
+        ) = IptvFilmStart.playRecording(r.title, r.id, go = { navigationManager.navigateTo(it, "recording OK ${r.id}") }, unreadable = unreadable)
+
         fun cancelRecording(r: IptvRecording) {
             viewModelScope.launch {
                 val ok = service.cancelRecording(r.id)
@@ -911,15 +917,10 @@ fun JellytipLiveTvPage(
         // IPTV login health (from the providers answer the app already read): a card instead of a guide whose streams will fail
         JellytipLoginNote(JellytipLoginHealth.downText(loginHealth))
         if (state.tab == JellytipLiveTvViewModel.RECORDINGS) {
+            val recordingsContext = androidx.compose.ui.platform.LocalContext.current
             RecordingsList(
                 state = state,
-                onPlay = { r ->
-                    val resume = ((r.positionSecs ?: 0.0) * 1000).toLong().takeIf { r.durationSecs == null || (r.positionSecs ?: 0.0) < r.durationSecs * 0.9 } ?: 0L
-                    viewModel.navigationManager.navigateTo(
-                        Destination.JellytipIptvPlay(title = r.title, recordingId = r.id, resumeMs = resume),
-                        "recording OK ${r.id}",
-                    )
-                },
+                onPlay = { r -> viewModel.playRecording(r) { IptvFilmStart.sayUnreadable(recordingsContext) } },
                 onCancel = viewModel::cancelRecording,
                 onDelete = viewModel::deleteRecording,
             )
