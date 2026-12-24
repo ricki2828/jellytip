@@ -466,12 +466,15 @@ internal fun BoardCrest(
     }
 }
 
+@Composable
+internal fun SportSign(modifier: Modifier = Modifier) = JtIcon(JtIcons.Sport, modifier, tint = JellytipPalette.Vanilla.copy(alpha = 0.4f))
+
 /** The photo that shows which sport it is; [blank] (the sport sign) when there is none or it fails to load. Fills [modifier]. */
 @Composable
 internal fun BoardPhoto(
     art: String?,
     modifier: Modifier = Modifier,
-    blank: @Composable () -> Unit = { JtIcon(JtIcons.Sport, tint = JellytipPalette.Vanilla.copy(alpha = 0.4f)) },
+    blank: @Composable () -> Unit = { SportSign() },
 ) {
     var failed by remember(art) { mutableStateOf(false) }
     Box(modifier.background(Color.White.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) {
