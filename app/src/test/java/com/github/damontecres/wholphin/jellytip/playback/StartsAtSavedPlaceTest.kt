@@ -520,6 +520,48 @@ class StartsAtSavedPlaceTest {
     }
 
     @Test
+    fun `when the title has ended and the next one can't be opened, the player is left`() {
+        for (unreachable in listOf(true, false)) {
+            starts.clear()
+            runTest(dispatcher) {
+                val vm = open(from(e2))
+                go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+                assertEquals("its card is up", e3.id, vm.state.value.nextUp?.id)
+                go { vm.playPreviousAtTheFirst() }
+                infoFails = unreachable
+                coEvery { choices.chooseSource(match { it.id == e3.id }, any()) } returns direct.takeIf { unreachable }
+                go { vm.playNextUp() } // the card's countdown ran out
+                assertEquals("unreachable=$unreachable", listOf<Destination>(Destination.Home()), nav.backStack.toList())
+                assertFalse(vm.jellytipMoving)
+                infoFails = false
+                leave(vm)
+            }
+        }
+    }
+
+    /** Nothing before it: the press does nothing, also at the end of the title. */
+    private fun PlaybackViewModel.playPreviousAtTheFirst() {
+        assertFalse(state.value.hasPrevious)
+        playPrevious()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("still in the player", 2, nav.backStack.size)
+    }
+
+    @Test
+    fun `when Next fails in the middle of a title, it plays on`() =
+        runTest(dispatcher) {
+            val vm = open(from(e2))
+            go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+            go { vm.onPlaybackStateChanged(Player.STATE_READY) } // he went back in it
+            infoFails = true
+            go { vm.playNextUp(byHand = true) }
+            assertEquals("still in the player", 2, nav.backStack.size)
+            assertFalse(vm.jellytipMoving)
+            infoFails = false
+            leave(vm)
+        }
+
+    @Test
     fun `a title that is over as soon as it opens has ended itself`() =
         runTest(dispatcher) {
             val vm = open(from(e1))

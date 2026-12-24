@@ -264,9 +264,9 @@ class PlaybackViewModel
         @Volatile
         private var awaitsPicture = false
 
-        /** The title on screen ended while the next one was being opened: it is on its way. If that fails, the end still counts. */
+        /** The title on screen has ended. If the next one then can't be opened, nothing but its last picture is left. */
         @Volatile
-        private var endedOnTheWay = false
+        private var ended = false
 
         /** True from the press until that title plays: another press then means the same one. */
         val jellytipMoving: Boolean get() = moving.get()
@@ -288,7 +288,7 @@ class PlaybackViewModel
 
         /** The title on screen has ended and the next one could not be opened: out of the player, not a frozen last picture. */
         private fun leaveEnded() {
-            endedOnTheWay = false
+            ended = false
             if (navigationManager.backStack.lastOrNull() == destination) navigationManager.goBack()
         }
 
@@ -333,7 +333,7 @@ class PlaybackViewModel
                             play(item, start.ms)
                         } catch (ex: Exception) {
                             jellytipEndMove()
-                            if (ex is CancellationException || !endedOnTheWay) throw ex
+                            if (ex is CancellationException || !ended || JellytipKids.active) throw ex
                             Timber.w(ex, "Could not open %s after the end of the one before", item.id)
                             leaveEnded()
                             return@launchDefault
@@ -345,7 +345,7 @@ class PlaybackViewModel
                         return@launchDefault
                     }
                     jellytipEndMove()
-                    if (!played) again() else endedOnTheWay = false
+                    if (!played) again()
                 }
         }
 
@@ -1161,7 +1161,7 @@ class PlaybackViewModel
                             )
                         if (loadsNext) {
                             loadsNext = false
-                            endedOnTheWay = false
+                            ended = false
                             awaitsPicture = moving.get()
                         }
                         player.setMediaItem(
@@ -1410,17 +1410,16 @@ class PlaybackViewModel
         override fun onPlaybackStateChanged(playbackState: Int) {
             com.github.damontecres.wholphin.jellytip.debug.JellytipTrace.player("playback", "state=$playbackState item=${runCatching { itemId }.getOrNull()}")
             if (playbackState == Player.STATE_READY && awaitsPicture) jellytipEndMove()
+            if (playbackState == Player.STATE_READY) ended = false // he went back in it
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
+                ended = true
                 jellytipEndWatch(true)
                 // The title that was on screen, not the one being opened. A channel leaves his own place in it alone
                 onScreen?.let { if (it.isMedia && !it.onChannel && it.hold?.open != false) endedHere += it.id }
                 if (awaitsPicture) jellytipEndMove() // the new one itself, over at once
                 // Next was pressed just before the end: that title is on its way
-                if (jellytipMoving && !JellytipKids.active) {
-                    endedOnTheWay = true
-                    return
-                }
+                if (jellytipMoving && !JellytipKids.active) return
                 viewModelScope.launchDefault {
                     // Jellytip: a split series whose next episode is on IPTV (the shared split list, not Jellyfin's next up,
                     // which skips IPTV episodes): offer that one instead of the playlist's next or leaving
@@ -1669,7 +1668,13 @@ class PlaybackViewModel
             }
 
         /** [byHand] = the person asked for it (not the end of an item or a countdown). */
-        fun playNextUp(byHand: Boolean = false) {
+        fun playNextUp(byHand: Boolean = false) = next(byHand)
+
+        /** [skipped] = the title before it in this direction could not be played. */
+        private fun next(
+            byHand: Boolean,
+            skipped: Boolean = false,
+        ) {
             if (!jellytipBeginMove(state.value.nextItem()?.item?.name) && !JellytipKids.active) return
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
@@ -1678,18 +1683,20 @@ class PlaybackViewModel
                         cancelUpNextEpisode()
                         val nextIndex = state.playlistIndex + 1
                         val item = state.playlist.items[nextIndex]
-                        moveTo(item, nextIndex, byHand) { playNextUp() }
+                        moveTo(item, nextIndex, byHand) { next(byHand = false, skipped = true) }
                     } else {
                         jellytipEndMove()
                         Timber.w("Attempting to play next, but there are no more items")
-                        if (endedOnTheWay) leaveEnded()
+                        if (skipped && ended && !JellytipKids.active) leaveEnded()
                         return@launchDefault
                     }
                 }
             }
         }
 
-        fun playPrevious() {
+        fun playPrevious() = previous()
+
+        private fun previous(skipped: Boolean = false) {
             val before = state.value.let { it.playlist.items.getOrNull(it.playlistIndex - 1) }
             if (!jellytipBeginMove(before?.item?.name) && !JellytipKids.active) return
             viewModelScope.launchDefault {
@@ -1699,11 +1706,11 @@ class PlaybackViewModel
                         cancelUpNextEpisode()
                         val previousIndex = state.playlistIndex - 1
                         val item = state.playlist.items[previousIndex]
-                        moveTo(item, previousIndex, byHand = true) { playPrevious() }
+                        moveTo(item, previousIndex, byHand = true) { previous(skipped = true) }
                     } else {
                         jellytipEndMove()
                         Timber.w("Attempting to play previous, but there is none")
-                        if (endedOnTheWay) leaveEnded()
+                        if (skipped && ended && !JellytipKids.active) leaveEnded()
                         return@launchDefault
                     }
                 }
