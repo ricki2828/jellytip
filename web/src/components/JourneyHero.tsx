@@ -2,6 +2,7 @@
 // <title> · step n of m" once started, ▶ Play: <film> and See the path), the path strip, and a journey card for the rows.
 import { Backdrop } from "./Backdrop";
 import { imageUrl } from "../api/jellyfin";
+import { heroView, heroWidth, tmdbHero } from "../lib/heroSize";
 import { go } from "../lib/router";
 import {
   askLabel, askText, btnLabel, canAsk, dot, getButtonLabel, journeyPath, kicker, meta, nowIndex, pathWindow, progress, progressLabel, yourJourneyLine, type JvAsk, type JvJourney, type JvStep, type JvSummary,
@@ -44,7 +45,7 @@ export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journe
   const resumes = useResumable(useMemo(() => (step ? [step] : []), [step]));
   return (
     <div className="hero jv-hero" data-journey={s.id}>
-      {art ? <Backdrop url={art} focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
+      {art ? <Backdrop url={tmdbHero(art, heroWidth(heroView()))} fallback={art} focal={null} kenBurns /> : <div className="jv-hero-fallback" aria-hidden />}
       <div className="hero-click" onClick={() => go(journeyPath(s.id))} aria-hidden />
       <div className="scrim-left" />
       <div className="scrim-bottom" />
