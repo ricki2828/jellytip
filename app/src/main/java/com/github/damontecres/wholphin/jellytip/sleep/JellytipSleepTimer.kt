@@ -65,6 +65,9 @@ object JellytipSleepTimer {
     /** Leaving the player cancels the timer, but an episode hand-over (one page replaced by the next) must not. */
     const val GRACE_MS = 4_000L
 
+    /** The most [handOver] waits for the second film's player (its place may take 3 s to read). */
+    const val HAND_OVER_MS = 10_000L
+
     /** What the menu offers. Live: minutes only. Kids (or unknown rules): kids options only. Off is always there so a parent can undo. */
     fun choices(
         kids: Boolean,
@@ -282,6 +285,7 @@ object JellytipSleepTimer {
     fun userLaunched() = userKey()
 
     private var graceJob: Job? = null
+    private var handOverJob: Job? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** A player page mounted. A deadline already past (armed earlier, left behind) is dropped, never acted on. */
@@ -290,7 +294,37 @@ object JellytipSleepTimer {
         hosts.attach()
         graceJob?.cancel()
         graceJob = null
-        if (stale(_state.value.mode, now)) _state.value = State()
+        if (handOverJob != null) {
+            // A deadline that ran out between two films is not left over from earlier: the next look stops this one
+            endHandOver()
+        } else if (stale(_state.value.mode, now)) {
+            _state.value = State()
+        }
+    }
+
+    /**
+     * One film follows another with a moment without a player (the second one's saved place is read, its page is drawn): the timer
+     * runs on until the next player is there, at most [HAND_OVER_MS].
+     */
+    @Synchronized
+    fun handOver() {
+        if (_state.value.mode == Mode.Off || handOverJob != null) return
+        hosts.attach()
+        graceJob?.cancel()
+        graceJob = null
+        handOverJob =
+            scope.launch {
+                delay(HAND_OVER_MS)
+                endHandOver()
+            }
+    }
+
+    @Synchronized
+    private fun endHandOver() {
+        val job = handOverJob ?: return
+        handOverJob = null
+        job.cancel()
+        detach()
     }
 
     /** A player page went. The last one gone starts ONE process-scope grace timer; if no page came back, the timer is off. */
@@ -331,6 +365,8 @@ object JellytipSleepTimer {
     internal fun reset() {
         graceJob?.cancel()
         graceJob = null
+        handOverJob?.cancel()
+        handOverJob = null
         _state.value = State()
         hold.onKey()
         _held.value = false
