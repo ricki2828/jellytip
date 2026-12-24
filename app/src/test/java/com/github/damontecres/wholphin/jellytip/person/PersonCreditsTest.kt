@@ -42,9 +42,9 @@ class PersonCreditsTest {
     // ---- parsing ----
 
     @Test
-    fun `films, then shows, then what is missing`() {
-        val c = new(listOf(iptv(1, "Salt")), listOf(iptv(2, "Salt Harbour", "series")), listOf(missing(3, "Storm Road", role = "Director"), missing(4, "Low Tide", kind = "series")), total = 57).credits()
-        assertEquals(listOf("Salt", "Salt Harbour") to listOf("Storm Road", "Low Tide"), c.names())
+    fun `both IPTV lists, then what is missing`() {
+        val c = new(listOf(iptv(1, "Salt")), listOf(iptv(2, "Salt Harbour", "series"), iptv(5, "Kestrel")), listOf(missing(3, "Storm Road", role = "Director"), missing(4, "Low Tide", kind = "series")), total = 57).credits()
+        assertEquals(listOf("Salt", "Salt Harbour", "Kestrel") to listOf("Storm Road", "Low Tide"), c.names())
         assertEquals(57, c.missingTotal)
         assertTrue(c.canGet && c.sorted && !c.pending)
         assertEquals("2019 · Film\nDirector", PersonWords.line(c.missing[0]))
@@ -159,8 +159,19 @@ class PersonCreditsTest {
     }
 
     @Test
+    fun `a title of which only a dub plays stays under both, and its button says so`() {
+        val dub = listOf(iptv(1, "Salt"), iptv(2, "Low Tide"))
+        val c = new(dub, missing = listOf(missing(1, "Salt").put("original", true), missing(2, "Low Tide"))).credits().after(PersonCredits())
+        assertEquals(listOf("Salt", "Low Tide") to listOf("Salt"), c.names())
+        assertEquals(1, c.missingTotal)
+        assertEquals("Get the original", PersonWords.word(true, c.missing.single(), null))
+        assertEquals("Requested", PersonWords.word(true, c.missing.single(), RequestState("requested")))
+        assertNull(PersonWords.word(false, c.missing.single(), null))
+    }
+
+    @Test
     fun `when the rights are gone nothing of the fuller answer stays`() {
-        val full = new(series = listOf(iptv(2, "Salt Harbour", "series")), missing = null, pending = true).credits()
+        val full = new(more = listOf(iptv(2, "Salt Harbour", "series")), missing = null, pending = true).credits()
         assertEquals(listOf("Salt") to emptyList<String>(), old(iptv(1, "Salt")).credits().after(full).names())
     }
 

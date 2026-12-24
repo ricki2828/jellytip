@@ -43,6 +43,7 @@ class PersonRemoteTest {
 
     private var credits by mutableStateOf(PersonCredits())
     private var requests by mutableStateOf(emptyMap<String, RequestState>())
+    private var library by mutableStateOf(films("Glass Harbour", "Nine Lanterns", "The Orchard"))
     private val opened = mutableListOf<String>()
 
     private val onTv = listOf(iptv(1, "Salt"), iptv(2, "Low Tide"))
@@ -58,11 +59,12 @@ class PersonRemoteTest {
 
     private fun open(
         c: PersonCredits,
-        movies: RowLoadingState = films("Glass Harbour", "Nine Lanterns", "The Orchard"),
+        movies: RowLoadingState = library,
     ): StateRestorationTester {
         credits = c
+        library = movies
         val page = StateRestorationTester(compose)
-        page.setContent { PersonStage(credits, movies, requests, onOpenIptv = { opened += it.title }, onOpenMissing = { opened += it.title }) }
+        page.setContent { PersonStage(credits, library, requests, onOpenIptv = { opened += it.title }, onOpenMissing = { opened += it.title }) }
         compose.waitForIdle()
         return page
     }
@@ -161,6 +163,26 @@ class PersonRemoteTest {
         compose.onNodeWithText(PersonWords.AVAILABLE).assertExists()
         assertEquals(name, compose.onNodeWithText("Ana Storm").fetchSemanticsNode().boundsInRoot)
         assertEquals(movies, compose.onNodeWithText("Movies (3)").fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test
+    fun `nothing is called not available until the library rows are there`() {
+        for (c in listOf(new(onTv, missing = gone, total = 57), new(onTv, missing = null, pending = true)).map { it.credits() }) {
+            assertEquals("loaded", true, PersonWords.show(c, listOf(films("Salt"), films())))
+            for (row in listOf(RowLoadingState.Pending, RowLoadingState.Loading, RowLoadingState.Error("made up"))) {
+                assertEquals("$row", false, PersonWords.show(c, listOf(films("Salt"), row)))
+            }
+        }
+        open(full, RowLoadingState.Loading)
+        compose.downTo(tv(1))
+        assertEquals("the last row", tv(1), compose.press(Key.DirectionDown))
+        compose.runOnIdle { library = films("Glass Harbour") }
+        compose.waitForIdle()
+        assertEquals(tv(1), compose.focusedTag())
+        compose.downTo(card(20))
+        compose.runOnIdle { library = RowLoadingState.Error("made up") }
+        compose.waitForIdle()
+        compose.onNodeWithTag(card(20)).assertDoesNotExist()
     }
 
     @Test

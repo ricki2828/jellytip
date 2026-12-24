@@ -45,6 +45,8 @@ class PersonPageShotsTest {
         listOf(
             missing(20, "Storm Road", 2024),
             missing(21, "Kestrel", 2022, role = "Director"),
+            // Only a dub of it plays
+            missing(2, "Low Tide", 2014).put("original", true),
             missing(22, "The Lamp Room", 2020, kind = "series"),
             missing(23, "Rock Island", 2018),
             missing(24, "Fog Signal", 2015, role = "Director"),

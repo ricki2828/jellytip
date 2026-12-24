@@ -511,7 +511,7 @@ fun PersonPageContent(
             }
         }
         // Jellytip: their titles that are nowhere here, or a line while the server is still looking
-        if (credits.missing.isNotEmpty() || (credits.sorted && credits.pending)) {
+        if (PersonWords.show(credits, listOf(movies, series, episodes))) {
             item(key = "jellytip-missing") {
                 JellytipPersonMissing(
                     credits = credits,

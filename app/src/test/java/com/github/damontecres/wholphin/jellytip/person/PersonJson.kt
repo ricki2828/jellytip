@@ -40,13 +40,13 @@ internal object PersonJson {
     /** A new server's answer to an adult; [missing] null = the key is absent. */
     fun new(
         films: List<JSONObject> = emptyList(),
-        series: List<JSONObject> = emptyList(),
+        more: List<JSONObject> = emptyList(),
         missing: List<JSONObject>? = emptyList(),
         total: Any? = missing?.size,
         canGet: Any? = true,
         pending: Boolean = false,
     ): JSONObject =
-        o("iptv" to o("iptvItems" to JSONArray(films), "seriesItems" to JSONArray(series)), "pending" to pending, "canGet" to canGet).apply {
+        o("iptv" to o("iptvItems" to JSONArray(films), "moreItems" to JSONArray(more)), "pending" to pending, "canGet" to canGet).apply {
             if (missing != null) put("missing", o("items" to JSONArray(missing), "total" to total))
         }
 

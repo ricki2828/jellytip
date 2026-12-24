@@ -8,6 +8,7 @@ import com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse
 import com.github.damontecres.wholphin.jellytip.search.SearchParse
 import com.github.damontecres.wholphin.jellytip.search.SearchResult
 import com.github.damontecres.wholphin.jellytip.search.SearchWords
+import com.github.damontecres.wholphin.util.RowLoadingState
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -24,7 +25,7 @@ import org.json.JSONObject
  */
 
 data class PersonCredits(
-    /** Films, then shows, without a library copy. */
+    /** Films and shows without a library copy: `iptvItems`, then `moreItems`. */
     val iptv: List<IptvVodItem> = emptyList(),
     /** Not in the library and not on IPTV, best known first (the server sends at most 40). Always empty while [pending]. */
     val missing: List<SearchResult> = emptyList(),
@@ -39,7 +40,7 @@ data class PersonCredits(
 ) {
     /**
      * This answer after [before], which is on screen: what is there keeps its place, new titles join the end, and a title that is
-     * shown as available is never called missing as well.
+     * shown as available is never called missing as well, unless what plays is only a foreign dub of it.
      */
     fun after(before: PersonCredits): PersonCredits {
         // The rights changed meanwhile: nothing of the fuller answer stays
@@ -48,7 +49,7 @@ data class PersonCredits(
         val old = before.iptv.mapTo(HashSet()) { it.id }
         val all = before.iptv.map { now[it.id] ?: it } + iptv.filter { it.id !in old }
         val here = all.filter { it.tmdbId != null }.map { sameAs(it.isSeries, it.tmdbId) }.toSet()
-        val left = missing.filter { sameAs(it.kind == "series", it.tmdbId) !in here }
+        val left = missing.filter { it.original || sameAs(it.kind == "series", it.tmdbId) !in here }
         return copy(iptv = all, missing = left, missingTotal = missingTotal - (missing.size - left.size))
     }
 
@@ -71,7 +72,7 @@ data class PersonCredits(
             val missing = titles(m?.optJSONArray("items"))
             return PersonCredits(
                 iptv =
-                    (IptvVodParse.items(iptv?.optJSONArray("iptvItems"), base) + IptvVodParse.items(iptv?.optJSONArray("seriesItems"), base))
+                    (IptvVodParse.items(iptv?.optJSONArray("iptvItems"), base) + IptvVodParse.items(iptv?.optJSONArray("moreItems"), base))
                         .distinctBy { it.id }
                         // Titles with a library copy are already in the filmography above
                         .filter { JellytipTitleOpen.libraryIdOf(it.libraryId, it.sources) == null },
@@ -79,7 +80,7 @@ data class PersonCredits(
                 missingTotal = if (missing.isEmpty()) 0 else maxOf((m?.opt("total") as? Number)?.toInt() ?: 0, missing.size),
                 canGet = o.opt("canGet") == true,
                 pending = pending,
-                sorted = o.has("canGet") || o.has("missing") || iptv?.has("seriesItems") == true,
+                sorted = o.has("canGet") || o.has("missing") || iptv?.has("moreItems") == true,
             )
         }
 
@@ -98,8 +99,17 @@ data class PersonCredits(
 }
 
 object PersonWords {
+    /**
+     * Whether "Not available" (or "Still checking") is on the page. Only under a library that has loaded: before that, or when it
+     * failed, the page doesn't show what is available.
+     */
+    fun show(
+        c: PersonCredits,
+        library: List<RowLoadingState>,
+    ): Boolean = library.all { it is RowLoadingState.Success } && (c.missing.isNotEmpty() || (c.sorted && c.pending))
+
     const val AVAILABLE = "Available"
-    const val CHECKING = "Still checking for more titles…"
+    const val CHECKING = "Still checking what else is available…"
 
     fun missing(total: Int): String = "Not available ($total)"
 
@@ -107,8 +117,8 @@ object PersonWords {
     fun line(r: SearchResult): String = listOfNotNull(SearchWords.titleLine(r), r.role).joinToString("\n")
 
     /**
-     * On a card that is not available: "Get it" or how far it has come ([now] = the app's own newer answer). Without the right to
-     * get titles there is never an offer, only what the answer itself says is under way.
+     * On a card that is not available: "Get it" ("Get the original" when only a dub plays here), or how far it has come
+     * ([now] = the app's own newer answer). Without the right to get titles there is never an offer, only what the answer itself says is under way.
      */
     fun word(
         canGet: Boolean,
