@@ -372,7 +372,7 @@ fun JellytipIptvDetailsPage(
         answer.trouble?.let { JellytipTrace.log("iptv", "details: $shownId not loaded: $it") }
     }
     LaunchedEffect(id, tries) {
-        kotlinx.coroutines.delay(10_000)
+        kotlinx.coroutines.delay(JellytipIptvVodService.PAGE_WAIT_MS)
         if (detail == null && trouble == null) trouble = IptvDetailTrouble.NOT_LOADED
     }
     val trailerSettings by viewModel.trailerSettings.collectAsState(com.github.damontecres.wholphin.jellytip.JellytipSettings())

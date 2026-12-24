@@ -448,11 +448,19 @@ class JellytipIptvVodService
             return if (code == 200) IptvChapterSkip.parse(body) else null
         }
 
-        suspend fun detail(id: String): IptvVodDetail? = answer(id).detail
+        suspend fun detail(id: String): IptvVodDetail? = answer(id, 10_000L).detail
 
         /** [detail], and when there is none, why. */
-        suspend fun answer(id: String): IptvDetailAnswer {
+        suspend fun answer(
+            id: String,
+            timeoutMs: Long = PAGE_WAIT_MS,
+        ): IptvDetailAnswer {
             val b = base()
-            return IptvVodParse.answer(api.userCall("v1/iptv/vod/${URLEncoder.encode(id, "UTF-8")}"), b)
+            return IptvVodParse.answer(api.userCall("v1/iptv/vod/${URLEncoder.encode(id, "UTF-8")}", timeoutMs = timeoutMs), b)
+        }
+
+        companion object {
+            /** The title's page waits this long: the server itself may wait 12 s for a show it has never read, then says why. */
+            const val PAGE_WAIT_MS = 15_000L
         }
     }

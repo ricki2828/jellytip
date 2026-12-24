@@ -6,6 +6,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,6 +42,19 @@ class IptvDetailAnswerTest {
         }
 
     private fun trouble(res: Pair<Int, String>?) = page(res).also { assertNull(it.detail) }.trouble
+
+    @Test
+    fun `the page outlasts the 12 s the server may wait for a show it has never read`() =
+        runBlocking {
+            val asked = mutableListOf<Long>()
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    coEvery { companionBase() } returns "https://x.example/api"
+                    coEvery { userCall(any(), any(), capture(asked), any(), any()) } returns null
+                }
+            JellytipIptvVodService(api).answer(show)
+            assertTrue("waited ${asked.single()} ms", asked.single() >= 14_000L)
+        }
 
     @Test
     fun `an answer is a page, as before`() {
