@@ -196,7 +196,7 @@ class MadeUpChannelNamesTest {
                 "SPORT SPORTS TV PPV HD SD UHD FPS USA US UK MAIN EVENT MIX NETWORK CRICKET FOOTBALL TENNIS NFL " +
                     "NRL ZONE WEST AFRICA AREA ALTERNATE DEPORTES DOLBY ATMOS VISION MOVIES NEW OLD ONE K Q AZ VS V " +
                     "AM PM JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC GOLDEN STATE LOS ANGELES KIDS LIVE NEWS " +
-                    "GENERAL CHANNEL CATEGORY TWO"
+                    "GENERAL CHANNEL CATEGORY TWO ALL"
             ).split(" ").toSet()
 
         /** Words of made-up programmes that tests write behind a channel's name. */
