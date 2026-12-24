@@ -168,6 +168,8 @@ class PlayExternalViewModel
                         Timber.w("Media source is null")
                         return@launchDefault
                     }
+                    val onChannel = (destination as? Destination.Playback)?.channel == true
+                    savedStateHandle[KEY_CHANNEL] = onChannel
                     savedStateHandle[KEY_ID] = playlistItem.id
                     savedStateHandle[KEY_MEDIA_ID] = mediaSource.id
                     val subtitleIndex =
@@ -262,17 +264,20 @@ class PlayExternalViewModel
                                     putExtra("forcedsrt", subtitleUrls[it])
                                 }
                         }
-                    api.playStateApi.reportPlaybackStart(
-                        PlaybackStartInfo(
-                            canSeek = false,
-                            itemId = itemId,
-                            isPaused = false,
-                            playMethod = PlayMethod.DIRECT_PLAY,
-                            repeatMode = RepeatMode.REPEAT_NONE,
-                            playbackOrder = PlaybackOrder.DEFAULT,
-                            isMuted = false,
-                        ),
-                    )
+                    // Jellytip: a channel's title is not the person's own play (see TrackActivityPlaybackListener)
+                    if (!onChannel) {
+                        api.playStateApi.reportPlaybackStart(
+                            PlaybackStartInfo(
+                                canSeek = false,
+                                itemId = itemId,
+                                isPaused = false,
+                                playMethod = PlayMethod.DIRECT_PLAY,
+                                repeatMode = RepeatMode.REPEAT_NONE,
+                                playbackOrder = PlaybackOrder.DEFAULT,
+                                isMuted = false,
+                            ),
+                        )
+                    }
                     state.update {
                         PlayExternalState(
                             loading = LoadingState.Success,
@@ -350,7 +355,7 @@ class PlayExternalViewModel
                             Timber.w("Unknown stop position for external playback")
                         }
                         com.github.damontecres.wholphin.jellytip.home.HomeStaleSignal.bump()
-                        if (position != null || result.data?.action != null) {
+                        if (savedStateHandle.get<Boolean>(KEY_CHANNEL) != true && (position != null || result.data?.action != null)) {
                             api.playStateApi.reportPlaybackStopped(
                                 PlaybackStopInfo(
                                     itemId = itemId,
@@ -387,6 +392,7 @@ class PlayExternalViewModel
         companion object {
             private const val KEY_ID = "itemId"
             private const val KEY_MEDIA_ID = "mediaId"
+            private const val KEY_CHANNEL = "channel"
         }
     }
 

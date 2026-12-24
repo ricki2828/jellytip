@@ -298,7 +298,7 @@ fun PlaybackPageContent(
                 onDpadSeek = onDpadSeek,
                 dpadSeekMode = prefs.dpadSeekMode,
                 // Jellytip: on a split series the next episode may be an IPTV one (the merged list, not Jellyfin's next up)
-                onSeekToNext = { sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() } },
+                onSeekToNext = { sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp(byHand = true) } },
                 onPSeekToPrevious = viewModel::playPrevious,
             )
         }
@@ -350,7 +350,7 @@ fun PlaybackPageContent(
 
             PlaybackAction.Next -> {
                 // TODO focus is lost
-                sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp() }
+                sleepNext { if (!viewModel.jellytipSkipToIptvNext()) viewModel.playNextUp(byHand = true) }
             }
 
             PlaybackAction.Previous -> {
@@ -725,7 +725,7 @@ fun PlaybackPageContent(
                     onClick = {
                         viewModel.reportInteraction()
                         controllerViewState.hideControls()
-                        sleepNext { viewModel.playNextUp() }
+                        sleepNext { viewModel.playNextUp(byHand = true) }
                     },
                     timeLeft = if (autoPlayEnabled) timeLeft.seconds else null,
                     runtime = it.data.runTimeTicks?.ticks,
