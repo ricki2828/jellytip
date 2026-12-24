@@ -103,6 +103,8 @@ sealed class Destination(
         val shuffle: Boolean = false,
         /** Jellytip "Play both" (double feature): item id to queue right after this one. */
         val jellytipThenItemId: String? = null,
+        /** My Channels is showing it: it follows the channel's clock, so nothing is saved to the person's history. */
+        val channel: Boolean = false,
     ) : Destination(true) {
         constructor(item: BaseItem) : this(item.id, item.resumeMs)
     }
