@@ -4,8 +4,9 @@
 
 import { imageUrl, type Item } from "../api/jellyfin";
 import { peekBackdropInfo, peekEpisodeArt, type Focal } from "../api/companion";
+import { heroView, heroWidth } from "./heroSize";
 
-export const HERO_MAX_WIDTH = 1920;
+export { HERO_MAX_WIDTH } from "./heroSize";
 
 const usesSeriesBackdrop = (item: Item) => !!item.SeriesId && (item.Type === "Episode" || item.Type === "Season");
 
@@ -164,11 +165,10 @@ export function specialPick(item: Item): ImagePick {
   const card = cardDrawsBackdrop(item) ? resolveBackdropIndex(tags, id, bestBackdropIndex(id)) : -1;
   const order = [info?.detailsIndex != null ? resolveBackdropIndex(tags, id, info.detailsIndex) : -1, ...tags.keys()];
   const i = order.find((n) => n >= 0 && n !== hero && n !== card) ?? order.find((n) => n >= 0 && n !== hero) ?? 0;
-  return backdropAt(id, tags, i, info);
+  return backdropAt(id, tags, i, info, heroWidth(heroView(), true)); // (a panel, not the tall hero)
 }
 
-function backdropAt(id: string, tags: string[], i: number, info: ReturnType<typeof peekBackdropInfo>): ImagePick {
-  const width = Math.min(HERO_MAX_WIDTH, Math.round((window.innerWidth * Math.min(window.devicePixelRatio || 1, 2)) / 160) * 160 || HERO_MAX_WIDTH);
+function backdropAt(id: string, tags: string[], i: number, info: ReturnType<typeof peekBackdropInfo>, width: number): ImagePick {
   return { url: imageUrl(id, "Backdrop", { tag: tags[i], index: i, maxWidth: width, quality: 85 }), focal: info?.focal.get(i) ?? null };
 }
 
@@ -178,7 +178,7 @@ export function heroPick(item: Item, details: boolean): ImagePick {
   const id = heroItemId(item);
   const info = peekBackdropInfo(id);
   const i = pickIndex(item, (details ? info?.detailsIndex : info?.heroIndex) ?? null, details);
-  return backdropAt(id, tags, i, info);
+  return backdropAt(id, tags, i, info, heroWidth(heroView(), details));
 }
 
 export { focalOrigin, focalPosition } from "./focal";
