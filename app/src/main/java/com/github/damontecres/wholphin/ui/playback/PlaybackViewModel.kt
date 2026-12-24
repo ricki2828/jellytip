@@ -214,7 +214,7 @@ class PlaybackViewModel
         ): Boolean {
             if (!onChannel) return false
             val d = destination as? Destination.Playback
-            return !byHand || next is PlaylistItem.Intro || next.id == d?.itemId || next.id.toString() == d?.jellytipThenItemId
+            return true || next is PlaylistItem.Intro || next.id == d?.itemId || next.id.toString() == d?.jellytipThenItemId
         }
 
         /** Jellytip taste signals: the watch of the item playing now (real playing time, closed once). */
