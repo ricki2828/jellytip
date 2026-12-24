@@ -46,6 +46,13 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
+import coil3.ColorImage
+import coil3.Image
+import coil3.annotation.ExperimentalCoilApi
+import coil3.compose.AsyncImagePainter
+import coil3.compose.AsyncImagePreviewHandler
+import coil3.compose.LocalAsyncImagePreviewHandler
+import coil3.request.ErrorResult
 import com.github.damontecres.wholphin.jellytip.JellytipDialog
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.JellytipRowBleed
@@ -84,7 +91,7 @@ import java.time.ZoneId
 import java.util.TimeZone
 
 /** Home's Sport row and the Sport page over real (scrubbed) answers: shots to look at, and the remote-control focus walks. */
-@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class, ExperimentalCoilApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
@@ -104,6 +111,8 @@ class SportBoardShotsTest {
 
     @After
     fun tearDown() = TimeZone.setDefault(zoneBefore)
+
+    private var photo: Image? = null
 
     private fun out(name: String) = "build/outputs/roborazzi/$name.png"
 
@@ -144,7 +153,17 @@ class SportBoardShotsTest {
     private fun tv(content: @Composable () -> Unit) {
         compose.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
-            CompositionLocalProvider(LocalInspectionMode provides true, LocalInputModeManager provides keyboardMode) {
+            // Only the test photos are drawn; every crest stays its team's letters
+            val images =
+                AsyncImagePreviewHandler { loader, request ->
+                    val img = photo
+                    if (img != null && "photo" in request.data.toString()) {
+                        AsyncImagePreviewHandler { img }.handle(loader, request)
+                    } else {
+                        AsyncImagePainter.State.Error(null, ErrorResult(null, request, IllegalStateException("no picture in this test")))
+                    }
+                }
+            CompositionLocalProvider(LocalInspectionMode provides true, LocalInputModeManager provides keyboardMode, LocalAsyncImagePreviewHandler provides images) {
                 MaterialTheme(colorScheme = PurpleThemeColors.darkScheme) {
                     Surface(Modifier.fillMaxSize()) {
                         Box(Modifier.fillMaxSize().background(JellytipPalette.Night)) {
@@ -250,6 +269,51 @@ class SportBoardShotsTest {
 
     @Test
     fun rowThursday1930() = rowShot("thu-1930")
+
+    /** Photos on all but every fourth game (that one has none), one plain colour: black and white are the extremes the labels stand on. */
+    private fun pictured(
+        sample: String,
+        white: Boolean,
+    ) {
+        var n = 0
+        val b = SportBoardFixtures.board(sample)
+
+        fun List<BoardGame>.withArt() = map { g -> g.copy(art = "https://x.example/photo".takeIf { n++ % 4 != 3 }) }
+        board = b.copy(row = b.row.withArt(), sections = b.sections?.mapValues { (_, s) -> s.copy(items = s.items.withArt()) })
+        photo = ColorImage(if (white) 0xFFFFFFFF.toInt() else 0xFF000000.toInt(), width = 480, height = 270)
+    }
+
+    private fun rowPhotos(white: Boolean) {
+        pictured("thu-1930", white)
+        tv { Column(Modifier.padding(top = 150.dp)) { Row() } }
+        compose.onNodeWithTag("sport-card-${board.row.first().key}").requestFocus()
+        advance()
+        compose.onRoot().captureRoboImage(out("sport-row-photos-${if (white) "white" else "black"}"))
+        repeat(board.row.size) { press(Key.DirectionRight) }
+        focused("all-sport")
+    }
+
+    @Test
+    fun rowWithPhotosWhite() = rowPhotos(true)
+
+    @Test
+    fun rowWithPhotosBlack() = rowPhotos(false)
+
+    private fun pagePhotos(white: Boolean) {
+        pictured("thu-1042", white)
+        tv { Page(board) }
+        focused("sport-line-${firstLine().key}")
+        compose.onRoot().captureRoboImage(out("sport-page-photos-${if (white) "white" else "black"}"))
+        press(Key.DirectionDown)
+        press(Key.DirectionUp)
+        focused("sport-line-${firstLine().key}")
+    }
+
+    @Test
+    fun pageWithPhotosWhite() = pagePhotos(true)
+
+    @Test
+    fun pageWithPhotosBlack() = pagePhotos(false)
 
     @Test
     fun rowToTheEnd() {

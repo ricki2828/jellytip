@@ -22,6 +22,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -42,6 +43,8 @@ import com.github.damontecres.wholphin.jellytip.JellytipDialog
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
+import com.github.damontecres.wholphin.jellytip.kit.JtIcon
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -459,6 +462,42 @@ internal fun BoardCrest(
                 maxLines = 1,
                 softWrap = false,
             )
+        }
+    }
+}
+
+/** True from the first time on: one answer without photos must not change the height of every card. */
+@Composable
+internal fun rememberOnce(now: Boolean): Boolean {
+    var was by remember { mutableStateOf(now) }
+    if (now && !was) was = true
+    return was || now
+}
+
+@Composable
+internal fun NoPhotoSign(modifier: Modifier = Modifier) = JtIcon(JtIcons.Live, modifier, tint = JellytipPalette.Vanilla.copy(alpha = 0.4f))
+
+/** The photo that shows which sport it is; [blank] (a TV set; the ball of the menu would say "basketball") when there is none or it fails to load. Fills [modifier]. */
+@Composable
+internal fun BoardPhoto(
+    art: String?,
+    modifier: Modifier = Modifier,
+    blank: @Composable () -> Unit = { NoPhotoSign() },
+) {
+    var failed by remember(art) { mutableStateOf(false) }
+    Box(modifier.background(Color.White.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) {
+        if (art != null && !failed) {
+            AsyncImage(
+                model = FixtureArt.sized(art, 480),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                // Heads are in the upper half of a sport photo
+                alignment = BiasAlignment(0f, -0.4f),
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            blank()
         }
     }
 }
