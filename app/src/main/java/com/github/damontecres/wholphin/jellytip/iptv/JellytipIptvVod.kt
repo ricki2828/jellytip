@@ -461,6 +461,6 @@ class JellytipIptvVodService
 
         companion object {
             /** The title's page waits this long: the server itself may wait 12 s for a show it has never read, then says why. */
-            const val PAGE_WAIT_MS = 15_000L
+            const val PAGE_WAIT_MS = 10_000L
         }
     }
