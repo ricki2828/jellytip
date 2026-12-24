@@ -106,6 +106,7 @@ fun JellytipRoomPage(
             creationCallback = { it.create(libraryId.toString(), own.size) },
         ),
     room: JellytipRoomViewModel = hiltViewModel(),
+    collections: @Composable () -> Unit = { JellytipCollectionsHubPage(onShows = onShows, underTabs = true) },
     ownContent: @Composable (Int, TabDetails) -> Unit,
 ) {
     val saved by viewModel.state.collectAsState()
@@ -130,7 +131,7 @@ fun JellytipRoomPage(
             // Each time the tab comes on screen, after Back from a film too: that film's picture must not stay behind it
             LaunchedEffect(tab) { room.clearBackdrop() }
             when (tab) {
-                Tab.COLLECTIONS -> JellytipCollectionsHubPage(onShows = onShows, underTabs = true)
+                Tab.COLLECTIONS -> collections()
                 Tab.FAVORITES ->
                     JellytipWatchlistPage(preferences = preferences, onFocusRow = { onShowTabs(it < 1) }) {
                         FavoritesPage(preferences = preferences)

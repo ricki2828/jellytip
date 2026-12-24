@@ -2,7 +2,6 @@ package com.github.damontecres.wholphin.jellytip.nav
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
@@ -10,16 +9,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel
 import com.github.damontecres.wholphin.jellytip.nav.JellytipRooms.Tab
+import com.github.damontecres.wholphin.jellytip.rows.JellytipCollectionsHubPage
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropResult
@@ -75,24 +70,13 @@ class RoomPageTest {
     /** The view models of each page of the stack live as long as its key does. */
     private val tabModels = HashMap<String, TabViewModel>()
 
-    /** What the Collections page asks for: a model that only navigates. */
-    private val owner =
-        object : ViewModelStoreOwner {
-            override val viewModelStore = ViewModelStore()
-        }
+    /** The Collections page only navigates with it. */
+    private val hub = mockk<JellytipHomeViewModel>(relaxed = true)
 
     @Before
     fun server() {
         JellytipRoomStock.reset()
         Tab.entries.forEach { JellytipRoomStock.note("u1", it, JellytipRoomStock.Has.YES) }
-        val hub = mockk<JellytipHomeViewModel>(relaxed = true)
-        ViewModelProvider(
-            owner,
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = hub as T
-            },
-        )[JellytipHomeViewModel::class.java]
     }
 
     @After
@@ -116,6 +100,7 @@ class RoomPageTest {
                         modifier = Modifier.fillMaxSize(),
                         viewModel = tabModels.getOrPut(key) { TabViewModel(userPreferences, mockk(relaxed = true), backdrop, "$key-movies", own.size) },
                         room = androidx.compose.runtime.remember { JellytipRoomViewModel(drawer, mockk(relaxed = true), api, backdrop) },
+                        collections = { JellytipCollectionsHubPage(underTabs = true, viewModel = hub) },
                     ) { i, _ -> Text("own page $i") }
                 top is Destination.Home -> Text("home")
                 else -> Text("the film")
@@ -142,7 +127,7 @@ class RoomPageTest {
 
     /** Movies from the menu, a picture behind it, then its Collections tab. */
     private fun openCollections() {
-        compose.setContent { RemoteTv { CompositionLocalProvider(LocalViewModelStoreOwner provides owner) { App() } } }
+        compose.setContent { RemoteTv { App() } }
         go { nav.navigateToFromDrawer(movies) }
         sees("own page 0")
         backdrop.backdropFlow.value = picture
