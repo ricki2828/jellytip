@@ -121,8 +121,8 @@ class JellytipIptvVodViewModel
     ) : ViewModel() {
         /**
          * OK on an IPTV Continue Watching entry. An episode whose series is in the library, with that exact episode there too,
-         * plays from the library (it seeks, has subtitles; "source less important") at the IPTV copy's position (same episode,
-         * so the timestamp is close enough). Otherwise, or when the lookup is slow / fails, the IPTV player as before.
+         * plays from the library (it seeks, has subtitles; "source less important") at the further of the two copies' places (same
+         * episode, so the timestamp is close enough), so neither is moved back. Otherwise, or when the lookup is slow / fails, the IPTV player as before.
          */
         private var resumeJob: kotlinx.coroutines.Job? = null
 
@@ -140,12 +140,15 @@ class JellytipIptvVodViewModel
                     val lib =
                         try {
                             kotlinx.coroutines.withTimeoutOrNull(IptvResumeLibrary.LOOKUP_MS) {
-                                val eps =
+                                val items =
                                     api.tvShowsApi
-                                        .getEpisodes(seriesId = series, season = r.season, isMissing = false, limit = 200)
+                                        .getEpisodes(seriesId = series, season = r.season, isMissing = false, enableUserData = true, limit = 200)
                                         .content.items
-                                        .map { IptvResumeLibrary.Ep(it.id, it.parentIndexNumber, it.indexNumber) }
-                                IptvResumeLibrary.pick(eps, r.season, r.episode)
+                                val id = IptvResumeLibrary.pick(items.map { IptvResumeLibrary.Ep(it.id, it.parentIndexNumber, it.indexNumber) }, r.season, r.episode)
+                                // Without its own place the library copy could be saved over: the IPTV copy then
+                                items
+                                    .firstOrNull { it.id == id && it.userData != null }
+                                    ?.let { it.id to maxOf((r.pos * 1000).toLong(), com.github.damontecres.wholphin.data.model.BaseItem(it).resumeMs) }
                             }
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
@@ -159,8 +162,9 @@ class JellytipIptvVodViewModel
                         return@launch
                     }
                     if (lib != null) {
-                        JellytipTrace.log("iptv", "continue: ${r.id} S${r.season}E${r.episode} plays from the library $lib at ${r.pos.toLong()} s")
-                        navigationManager.navigateTo(Destination.Playback(itemId = lib, positionMs = (r.pos * 1000).toLong()), "continue IPTV episode -> library")
+                        val (id, ms) = lib
+                        JellytipTrace.log("iptv", "continue: ${r.id} S${r.season}E${r.episode} plays from the library $id at ${ms / 1000} s (IPTV ${r.pos.toLong()} s)")
+                        navigationManager.navigateTo(Destination.Playback(itemId = id, positionMs = ms), "continue IPTV episode -> library")
                     } else {
                         navigationManager.navigateTo(r.destination(), "continue IPTV ${r.kind}")
                     }

@@ -62,6 +62,10 @@ class TrackActivityPlaybackListener internal constructor(
     /** With a [hold]: the start report has gone out. */
     private val started = AtomicBoolean(false)
 
+    /** Left. With a [hold] the answer about the place can come after that: nothing is written then any more. */
+    @Volatile
+    private var released = false
+
     private suspend fun mayWrite(): Boolean = hold == null || hold.mayWrite(withContext(WholphinDispatchers.Main) { player.currentPosition })
 
     fun init() {
@@ -78,13 +82,15 @@ class TrackActivityPlaybackListener internal constructor(
     }
 
     private suspend fun reportStart(state: PlaybackItemState) {
+        val isPaused = withContext(WholphinDispatchers.Main) { !player.isPlaying }
+        if (hold != null && released) return
         if (!started.compareAndSet(false, true)) return
         Timber.v("reportPlaybackStart for ${state.itemId}")
         api.playStateApi.reportPlaybackStart(
             PlaybackStartInfo(
                 canSeek = true,
                 itemId = state.itemId,
-                isPaused = withContext(WholphinDispatchers.Main) { !player.isPlaying },
+                isPaused = isPaused,
                 playMethod = state.playMethod,
                 repeatMode = RepeatMode.REPEAT_NONE,
                 playbackOrder = PlaybackOrder.DEFAULT,
@@ -99,6 +105,7 @@ class TrackActivityPlaybackListener internal constructor(
 
     fun release() {
 //        player.removeListener(this)
+        released = true
         task.cancel()
         TIMER.purge()
         if (onChannel || hold?.open == false) {
@@ -164,6 +171,7 @@ class TrackActivityPlaybackListener internal constructor(
                         state.transcodeSession()?.let { api.playStateApi.pingPlaybackSession(it) }
                         return@let
                     }
+                    if (released) return@let
                     reportStart(state)
                 }
                 if (calcPosition > 0) {

@@ -60,9 +60,9 @@ fun PlaybackViewModel.jellytipPrefetchIptvNext() {
         }
 }
 
-/** [up]'s saved place when no wait is needed for it: read just now, or a kids profile (as before). */
+/** [up]'s saved place, for one start, when no wait is needed for it: read just now, or a kids profile (as before). */
 internal fun PlaybackViewModel.jellytipKnownPlace(up: NextEpisodeLoader.UpNext): Long? =
-    if (JellytipKids.active) up.resumeMs else jellytipReady.get(JellytipStartPlace.keyOf(up))
+    if (JellytipKids.active) up.resumeMs else jellytipReady.take(JellytipStartPlace.keyOf(up))
 
 /**
  * At STATE_ENDED (before the playlist's next): true when the prefetched IPTV next is now offered ([PlaybackViewModel.jellytipIptvNext]);
@@ -120,6 +120,38 @@ fun PlaybackViewModel.jellytipSkipToIptvNext(): Boolean {
     return true
 }
 
+/** The end card's Play: [up] opens in the IPTV player at its saved place. "Opening…" shows while that is read; the card stays. */
+internal fun PlaybackViewModel.jellytipPlayIptvNext(
+    up: NextEpisodeLoader.UpNext,
+    how: String,
+) {
+    fun open(
+        ms: Long,
+        unsure: Boolean = false,
+    ) {
+        jellytipIptvNext.value = null
+        // THIS player's own destination still on top (not just any Playback page)
+        if (navigationManager.backStack.lastOrNull() != destination) return
+        NextEpisodeLoader.trace(up, how)
+        navigationManager.replaceTop(Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = ms, placeUnsure = unsure))
+    }
+    val known = jellytipKnownPlace(up)
+    if (known != null) {
+        open(known)
+        return
+    }
+    jellytipBeginMove(up.ep.title)
+    viewModelScope.launch(WholphinDispatchers.Main) {
+        try {
+            // Not readable now: the place it had when this episode started, and not saved over
+            val ms = JellytipStartPlace.read(up)
+            open(ms ?: up.resumeMs, unsure = ms == null)
+        } finally {
+            jellytipEndMove()
+        }
+    }
+}
+
 /**
  * The library player's Up next card for an IPTV next (drawn while [PlaybackViewModel.jellytipIptvNext] is set, i.e. after
  * the episode ENDED): OK plays it (the IPTV player replaces this one), the countdown runs out = the same, Back cancels and
@@ -141,26 +173,7 @@ fun BoxScope.JellytipLibraryIptvUpNext(viewModel: PlaybackViewModel) {
     fun go(how: String) {
         if (gone) return
         gone = true
-
-        fun open(
-            ms: Long,
-            unsure: Boolean = false,
-        ) {
-            viewModel.jellytipIptvNext.value = null
-            if (!onTop()) return
-            NextEpisodeLoader.trace(cur, how)
-            nav.replaceTop(Destination.JellytipIptvPlay(title = cur.label, seriesId = cur.iptvSeriesId, episodeId = cur.ep.id, resumeMs = ms, placeUnsure = unsure))
-        }
-        val known = viewModel.jellytipKnownPlace(cur)
-        if (known != null) {
-            open(known)
-        } else {
-            // The card stays while it is read. Not readable now: the place it had when this episode started, and not saved over
-            viewModel.viewModelScope.launch(WholphinDispatchers.Main) {
-                val ms = JellytipStartPlace.read(cur)
-                open(ms ?: cur.resumeMs, unsure = ms == null)
-            }
-        }
+        viewModel.jellytipPlayIptvNext(cur, how)
     }
     LaunchedEffect(cur) {
         focus.tryRequestFocus()

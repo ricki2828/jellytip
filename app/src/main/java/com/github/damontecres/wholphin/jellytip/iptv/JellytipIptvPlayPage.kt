@@ -384,7 +384,7 @@ fun JellytipIptvPlayPage(
                     if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) {
                         up.resumeMs
                     } else {
-                        nextPlace.get(com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.keyOf(up))
+                        nextPlace.take(com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.keyOf(up))
                     }
                 if (known != null) {
                     open(known)

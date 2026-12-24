@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.jellytip.playback
 
 import android.content.Context
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.Playlist
@@ -8,6 +9,7 @@ import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
 import com.github.damontecres.wholphin.jellytip.iptv.NextEpisode
 import com.github.damontecres.wholphin.jellytip.iptv.NextEpisodeLoader
+import com.github.damontecres.wholphin.jellytip.iptv.jellytipPlayIptvNext
 import com.github.damontecres.wholphin.jellytip.iptv.jellytipSkipToIptvNext
 import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.preferences.AppPreferences
@@ -138,6 +140,10 @@ class StartsAtSavedPlaceTest {
     /** What the server says now: a title's place in ms (0 = none, watched or almost finished); null = it does not answer. */
     private val places = mutableMapOf<UUID, Long?>()
     private var slow = 0L
+
+    /** How long the server takes to say how a title is played, and whether it answers at all. */
+    private var slowInfo = 0L
+    private var infoFails = false
     private var asked = 0
     private val nav = NavigationManager()
     private val realRead = IptvFilmStart.read
@@ -213,7 +219,11 @@ class StartsAtSavedPlaceTest {
 
     private fun serverPlays(transcode: Boolean) {
         val source = if (transcode) direct.copy(supportsDirectPlay = false, supportsDirectStream = false, transcodingUrl = "/master.m3u8") else direct
-        coEvery { mediaInfo.getPostedPlaybackInfo(any(), any()) } returns successResponse(PlaybackInfoResponse(mediaSources = listOf(source), playSessionId = "play-1"))
+        coEvery { mediaInfo.getPostedPlaybackInfo(any(), any()) } coAnswers {
+            delay(slowInfo)
+            check(!infoFails) { "no answer" }
+            successResponse(PlaybackInfoResponse(mediaSources = listOf(source), playSessionId = "play-1"))
+        }
     }
 
     // ---- the library player ----
@@ -414,11 +424,145 @@ class StartsAtSavedPlaceTest {
             val ready = JellytipReadyPlace { now }
             ready.keep("a") { 5_000L }
             now = 20_000L
-            assertEquals(5_000L, ready.get("a"))
-            assertNull(ready.get("b"))
-            now = 20_001L
-            assertNull(ready.get("a"))
+            assertEquals(5_000L, ready.take("a"))
+            assertNull("good for one start", ready.take("a"))
+            ready.keep("a") { 5_000L }
+            assertNull(ready.take("b"))
+            ready.keep("a") { 5_000L }
+            now = 40_001L
+            assertNull(ready.take("a"))
+            ready.keep("a") {
+                ready.take("a") // the title starts while its place is still being read
+                5_000L
+            }
+            assertNull(ready.take("a"))
         }
+
+    @Test
+    fun `a place read ahead is used once, he may have watched on since`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            vm.jellytipReady.keep(e2.id.toString()) { 0L }
+            go { vm.playNextUp() }
+            places[e2.id] = 2_400_000L // he went on to 40 minutes, back to the one before, and Next again
+            go { vm.playPrevious() }
+            go { vm.playNextUp() }
+            assertEquals(listOf(0L, 0L, 0L, 2_400_000L), starts)
+            leave(vm)
+        }
+
+    // ---- the end of a title ----
+
+    @Test
+    fun `a title that ends while the next one is being opened does not count as the next one's end`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            places[e2.id] = 1_200_000L
+            slowInfo = 1_000L
+            vm.playNextUp(byHand = true)
+            advanceTimeBy(500)
+            runCurrent()
+            assertEquals("the next one is being opened", e2.id, vm.itemId)
+            assertEquals("and the first is still on screen", 1, starts.size)
+            vm.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            assertEquals(listOf(0L, 1_200_000L), starts)
+            slowInfo = 0L
+            places[e2.id] = 1_500_000L // he watched on
+            places[e1.id] = 900_000L // the server doesn't know yet that this one ended
+            go { vm.playNextUp(byHand = true) }
+            go { vm.playPrevious() }
+            assertEquals(e2.id, vm.itemId)
+            assertEquals(1_500_000L, starts.last())
+            go { vm.playPrevious() }
+            assertEquals("the one that did end starts again", 0L, starts.last())
+            leave(vm)
+        }
+
+    @Test
+    fun `a title that ended on a channel keeps his own place`() =
+        runTest(dispatcher) {
+            places[e1.id] = 2_400_000L
+            val vm = open(Destination.Playback(e1.id, 600_000L, channel = true))
+            go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+            go { vm.playNextUp(byHand = true) } // OK on the card: his own viewing from here
+            go { vm.playPrevious() }
+            assertEquals(e1.id, vm.itemId)
+            assertEquals(2_400_000L, starts.last())
+            leave(vm)
+        }
+
+    @Test
+    fun `when Next fails after the title ended, the player is left, not frozen on the last picture`() {
+        for (unreachable in listOf(true, false)) {
+            starts.clear()
+            runTest(dispatcher) {
+                val vm = open(from(e2))
+                slow = 1_000L
+                infoFails = unreachable
+                coEvery { choices.chooseSource(match { it.id == e3.id }, any()) } returns direct.takeIf { unreachable }
+                vm.playNextUp(byHand = true)
+                advanceTimeBy(500)
+                runCurrent()
+                vm.onPlaybackStateChanged(Player.STATE_ENDED)
+                assertEquals(2, nav.backStack.size)
+                testScheduler.advanceUntilIdle()
+                assertEquals("unreachable=$unreachable", listOf<Destination>(Destination.Home()), nav.backStack.toList())
+                assertFalse(vm.jellytipMoving)
+                assertEquals("the next one never played", 1, starts.size)
+                slow = 0L
+                infoFails = false
+                leave(vm)
+            }
+        }
+    }
+
+    @Test
+    fun `a title that is over as soon as it opens has ended itself`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            vm.playNextUp(byHand = true)
+            advanceTimeBy(1_000)
+            runCurrent()
+            vm.onPlaybackStateChanged(Player.STATE_ENDED)
+            advanceTimeBy(1_000)
+            runCurrent()
+            assertEquals("the one after it is offered", e3.id, vm.state.value.nextUp?.id)
+            leave(vm)
+        }
+
+    // ---- presses until it plays ----
+
+    @Test
+    fun `presses count again once the title is ready to play, or after five seconds`() {
+        for (ready in listOf(true, false)) {
+            starts.clear()
+            runTest(dispatcher) {
+                val vm = open(from(e1))
+                vm.playNextUp(byHand = true)
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertEquals("loaded, not playing yet", 2, starts.size)
+                assertEquals(e2.name, vm.jellytipOpening.value)
+                vm.playNextUp(byHand = true)
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertEquals("not a second title", e2.id, vm.itemId)
+                if (ready) vm.onPlaybackStateChanged(Player.STATE_READY) else advanceTimeBy(3_100)
+                runCurrent()
+                assertNull(vm.jellytipOpening.value)
+                vm.playNextUp(byHand = true)
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertEquals("ready=$ready", e3.id, vm.itemId)
+                // The timer of the one before (still running after a quick start) must not let go of this one
+                advanceTimeBy(2_500)
+                runCurrent()
+                assertTrue(vm.jellytipMoving)
+                leave(vm)
+            }
+        }
+    }
 
     // ---- the place can't be read ----
 
@@ -447,6 +591,61 @@ class StartsAtSavedPlaceTest {
             assertEquals(listOf(0L, 0L), starts)
             slow = 0L
             leave(vm)
+        }
+
+    /** What was sent about the title itself; keeping the server's stream alive and closing it is not that. */
+    private fun written() = sent.filter { !it.startsWith("ping") && !it.startsWith("end transcode") }
+
+    @Test
+    fun `not saved stays not saved after another audio track or quality`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            places[e2.id] = null
+            go { vm.playNextUp() }
+            sent.clear()
+            val before = tracker()
+            serverPlays(transcode = true)
+            vm.changeStreams(item = BaseItem(e2), sourceId = null, audioIndex = 1, subtitleIndex = null, positionMs = 600_000L, enableDirectPlay = false)
+            assertTrue("a new reporter", tracker() !== before)
+            watch()
+            leave(vm)
+            assertEquals(emptyList<String>(), written())
+            assertTrue("$sent", "ping play-1" in sent)
+        }
+
+    @Test
+    fun `not saved stays not saved when the player falls back to a transcode`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            places[e2.id] = null
+            go { vm.playNextUp() }
+            sent.clear()
+            val before = tracker()
+            serverPlays(transcode = true)
+            go { vm.onPlayerError(mockk<PlaybackException>(relaxed = true)) }
+            assertTrue("a new reporter", tracker() !== before)
+            assertEquals("goes on where it was", 600_000L, starts.last())
+            watch()
+            leave(vm)
+            assertEquals(emptyList<String>(), written())
+            assertTrue("$sent", "ping play-1" in sent)
+            assertEquals("end transcode tv-1 play-1", sent.last())
+        }
+
+    @Test
+    fun `nothing is reported when he leaves while the place is asked for`() =
+        runTest(dispatcher) {
+            val vm = open(from(e1))
+            places[e2.id] = null
+            go { vm.playNextUp() }
+            sent.clear()
+            places[e2.id] = 0L
+            slow = 1_000L
+            tracker().onIsPlayingChanged(true)
+            advanceTimeBy(500)
+            runCurrent()
+            leave(vm)
+            assertEquals(emptyList<String>(), sent)
         }
 
     @Test
@@ -520,6 +719,29 @@ class StartsAtSavedPlaceTest {
             assertEquals(listOf(0L, 0L), starts)
             leave(vm)
         }
+
+    @Test
+    fun `intros don't make an unread place count as the beginning`() {
+        coEvery { library.getItem(show, any()) } returns successResponse(e1.copy(id = show, type = BaseItemKind.SERIES))
+        coEvery { library.getIntros(any(), any()) } returns successResponse(BaseItemDtoQueryResult(listOf(film2), 1, 0))
+        coEvery { playlists.createFrom(any(), any(), any(), any(), any(), any()) } returns PlaylistCreationResult.Success(Playlist.fromMedia(listOf(BaseItem(e1))))
+        for (later in listOf(2_400_000L, null)) {
+            starts.clear()
+            places[e1.id] = null
+            runTest(dispatcher) {
+                val vm = open(Destination.PlaybackList(show), cinema = true)
+                assertEquals("the intro", film2.id, vm.itemId)
+                places[e1.id] = later
+                go { vm.playNextUp() }
+                assertEquals(e1.id, vm.itemId)
+                assertEquals(listOf(0L, later ?: 0L), starts)
+                sent.clear()
+                watch()
+                leave(vm)
+                assertEquals("saved only when the place was read", later == null, sent.isEmpty())
+            }
+        }
+    }
 
     @Test
     fun `Play all, Shuffle and a series start their first title at its saved place`() {
@@ -608,15 +830,44 @@ class StartsAtSavedPlaceTest {
 
     // ---- an IPTV episode next ----
 
+    private val up =
+        NextEpisodeLoader.UpNext(
+            ep = NextEpisode.Ep(source = NextEpisode.Source.IPTV, id = "p1:e:3", season = 1, episode = 2, title = "Slack Tide"),
+            seriesTitle = "Tidewater",
+            iptvSeriesId = "p1:s:9",
+            resumeMs = OLD,
+        )
+
+    @Test
+    fun `the end card's IPTV episode starts at its place now, he sees it is opening, and at the older one when it can't be read`() {
+        for ((answer, expected) in listOf(IptvFilmStart.Place(1_500_000L) to 1_500_000L, null to OLD)) {
+            runTest(dispatcher) {
+                val vm = open(from(e1))
+                IptvFilmStart.read = { _, _ ->
+                    delay(1_000)
+                    answer
+                }
+                vm.jellytipIptvPending = up
+                go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+                assertEquals("the card is up", up, vm.jellytipIptvNext.value)
+                vm.jellytipPlayIptvNext(up, "card ok")
+                advanceTimeBy(500)
+                runCurrent()
+                assertEquals(up.ep.title, vm.jellytipOpening.value)
+                assertEquals("the card stays meanwhile", up, vm.jellytipIptvNext.value)
+                testScheduler.advanceUntilIdle()
+                assertNull(vm.jellytipOpening.value)
+                assertEquals(
+                    listOf(Destination.Home(), Destination.JellytipIptvPlay(title = up.label, seriesId = "p1:s:9", episodeId = "p1:e:3", resumeMs = expected, placeUnsure = answer == null)),
+                    nav.backStack.toList(),
+                )
+                leave(vm)
+            }
+        }
+    }
+
     @Test
     fun `Next to an IPTV episode starts at its place now, once, and at the older one when it can't be read`() {
-        val up =
-            NextEpisodeLoader.UpNext(
-                ep = NextEpisode.Ep(source = NextEpisode.Source.IPTV, id = "p1:e:3", season = 1, episode = 2, title = "Slack Tide"),
-                seriesTitle = "Tidewater",
-                iptvSeriesId = "p1:s:9",
-                resumeMs = OLD,
-            )
         for ((answer, expected) in listOf(IptvFilmStart.Place(1_500_000L) to 1_500_000L, null to OLD)) {
             runTest(dispatcher) {
                 val vm = open(from(e1))
@@ -641,23 +892,22 @@ class StartsAtSavedPlaceTest {
 
     // ---- every caller ----
 
-    /** A start written as 0:00 without asking for the saved place is one of these, or a new one that needs a decision. */
+    /** A start at 0:00 without asking for the saved place is one of these, or a new one that needs a decision. */
     @Test
-    fun `only these screens start a title at 0-00 on purpose`() {
+    fun `only these screens start a title at 0-00 on purpose, or when their page has no place for it`() {
         val root = File("src/main/java/com/github/damontecres/wholphin")
-        val found = sortedMapOf<String, Int>()
+        val fixed = sortedMapOf<String, Int>()
+        val fallback = sortedMapOf<String, Int>()
         root.walkTopDown().filter { it.extension == "kt" }.forEach { file ->
             val text = file.readText()
-            Regex("""(Playback|JellytipIptvPlay)\(""").findAll(text).forEach { m ->
-                var depth = 0
-                val end = (m.range.last until text.length).first { i ->
-                    if (text[i] == '(') depth++
-                    if (text[i] == ')') depth--
-                    depth == 0
+            Regex("""Destination\s*\.(Playback|JellytipIptvPlay)\(""").findAll(text).forEach { m ->
+                val call = text.substring(m.range.last + 1, closing(text, m.range.last))
+                if ("placeOf" !in call) {
+                    when {
+                        Regex("""(,\s*0L?\s*(,|$)|(positionMs|resumeMs) = 0L?\b)""").containsMatchIn(call) -> fixed.merge(file.name, 1, Int::plus)
+                        fallsBackToZero(call, text.substring(0, m.range.first)) -> fallback.merge(file.name, 1, Int::plus)
+                    }
                 }
-                val call = text.substring(m.range.first, end)
-                val zero = Regex("""(,\s*0L?\s*(,|$)|(positionMs|resumeMs) = 0L?\b)""").containsMatchIn(call)
-                if (zero && "placeOf" !in call) found.merge(file.name, 1, Int::plus)
             }
         }
         assertEquals(
@@ -670,10 +920,55 @@ class StartsAtSavedPlaceTest {
                 "TrailerService.kt" to 1,
                 "TvGuideGrid.kt" to 3, // live channels
             ).toMap(),
-            found.toMap(),
+            fixed.toMap(),
+        )
+        // Pages and lists that were loaded with the title's own place: 0 there means it has none
+        assertEquals(
+            sortedMapOf(
+                "JellytipIptvVodUi.kt" to 3,
+                "JellytipLiveTvPage.kt" to 1, // a recording
+                "JellytipRecordingsHome.kt" to 1,
+                "JellytipSearchPage.kt" to 2,
+                "SeriesDetails.kt" to 2,
+            ).toMap(),
+            fallback.toMap(),
         )
         val double = File(root, "jellytip/iptv/JellytipIptvVodUi.kt").readText()
         assertEquals("Play both asks for the place", 1, Regex("""playMovie\(fromStart = true""").findAll(double).count())
+    }
+
+    /** Where the bracket at [open] closes. */
+    private fun closing(
+        text: String,
+        open: Int,
+    ): Int {
+        var depth = 0
+        return (open until text.length).first { i ->
+            if (text[i] == '(') depth++
+            if (text[i] == ')') depth--
+            depth == 0
+        }
+    }
+
+    /** The place in [call] is "x ?: 0", written there or in the variable it names (the last one of that name in [before]). */
+    private fun fallsBackToZero(
+        call: String,
+        before: String,
+    ): Boolean {
+        val zero = Regex("""\?: 0L?\b""")
+        if (zero.containsMatchIn(call)) return true
+        val name = Regex("""(?:positionMs|resumeMs) = (\w+)\s*(?:,|$)""").find(call) ?: Regex("""^[^,=]*,\s*(\w+)\s*(?:,|$)""").find(call) ?: return false
+        val at = Regex("""\b(?:val|var) ${name.groupValues[1]}\b[^=\n]*=""").findAll(before).lastOrNull() ?: return false
+        val lines = before.substring(at.range.last + 1).lines()
+        var depth = 0
+        val value = StringBuilder()
+        for ((i, line) in lines.withIndex()) {
+            value.append(line).append('\n')
+            depth += line.count { it in "([{" } - line.count { it in ")]}" }
+            val next = lines.getOrNull(i + 1)?.trim().orEmpty()
+            if (depth <= 0 && line.isNotBlank() && !next.startsWith("?:") && !next.startsWith(".") && !next.startsWith("?.")) break
+        }
+        return zero.containsMatchIn(value)
     }
 
     private companion object {

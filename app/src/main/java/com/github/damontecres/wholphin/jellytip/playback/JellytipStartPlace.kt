@@ -25,6 +25,9 @@ internal object JellytipStartPlace {
 
     /** Longest wait for a place after Next / Previous; the title on screen plays on meanwhile. */
     const val WAIT_MS = 2_000L
+
+    /** Longest that presses are ignored for a title that is loaded and doesn't start to play. */
+    const val WAIT_FOR_PICTURE_MS = 5_000L
     const val READ_WHEN_LEFT_MS = 60_000L
     const val READ_EVERY_MS = 15_000L
 
@@ -130,15 +133,26 @@ internal class JellytipReadyPlace(
     @Volatile
     private var known: Known? = null
 
+    @Volatile
+    private var used = 0
+
     suspend fun keep(
         key: String,
         read: suspend () -> Long?,
     ) {
         val at = clock()
-        read()?.let { known = Known(key, it, at) }
+        val before = used
+        // An answer that was on its way while a place was used is from before that title played
+        read()?.let { if (used == before) known = Known(key, it, at) }
     }
 
-    fun get(key: String): Long? = known?.takeIf { it.key == key && clock() - it.askedAt <= FOR_MS }?.ms
+    /** Good for one start: once the title plays, its place moves on. */
+    fun take(key: String): Long? {
+        val ms = known?.takeIf { it.key == key && clock() - it.askedAt <= FOR_MS }?.ms
+        used++
+        known = null
+        return ms
+    }
 
     companion object {
         const val FOR_MS = 20_000L

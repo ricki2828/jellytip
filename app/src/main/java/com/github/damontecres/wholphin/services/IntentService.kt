@@ -174,7 +174,13 @@ class IntentService
             val pos = intent.getLongExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_POSITION_MS, -1L)
             // Resume only when the server's own type is a film or episode; any other type opens the details page
             return if (itemId != null && pos > 0 && com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.allowedKind(realKind)) {
-                IntentResult.Target(listOf(dest, Destination.Playback(itemId = itemId, positionMs = pos)), addHomeToBackStack = false)
+                // The card was written a while ago: the place is the server's now
+                val placeOf =
+                    BaseItemKind.fromNameOrNull(realKind.orEmpty())?.let {
+                        com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace
+                            .pageKind(it)
+                    }
+                IntentResult.Target(listOf(dest, Destination.Playback(itemId = itemId, positionMs = pos, placeOf = placeOf)), addHomeToBackStack = false)
             } else {
                 IntentResult.Target(listOf(dest), addHomeToBackStack = false)
             }
