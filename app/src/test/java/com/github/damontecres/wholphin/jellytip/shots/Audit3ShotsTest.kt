@@ -710,7 +710,7 @@ class Audit3ShotsTest {
                 logBox(name, "Collections title", hasText("Collections"))
                 logBox(name, "Start a journey chip", hasText("Start a journey", substring = true))
                 logBox(name, "Movies tab chip", hasText("Movies"))
-                logBox(name, "section title", hasText("COLLECTIONS", ignoreCase = false))
+                logBox(name, "section title", hasText("Collections", ignoreCase = false))
                 logBox(name, "first tile", hasTestTag("hub-tile0"))
                 near("collections title left", bounds(hasText("Collections")).left.value, 96f)
                 atLeast("collections title top", bounds(hasText("Collections")).top.value, 27.5f)
