@@ -116,8 +116,8 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 
 function progress(v: unknown): VodProgress | null {
   const p = v as Partial<VodProgress> | null;
-  if (!p || typeof p !== "object" || !num(p.duration)) return null;
-  return { position: num(p.position) ?? 0, duration: p.duration!, played: p.played === true };
+  if (!p || typeof p !== "object" || (!num(p.duration) && !num(p.position))) return null;
+  return { position: num(p.position) ?? 0, duration: num(p.duration) ?? 0, played: p.played === true };
 }
 
 /** One VodItem; null when it has no usable id or title. */

@@ -18,6 +18,7 @@ import { ScoreLine } from "./ScoreLine";
 import { infoLine, TitleLogo } from "./TitleBlock";
 import { HeroQuote } from "./Reviews";
 import { playWord } from "../lib/playLabel";
+import { heroView, heroWidth, tmdbHero } from "../lib/heroSize";
 
 const DEBOUNCE_MS = 250;
 const RANK_WAIT_MS = 1200; // the companion usually answers well inside this; a premature guess costs a second full-size image
@@ -112,6 +113,8 @@ export interface IptvHeroTile {
   title: string;
   year?: number | null;
   art: string | null;
+  /** `art` is the poster: the title has no backdrop. */
+  poster?: boolean;
   /** An episode tile: the IPTV series it belongs to (its Continue entry's seriesId), when it has one. */
   seriesId?: string | null;
 }
@@ -140,7 +143,7 @@ export function IptvHero({ tile: wanted }: { tile: IptvHeroTile }) {
   };
   return (
     <div className="hero">
-      <Backdrop url={tile.art} focal={null} kenBurns={!v.live} />
+      <Backdrop url={tmdbHero(tile.art, heroWidth(heroView()), tile.poster)} fallback={tile.art} focal={null} kenBurns={!v.live} />
       <HeroVideo v={v} />
       <div className="hero-click" onClick={onClick} aria-hidden />
       <div className="scrim-left" />

@@ -1,7 +1,8 @@
 /* margin: system2030.css puts the list on the page margin; a margin here (this file loads later) would undo it */
 .ways-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
 .way { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); }
-.way-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.way .btn { flex: none; } /* the label never wraps, so the text beside it gives way instead */
+.way-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .way-title { font-weight: 600; }
 .way-meta { font-size: 0.85em; opacity: 0.85; }
 .way-meta.dim { opacity: 0.6; }

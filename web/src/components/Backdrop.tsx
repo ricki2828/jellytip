@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Focal } from "../api/companion";
 import { focalOrigin, focalPosition } from "../lib/art";
+import { failedAfter, pictureToLoad } from "../lib/heroSize";
 
 interface Layer {
   url: string;
@@ -13,7 +14,9 @@ interface Layer {
  * Full-bleed cover image cropped around the companion's focal point (no cut heads), optional slow Ken Burns zoom.
  * The next image is preloaded and crossfaded over the current one, so changing items never flashes black.
  */
-export function Backdrop({ url, focal, kenBurns = false }: { url: string | null; focal: Focal | null; kenBurns?: boolean }) {
+export function Backdrop({ url: wanted, fallback = null, focal, kenBurns = false }: { url: string | null; /** Shown when `url` does not load. */ fallback?: string | null; focal: Focal | null; kenBurns?: boolean }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const url = pictureToLoad(wanted, fallback, failed);
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [layers, setLayers] = useState<Layer[]>([]);
@@ -59,10 +62,12 @@ export function Backdrop({ url, focal, kenBurns = false }: { url: string | null;
         return [...prev.slice(-1), { url, focal, w: img.naturalWidth, h: img.naturalHeight }];
       });
     };
+    img.onerror = () => alive && setFailed((f) => failedAfter(f, wanted, url)); // (the fallback failing too ends it: no second round)
     img.src = url;
     return () => {
       alive = false;
       img.onload = null;
+      img.onerror = null;
     };
   }, [url, focal]);
 

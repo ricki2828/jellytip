@@ -99,8 +99,9 @@ test("plain exit (no credits press): real position, under 5 s nothing", () => {
   assert.equal(finalProgress({ key: K, pos: 3, dur: 2400, creditsStart: null, skip: false }), null);
 });
 test("nothing for no key, no length, a channel or a growing recording", () => {
+  assert.deepEqual(finalProgress({ key: K, pos: 900.6, dur: 0, creditsStart: 880, skip: false }), { pos: 900, dur: 0, played: false }); // length unknown: the place, never "watched"
   assert.equal(finalProgress({ key: null, pos: 900, dur: 2400, creditsStart: null, skip: false }), null);
-  assert.equal(finalProgress({ key: K, pos: 900, dur: 0, creditsStart: null, skip: false }), null);
+  assert.equal(finalProgress({ key: K, pos: 3, dur: 0, creditsStart: null, skip: false }), null);
   assert.equal(finalProgress({ key: K, pos: 900, dur: 2400, creditsStart: null, skip: true }), null);
 });
 test("creditsStartAt: the credits part the position is in", () => {

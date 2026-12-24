@@ -39,7 +39,7 @@ export interface HeldPos { pos: number; dur: number }
  * hold exists a report never goes below it: max(held, live).
  */
 export function reportPoint(live: HeldPos, held: HeldPos | null): HeldPos {
-  if (!held || !(held.dur > 0)) return live;
+  if (!held) return live;
   return live.pos >= held.pos ? live : { pos: held.pos, dur: held.dur > 0 ? held.dur : live.dur };
 }
 
