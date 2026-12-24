@@ -124,7 +124,7 @@ class JourneysShotsTest {
 
     private val home by lazy { JourneysV1.home(fixture.getJSONObject("home").toString(), base)!! }
     private val kidsHome by lazy { JourneysV1.home(fixture.getJSONObject("kidsHome").toString(), base)!! }
-    private val heat by lazy { JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!! }
+    private val heat by lazy { JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!!.copy(pick = "tmdb:11524") }
 
     private val keyboardMode =
         object : InputModeManager {
@@ -271,10 +271,21 @@ class JourneysShotsTest {
             assertEquals(1, count(hasTestTag("jv-strip-get-3")))
             assertEquals(1, count(hasText("Manhunter · Get it")))
             assertEquals(1, count(hasText("— +1")))
-            assertEquals(1, count(hasText("YOUR JOURNEY: THE ROAD TO HEAT · STEP 3 OF 6")))
+            assertEquals(1, count(hasText("YOUR JOURNEY: THE ROAD TO HEAT · 2 OF 6 SEEN")))
             assertEquals(1, count(hasText("▶  Play Thief")))
             assertEquals(1, count(hasText("Get Manhunter")))
         }) { JourneysV1Content(page(home, heat), noop, isAdmin = true, restoreId = null) }
+    }
+
+    /** A card whose steps are known names the film it offers, whole lines; the others only say how many are seen. */
+    @Test
+    fun cardsNameOnlyAKnownFilm() {
+        val named: (JvSummary) -> JvSummary = { if (it.id == "l:sight-and-sound") it.copy(nowTitle = "Night Harbour") else it.copy(nowTitle = null) }
+        shot("jv-1c-cards", measure = {
+            assertEquals(1, count(hasText("next: Night Harbour")))
+            assertEquals("the server's film is another one", 1, count(hasText("next:", substring = true)))
+            assertEquals(1, count(hasText("40 of 99 seen")))
+        }) { JourneysV1Content(page(home, heat), noop, isAdmin = false, restoreId = null, card = named) }
     }
 
     @Test
@@ -398,6 +409,7 @@ class JourneysShotsTest {
                 st(4, "The Secret World of Arrietty", 2010, false, "Tiny people under the floor."),
                 st(5, "Spirited Away", 2001, false, "The big one, for when they're ready."),
             ),
+            pick = "tmdb:1001",
         )
     }
 
@@ -445,7 +457,7 @@ class JourneysShotsTest {
         advance(1200)
         logFocus("jv-5-home-slide")
         inSafe("jv-5-home-slide", "slide text", hasTestTag("journey-slide"))
-        assertEquals(1, count(hasText("THE ROAD TO HEAT · STEP 3 OF 6")))
+        assertEquals(1, count(hasText("THE ROAD TO HEAT")))
         compose.onRoot().captureRoboImage(out("jv-5-home-slide"))
     }
 
@@ -457,7 +469,7 @@ class JourneysShotsTest {
             titles.mapIndexed { i, t ->
                 JvStep(i + 1, 2000 + i, t, 1950 + i % 70, 100, 7.0, null, if (i % 7 == 3) JvSource.MISSING else JvSource.LIBRARY, "%032x".format(i + 1), null, i < 41, false, false, null, if (i == 41) "https://image.tmdb.org/t/p/w1280/v.jpg" else null)
             }
-        val j = JvJourney(s, null, null, steps)
+        val j = JvJourney(s, null, null, steps, pick = "tmdb:2041")
         shot("jv-6-long-quest", steps = {
             compose.onNode(hasTestTag("jv-play")).requestFocus()
             advance(300)
@@ -465,7 +477,7 @@ class JourneysShotsTest {
             inSafe("jv-6-long-quest", "path strip", hasTestTag("jv-path-strip"))
             assertEquals(0, count(hasTestTag("jv-why")))
             assertEquals(0, count(hasTestTag("jv-curated")))
-            assertEquals(1, count(hasText("SIGHT & SOUND 100 · STEP 42 OF 99")))
+            assertEquals(1, count(hasText("SIGHT & SOUND 100 · 41 OF 99 SEEN")))
             // The strip is one line: its "+n" ends sit on the same row as the steps (it wrapped before, 4a7d8208)
             val strip = bounds(hasTestTag("jv-path-strip"))
             val h = (strip.bottom - strip.top).value

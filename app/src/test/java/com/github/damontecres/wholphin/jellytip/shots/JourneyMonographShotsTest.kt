@@ -86,7 +86,7 @@ class JourneyMonographShotsTest {
 
     private val heat by lazy {
         val fixture = JSONObject(javaClass.classLoader!!.getResourceAsStream("jellytip/journeys-v1-fixture.json")!!.bufferedReader().readText())
-        JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!!
+        JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!!.copy(pick = "tmdb:11524")
     }
 
     private fun tmdb(
@@ -111,7 +111,7 @@ class JourneyMonographShotsTest {
                 iptv = IptvVodItem(id = "v:p1:m:9007", kind = "movie", tmdbId = 1489, title = "Miami Vice", year = 2006, quality = listOf("hd"), poster = null, backdrop = null, overview = "", rating = 6.1, providerName = null, progress = null),
                 seen = false,
                 rewatch = false,
-                // Passed over once (a later step was played): the Skipped mark
+                // Passed over once (on the web): the Skipped mark
                 skipped = true,
                 poster = tmdb("w342", "p7"),
                 backdrop = tmdb("w1280", "s7"),
@@ -226,7 +226,7 @@ class JourneyMonographShotsTest {
             assertEquals(1, count(hasText("Thief (1981)")))
             assertEquals(1, count(hasText("Play Step 1")))
             assertEquals(1, count(hasText("Journeys · The road to Heat")))
-            assertEquals(1, count(hasText("2 of 6 watched · 3 ready to play")))
+            assertEquals(1, count(hasText("2 of 8 seen · 3 ready to play")))
             assertEquals(1, count(hasTestTag("jv-mark-tonight")))
             assertEquals(2, count(hasTestTag("jv-mark-seen")))
             assertEquals(1, count(hasTestTag("jv-mark-get")))
@@ -243,13 +243,14 @@ class JourneyMonographShotsTest {
         }) { Page() }
     }
 
-    /** A 100-step journey with a long title, curated and active: the widest header the TV showed (41 of 100 watched). */
+    /** A 100-step journey with a long title, curated and active: the widest header the TV showed (41 of 100 seen). */
     private val longOne by lazy {
         val lib = road.steps.first { it.source == JvSource.LIBRARY }
         val steps = (1..100).map { i -> lib.copy(n = i, tmdbId = 20000 + i, title = "Film $i", seen = i <= 41, skipped = false) }
         road.copy(
             summary = road.summary.copy(title = "The 21st Century's 100 Greatest Films by BBC.", curated = true, status = "active", total = 100, playable = 100),
             steps = steps,
+            pick = "tmdb:20042",
         )
     }
 
@@ -266,7 +267,7 @@ class JourneyMonographShotsTest {
     @Test
     fun headerCountsKeepClearOfTheClock() {
         shot("tv2030-journey-header-long", measure = {
-            assertEquals(1, count(hasText("41 of 100 watched", substring = true)))
+            assertEquals(1, count(hasText("41 of 100 seen", substring = true)))
             assertEquals(1, count(hasTestTag("jv-yours")))
             val c = bounds(hasTestTag("jv-counts"))
             val t = bounds(hasText("Journeys · The 21st", substring = true))

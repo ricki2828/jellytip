@@ -43,8 +43,8 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import javax.inject.Inject
 
 /*
- * One journey: the System 2030 "Journeys Monograph" (JellytipJourneyMonograph.kt). Play Step N plays the chosen tile (a later one
- * than tonight's, in HIS order, counts as a skip of tonight's), Get it for an admin on a gettable step, Details opens the step's
+ * One journey: the System 2030 "Journeys Monograph" (JellytipJourneyMonograph.kt). Play Step N plays the chosen tile (any one; it
+ * skips nothing), the film the journey offers this visit is marked, Get it for an admin on a gettable step, Details opens the step's
  * page, ⋯ holds Reorder / Reset order / Remove / Add back / Drop. His order is kept on this device, per person and journey.
  * Back from the player or a details page lands on the same tile.
  */
@@ -71,6 +71,7 @@ class JellytipJourneyV1ViewModel
         val state: StateFlow<JvJourneyState> = _state
         private var job: Job? = null
         private var id: String? = null
+        private var who: String? = null
 
         /** The tile last focused ([JourneyOrder] key): Back lands on it. */
         var lastKey: String? = null
@@ -81,14 +82,20 @@ class JellytipJourneyV1ViewModel
         /** Save his order of the strip (null = back to the journey's own order). No user yet: on screen only, not saved. */
         fun saveOrder(keys: List<String>?) {
             val jid = id ?: return
-            _state.update { it.copy(order = keys) }
             val saved = service.orders.write(jid, keys)
+            val now = (_state.value.load as? JvLoad.Ok)?.value?.let { JvLoad.Ok(service.reordered(it, keys)) }
+            _state.update { it.copy(order = keys, load = now ?: it.load) }
             JellytipTrace.log("journeys", "order $jid ${if (keys == null) "reset" else "${keys.size} steps"}${if (saved) "" else " (not saved: no user)"}")
         }
 
         fun load(id: String) {
-            if (this.id != id) {
+            val u = api.currentUserKey()
+            if (this.id != id || who != u) {
+                // Another journey, or another person on this one: nothing of the last stays
+                job?.cancel()
+                job = null
                 this.id = id
+                who = u
                 lastKey = null
                 _state.value = JvJourneyState(order = readOrder(id))
             }
@@ -118,7 +125,7 @@ class JellytipJourneyV1ViewModel
             id?.let { load(it) }
         }
 
-        /** Play step [i] of [j] as the strip orders it ([JourneyOrder.asPlayed]): signals follow HIS order. */
+        /** Play step [i] of [j] as the strip orders it ([JourneyOrder.asPlayed]). */
         fun play(
             j: JvJourney,
             i: Int,

@@ -147,7 +147,12 @@ fun HomePage(
     val context = LocalContext.current
     LifecycleStartEffect(Unit) {
         viewModel.init()
-        onStopOrDispose { viewModel.onHomeStopped() }
+        // A return after a long time away is a new visit: the journeys offer another film
+        com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service.shared?.picks?.homeShown()
+        onStopOrDispose {
+            viewModel.onHomeStopped()
+            com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service.shared?.picks?.homeLeft()
+        }
     }
     val state by viewModel.state.collectAsState()
     val loading = state.loadingState
@@ -547,7 +552,7 @@ fun HomePageContent(
     val ribbonJourney =
         remember(stageJourney) {
             stageJourney?.let {
-                com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.ActiveJourney(it.id, it.title, it.nowTitle.orEmpty(), (it.nowIndex ?: 0) + 1, it.total)
+                com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.ActiveJourney(it.id, it.title, it.nowTitle.orEmpty(), it.done, it.total)
             }
         }
     val ribbonSlots: List<com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot> = if (stageHome) com.github.damontecres.wholphin.jellytip.stage.rememberHomeNightRibbon(ribbonLive, ribbonJourney, withGames = sport == null) else emptyList()

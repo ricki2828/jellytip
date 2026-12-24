@@ -41,74 +41,30 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /*
- * The active journey as one slide of the Home hero carousel (Journeys v1, Ricki's B2): the film's backdrop, "<JOURNEY> · STEP n OF m",
- * tonight's film, ▶ Play (one OK from Home plays it) and See the path. Only while it has a playable step tonight.
+ * The active journey as one slide of the Home hero carousel (Journeys v1, Ricki's B2): the film's backdrop, "<JOURNEY>",
+ * the film it offers, ▶ Play (one OK from Home plays it) and See the path. Only while it has a playable step tonight.
  */
-
-/** Home: the active journey of whoever is signed in, refreshed each time Home shows; null = no slide. */
-@Composable
-fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary? {
-    LaunchedEffect(Unit) { service.refreshActive() }
-    val active by service.active.collectAsState()
-    val user = JellytipApi.shared?.currentUserKey() ?: return null
-    val base = active?.takeIf { it.first == user }?.second
-    // His order (set on the journey page): tonight's title and chapter follow it; that needs the steps, fetched only when an order
-    // exists. The last result is kept (per person and journey, across Home visits) while it refetches, and when a refetch fails, so
-    // the slide never flips back to the server's tonight and its title never disagrees with what Play plays.
-    var mine by remember(user, base?.id) { mutableStateOf(base?.let { JourneySlideCache[user, it.id] }) }
-    LaunchedEffect(base) {
-        val s = base ?: return@LaunchedEffect
-        mine = JourneySlideCache.refresh(user, s, service.orders.read(s.id)) { (service.journey(s.id) as? JvLoad.Ok)?.value }
-    }
-    return (mine?.takeIf { it.id == base?.id } ?: base)?.takeIf { it.nowIndex != null && it.nowTitle != null }
-}
 
 /**
- * The Home slide in his order, last computed, per person and journey: kept while a refetch runs or fails (title and Play never
- * disagree), dropped when the order is reset or rewritten ([JourneyOrderPrefs.write]) so a reorder never shows the old tonight.
+ * Home: the active journey of whoever is signed in with the film it offers this visit ([JourneyPicks]), refreshed each time Home
+ * shows and when a new visit starts. null = no slide: no journey, nothing left, or its steps are not here yet (the server's own
+ * nowTitle is another film than Play would start).
  */
-internal object JourneySlideCache {
-    private val map = java.util.concurrent.ConcurrentHashMap<String, JvSummary>()
-
-    private fun key(
-        user: String,
-        journeyId: String,
-    ) = "$user|$journeyId"
-
-    operator fun get(
-        user: String,
-        journeyId: String,
-    ): JvSummary? = map[key(user, journeyId)]
-
-    /** Every person's entry for [journeyId] (his order changed). */
-    fun forget(journeyId: String) {
-        map.keys.removeIf { it.endsWith("|$journeyId") }
-    }
-
-    fun clear() = map.clear()
-
-    /**
-     * One refresh of the slide for [s]: no saved order = the server's summary (null here, entry dropped); fetched steps = his order
-     * (stored); a failed fetch ([fetch] null) = the last result kept.
-     */
-    suspend fun refresh(
-        user: String,
-        s: JvSummary,
-        saved: List<String>?,
-        fetch: suspend () -> JvJourney?,
-    ): JvSummary? {
-        val k = key(user, s.id)
-        if (saved == null) {
-            map.remove(k)
-            return null
-        }
-        val j = fetch() ?: return map[k]
-        return JourneyOrder.slideSummary(s, j, saved).also { map[k] = it }
-    }
+@Composable
+fun rememberJellytipJourneySlide(service: JellytipJourneysV1Service): JvSummary? {
+    val visit by service.picks.visit.collectAsState()
+    LaunchedEffect(visit) { service.refreshActive() }
+    val active by service.active.collectAsState()
+    val offers by service.picks.offers.collectAsState()
+    val user = JellytipApi.shared?.currentUserKey() ?: return null
+    val base = active?.takeIf { it.first == user }?.second
+    // Its steps, so the film can be picked; the service keeps the answer, and a failure keeps what was there
+    LaunchedEffect(base, visit) { base?.let { service.journey(it.id) } }
+    return remember(base, offers) { base?.let { service.picks.slide(it) } }
 }
 
-/** The slide's step label ("THE ROAD TO HEAT · STEP 3 OF 6"). */
-fun journeySlideKicker(s: JvSummary): String = JourneysV1.kicker(s.title, s.nowIndex ?: 0, s.total.coerceAtLeast((s.nowIndex ?: 0) + 1))
+/** The slide's top line ("THE ROAD TO HEAT"); how many are seen stands under the film. */
+fun journeySlideKicker(s: JvSummary): String = s.title.uppercase()
 
 @Composable
 fun JourneyHeroBackdrop(
@@ -149,7 +105,7 @@ fun JourneyHeroHeader(
                     if (s.curated) CuratedPill()
                 }
                 Text(s.nowTitle.orEmpty(), color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 36.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Your journey · ${s.done} of ${s.total} seen", color = JvColors.Dim, fontFamily = JellytipFontFamily, fontSize = 14.sp)
+                Text("Your journey · ${JourneysV1.progressLabel(s)}", color = JvColors.Dim, fontFamily = JellytipFontFamily, fontSize = 14.sp)
             }
         }
     }
@@ -166,8 +122,8 @@ fun journeyHeroButtons(
         "See the path" to { navigationManager.navigateTo(Destination.JellytipJourney(s.id, v1 = true), "home hero journey path") },
     )
 
-/** Home's Play: the journey's steps fresh (tonight's may have moved), then the same play as the journeys page. Failed: the journey page. */
-private fun playTonight(
+/** Home's Play: the journey's steps fresh, then the film shown, played as the journeys page does. Failed: the journey page. */
+internal fun playTonight(
     s: JvSummary,
     scope: CoroutineScope,
     navigationManager: NavigationManager,
@@ -183,12 +139,12 @@ private fun playTonight(
     scope.launch {
         try {
             val j = (service.journey(s.id) as? JvLoad.Ok)?.value
-            // Tonight in his order (the journey page's saved order; none = the server's)
-            val tonight = j?.let { JourneyOrder.tonightPlay(it, service.orders.read(s.id)) }
-            if (tonight == null) {
+            // The film the button named, never another one: seen meanwhile (on the phone, say), the journey's page shows what is next
+            val at = j?.let { JourneyOrder.shownStep(it, s.nowKey) }
+            if (j == null || at == null) {
                 navigationManager.navigateTo(Destination.JellytipJourney(s.id, v1 = true), "home hero journey (no step)")
             } else {
-                jvPlay(scope, service, api, navigationManager, tonight.first, tonight.second)
+                jvPlay(scope, service, api, navigationManager, j, at)
             }
         } finally {
             tonightBusy.set(false)

@@ -147,11 +147,11 @@ internal fun JourneyMonograph(
     var draft by remember(s.id) { mutableStateOf(movingAtStart?.let { parts.strip.map { e -> e.key } }) }
     var moving by remember(s.id) { mutableStateOf(movingAtStart) }
     val strip = draft?.let { JourneyOrder.apply(parts.strip, it) } ?: parts.strip
-    val tonight = JourneyOrder.tonight(strip)
+    val tonight = JourneyOrder.tonight(strip, j.pick)
     var selectedKey by remember(s.id) {
         mutableStateOf(
             (panelAtStart ?: movingAtStart ?: restoreKey)?.takeIf { k -> parts.strip.any { it.key == k } }
-                ?: JourneyOrder.tonight(parts.strip)?.let { parts.strip[it].key }
+                ?: JourneyOrder.tonight(parts.strip, j.pick)?.let { parts.strip[it].key }
                 ?: parts.strip.firstOrNull()?.key,
         )
     }
@@ -239,7 +239,7 @@ internal fun JourneyMonograph(
     }
 
     Column(Modifier.fillMaxSize()) {
-        MonoHeader(j, parts.strip)
+        MonoHeader(j)
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val gap = 10.dp
@@ -420,10 +420,7 @@ internal class MonoReqs(
 )
 
 @Composable
-private fun MonoHeader(
-    j: JvJourney,
-    strip: List<JvEntry>,
-) {
+private fun MonoHeader(j: JvJourney) {
     val s = j.summary
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(end = MonoTokens.CLOCK_ROOM).testTag("jv-header")) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
@@ -443,7 +440,7 @@ private fun MonoHeader(
             Text("In your journeys", color = MonoTokens.InkSecondary, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-yours"))
             Text("·", color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp)
         }
-        Text(JourneyOrder.counts(strip), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-counts"))
+        Text(JourneyOrder.counts(j.steps), color = MonoTokens.Muted, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, modifier = Modifier.testTag("jv-counts"))
     }
 }
 

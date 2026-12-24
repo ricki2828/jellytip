@@ -86,7 +86,7 @@ import javax.inject.Inject
 
 /*
  * Journeys v1 page (plan ~/ai/plans/jellytip-journeys-100x.md §4, approved mock ~/ai/state/briefs/journeys/tv-mock.png): the hero is
- * tonight's step of the active journey (backdrop, "<JOURNEY> · STEP n OF m", title / meta, the "why", ▶ Play focused + See the path),
+ * tonight's step of the active journey (backdrop, "<JOURNEY> · n OF m SEEN", title / meta, the "why", ▶ Play focused + See the path),
  * the path strip (✓ done / ● now / ○ next), then rows: Your journeys, Start something new, Finish what you started. Server-built
  * per person (kids policy applied there). A server without Journeys v1 shows the client-built journeys page as before.
  */
@@ -111,8 +111,6 @@ data class JvPageState(
     val note: String? = null,
     /** The hero journey's asks, per step index (any gettable step on the path strip). */
     val asks: Map<Int, JvAsk> = emptyMap(),
-    /** His order of the hero journey's strip ([JourneyOrder]); tonight follows it. null = the journey's own. */
-    val heroOrder: List<String>? = null,
 )
 
 /** What the page can do (the view model; a fake in the shots). */
@@ -146,11 +144,8 @@ class JellytipJourneysV1ViewModel
     ) : ViewModel(),
         JvActions {
         /** The tonight step's library Backdrop URL (copied from JellytipMovieNightPage.kt:225), null for IPTV / no step. */
-        private fun libraryBackdrop(
-            j: JvJourney,
-            order: List<String>?,
-        ): String? {
-            val st = JourneyOrder.tonightOrig(j.steps, order)?.let { j.steps.getOrNull(it) } ?: return null
+        private fun libraryBackdrop(j: JvJourney): String? {
+            val st = JourneyOrder.tonightOrig(j)?.let { j.steps.getOrNull(it) } ?: return null
             if (st.source != JvSource.LIBRARY) return null
             val uuid = st.itemId?.let { runCatching { it.toUUID() }.getOrNull() } ?: return null
             return images.getItemImageUrl(uuid, org.jellyfin.sdk.model.api.ImageType.BACKDROP, maxWidth = 1920)
@@ -158,6 +153,12 @@ class JellytipJourneysV1ViewModel
 
         private val _state = MutableStateFlow(JvPageState())
         val state: StateFlow<JvPageState> = _state
+
+        /** The film each journey offers: the cards' "next: ..." ([card]). */
+        val offers get() = service.picks.offers
+
+        fun card(s: JvSummary): JvSummary = service.picks.card(s)
+
         private var loadJob: Job? = null
         private var attempt = 0
         private var user: String? = null
@@ -190,6 +191,11 @@ class JellytipJourneysV1ViewModel
                 _state.value = JvPageState()
             }
             if (loadJob?.isActive == true) return
+            // The hero loaded before may offer another film by now (his order changed on the path page)
+            _state.value.hero?.let { h ->
+                val now = service.picks.current(h)
+                if (now != h) _state.update { it.copy(hero = now, heroLibraryBackdrop = libraryBackdrop(now)) }
+            }
             loadJob =
                 viewModelScope.launch {
                     while (true) {
@@ -245,11 +251,10 @@ class JellytipJourneysV1ViewModel
                 while (true) {
                     when (val r = service.journey(id)) {
                         is JvLoad.Ok -> {
-                            val order = service.orders.read(id)
                             return _state.update {
                                 // asks are per step index of THIS hero: another journey starts clean
                                 val same = it.hero?.summary?.id == id
-                                it.copy(hero = r.value, heroOrder = order, heroLibraryBackdrop = libraryBackdrop(r.value, order), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
+                                it.copy(hero = r.value, heroLibraryBackdrop = libraryBackdrop(r.value), heroFailed = false, note = if (same) it.note else null, asks = if (same) it.asks else emptyMap())
                             }
                         }
 
@@ -266,14 +271,12 @@ class JellytipJourneysV1ViewModel
             _state.update { it.copy(hero = null, heroFailed = false, note = null, asks = emptyMap()) }
         }
 
-        /** Play server step [index] of [j] in his order (the skip signal counts against HIS tonight). */
+        /** Play server step [index] of [j]. */
         override fun play(
             j: JvJourney,
             index: Int,
         ) {
-            val order = _state.value.heroOrder.takeIf { _state.value.hero?.summary?.id == j.summary.id }
-            val (pj, pos) = JourneyOrder.playOrig(j, index, order)
-            jvPlay(viewModelScope, service, api, navigationManager, pj, pos)
+            jvPlay(viewModelScope, service, api, navigationManager, j, index)
         }
 
         /** A card or the hero's See the path (focus has already said which: [focused]). */
@@ -311,7 +314,7 @@ class JellytipJourneysV1ViewModel
 
 /**
  * Play step [index] of [j]: library or IPTV alike. Navigate first; only a navigation that went counts as a play (pattern
- * navigate-before-play): then start the journey if it wasn't active, a skip for tonight's step if a later one was picked, and the play.
+ * navigate-before-play): then start the journey if it wasn't active, and the play.
  */
 internal fun jvPlay(
     scope: kotlinx.coroutines.CoroutineScope,
@@ -355,7 +358,7 @@ internal fun jvPlay(
             }
         if (!navigationManager.navigateToChecked(dest, "journey play ${j.summary.id} #${step.n}")) return@launch
         JellytipTrace.log("journeys", "play ${j.summary.id} step ${index + 1}/${j.steps.size} ${step.source}")
-        // start, skip, play in that order on one coroutine (they used to be three unordered launches)
+        // start, play in that order on one coroutine
         service.signals(j.summary.id, JourneysV1.playSignals(j.summary.status, j.steps, index))
       } finally {
         jvPlayBusy.set(false)
@@ -392,7 +395,9 @@ fun JellytipJourneysV1Page(
         return
     }
     val isAdmin by rememberIsJellytipAdmin()
-    JourneysV1Content(state, viewModel, isAdmin, viewModel.landOn, modifier, visit, underTabs)
+    val offers by viewModel.offers.collectAsState()
+    val card = remember(offers) { { s: JvSummary -> viewModel.card(s) } }
+    JourneysV1Content(state, viewModel, isAdmin, viewModel.landOn, modifier, visit, underTabs, card)
 }
 
 /** The page itself (pure: the shots draw it with a fixture). */
@@ -405,12 +410,14 @@ internal fun JourneysV1Content(
     modifier: Modifier = Modifier,
     visit: Int = 0,
     underTabs: Boolean = false,
+    /** A card's summary with the film it offers ([JourneyPicks.card]). */
+    card: (JvSummary) -> JvSummary = { it.copy(nowIndex = null, nowTitle = null) },
 ) {
     val top = if (underTabs) 8.dp else JellytipLayout.PageTop
     val home = (state.home as? JvLoad.Ok)?.value
     val hero = state.hero
-    // Tonight in his order (the journey page's own order, same store)
-    val heroNow = hero?.let { JourneyOrder.tonightOrig(it.steps, state.heroOrder) }
+    // The film it offers this visit
+    val heroNow = hero?.let { JourneyOrder.tonightOrig(it) }
     val heroStep = heroNow?.let { hero?.steps?.getOrNull(it) }
     Box(modifier.fillMaxSize().background(JellytipPalette.Night)) {
         // Backdrop of tonight's film, full width behind the hero
@@ -520,7 +527,7 @@ internal fun JourneysV1Content(
                                 ) {
                                     items(row, key = { it.id }) { s ->
                                         val m = if (s.id == restoreId) Modifier.focusRequester(restore) else Modifier
-                                        JvPosterCard(s, m.onFocusChanged { f -> if (f.isFocused) acts.focused(s.id) }) { acts.open(s.id) }
+                                        JvPosterCard(card(s), m.onFocusChanged { f -> if (f.isFocused) acts.focused(s.id) }) { acts.open(s.id) }
                                     }
                                 }
                             }
@@ -559,7 +566,7 @@ internal fun JvHero(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 (if (s.status == "active") "YOUR JOURNEY: " else "") +
-                    (if (step != null) JourneysV1.kicker(s.title, now ?: 0, hero.steps.size) else s.title.uppercase() + " · FINISHED"),
+                    (if (step != null) JourneysV1.kicker(s.title, hero.steps.count { it.seen }, hero.steps.size) else s.title.uppercase() + " · FINISHED"),
                 color = JvColors.Peach,
                 fontFamily = JellytipFontFamily,
                 fontWeight = FontWeight.Bold,
@@ -740,7 +747,7 @@ internal fun JvButton(
     }
 }
 
-/** A journey as a poster card: the step's poster (or a quiet panel), its title, "2/6" and a progress bar. */
+/** A journey as a poster card: the step's poster (or a quiet panel), its title, "2 of 6 seen", "next: <film>" when it is known, and a progress bar. */
 @Composable
 internal fun JvPosterCard(
     s: JvSummary,
@@ -764,7 +771,8 @@ internal fun JvPosterCard(
             if (s.curated) CuratedPill(Modifier.align(Alignment.TopStart).padding(6.dp).background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)) {
                 Text(s.title, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, color = JellytipPalette.Vanilla)
-                Text(JourneysV1.progressLabel(s) + (s.nowTitle?.let { " · next: $it" } ?: ""), fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = JvColors.Dim)
+                Text(JourneysV1.progressLabel(s), fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = JvColors.Dim)
+                s.nowTitle?.let { Text("next: $it", fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = JvColors.Dim) }
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(2.dp))) {
                     Box(Modifier.fillMaxWidth(JourneysV1.progress(s)).height(3.dp).background(JvColors.Peach, RoundedCornerShape(2.dp)))
                 }

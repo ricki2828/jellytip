@@ -24,6 +24,10 @@ class JourneysV1Test {
 
     private fun journey() = JourneysV1.journey(fixture.getJSONObject("journey").toString(), base)!!
 
+    /** The step offered to someone who follows the journey's own order. */
+    private fun inOrder(steps: List<JvStep>): Int? =
+        JourneyOrder.keys(steps).indexOf(JourneyPick.choose(steps, JourneyOrder.keys(steps), null, emptyList(), kotlin.random.Random(1))).takeIf { it >= 0 }
+
     @Test
     fun parsesHomeRowsInOrderAndDropsBadEntries() {
         val h = home()
@@ -84,11 +88,11 @@ class JourneysV1Test {
     @Test
     fun tonightIsFirstUnseenPlayableAndGetItIsTheGap() {
         val steps = journey().steps
-        assertEquals(2, JourneysV1.nowIndex(steps))
+        assertEquals(2, inOrder(steps))
         assertEquals(3, JourneysV1.getIndex(steps))
         assertEquals(
             listOf(JvDot.DONE, JvDot.DONE, JvDot.NOW, JvDot.GAP, JvDot.NEXT, JvDot.GAP),
-            steps.indices.map { JourneysV1.dot(steps, it) },
+            steps.indices.map { JourneysV1.dot(steps, it, inOrder(steps)) },
         )
     }
 
@@ -97,45 +101,37 @@ class JourneysV1Test {
         val steps = journey().steps
         // Thief seen: Manhunter can't play yet, so tonight is Heat, and Get it still points at Manhunter
         val after = steps.mapIndexed { i, s -> if (i == 2) s.copy(seen = true) else s }
-        assertEquals(4, JourneysV1.nowIndex(after))
+        assertEquals(4, inOrder(after))
         assertEquals(3, JourneysV1.getIndex(after))
-        assertEquals(JvDot.GAP, JourneysV1.dot(after, 3))
+        assertEquals(JvDot.GAP, JourneysV1.dot(after, 3, inOrder(after)))
     }
 
     @Test
     fun skippedStepIsPassedOver() {
         val steps = journey().steps.mapIndexed { i, s -> if (i == 2) s.copy(skipped = true) else s }
-        assertEquals(4, JourneysV1.nowIndex(steps))
-        assertEquals(JvDot.SKIPPED, JourneysV1.dot(steps, 2))
+        assertEquals(4, inOrder(steps))
+        assertEquals(JvDot.SKIPPED, JourneysV1.dot(steps, 2, inOrder(steps)))
     }
 
     @Test
     fun everyPlayableStepSkippedOffersTheFirstSkippedAgain() {
         val steps = journey().steps.map { if (!it.seen && it.source.playable) it.copy(skipped = true) else it }
         // Thief (2) and Heat (4) both skipped: Thief again, drawn as tonight
-        assertEquals(2, JourneysV1.nowIndex(steps))
-        assertEquals(JvDot.NOW, JourneysV1.dot(steps, 2))
-        assertEquals(JvDot.SKIPPED, JourneysV1.dot(steps, 4))
+        assertEquals(2, inOrder(steps))
+        assertEquals(JvDot.NOW, JourneysV1.dot(steps, 2, inOrder(steps)))
+        assertEquals(JvDot.SKIPPED, JourneysV1.dot(steps, 4, inOrder(steps)))
     }
 
     @Test
     fun allSeenHasNoTonight() {
         val steps = journey().steps.map { it.copy(seen = true) }
-        assertNull(JourneysV1.nowIndex(steps))
+        assertNull(inOrder(steps))
         assertNull(JourneysV1.getIndex(steps))
     }
 
     @Test
-    fun playingALaterStepSkipsTonights() {
-        val steps = journey().steps
-        assertEquals("Thief", JourneysV1.skipFor(steps, 4)?.title)
-        assertNull(JourneysV1.skipFor(steps, 2))
-        assertNull(JourneysV1.skipFor(steps, 0))
-    }
-
-    @Test
     fun kickerMetaAndProgress() {
-        assertEquals("THE ROAD TO HEAT · STEP 3 OF 6", JourneysV1.kicker("The road to Heat", 2, 6))
+        assertEquals("THE ROAD TO HEAT · 2 OF 6 SEEN", JourneysV1.kicker("The road to Heat", 2, 6))
         val thief = journey().steps[2]
         assertEquals("2 h 2 m · ★ 7.4 · Library", JourneysV1.meta(thief))
         assertEquals("2 h 20 m · ★ 7.9 · IPTV", JourneysV1.meta(journey().steps[1]))
@@ -143,7 +139,7 @@ class JourneysV1Test {
         assertEquals("2 h", JourneysV1.runtime(120))
         assertNull(JourneysV1.runtime(null))
         val s = home().journeys.getValue("cur:road-to-heat")
-        assertEquals("2/6", JourneysV1.progressLabel(s))
+        assertEquals("2 of 6 seen", JourneysV1.progressLabel(s))
         assertEquals(2f / 6, JourneysV1.progress(s), 0.001f)
         assertEquals(0f, JourneysV1.progress(s.copy(total = 0)), 0f)
     }
@@ -205,7 +201,7 @@ class JourneysV1Test {
         assertEquals(JvSource.IPTV, j.steps[2].source)
         assertEquals("11dd6d87:m:1635672", j.steps[2].iptv?.id)
         // Tonight agrees with the server's nowIndex
-        assertEquals(j.summary.nowIndex, JourneysV1.nowIndex(j.steps))
+        assertEquals(j.summary.nowIndex, inOrder(j.steps))
         // The gettable step is seen (Letterboxd): nothing to get
         assertNull(JourneysV1.getIndex(j.steps))
     }
@@ -268,10 +264,10 @@ class JourneysV1Test {
 
     @Test
     fun yourJourneyLineOnlyOnceItsYours() {
-        assertEquals("Your journey: The road to Heat · step 3 of 6", JourneysV1.yourJourneyLine("The road to Heat", "active", 2, 6))
-        assertEquals("Your journey: X · every step seen", JourneysV1.yourJourneyLine("X", "active", null, 4))
-        assertNull(JourneysV1.yourJourneyLine("X", "none", 0, 4))
-        assertNull(JourneysV1.yourJourneyLine("X", "paused", 0, 4))
+        assertEquals("Your journey: The road to Heat · 2 of 6 seen", JourneysV1.yourJourneyLine("The road to Heat", "active", 4, 2, 6))
+        assertEquals("Your journey: X · every step seen", JourneysV1.yourJourneyLine("X", "active", null, 4, 4))
+        assertNull(JourneysV1.yourJourneyLine("X", "none", 0, 0, 4))
+        assertNull(JourneysV1.yourJourneyLine("X", "paused", 0, 0, 4))
     }
 
     @Test
@@ -284,18 +280,24 @@ class JourneysV1Test {
     }
 
     @Test
-    fun playSignalsAreOrderedStartSkipPlay() {
+    fun playingAnotherFilmThanTheOfferedOneSkipsNothing() {
         val steps = journey().steps
-        val now = JourneysV1.nowIndex(steps)!!
+        val now = inOrder(steps)!!
         val later = steps.indices.first { it > now && steps[it].tmdbId != null && steps[it].source.playable }
-        val skipId = steps[now].tmdbId!!
         val playId = steps[later].tmdbId!!
-        assertEquals(
-            listOf(JourneysV1.Signal.Start, JourneysV1.Signal.Skip(skipId), JourneysV1.Signal.Play(playId)),
-            JourneysV1.playSignals("none", steps, later),
-        )
-        assertEquals(listOf(JourneysV1.Signal.Skip(skipId), JourneysV1.Signal.Play(playId)), JourneysV1.playSignals("active", steps, later))
+        assertEquals(listOf(JourneysV1.Signal.Start, JourneysV1.Signal.Play(playId)), JourneysV1.playSignals("none", steps, later))
+        assertEquals(listOf(JourneysV1.Signal.Play(playId)), JourneysV1.playSignals("active", steps, later))
         assertEquals("finished: no start", listOf(JourneysV1.Signal.Play(steps[now].tmdbId!!)), JourneysV1.playSignals("done", steps, now))
+    }
+
+    @Test
+    fun startedComesFromTheServerAndMayBeMissing() {
+        fun st(more: String) = JourneysV1.step(JSONObject("""{"n":1,"title":"A","source":"library","itemId":"ab"$more}"""), base)!!
+        assertTrue(st(""","resume":true,"resumeAt":1766540000""").resume)
+        assertEquals(1766540000L, st(""","resume":true,"resumeAt":1766540000""").resumeAt)
+        assertFalse("an older server says nothing", st("").resume)
+        assertNull(st("").resumeAt)
+        assertNull(st(""","resume":true,"resumeAt":null""").resumeAt)
     }
 
     @Test

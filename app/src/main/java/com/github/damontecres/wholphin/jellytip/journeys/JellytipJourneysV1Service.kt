@@ -64,6 +64,9 @@ class JellytipJourneysV1Service
             shared = this
         }
 
+        /** The film each journey offers this visit: every place that shows or plays "tonight's" reads this. */
+        val picks get() = orders.picks
+
         /** A short confirmation (start / remove / drop), on the main thread. */
         fun toast(text: String) {
             scope.launch { runCatching { com.github.damontecres.wholphin.ui.showToast(context, text, android.widget.Toast.LENGTH_SHORT) } }
@@ -108,12 +111,24 @@ class JellytipJourneysV1Service
             return JvLoad.Ok(h)
         }
 
+        /** One journey with its steps and the film it offers this visit ([JvJourney.pick]). */
         suspend fun journey(id: String): JvLoad<JvJourney> {
+            val user = picks.user()
+            val who = api.currentUserKey()
             val r = api.userCall("v1/journeys/${enc(id)}", timeoutMs = 12_000) ?: return JvLoad.Failed(null)
             if (JourneysV1.isNotFound(r.first)) return JvLoad.NotFound
             if (r.first != 200) return JvLoad.Failed(r.first)
-            return JourneysV1.journey(r.second, api.companionBase())?.let { JvLoad.Ok(it) } ?: JvLoad.Failed(r.first)
+            val j = JourneysV1.journey(r.second, api.companionBase()) ?: return JvLoad.Failed(r.first)
+            // Another profile took over meanwhile: this answer is not theirs (asked again, for them)
+            if (picks.user() != user || api.currentUserKey() != who) return JvLoad.Failed(null)
+            return JvLoad.Ok(picks.offer(user, j, orders.read(id)))
         }
+
+        /** [j] after his order changed to [order] (null = reset): the film it offers now. */
+        fun reordered(
+            j: JvJourney,
+            order: List<String>?,
+        ): JvJourney = picks.offer(picks.user(), j, order)
 
         /** Home: refresh the hero slide's journey (quietly; a failure keeps what was there for this person). */
         fun refreshActive() {
@@ -147,7 +162,7 @@ class JellytipJourneysV1Service
             return r != null && r.first in 200..299
         }
 
-        /** start / skip / play of one play, strictly in order (the server clears skips on start, so a late start would undo a skip). */
+        /** start / play of one play, strictly in order. */
         fun signals(
             id: String,
             list: List<JourneysV1.Signal>,
@@ -160,7 +175,6 @@ class JellytipJourneysV1Service
                         runCatching {
                             when (sig) {
                                 JourneysV1.Signal.Start -> api.userCall("v1/journeys/${enc(id)}/start", body = "{}")
-                                is JourneysV1.Signal.Skip -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("skip", sig.tmdbId))
                                 is JourneysV1.Signal.Play -> api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("play", sig.tmdbId))
                             }
                         }.also { res -> res.exceptionOrNull()?.let { if (it is CancellationException) throw it } }.getOrNull()
