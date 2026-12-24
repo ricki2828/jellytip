@@ -30,6 +30,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -384,17 +387,19 @@ fun PersonPageContent(
     val focusRequester = remember { FocusRequester() }
     // Jellytip: the card of the IPTV or "Not available" row that a page was opened from (Discover's row holds the other one always)
     val openedFocusRequester = remember { FocusRequester() }
+    val openedRowFocused = remember { booleanArrayOf(false) }
     val pageFocused = remember { booleanArrayOf(false) }
+    val keyPressed = remember { booleanArrayOf(false) }
     val headerFocusRequester = remember { FocusRequester() }
     var position by rememberPosition()
     LaunchedEffect(Unit) {
         if (position.row == IPTV_ROW || position.row == MISSING_ROW) {
-            // A card that is not laid out yet can't take the focus: ask until it has it, or he has gone to something else on the page
+            // A card that is not laid out yet can't take the focus: ask until it has it (whatever got the focus meanwhile), or he presses a key
             var frames = 0
-            do {
+            while (!openedRowFocused[0] && !keyPressed[0] && frames++ < RETURN_FRAMES) {
                 openedFocusRequester.tryRequestFocus()
                 withFrameNanos { }
-            } while (!pageFocused[0] && ++frames < RETURN_FRAMES)
+            }
             if (!pageFocused[0]) headerFocusRequester.tryRequestFocus()
         } else if (position.row > HEADER_ROW) {
             focusRequester.tryRequestFocus()
@@ -406,7 +411,13 @@ fun PersonPageContent(
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         userScrollEnabled = !focusedOnHeader,
-        modifier = modifier.onFocusChanged { pageFocused[0] = it.hasFocus },
+        modifier =
+            modifier
+                .onFocusChanged { pageFocused[0] = it.hasFocus }
+                .onPreviewKeyEvent {
+                    if (it.type == KeyEventType.KeyDown) keyPressed[0] = true
+                    false
+                },
     ) {
         item {
             Box(Modifier.fillMaxWidth()) {
@@ -506,7 +517,7 @@ fun PersonPageContent(
                         position = RowColumn(IPTV_ROW, index)
                         onOpenIptv.invoke(item)
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (position.row == IPTV_ROW) openedRowFocused[0] = it.hasFocus },
                 )
             }
         }
@@ -547,7 +558,7 @@ fun PersonPageContent(
                         position = RowColumn(MISSING_ROW, index)
                         onOpenMissing.invoke(item)
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { if (position.row == MISSING_ROW) openedRowFocused[0] = it.hasFocus },
                 )
             }
         }
