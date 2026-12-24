@@ -23,15 +23,16 @@ object JellytipEntryNonce {
         }
 
     /**
-     * Movies or Shows pressed in the side menu while that page is already in [stack]: a page of its own, so it opens on its first tab
-     * and not on the one he left. Everything else stays equal to what is there. (The lit entry goes by the library's id.)
+     * Movies or Shows pressed in the side menu: a page of its own each time, so it opens on its first tab and not on the one he left.
+     * Never a number that [stack] has already: the count starts again when Android restores the app, the pages keep theirs. Nor the
+     * plain page, which may still be fading out. Everything else stays equal to what is there. (The lit entry goes by the library's id.)
      */
     fun fromMenu(
         d: Destination,
         stack: List<Destination>,
     ): Destination {
         if (d !is Destination.MediaItem || (d.collectionType != CollectionType.MOVIES && d.collectionType != CollectionType.TVSHOWS)) return d
-        val there = stack.any { it is Destination.MediaItem && it.copy(entry = d.entry) == d }
-        return if (there) d.copy(entry = nextNonce()) else d
+        val used = stack.mapNotNull { (it as? Destination.MediaItem)?.entry }
+        return d.copy(entry = generateSequence { nextNonce() }.first { it !in used })
     }
 }
