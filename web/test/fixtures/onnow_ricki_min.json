@@ -179,7 +179,7 @@
    "name": "|NZ| ORB VOLA 2 \u1d41\u1d34\u1d30",
    "logo": "v1/iptv/img/pp000001:c:579814.SIG",
    "group": "pp000001:1282",
-   "epgId": "espn2.nz",
+   "epgId": "vola2.nz",
    "catchupDays": 0,
    "favourite": false,
    "event": false,
@@ -239,7 +239,7 @@
       "city": "Sacramento"
      },
      "inferred": true,
-     "inferredBy": "broadcast espn = channel '|NZ| SKY ESPN 2 \u1d41\u1d34\u1d30'",
+     "inferredBy": "broadcast vola = channel '|NZ| ORB VOLA 2 \u1d41\u1d34\u1d30'",
      "tier": "basic"
     }
    },
@@ -343,7 +343,7 @@
       "city": "Sacramento"
      },
      "inferred": true,
-     "inferredBy": "broadcast espn = channel 'NCAAF 02: ESPN2'; channel region us",
+     "inferredBy": "broadcast vola = channel 'GRIDF 02: VOLA2'; channel region us",
      "tier": "basic"
     }
    },
