@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.jellytip.playback
 
-import android.content.Context
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.github.damontecres.wholphin.data.model.BaseItem
@@ -81,7 +80,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import java.io.File
 
 /**
@@ -241,7 +242,7 @@ class StartsAtSavedPlaceTest {
             }
         val vm =
             PlaybackViewModel(
-                context = mockk<Context>(relaxed = true),
+                context = RuntimeEnvironment.getApplication(), // a mock makes every toast throw
                 api = api,
                 navigationManager = nav,
                 playlistCreator = playlists,
@@ -508,6 +509,7 @@ class StartsAtSavedPlaceTest {
                 assertEquals(2, nav.backStack.size)
                 testScheduler.advanceUntilIdle()
                 assertEquals("unreachable=$unreachable", listOf<Destination>(Destination.Home()), nav.backStack.toList())
+                assertEquals("skipped, not failed", !unreachable, ShadowToast.getTextOfLatestToast()?.startsWith("Item has no media sources") == true)
                 assertFalse(vm.jellytipMoving)
                 assertEquals("the next one never played", 1, starts.size)
                 slow = 0L
