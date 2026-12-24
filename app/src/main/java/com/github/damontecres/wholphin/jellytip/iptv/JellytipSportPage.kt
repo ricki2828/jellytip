@@ -282,7 +282,7 @@ internal fun SportPageContent(
             list == null -> SportLoading()
             else -> {
                 // The page has photos: every line starts with the place for one, so the titles stay in line
-                val photos = list.any { s -> s.lines.any { it is BoardLine.Game && it.game.art != null } }
+                val photos = rememberOnce(list.any { s -> s.lines.any { it is BoardLine.Game && it.game.art != null } })
                 if (chips) {
                     val drawn = list.filter { it.lines.isNotEmpty() || it.id == BoardSectionId.Live }
                     val lit = section.takeIf { s -> drawn.any { it.id == s } } ?: BoardSectionId.Live
@@ -590,7 +590,9 @@ private fun SportGroupRow(
     ) {
         Row(Modifier.fillMaxSize().padding(start = if (photos) 0.dp else 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (photos) {
-                BoardPhoto(null, Modifier.width(PHOTO_W).fillMaxHeight()) { BoardText(line.group.label.takeIf { it.length <= 6 }.orEmpty(), 13, color = BoardColours.Muted, weight = FontWeight.Bold) }
+                BoardPhoto(null, Modifier.width(PHOTO_W).fillMaxHeight()) {
+                    if (line.group.label.length <= 6) BoardText(line.group.label, 13, color = BoardColours.Muted, weight = FontWeight.Bold) else NoPhotoSign()
+                }
                 Spacer(Modifier.width(12.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {

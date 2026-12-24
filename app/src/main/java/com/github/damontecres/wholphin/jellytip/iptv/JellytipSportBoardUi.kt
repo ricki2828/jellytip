@@ -466,6 +466,14 @@ internal fun BoardCrest(
     }
 }
 
+/** True from the first time on: one answer without photos must not change the height of every card. */
+@Composable
+internal fun rememberOnce(now: Boolean): Boolean {
+    var was by remember { mutableStateOf(now) }
+    if (now && !was) was = true
+    return was || now
+}
+
 @Composable
 internal fun NoPhotoSign(modifier: Modifier = Modifier) = JtIcon(JtIcons.Live, modifier, tint = JellytipPalette.Vanilla.copy(alpha = 0.4f))
 

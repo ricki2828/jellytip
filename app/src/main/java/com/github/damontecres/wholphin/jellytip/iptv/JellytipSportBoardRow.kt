@@ -202,7 +202,7 @@ internal fun SportBoardRowContent(
         }
     }
     // The row has photos: every card has the place for one
-    val photos = shown.any { it.art != null }
+    val photos = rememberOnce(shown.any { it.art != null })
     val restore = lastKey?.takeIf { k -> k == ALL_KEY || shown.any { it.key == k } } ?: shown.firstOrNull()?.key ?: ALL_KEY
     Column {
         ItemRowTitle("Sport", freshness)
