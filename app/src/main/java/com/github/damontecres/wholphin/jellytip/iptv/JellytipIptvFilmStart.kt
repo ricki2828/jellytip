@@ -156,6 +156,7 @@ internal object IptvFilmStart {
     ): Boolean {
         fun near(length: Double) = length > 0 && p.positionSecs >= length * 0.9
         val r = IptvParse.recording(o) ?: return near(p.durationSecs)
+        if (r.id.isNotEmpty()) return near(p.durationSecs)
         if (r.state == "recording") return near(((r.stopPadded ?: r.stop) - (r.began ?: r.start)).toDouble())
         val began = r.began
         val ended = r.ended
@@ -235,7 +236,7 @@ internal object IptvFilmStart {
      * its own going back here: that page is the one it waits on, so the wait goes on.
      */
     fun pageChanged(top: Any?) {
-        if (top !== page) moved()
+        moved()
     }
 
     /** The person opened a menu or trailer, chose another copy, went to another page or left the app: what was waiting must not start. */
