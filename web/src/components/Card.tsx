@@ -6,6 +6,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { Item } from "../api/jellyfin";
 import { backdropInfo, episodeArtFor, peekBackdropInfo, peekEpisodeArt } from "../api/companion";
 import { cardLayers, heroItemId } from "../lib/art";
+import { episodeLength, withLength } from "../lib/epLength";
 import { go } from "../lib/router";
 import { useIsPhone } from "../lib/device";
 import { logoClass, logoOwner } from "../lib/logoStyle";
@@ -72,13 +73,15 @@ interface Props {
   caption?: string;
   /** Small chip in the top-left corner (e.g. "Nadine finished · 2d ago"). */
   tag?: string;
+  /** [tag] already says how long the episode is (Continue Watching): the corner keeps to "S1 E2". */
+  lengthInTag?: boolean;
   /** Availability chip (Library / IPTV / Downloaded / Request); drawn only when passed, never fetched here. */
   avail?: Way["badge"];
   /** The art is known to carry no title (specials payload `untitled`): draw the title over it. */
   untitled?: boolean;
 }
 
-function CardImpl({ item, onFocusItem, width: widthProp, autoFocus, onOpen, label, caption, tag, avail, untitled }: Props) {
+function CardImpl({ item, onFocusItem, width: widthProp, autoFocus, onOpen, label, caption, tag, lengthInTag, avail, untitled }: Props) {
   const phone = useIsPhone();
   const width = widthProp ?? (phone ? PHONE_CARD_W : CARD_W);
   const ref = useRef<HTMLButtonElement>(null);
@@ -97,6 +100,7 @@ function CardImpl({ item, onFocusItem, width: widthProp, autoFocus, onOpen, labe
   const titledShown = layer?.kind === "titled" && baseReady;
   const name = item.Type === "Episode" ? item.SeriesName ?? item.Name : item.Name;
   const ud = item.UserData;
+  const length = lengthInTag ? null : episodeLength(item);
   const progress = ud?.PlayedPercentage && ud.PlayedPercentage > 0 && ud.PlayedPercentage < 100 ? ud.PlayedPercentage : 0;
   const title =
     label ??
@@ -120,8 +124,8 @@ function CardImpl({ item, onFocusItem, width: widthProp, autoFocus, onOpen, labe
       data-nav
       data-autofocus={autoFocus || undefined}
       style={fluid ? undefined : { width, height: Math.round((width * 9) / 16) }}
-      title={title}
-      aria-label={title}
+      title={withLength(title, episodeLength(item))}
+      aria-label={withLength(title, episodeLength(item))}
       onFocus={() => onFocusItem?.(item)}
       onMouseEnter={() => onFocusItem?.(item)}
       onClick={() => !menu.swallowClick() && (onOpen ? onOpen(item) : go(`/item/${item.Id}`))}
@@ -157,6 +161,7 @@ function CardImpl({ item, onFocusItem, width: widthProp, autoFocus, onOpen, labe
           S{item.ParentIndexNumber} E{item.IndexNumber}
         </span>
       )}
+      {length && layer && (!caption || width >= PHONE_CARD_W) && <span className={`card-len${tag ? " under-tag" : ""}`}>{length}</span>}
       {tag && <span className="card-tag">{tag}</span>}
       {avail && <span className="card-avail"><AvailBadge badge={avail} /></span>}
       {techShown && <TechBadges tech={tech} />}

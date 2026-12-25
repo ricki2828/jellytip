@@ -13,8 +13,13 @@ const movie = (id: string, o: { pos?: number; runMin?: number; played?: string }
 const iptv = (o: Partial<ContinueEntry> & { id: string }): ContinueEntry => ({ kind: "movie", seriesId: null, title: o.id, seriesTitle: null, season: null, episode: null, pos: 0, dur: 0, at: 0, poster: null, backdrop: null, tech: [], ...o });
 
 test("labels: episode left, film left, next, unknown length", () => {
-  assert.equal(rowLabel({ next: false, episode: "S2 E5", pos: 27 * 60, dur: 50 * 60 }), "S2 E5 · 23 min left");
+  assert.equal(rowLabel({ next: false, episode: "S2 E5", pos: 27 * 60, dur: 50 * 60 }), "S2 E5 · 50 min · 23 min left");
+  assert.equal(rowLabel({ next: true, episode: "S2 E6", pos: 0, dur: 42 * 60 }), "Next: S2 E6 · 42 min");
+  assert.equal(rowLabel({ next: false, episode: "S2 E5", pos: 60, dur: 0 }), "S2 E5 · In progress");
   assert.equal(rowLabel({ next: false, episode: null, pos: 0, dur: 65 * 60 }), "1h 5m left");
+  // An episode without numbers still says its length
+  assert.equal(rowLabel({ next: false, episode: null, isEpisode: true, pos: 600, dur: 42 * 60 }), "42 min · 32 min left");
+  assert.equal(rowLabel({ next: true, episode: null, isEpisode: true, pos: 0, dur: 42 * 60 }), "Up next · 42 min");
   assert.equal(rowLabel({ next: true, episode: "S2 E6", pos: 0, dur: 0 }), "Next: S2 E6");
   assert.equal(rowLabel({ next: false, episode: null, pos: 5, dur: 0 }), "In progress");
   assert.equal(leftText(10), "1 min left");
@@ -32,7 +37,7 @@ test("near-finished: 95 % or under 2 min left; unknown length is never finished"
 
 test("resume beats next up: a series shows once, at the in-progress episode", () => {
   const rows = buildContinue([ep("e5", "S", 2, 5, { pos: 27, played: "2026-11-05T10:00:00Z" })], [ep("e6", "S", 2, 6), ep("o1", "Other", 1, 1)], [], []);
-  assert.deepEqual(rows.map((r) => [r.key, r.label]), [["lib:e5", "S2 E5 · 23 min left"], ["lib:o1", "Next: S1 E1"]]);
+  assert.deepEqual(rows.map((r) => [r.key, r.label]), [["lib:e5", "S2 E5 · 50 min · 23 min left"], ["lib:o1", "Next: S1 E1 · 50 min"]]);
 });
 
 test("two resumes of one series: the most recently played wins", () => {

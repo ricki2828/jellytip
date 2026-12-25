@@ -1,8 +1,9 @@
 // One coherent Continue Watching row (pure; tested in web/test/continueRow.test.ts): Jellyfin Resume + Next Up with IPTV
-// progress, one tile per series, labelled "S2 E5 · 23 min left" / "Next: S2 E6", plus the optimistic hide/rollback helper
+// progress, one tile per series, labelled "S2 E5 · 42 min · 23 min left" / "Next: S2 E6 · 42 min", plus the optimistic hide/rollback helper
 // and the per-user "removed" list. No Jellyfin/companion runtime imports here, so node can load it directly.
 import type { ContinueEntry } from "./continue.ts";
 import type { Item } from "../api/jellyfin.ts";
+import { lengthText } from "./epLength.ts";
 
 const TICKS = 10_000_000;
 /** At or past this share watched, or with under this many seconds left, an in-progress title is finished. */
@@ -39,11 +40,13 @@ export function leftText(seconds: number): string {
 
 const se = (s: number | null | undefined, e: number | null | undefined) => (s != null && e != null ? `S${s} E${e}` : e != null ? `E${e}` : null);
 
-/** The tile's line: "S2 E5 · 23 min left", "23 min left" (film), "Next: S2 E6", or "In progress" when the length is unknown. */
-export function rowLabel(o: { next: boolean; episode: string | null; pos: number; dur: number }): string {
-  if (o.next) return o.episode ? `Next: ${o.episode}` : "Up next";
+/** The tile's line: "S2 E5 · 42 min · 23 min left", "23 min left" (film), "Next: S2 E6 · 42 min", or "In progress" when the
+ *  length is unknown. An episode always says how long it is; the time left comes on top. */
+export function rowLabel(o: { next: boolean; episode: string | null; pos: number; dur: number; isEpisode?: boolean }): string {
+  const length = o.episode || o.isEpisode ? lengthText(o.dur) : null;
+  if (o.next) return [o.episode ? `Next: ${o.episode}` : "Up next", length].filter(Boolean).join(" · ");
   const left = o.dur > 0 ? leftText(Math.max(0, o.dur - o.pos)) : "In progress";
-  return [o.episode, left].filter(Boolean).join(" · ");
+  return [o.episode, length, left].filter(Boolean).join(" · ");
 }
 
 /** True when an in-progress title is finished: from 95 % watched, or under two minutes left (needs a known length). */
@@ -73,7 +76,7 @@ function fromLib(i: Item, next: boolean): RowEntry {
     pos,
     dur,
     pct: next || !dur ? (next ? 0 : ud?.PlayedPercentage ?? 0) : Math.min(100, (pos / dur) * 100),
-    label: rowLabel({ next, episode, pos, dur }),
+    label: rowLabel({ next, episode, pos, dur, isEpisode: i.Type === "Episode" }),
     lib: i,
   };
 }
@@ -89,7 +92,7 @@ function fromIptv(e: ContinueEntry, next: boolean): RowEntry {
     pos: next ? 0 : e.pos,
     dur: e.dur,
     pct: next || !(e.dur > 0) ? 0 : Math.min(100, (e.pos / e.dur) * 100),
-    label: rowLabel({ next, episode, pos: next ? 0 : e.pos, dur: e.dur }),
+    label: rowLabel({ next, episode, pos: next ? 0 : e.pos, dur: e.dur, isEpisode: e.kind === "episode" }),
     iptv: e,
   };
 }

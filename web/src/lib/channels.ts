@@ -3,6 +3,7 @@
 // a fixed epoch. "What's on now" is a function of the wall clock alone: the same item at the same offset whenever, and
 // on whichever device, someone tunes in. Each full pass over the pool is reshuffled.
 
+import { lengthText } from "./epLength.ts";
 import { VOD_ID_RE } from "./iptvVod.ts";
 
 export const TICKS_PER_SECOND = 10_000_000;
@@ -506,7 +507,7 @@ export const channelById = (id: string | null | undefined): ChannelDef | null =>
 export function itemLabel(it: ChanItem): { title: string; sub: string } {
   if (it.Type === "Episode" || it.SeriesName) {
     const code = it.ParentIndexNumber != null && it.IndexNumber != null ? `S${it.ParentIndexNumber}E${it.IndexNumber}` : "";
-    return { title: it.SeriesName || it.Name, sub: [code, it.SeriesName ? it.Name : ""].filter(Boolean).join(" · ") };
+    return { title: it.SeriesName || it.Name, sub: [code, lengthText((it.RunTimeTicks ?? 0) / 10_000_000), it.SeriesName ? it.Name : ""].filter(Boolean).join(" · ") };
   }
   return { title: it.Name, sub: it.ProductionYear ? String(it.ProductionYear) : "" };
 }

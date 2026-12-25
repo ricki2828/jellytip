@@ -19,6 +19,7 @@ import {
   type DownloadRecord,
   type Quality,
 } from "../lib/downloads";
+import { episodeLength } from "../lib/epLength";
 import { go } from "../lib/router";
 import { LIMIT_OPTIONS, linePosition } from "../lib/downloadQueue";
 
@@ -77,7 +78,7 @@ function Entry({ r, label, place }: { r: DownloadRecord; label: string; place: n
       </button>
       <div className="dl-text">
         <span className="dl-name">{label}</span>
-        <span className={`dl-status${r.state === "failed" ? " bad" : ""}`}>{status(r, place)}</span>
+        <span className={`dl-status${r.state === "failed" ? " bad" : ""}`}>{[episodeLength(r.item), status(r, place)].filter(Boolean).join("  ·  ")}</span>
         <span className="dl-actions">
           {r.state === "failed" && (
             <button className="chip" data-nav onClick={() => retryDownload(r.itemId)}>

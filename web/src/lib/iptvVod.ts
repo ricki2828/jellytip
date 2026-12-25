@@ -51,6 +51,7 @@ export interface VodEpisode {
   episodeId: string;
   episode: number;
   title?: string | null;
+  /** Seconds (parsed from the server's minutes); null = not known. */
   runtime?: number | null;
   overview?: string | null;
   still?: string | null;
@@ -169,6 +170,12 @@ export function parseVodItems(raw: unknown): VodItem[] {
 }
 
 /** /vod/{id}: the item plus details and (series) seasons with valid episode ids only. */
+/** An episode's `runtime` is in MINUTES on the wire (a film's, on the item itself, is in seconds); 0 or absent = not known. */
+const epSeconds = (e: Record<string, unknown>): number | null => {
+  const min = num(e.runtime);
+  return min != null && min > 0 ? min * 60 : null;
+};
+
 export function parseVodDetail(raw: unknown): VodDetail | null {
   const base = parseVodItem(raw);
   if (!base) return null;
@@ -185,7 +192,7 @@ export function parseVodDetail(raw: unknown): VodDetail | null {
               episodeId: str(e.episodeId) ?? (e.id as string).split(":e:")[1],
               episode: num(e.episode) ?? 0,
               title: str(e.title),
-              runtime: num(e.runtime),
+              runtime: epSeconds(e),
               overview: str(e.overview),
               still: str(e.still),
               progress: progress(e.progress),

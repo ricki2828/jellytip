@@ -44,7 +44,8 @@ import { DetailsQuote, ReviewsRow } from "../components/Reviews";
 import { TasteButtons } from "../components/TasteButtons";
 import { RecommendButton } from "../components/RecommendSheet";
 import { CinemaSheet, CinemaSheetGroup } from "../components/CinemaSheet";
-import { HttpError, runtimeText } from "../api/jellyfin";
+import { HttpError } from "../api/jellyfin";
+import { episodeLength } from "../lib/epLength";
 import { detailBadges, fileBadges, hasVideoTech, techOf } from "../lib/techBadges";
 import { companionCall } from "../api/companionCall";
 import { usePrefs } from "../api/me";
@@ -459,7 +460,7 @@ export function Details({ id }: { id: string }) {
           next: isNextRow(r),
           card: (small) => (small ? <Card item={e} width={150} caption={`${e.IndexNumber ?? ""}`} /> : <Card key={r.key} item={e} caption={`${e.IndexNumber ?? ""} · ${e.Name}`} />),
           name: `${e.IndexNumber}. ${e.Name}`,
-          meta: [runtimeText(e.RunTimeTicks), e.UserData?.Played ? "Watched" : null].filter(Boolean).join("  ·  "),
+          meta: [episodeLength(e), e.UserData?.Played ? "Watched" : null].filter(Boolean).join("  ·  "),
           overview: e.Overview,
           onOpen: () => go(`/item/${e.Id}`),
         };

@@ -8,10 +8,11 @@ import { usePrefs } from "../api/me";
 import { SubtitleSearchDialog } from "../components/SubtitleSearchDialog";
 import { defaultSearchLanguage, languageName } from "../lib/remoteSubtitles";
 import { PAGE_SIZE, SCAN_PATH, TASKS_PATH, buildCountQuery, buildItemsQuery, classify, createArm, errorText, filtersFor, loadPages, mapLibraries, mapTasks, mergeById, refreshPath, runningTasks, startIntervalPoll, validId, type Library, type ManageFilter, type ManageItem, type Task } from "../lib/manage";
+import { episodeLength, withLength } from "../lib/epLength";
 import { go } from "../lib/router";
 
 const asManage = (i: Item): ManageItem => i as unknown as ManageItem;
-const label = (i: Item) => (i.Type === "Episode" ? `${i.SeriesName ?? ""} S${i.ParentIndexNumber ?? "?"}E${i.IndexNumber ?? "?"} · ${i.Name}` : `${i.Name}${i.ProductionYear ? ` (${i.ProductionYear})` : ""}`);
+const label = (i: Item) => (i.Type === "Episode" ? `${i.SeriesName ?? ""} S${i.ParentIndexNumber ?? "?"}E${i.IndexNumber ?? "?"} · ${withLength(i.Name, episodeLength(i))}` : `${i.Name}${i.ProductionYear ? ` (${i.ProductionYear})` : ""}`);
 
 function Tasks() {
   const [tasks, setTasks] = useState<Task[] | null>(null);

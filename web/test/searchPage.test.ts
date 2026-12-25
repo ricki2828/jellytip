@@ -174,7 +174,7 @@ test("lines, the spoken summary and positions", () => {
   assert.equal(titleLine(show.e), "2002 · 3 seasons");
   assert.equal(titleLine({ ...show.e, season: 2, episode: 3 }), "2002 · S2 E3");
   assert.equal(titleLine(p.best!.e), "2001 · Film");
-  assert.equal(episodeLine({ source: "library", showId: H(1), title: "The Storm", show: "Night Ferry", season: 2, episode: 3, poster: null }), "Night Ferry · S2 E3");
+  assert.equal(episodeLine({ source: "library", showId: H(1), title: "The Storm", show: "Night Ferry", season: 2, episode: 3, poster: null }), "S2 E3 · Night Ferry");
   assert.equal(announcement(p, "storm"), "Best match: Storm, 1 ready to watch, 1 person");
   assert.equal(announcement(grouped(null, []), "zzqx"), "Nothing found for zzqx");
   assert.deepEqual([positionOf(p, p.best!.key), positionOf(p, show.key), positionOf(p, "no")], [1, 2, 0]);
