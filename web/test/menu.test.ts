@@ -70,9 +70,11 @@ const LINKS: [hash: string, page: string, item: NavItem | null][] = [
   [`#/play/${ID}?start=0`, "play", null],
   ["#/iptv/play?channel=p1:11", "iptvplay", null],
 ];
+/** Pages that came after 187633c0: an older app opens Home for them. */
+const LATER: [string, string, string | null][] = [["#/title/movie/603?t=Heat", "title", null], ["#/title/tv/95396", "title", null]];
 
 test("every route in the app has its menu item", () => {
-  for (const [hash, page, item] of LINKS) {
+  for (const [hash, page, item] of [...LINKS, ...LATER]) {
     const r = parseHash(hash);
     assert.equal(r.name, page, hash);
     assert.equal(navActive(r), item, hash);
@@ -81,7 +83,7 @@ test("every route in the app has its menu item", () => {
   const drawn = new Set([...app.matchAll(/route\.name === "([a-z]+)"/g)].map((m) => m[1]));
   const names = [...read("lib/routeParse.ts").matchAll(/name: (?:[^,{}]*[?:] )?"([a-z]+)"/g)].map((m) => m[1]);
   assert.ok(drawn.size > 30 && names.length > 10);
-  const walked = new Set(LINKS.map(([, page]) => page));
+  const walked = new Set([...LINKS, ...LATER].map(([, page]) => page));
   assert.deepEqual([...new Set([...drawn, ...names])].filter((n) => !walked.has(n)), []);
   assert.deepEqual([...walked].filter((n) => !drawn.has(n)), []);
 });
@@ -92,6 +94,7 @@ test("every old link opens the page it opened on 187633c0", () => {
     assert.deepEqual([now.name, now.params, now.query.toString()], [then.name, then.params, then.query.toString()], hash);
   }
   // and the page behind each name is the same screen
+  for (const [hash] of LATER) assert.equal(parseHashBefore(hash).name, "home", hash);
   const screens = Object.fromEntries([...app.matchAll(/\{route\.name === "([a-z]+)" && [^\n]*?<([A-Z][A-Za-z]+)/g)].map((m) => [m[1], m[2]]));
   assert.deepEqual(screens, {
     live: "LiveHome", home: "Home", fantasy: "FantasyPage", movies: "Library", shows: "Library", moviesall: "Browse", showsall: "Browse",
@@ -99,7 +102,7 @@ test("every old link opens the page it opened on 187633c0", () => {
     downloads: "Downloads", collections: "Collections", collectionrow: "CollectionRow", person: "Person", discover: "Discover", manage: "Manage",
     freespace: "FreeSpace", recap: "Recap", collection: "Collection", item: "Details", settings: "Settings", taste: "Taste", inbox: "Inbox",
     homevideos: "HomeMovies", journeys: "Journeys", journey: "Journey", list: "ListPage", iptv: "IptvSettings", livetv: "LiveTv",
-    recordings: "RecordingsPage", upcoming: "SportRoute", games: "SportRoute", reminders: "RemindersPage", iptvitem: "IptvDetails",
+    recordings: "RecordingsPage", upcoming: "SportRoute", games: "SportRoute", reminders: "RemindersPage", iptvitem: "IptvDetails", title: "MissingTitle",
   });
 });
 

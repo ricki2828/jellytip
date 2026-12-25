@@ -1,6 +1,7 @@
 import { vodIdKind } from "./lib/vodId";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { getSession } from "./api/jellyfin";
+import type { Media } from "./lib/missingTitle";
 import { useRoute } from "./lib/router";
 import { DetailsLoading } from "./components/DetailsScaffold";
 import { MatchInfoHost } from "./components/MatchInfo";
@@ -57,6 +58,7 @@ const RecordingsPage = lazy(() => import("./screens/iptv/RecordingsPage").then((
 const UpcomingPage = lazy(() => import("./screens/iptv/UpcomingPage").then((m) => ({ default: m.UpcomingPage })));
 const SportRoute = lazy(() => import("./screens/iptv/SportPage").then((m) => ({ default: m.SportRoute })));
 const GameCentre = lazy(() => import("./screens/iptv/GameCentre").then((m) => ({ default: m.GameCentre })));
+const MissingTitle = lazy(() => import("./screens/MissingTitle").then((m) => ({ default: m.MissingTitle })));
 const LiveTv = lazy(() => import("./screens/iptv/LiveTv").then((m) => ({ default: m.LiveTv })));
 const IptvDetails = lazy(() => import("./screens/iptv/IptvDetails").then((m) => ({ default: m.IptvDetails })));
 const IptvPlayer = lazy(() => import("./screens/iptv/IptvPlayer").then((m) => ({ default: m.IptvPlayer })));
@@ -131,7 +133,7 @@ export function App() {
         {liveHub && <LiveTabs current={route.name} />}
         {pageHub && <WatchTabs place={route} />}
         {route.name === "home" && <Home />}
-        <Suspense fallback={route.name === "item" || route.name === "iptvitem" || route.name === "collection" ? <DetailsLoading /> : null}>
+        <Suspense fallback={route.name === "item" || route.name === "iptvitem" || route.name === "title" || route.name === "collection" ? <DetailsLoading /> : null}>
           {route.name === "fantasy" && <FantasyPage />}
           {route.name === "movies" && <Library key="movie" kind="movie" />}
           {route.name === "shows" && <Library key="tv" kind="tv" />}
@@ -147,6 +149,7 @@ export function App() {
           {route.name === "collections" && <Collections key={navActive(route)} place={route} />}
           {route.name === "collectionrow" && <CollectionRow key={route.params.id} id={route.params.id} />}
           {route.name === "person" && <Person key={route.params.id} id={route.params.id} name={route.query.get("name")} />}
+          {route.name === "title" && <MissingTitle key={`${session.userId}:${route.params.id}`} media={route.params.media as Media} tmdbId={Number(route.params.tmdb)} words={route.query} />}
           {route.name === "discover" && session.isAdmin && <Discover />}
           {route.name === "manage" && session.isAdmin && <Manage key={route.query.get("item") ?? ""} itemId={route.query.get("item")} />}
           {route.name === "freespace" && session.isAdmin && <FreeSpace />}

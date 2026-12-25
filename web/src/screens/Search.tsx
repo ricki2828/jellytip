@@ -18,7 +18,6 @@ import { addRecent, clearRecent as clearLocalRecent, loadRecent } from "../lib/s
 import { emptyRun, nothingFound, SearchRun, tidy, type RunState } from "../lib/searchRun";
 import { useVoice, type Voice } from "../lib/useVoice";
 import { ChatAnswer } from "../components/ChatAnswer";
-import { GetItSheet } from "../components/GetItSheet";
 import { MATCH_INFO_EVENT } from "../components/MatchInfo";
 import { ChannelLine, OnNowLines, ProgrammeLine, useOnNow } from "../components/SearchLive";
 import { BestMatch, CollectionLine, EpisodeTile, keepItems, ListLine, opener, PersonLine, TitleTile, useLibItems, type LibItems } from "../components/SearchTiles";
@@ -38,8 +37,6 @@ interface Snapshot {
   q: string;
   run: RunState;
   helper: HelperState;
-  /** Added from this page: the answer on screen is from before that. */
-  requested: ReadonlySet<string>;
 }
 let snapshot: Snapshot | null = null;
 if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => (snapshot = null));
@@ -88,10 +85,6 @@ export function Search({ initial }: { initial: string }) {
       ),
   );
   const [recent, setRecent] = useState<string[]>(() => loadRecent(localStorage, userId));
-  const [getIt, setGetIt] = useState<SearchEntry | null>(null);
-  const [requested, setRequested] = useState<ReadonlySet<string>>(restored?.requested ?? new Set());
-  const requestedRef = useRef(requested);
-  requestedRef.current = requested;
   const input = useRef<HTMLInputElement>(null);
   const qRef = useRef(q);
   qRef.current = q;
@@ -142,7 +135,7 @@ export function Search({ initial }: { initial: string }) {
       run.stop();
       helper.stop();
       const text = qRef.current;
-      snapshot = { user: userId, urlQ: tidy(text), q: text, run: run.state, helper: helper.snapshot(), requested: requestedRef.current };
+      snapshot = { user: userId, urlQ: tidy(text), q: text, run: run.state, helper: helper.snapshot() };
     },
     [run, helper, userId],
   );
@@ -206,7 +199,7 @@ export function Search({ initial }: { initial: string }) {
           <>
             {found.busy && (!page || (page.groups.length === 0 && !page.best)) && <p className="sr-quiet">Searching…</p>}
             {nothingFound({ ...found, page }) && <p className="sr-quiet">Nothing found for “{words}”.</p>}
-            {page && <Results page={page} lib={lib} key={found.shown} onOpened={opened} onPick={setWords} onGetIt={setGetIt} requested={requested} />}
+            {page && <Results page={page} lib={lib} key={found.shown} onOpened={opened} onPick={setWords} />}
             {page && found.partial && (
               <div className="sr-quiet sr-partial">
                 <p>{PARTIAL}</p>
@@ -219,13 +212,6 @@ export function Search({ initial }: { initial: string }) {
         )}
         <Helper s={help} helper={helper} words={words} />
       </div>
-      {getIt && (
-        <GetItSheet
-          pick={{ title: getIt.title, year: getIt.year, tmdbId: getIt.tmdbId, mediaType: getIt.kind === "series" ? "tv" : "movie", posterUrl: getIt.posterUrl, state: getIt.requested, progress: getIt.progress }}
-          onClose={() => setGetIt(null)}
-          onRequested={() => setRequested((s) => new Set(s).add(getIt.key))}
-        />
-      )}
     </div>
   );
 }
@@ -388,13 +374,13 @@ function Lines({ items, row }: { items: PageItem[]; row: (it: PageItem) => React
 const libraryIds = (page: Page): string[] =>
   [page.best as PageItem | null, ...page.groups.flatMap((g) => g.items)].flatMap((i) => (i?.t === "title" && i.e.source === "library" ? [i.e.id!] : i?.t === "episode" && i.ep.source === "library" ? [i.ep.showId] : []));
 
-function Results({ page, lib, onOpened, onPick, onGetIt, requested }: { page: Page; lib: LibItems; onOpened: (it: PageItem) => void; onPick: (q: string) => void; onGetIt: (e: SearchEntry) => void; requested: ReadonlySet<string> }) {
+function Results({ page, lib, onOpened, onPick }: { page: Page; lib: LibItems; onOpened: (it: PageItem) => void; onPick: (q: string) => void }) {
   const untitled = useMemo(() => new Set(page.untitled), [page.untitled]);
   const draw = (it: PageItem): ReactNode => {
     const open = () => onOpened(it);
     switch (it.t) {
       case "title":
-        return <TitleTile key={it.key} itemKey={it.key} e={it.e} lib={lib} untitled={untitled.has(it.e.id ?? "")} note={iptvLanguageNote(it.e, page)} onOpened={open} onGetIt={onGetIt} requested={requested.has(it.e.key)} />;
+        return <TitleTile key={it.key} itemKey={it.key} e={it.e} lib={lib} untitled={untitled.has(it.e.id ?? "")} note={iptvLanguageNote(it.e, page)} onOpened={open} />;
       case "episode":
         return <EpisodeTile key={it.key} ep={it.ep} lib={lib} onOpened={open} />;
       case "programme":

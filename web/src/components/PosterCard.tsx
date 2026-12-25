@@ -15,7 +15,7 @@ const POSTER_IMG_H = 450;
  * dark tile until the picture loads (never blank), stays when there is no picture, and is drawn over art known to have
  * no title in it (`untitled`).
  */
-export function PosterCard({ item, width = 150, onOpen, onFocus, autoFocus, faded, lit, src, label, name: nameProp, untitled, tag: chip, avail, tech: techProp, watched, iptvMenu }: {
+export function PosterCard({ item, width = 150, onOpen, onFocus, autoFocus, faded, lit, src, label, name: nameProp, untitled, tag: chip, avail, tech: techProp, watched, iptvMenu, fkey }: {
   item?: Item;
   width?: number;
   onOpen?: () => void;
@@ -40,6 +40,8 @@ export function PosterCard({ item, width = 150, onOpen, onFocus, autoFocus, fade
   watched?: boolean;
   /** An IPTV title: gives the tile the same long-press / right-click menu. */
   iptvMenu?: IptvMenuSubject;
+  /** What Back finds the tile by when its label may have changed meanwhile (else the label). */
+  fkey?: string;
 }) {
   const tag = item?.ImageTags?.Primary;
   // One size for every poster tile (rows, grids, phone): the seedbox resizes on first request and caches per size
@@ -77,6 +79,7 @@ export function PosterCard({ item, width = 150, onOpen, onFocus, autoFocus, fade
       style={width ? { width } : undefined}
       data-nav
       data-autofocus={autoFocus || undefined}
+      data-fkey={fkey}
       aria-label={aria}
       title={aria}
       onClick={() => !menu.swallowClick() && onOpen()}

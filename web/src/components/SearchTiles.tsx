@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { imageUrl, uid, type Item } from "../api/jellyfin";
 import { useIsPhone } from "../lib/device";
+import { missingMemory, missingPath } from "../lib/missingTitle";
 import { ItemStore } from "../lib/itemStore";
 import { vodTech } from "../lib/iptvVod";
 import { OpenLater } from "../lib/openLater";
@@ -77,28 +78,26 @@ export interface TileProps {
   /** A small honest note on the picture ("Language not confirmed"). */
   note?: string | null;
   onOpened?: () => void;
-  onGetIt?: (e: SearchEntry) => void;
-  /** Added from this page a moment ago. */
-  requested?: boolean;
 }
 
-export function TitleTile({ e, itemKey, lib, untitled, note, onOpened, onGetIt, requested }: TileProps) {
+export function TitleTile({ e, itemKey, lib, untitled, note, onOpened }: TileProps) {
   const width = usePosterWidth();
   const line = titleLine(e);
   const label = `${e.title}, ${line}${note ? `, ${note}` : ""}`;
   if (e.source === "discover") {
-    const b = getButton(e, !!requested);
+    // Not here: its details page, and Get it is there (Ricki 25-Dec). The line says how far a request is.
+    const to = missingPath(e);
+    const said = getButton(e, missingMemory.asked(uid(), e));
+    const state = said.state ? said.word : null; // in place of the year: "Downloading 40%" doesn't fit on a phone's picture
     const open = () => {
-      if (b.done) return;
-      opener.cancel(); // the sheet is what they want now
-      onGetIt?.({ ...e, requested: b.state });
+      if (!to) return;
+      onOpened?.();
+      opener.cancel();
+      missingMemory.open(uid(), e);
+      go(to);
     };
     return (
-      <Tile title={e.title} line={line} onClick={open} poster={<div aria-hidden onClick={open}><PosterCard width={width} src={e.posterUrl} name={e.title} /></div>}>
-        <button className="btn sr-get" data-nav data-key={itemKey} data-fkey={itemKey} aria-disabled={b.done || undefined} aria-label={b.label} onClick={open}>
-          {b.word}
-        </button>
-      </Tile>
+      <Tile title={e.title} line={state ?? line} onClick={open} poster={<PosterCard width={width} src={e.posterUrl} name={e.title} label={`${e.title}, ${line}, ${state ?? (e.original ? "the original, not here yet" : "not here yet")}`} tag={e.original && !state ? "The original" : undefined} fkey={itemKey} onOpen={open} />} />
     );
   }
   const open = () => {
