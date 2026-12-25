@@ -245,8 +245,9 @@ object JellytipIptvResumeStore {
 
     /** Another person signed in: the last person's lists go, and theirs are asked for at the next [refresh]. */
     fun personChanged() {
-        val who = own.start()
         synchronized(lock) {
+            // Read in here: a call that was held up must not hand the lists back to the last person
+            val who = own.start()
             if (owner == who) return
             owner = who
             lastLoad = 0L
