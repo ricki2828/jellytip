@@ -202,7 +202,9 @@ fun JellytipTitledImage(
         }
     // Premium formats (4K/DV/HDR, ATMOS/DTS:X) from what the companion's payloads already carried; no request here
     val tech = JellytipTech.tileBadges(JellytipTech.of(item.id, item.data.seriesId?.takeIf { item.type == BaseItemKind.EPISODE }))
-    val info = LocalJellytipTileInfo.current?.invoke(item)
+    // An episode tile outside Continue Watching says how long the episode is in the same place (there: in the corner pill)
+    val line = LocalJellytipTileInfo.current
+    val info = if (line != null) line(item) else JellytipEpisodeLength.of(item)
     JellytipTitledArt(art = art, title = item.title, tech = tech, cardWidth = cardWidth, cardHeight = cardHeight, modifier = modifier, info = info)
 }
 
@@ -219,7 +221,7 @@ fun JellytipTitledArt(
     cardWidth: Dp,
     cardHeight: Dp,
     modifier: Modifier = Modifier,
-    /** Continue Watching / Next Up info line ("23 min left"); null = none. A pill bottom-end above the tech pills / progress bar. */
+    /** Continue Watching / Next Up info line ("23 min left"), else an episode's length ("42 min"); null = none. A pill bottom-end above the tech pills / progress bar. */
     info: String? = null,
 ) {
     val sizes = rememberJellytipSizes()

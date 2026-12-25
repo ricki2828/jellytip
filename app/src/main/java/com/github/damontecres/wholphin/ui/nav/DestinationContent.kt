@@ -522,16 +522,7 @@ fun DestinationContent(
         is Destination.JellytipIptvPlay -> {
             val target =
                 androidx.compose.runtime.remember(destination) {
-                    com.github.damontecres.wholphin.jellytip.iptv.IptvTarget(
-                        channelId = destination.recordingId ?: destination.episodeId ?: destination.vodId ?: "item",
-                        label = destination.title,
-                        recordingId = destination.recordingId,
-                        vodId = destination.vodId,
-                        seriesId = destination.seriesId,
-                        episodeId = destination.episodeId,
-                        resumeMs = destination.resumeMs,
-                        placeUnsure = destination.placeUnsure,
-                    )
+                    com.github.damontecres.wholphin.jellytip.iptv.IptvTarget.of(destination)
                 }
             com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvPlayPage(target = target, modifier = modifier)
         }

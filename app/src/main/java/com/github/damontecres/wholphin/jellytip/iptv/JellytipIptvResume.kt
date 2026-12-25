@@ -109,6 +109,7 @@ data class IptvResume(
             backdropTextless = backdropTextless,
             episodeNumber = if (kind == "episode") episode else null,
             infoLine = com.github.damontecres.wholphin.jellytip.cards.JellytipContinueInfo.forIptv(this),
+            episodeLength = if (kind == "episode") com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.text(dur) else null,
         )
 
     /** The library series of an IPTV episode entry (the server's `seriesLibraryId`, else the library entry of `seriesSources`). */
@@ -138,12 +139,13 @@ object IptvContinueRules {
         return if (m >= 60) "${m / 60}h" + (if (m % 60 > 0) " ${m % 60}m" else "") + " left" else "$m min left"
     }
 
-    /** "S2 E5 · 23 min left", "23 min left" (film), "Next: S2 E6", or "In progress" when the length is unknown. */
+    /** "S2 E5 · 42 min · 23 min left", "23 min left" (film), "Next: S2 E6 · 42 min", or "In progress" when the length is unknown. */
     fun rowLabel(r: IptvResume): String {
         val ep = if (r.kind == "episode" && r.season != null && r.episode != null) "S${r.season} E${r.episode}" else null
-        if (r.pos <= 0 && r.kind == "episode") return ep?.let { "Next: $it" } ?: "Up next"
+        val length = if (r.kind == "episode") com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.text(r.dur) else null
+        if (r.pos <= 0 && r.kind == "episode") return listOfNotNull(ep?.let { "Next: $it" } ?: "Up next", length).joinToString(" · ")
         val left = if (r.dur > 0) leftText(maxOf(0.0, r.dur - r.pos)) else "In progress"
-        return listOfNotNull(ep, left).joinToString(" · ")
+        return listOfNotNull(ep, length, left).joinToString(" · ")
     }
 
     /** Finished: from 95 % watched, or under two minutes left (needs a known length). */
@@ -237,25 +239,61 @@ object JellytipIptvResumeStore {
     private val _seriesNext = MutableStateFlow<Map<String, com.github.damontecres.wholphin.jellytip.details.SeriesNextClaim>>(emptyMap())
     val seriesNext: StateFlow<Map<String, com.github.damontecres.wholphin.jellytip.details.SeriesNextClaim>> = _seriesNext
 
-    @Volatile
+    /** Whose lists these are ([UserOwnership]); guarded by [lock], like every write to them. */
+    private var owner: String? = null
     private var lastLoad = 0L
+    private val lock = Any()
+    private val own = UserOwnership.app()
 
-    /** Load both lists (at most every 20 s); a missing route or error keeps them as they were. */
+    /** Another person signed in: the last person's lists go, and theirs are asked for at the next [refresh]. */
+    fun personChanged() {
+        synchronized(lock) {
+            // Read in here: a call that was held up must not hand the lists back to the last person
+            val who = own.start()
+            if (owner == who) return
+            owner = who
+            lastLoad = 0L
+            _continue.value = emptyList()
+            _next.value = emptyList()
+            _seriesNext.value = emptyMap()
+        }
+    }
+
+    /** Write an answer fetched for [who], unless another person took over meanwhile. */
+    private inline fun keep(
+        who: String,
+        write: () -> Unit,
+    ) = synchronized(lock) { if (owner == who && own.still(who)) write() }
+
+    /** Load both lists (at most every 20 s per person); a missing route or error keeps the person's own as they were. */
     fun refresh(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastLoad < MIN_GAP_MS) return
-        lastLoad = now
+        personChanged()
+        val who =
+            synchronized(lock) {
+                val now = System.currentTimeMillis()
+                if (!force && now - lastLoad < MIN_GAP_MS) return
+                lastLoad = now
+                owner.orEmpty()
+            }
         scope.launch {
             val api = JellytipApi.shared ?: return@launch
             val base = runCatching { api.companionBase() }.getOrNull() ?: return@launch
+            if (!own.still(who)) return@launch
             api.userCall("v1/me/continue?limit=20", timeoutMs = 6_000)?.let { (code, body) ->
-                if (code == 200) runCatching { IptvResumeParse.items(body, base) }.getOrNull()?.let { _continue.value = it }
+                // Before reading it: that also notes which titles this person has in the library
+                if (!own.still(who)) return@launch
+                if (code == 200) runCatching { IptvResumeParse.items(body, base) }.getOrNull()?.let { keep(who) { _continue.value = it } }
                 JellytipTrace.log("iptv", "continue -> $code (${_continue.value.size})")
             }
             api.userCall("v1/me/next", timeoutMs = 6_000)?.let { (code, body) ->
+                if (!own.still(who)) return@launch
                 if (code == 200) {
-                    runCatching { IptvResumeParse.items(body, base) }.getOrNull()?.let { _next.value = it }
-                    _seriesNext.value = com.github.damontecres.wholphin.jellytip.details.SeriesNextParse.all(body)
+                    val items = runCatching { IptvResumeParse.items(body, base) }.getOrNull()
+                    val claims = com.github.damontecres.wholphin.jellytip.details.SeriesNextParse.all(body)
+                    keep(who) {
+                        items?.let { _next.value = it }
+                        _seriesNext.value = claims
+                    }
                 }
             }
         }

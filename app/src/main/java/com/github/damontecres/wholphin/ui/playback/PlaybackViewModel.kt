@@ -208,6 +208,7 @@ class PlaybackViewModel
         /** Jellytip: My Channels is showing what plays now, so nothing is saved. See [staysOnChannel]. */
         @Volatile
         private var onChannel = (destination as? Destination.Playback)?.channel == true
+        internal val jellytipOnChannel: Boolean get() = onChannel
 
         /**
          * Jellytip: what follows by itself on a channel is still the channel, and so is the title it queued however that one is

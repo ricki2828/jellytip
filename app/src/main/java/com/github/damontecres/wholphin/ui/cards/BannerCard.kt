@@ -170,7 +170,9 @@ fun BannerCard(
                             .align(Alignment.Center),
                 )
             }
-            JellytipTileBadges(played, favorite, playPercent, cornerText, titled)
+            val inContinue = titled && com.github.damontecres.wholphin.jellytip.cards.LocalJellytipTileInfo.current != null
+            val corner = if (inContinue) com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.corner(cornerText, com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(item)) else cornerText
+            JellytipTileBadges(played, favorite, playPercent, corner, titled)
         }
     }
 }
@@ -238,7 +240,7 @@ fun BannerCardWithTitle(
                         .enableMarquee(focusedAfterDelay),
             )
             Text(
-                text = subtitle ?: "",
+                text = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.under(item, subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = if (jellytipHome) sizes.sp(JellytipHomeTokens.CARD_SUBTITLE_PX) else TextUnit.Unspecified,
                 color = if (jellytipHome) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else Color.Unspecified,

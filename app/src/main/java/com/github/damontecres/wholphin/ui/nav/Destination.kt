@@ -327,6 +327,8 @@ sealed class Destination(
         val resumeMs: Long = 0,
         /** [resumeMs] is an older answer (the saved place can't be read now): nothing is saved until it is known and passed. */
         val placeUnsure: Boolean = false,
+        /** My Channels is showing it: it follows the channel's clock, so its position is never saved as the person's place. */
+        val channel: Boolean = false,
     ) : Destination(true)
 
     /** Jellytip: a franchise (TMDB collection) page: series hero, blurb, progress, films in series order. */

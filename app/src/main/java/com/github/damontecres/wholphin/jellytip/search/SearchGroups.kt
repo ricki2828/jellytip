@@ -36,6 +36,8 @@ data class SearchEpisode(
     val season: Int,
     val episode: Int?,
     val poster: String?,
+    /** "42 min"; null = not known (or an older server). */
+    val length: String? = null,
 )
 
 /** One card. [key] is what the rows and Back know it by: it never changes once the card is on screen. */
@@ -343,7 +345,7 @@ object SearchWords {
             r.lang?.takeIf { r.source == "iptv" && !it.equals("en", ignoreCase = true) }?.let { SearchRules.languageName(it) },
         ).joinToString(" · ")
 
-    fun episodeLine(e: SearchEpisode): String = listOfNotNull(e.show, "S${e.season}" + (e.episode?.let { " E$it" } ?: "")).joinToString(" · ")
+    fun episodeLine(e: SearchEpisode): String = listOfNotNull("S${e.season}" + (e.episode?.let { " E$it" } ?: ""), e.length, e.show).joinToString(" · ")
 
     /** The button's word for something that can be played. */
     const val WATCH = "Watch"

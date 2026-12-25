@@ -5,6 +5,7 @@ import androidx.media3.common.Player
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
+import com.github.damontecres.wholphin.jellytip.channels.ChannelNext
 import com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
 import com.github.damontecres.wholphin.jellytip.iptv.NextEpisode
 import com.github.damontecres.wholphin.jellytip.iptv.NextEpisodeLoader
@@ -973,6 +974,25 @@ class StartsAtSavedPlaceTest {
     }
 
     @Test
+    fun `on a channel the IPTV episode that follows by itself is still the channel's, one he picks is his`() {
+        for ((how, expected) in listOf(
+            ChannelNext.BY_ITSELF to Destination.JellytipIptvPlay(title = up.label, seriesId = "p1:s:9", episodeId = "p1:e:3", resumeMs = 0L, channel = true),
+            "card ok" to Destination.JellytipIptvPlay(title = up.label, seriesId = "p1:s:9", episodeId = "p1:e:3", resumeMs = 1_500_000L),
+        )) {
+            runTest(dispatcher) {
+                val vm = open(Destination.Playback(e1.id, 600_000L, channel = true))
+                IptvFilmStart.read = { _, _ -> IptvFilmStart.Place(1_500_000L) }
+                vm.jellytipIptvPending = up
+                go { vm.onPlaybackStateChanged(Player.STATE_ENDED) }
+                vm.jellytipPlayIptvNext(up, how)
+                testScheduler.advanceUntilIdle()
+                assertEquals(how, listOf(Destination.Home(), expected), nav.backStack.toList())
+                leave(vm)
+            }
+        }
+    }
+
+    @Test
     fun `Next to an IPTV episode starts at its place now, once, and at the older one when it can't be read`() {
         for ((answer, expected) in listOf(IptvFilmStart.Place(1_500_000L) to 1_500_000L, null to OLD)) {
             runTest(dispatcher) {
@@ -1019,6 +1039,7 @@ class StartsAtSavedPlaceTest {
         assertEquals(
             sortedMapOf(
                 "BaseItem.kt" to 3, // a trailer or extra; live channels
+                "ChannelNext.kt" to 1, // My Channels goes on by itself: nothing is saved
                 "ContextMenu.kt" to 1, // Play from start
                 "DvrSchedule.kt" to 1, // a live channel
                 "JellytipIptvResume.kt" to 3, // Start from beginning
@@ -1081,9 +1102,8 @@ class StartsAtSavedPlaceTest {
             sortedMapOf(
                 // Just read
                 "JellytipIptvFilmStart.kt" to 3,
-                "JellytipIptvPlayPage.kt" to 1,
+                "ChannelNext.kt" to 1, // the next episode, for both players: see its callers below
                 "JellytipJourneysV1Page.kt" to 1,
-                "JellytipLibraryNextIptv.kt" to 2,
                 "JellytipSearchPage.kt" to 2,
                 "JellytipSpecialsUi.kt" to 1,
                 // The channel's clock
@@ -1091,6 +1111,17 @@ class StartsAtSavedPlaceTest {
             ).toMap(),
             brings.toMap(),
         )
+    }
+
+    /** [ChannelNext.iptv] takes the place it is given: each of these callers has just read it. */
+    @Test
+    fun `only these screens open the next episode through the channel rule`() {
+        val calls = sortedMapOf<String, Int>()
+        File("src/main/java/com/github/damontecres/wholphin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val n = Regex("""ChannelNext\s*\.iptv\(""").findAll(file.readText()).count()
+            if (n > 0) calls[file.name] = n
+        }
+        assertEquals(sortedMapOf("JellytipIptvPlayPage.kt" to 1, "JellytipLibraryNextIptv.kt" to 2).toMap(), calls.toMap())
     }
 
     /** Where the bracket at [open] closes. */

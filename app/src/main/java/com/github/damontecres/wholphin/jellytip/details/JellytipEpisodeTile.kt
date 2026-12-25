@@ -55,6 +55,8 @@ val JellytipEpisodeTileHeight = 135.dp
  * @param progress 0..1, drawn as a bar only while strictly between 0 and 1
  * @param isNext draws the "Next" pill (the episode the series button plays)
  * @param line the whole title line when the caller builds it (IPTV: "Episode 3" when there is no name); null = "E3 · Name"
+ * @param length how long the episode is ("42 min"), a pill at the still's bottom end, also when part watched or watched;
+ *   null draws nothing
  * @param sourceMark small quiet line under the title line ("Failed 2 h ago"); null draws nothing
  */
 @Composable
@@ -71,6 +73,7 @@ fun JellytipEpisodeTile(
     modifier: Modifier = Modifier,
     sourceMark: String? = null,
     line: String? = null,
+    length: String? = null,
 ) {
     val shape = RoundedCornerShape(6.dp)
     var failed by remember(image) { mutableStateOf(false) }
@@ -138,6 +141,24 @@ fun JellytipEpisodeTile(
                             }
                         }
                         if (played) WatchedIcon(Modifier.size(20.dp))
+                    }
+                }
+                if (length != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(3.dp)),
+                    ) {
+                        Text(
+                            text = length,
+                            color = Color.White,
+                            fontFamily = JellytipFontFamily,
+                            fontSize = 12.sp,
+                            lineHeight = 12.sp * 1.2f,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp).testTag("jellytip-episode-length"),
+                        )
                     }
                 }
                 if (progress > 0f && progress < 1f) {

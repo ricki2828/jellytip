@@ -100,7 +100,7 @@ fun PlaybackViewModel.jellytipSkipToIptvNext(): Boolean {
     ) {
         // Mid-episode (unlike the end card): silence the library episode now, not when this page is disposed after the fade
         runCatching { player.pause() }
-        navigationManager.replaceTop(Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = ms, placeUnsure = unsure))
+        navigationManager.replaceTop(com.github.damontecres.wholphin.jellytip.channels.ChannelNext.iptv(up, ms, unsure))
     }
     val known = jellytipKnownPlace(up)
     if (known != null) {
@@ -125,6 +125,8 @@ internal fun PlaybackViewModel.jellytipPlayIptvNext(
     up: NextEpisodeLoader.UpNext,
     how: String,
 ) {
+    val channel = com.github.damontecres.wholphin.jellytip.channels.ChannelNext.stays(jellytipOnChannel, how)
+
     fun open(
         ms: Long,
         unsure: Boolean = false,
@@ -133,9 +135,9 @@ internal fun PlaybackViewModel.jellytipPlayIptvNext(
         // THIS player's own destination still on top (not just any Playback page)
         if (navigationManager.backStack.lastOrNull() != destination) return
         NextEpisodeLoader.trace(up, how)
-        navigationManager.replaceTop(Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = ms, placeUnsure = unsure))
+        navigationManager.replaceTop(com.github.damontecres.wholphin.jellytip.channels.ChannelNext.iptv(up, ms, unsure, channel))
     }
-    val known = jellytipKnownPlace(up)
+    val known = if (channel) 0L else jellytipKnownPlace(up)
     if (known != null) {
         open(known)
         return
@@ -184,7 +186,7 @@ fun BoxScope.JellytipLibraryIptvUpNext(viewModel: PlaybackViewModel) {
             n--
             left = n
         }
-        go("auto")
+        go(com.github.damontecres.wholphin.jellytip.channels.ChannelNext.BY_ITSELF)
     }
     BackHandler {
         NextEpisodeLoader.traceCancelled(cur)

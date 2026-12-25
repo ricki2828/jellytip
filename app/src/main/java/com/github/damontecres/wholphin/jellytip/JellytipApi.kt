@@ -735,7 +735,15 @@ class JellytipApi
                                     header("Authorization", "MediaBrowser Token=\"$it\"")
                                 }
                             }.build()
-                    client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build().newCall(request).execute().use { it.code to it.body.string() }
+                    client
+                        .newBuilder()
+                        .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        // The server may stay silent that long before its first byte (OkHttp's own limit is 10 s)
+                        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .build()
+                        .newCall(request)
+                        .execute()
+                        .use { it.code to it.body.string() }
                 } catch (e: Exception) {
                     Timber.w(e, "Jellytip API %s unavailable", path)
                     null
