@@ -134,6 +134,8 @@ class ServerRepository
                 // A sleep timer is one person's: nothing armed by the previous person carries over
                 com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
                 com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginHealthStore.userId = userDto.id.toString()
+                // Before Home draws for this person: the last person's IPTV Continue Watching / Next Up goes
+                com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvResumeStore.personChanged()
                 _current.value = currentUser
                 _currentUserDto.value = ServerUserConfig(userDto)
                 JellytipAdmin.set(userDto.policy?.isAdministrator == true)
