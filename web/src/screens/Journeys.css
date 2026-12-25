@@ -356,19 +356,6 @@
   font-size: 13px;
   color: var(--dim);
 }
-.jv-ask.st-queued {
-  color: #8fd19e;
-}
-.jv-ask.st-blocked,
-.jv-ask.st-error {
-  color: #f0a3a3;
-}
-.jv-get.st-queued {
-  background: rgba(143, 209, 158, 0.2);
-}
-.jv-get.st-blocked {
-  background: rgba(240, 163, 163, 0.18);
-}
 
 /* ---------- phone: 44 px targets, steps stack tighter ---------- */
 @media (max-width: 760px), (hover: none) and (pointer: coarse) and (max-height: 520px) {
@@ -412,7 +399,7 @@
   }
 }
 
-/* hero: load failure line, Get it, ask feedback; Get chips on the strip (admin) */
+/* hero: load failure line; on the strip, steps that aren't here (admin) */
 .jv-hero-failed {
   color: var(--vanilla);
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
@@ -420,14 +407,6 @@
 .jv-step-chip.jv-get-chip {
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: transparent;
-}
-.jv-step-chip.jv-get-chip:disabled {
-  opacity: 0.8;
-  cursor: default;
-}
-.jv-hero .jv-ask {
-  margin-top: 6px;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
 }
 .jv-page > .jv-empty-retry {
   margin: -20px 0 0 var(--pad); /* under the .empty text, which carries its own pad */

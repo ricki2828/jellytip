@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  createWrites, shownHero, sayWhenSaved, unskipped, TOAST_FAILED, getButtonLabel, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
-  activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, askFromReply, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, askLabel, askText, btnLabel, canAsk, dot, getBody, getIndex, isCurrent, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
+  createWrites, shownHero, sayWhenSaved, unskipped, TOAST_FAILED, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
+  activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, btnLabel, canOpen, dot, getIndex, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
   kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
 } from "../src/lib/journeysV1.ts";
@@ -211,43 +211,16 @@ test("kids home has only what the server sent", () => {
   assert.equal(isHomeEmpty(h), false);
 });
 
-// ---- 23-Nov: Get it on any gettable step; Play is the way in ----
+// ---- a step that isn't here opens its details; Play is the way in ----
 
 test("what a tap does on each step", () => {
   const j = journey(); // Samouraï lib, Cercle iptv, Thief lib, Manhunter gettable, Heat lib, Collateral missing
-  assert.deepEqual(j.steps.map(stepAction), ["play", "play", "play", "get", "play", "none"]);
+  assert.deepEqual(j.steps.map(stepAction), ["play", "play", "play", "details", "play", "none"]);
   assert.equal(missingReason(j.steps[5]), "Not in the library or on TV, and it can't be fetched");
   assert.equal(missingReason(j.steps[0]), null);
-});
-
-test("get body names the chosen step", () => {
-  const j = journey();
-  assert.deepEqual(getBody(j.steps, 3), { index: 3, tmdbId: j.steps[3].tmdbId! });
-  assert.deepEqual(getBody(j.steps, null), {}); // no step = the server's next missing one
-  assert.deepEqual(getBody(j.steps, 99), {});
-});
-
-test("ask feedback: the 409 reason as is, a network failure is never Blocked", () => {
-  assert.equal(askLabel(null), "Get it");
-  assert.equal(askLabel({ state: "asking" }), "Asking…");
-  const q = askFromReply(200, { queued: true, tmdbId: 11454 });
-  assert.equal(q.state, "queued");
-  assert.equal(askLabel(q), "On its way");
-  const b = askFromReply(409, { reason: "Daily request limit reached" });
-  assert.equal(askLabel(b), "Blocked");
-  assert.equal(b.reason, "Daily request limit reached");
-  assert.equal(askText(b), "Blocked: Daily request limit reached");
-  assert.equal(askFromReply(409, null).reason, "Can't get it right now.");
-  for (const s of [0, 500, 503, 429]) {
-    const e = askFromReply(s, null);
-    assert.equal(e.state, "error", String(s));
-    assert.equal(askLabel(e), "Try again");
-  }
-  assert.equal(askFromReply(403, { error: "admin only" }).state, "blocked");
-  assert.equal(canAsk(null), true);
-  assert.equal(canAsk({ state: "asking" }), false);
-  assert.equal(canAsk({ state: "queued" }), false);
-  assert.equal(canAsk(b), true);
+  assert.equal(getIndex(j.steps), 3); // the next one that can be got, Manhunter
+  const noNumber = { ...j.steps[3], tmdbId: null };
+  assert.deepEqual([canOpen(j.steps[3]), canOpen(noNumber), stepAction(noNumber), canOpen(j.steps[5])], [true, false, "none", false]);
 });
 
 test("path buttons: Play starts it, no Start, no Pause; finished has none", () => {
@@ -278,12 +251,6 @@ test("your-journey line only once it's yours", () => {
   assert.equal(yourJourneyLine("X", "active", null, 4, 4), "Your journey: X · every step seen");
   assert.equal(yourJourneyLine("X", "none", 0, 0, 4), null);
   assert.equal(yourJourneyLine("X", "paused", 0, 0, 4), null);
-});
-
-test("a stale answer is dropped by its id", () => {
-  assert.equal(isCurrent("cur:a", "cur:a"), true);
-  assert.equal(isCurrent("cur:a", "cur:b"), false);
-  assert.equal(isCurrent("cur:a", null), false);
 });
 
 test("one play at a time, and the busy flag always clears", async () => {
@@ -398,14 +365,6 @@ test("path header facts: n/m seen, k ready to play only when k > 0, max rating",
   assert.equal(pathInfo({ done: 2, total: 6, playable: 5 }, 6, "R"), "Rated R · 6 films · 2/6 seen · 5 ready to play");
   assert.equal(pathInfo({ done: 0, total: 3, playable: 0 }, 3, null), "3 films · 0/3 seen");
   assert.equal(pathInfo(journey().summary, journey().steps.length, journey().maxRating), "Rated R · 6 films · 2/6 seen · 5 ready to play");
-});
-
-test("Get button label: its name until asked, then the state", () => {
-  assert.equal(getButtonLabel("Manhunter", undefined), "Get Manhunter");
-  assert.equal(getButtonLabel("Manhunter", { state: "asking" }), "Asking…");
-  assert.equal(getButtonLabel("Manhunter", { state: "queued" }), "On its way");
-  assert.equal(getButtonLabel("Manhunter", { state: "error", reason: "x" }), "Try again");
-  assert.equal(getIndex(journey().steps), 3); // the next gettable step, Manhunter
 });
 
 test("a gone journey (404 for its id) is never fresh: every visit asks again; a normal memo is fresh for the window, per person", () => {

@@ -9,7 +9,6 @@ import { fetchJourney, freshJourney, peekJourney, useJourney, useJourneysHome } 
 import { stepsToLoad } from "../lib/journeyPick";
 import { getIndex, heroCandidates, isHomeEmpty, pickHero, rowOf, seedGone, shownHero } from "../lib/journeysV1";
 import { JourneyCard, JourneyHero, PathStrip } from "../components/JourneyHero";
-import { askKey, useAsks } from "./useAsks";
 import "./Journeys.css";
 
 const ROWS: { key: "yours" | "start" | "finish"; title: string }[] = [
@@ -74,7 +73,6 @@ export function Journeys() {
     if (heroId && hj.missing) setGone((g) => (g.includes(heroId) ? g : [...g, heroId]));
   }, [heroId, hj.missing]);
   const hjv = hj.value && heroId && hj.value.summary.id === heroId ? hj.value : null;
-  const { asks, ask } = useAsks(heroId ?? "", hjv?.steps ?? []);
   if (!home) {
     return (
       <div className="journeys jv-page">
@@ -105,12 +103,11 @@ export function Journeys() {
   const heroS = showId ? home.journeys[showId] : null;
   const j = hjv;
   const gi = j ? getIndex(j.steps) : null;
-  const get = j && gi != null ? { index: gi, title: j.steps[gi].title, ask: asks[askKey(j.steps[gi], gi)], onGet: () => ask(gi) } : null;
   const failed = !j && !hj.missing && hj.failures > 0 ? { onRetry: hj.retryNow, retrying: hj.retrying } : null;
   return (
     <div className="jv-home">
       {heroS ? (
-        <JourneyHero s={j?.summary ?? heroS} j={j} get={get} failed={failed} defaultPlay />
+        <JourneyHero s={j?.summary ?? heroS} j={j} missing={j && gi != null ? j.steps[gi] : null} failed={failed} defaultPlay />
       ) : (
         <div className="hero jv-hero">
           <div className="jv-hero-fallback" aria-hidden />
@@ -122,7 +119,7 @@ export function Journeys() {
         </div>
       )}
       <div className="rows jv-rows">
-        {j && <PathStrip j={j} onGet={ask} asks={asks} />}
+        {j && <PathStrip j={j} />}
         {ROWS.map((r) => {
           const cards = rowOf(home, home[r.key]);
           if (!cards.length) return null;

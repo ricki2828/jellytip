@@ -13,8 +13,8 @@ import { companionCall } from "./companionCall";
 import { COMPANION_BASE } from "./companion";
 import { uid } from "./jellyfin";
 import {
-  apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, askFromReply, createWrites, getBody, unskipped, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
-  type JvAsk, type JvHome, type JvJourney, type JvStep, type JvSummary,
+  apiId, activeRetryMs, heroJourneyIds, heroJourneyOrder, heroJourneyPick, createWrites, unskipped, listOutcome, memoFresh, shouldFetch, loadOutcome, nowIndex, parseHome, parseJourney, parseSummary, retryMs, stableHome, statusAfter, withSkipped,
+  type JvHome, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 import { readJourneyOrder } from "../lib/journeyOrder";
 import { createOffers } from "../lib/journeyPick";
@@ -458,10 +458,4 @@ export async function journeyEvent(id: string, type: "play" | "skip", tmdbId: nu
     markStale(id);
   }
   return status;
-}
-
-/** Get it for one step (admin; the server only marks a step gettable for an admin). */
-export async function getStep(id: string, steps: JvStep[], index: number): Promise<JvAsk> {
-  const r = await companionCall("POST", `v1/journeys/${apiId(id)}/get`, getBody(steps, index), { timeoutMs: 25_000 });
-  return askFromReply(r.status, r.data);
 }

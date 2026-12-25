@@ -25,7 +25,8 @@ test("a tap on a title that isn't here never opens the request itself, wherever 
   const asks = files.filter((f) => /<GetItSheet|requestTitle\(/.test(readFileSync(`src/${f}`, "utf8"))).sort();
   assert.deepEqual(asks, ["api/companion.ts", "components/GetItSheet.tsx", "screens/Details.tsx", "screens/MissingTitle.tsx"]);
   const opens = files.filter((f) => /openPick\(|openMissing\(/.test(readFileSync(`src/${f}`, "utf8"))).sort();
-  assert.deepEqual(opens, ["components/SearchTiles.tsx", "components/ServerRow.tsx", "components/TrendingRow.tsx", "components/specials/Specials.tsx", "lib/openMissing.ts", "screens/Collection.tsx", "screens/CollectionRow.tsx", "screens/Discover.tsx", "screens/Person.tsx"]);
+  assert.deepEqual(files.filter((f) => /journeys\/[^\n]*\/get\b/.test(readFileSync(`src/${f}`, "utf8"))), [], "a journey doesn't ask either");
+  assert.deepEqual(opens, ["components/JourneyHero.tsx", "components/SearchTiles.tsx", "components/ServerRow.tsx", "components/TrendingRow.tsx", "components/specials/Specials.tsx", "lib/openMissing.ts", "screens/Collection.tsx", "screens/CollectionRow.tsx", "screens/Discover.tsx", "screens/Person.tsx"]);
 });
 
 test("a title from a list, a collection or Discover as its page wants it", () => {

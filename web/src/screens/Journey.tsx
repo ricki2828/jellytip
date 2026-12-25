@@ -9,20 +9,21 @@ import { uid } from "../api/jellyfin";
 import { flashNote } from "../components/TasteButtons";
 import { Backdrop } from "../components/Backdrop";
 import { CinemaSheet, CinemaSheetGroup } from "../components/CinemaSheet";
-import { heroArt } from "../components/JourneyHero";
+import { heroArt, openStep, stepAsked } from "../components/JourneyHero";
 import { back, go, isRestoring } from "../lib/router";
 import { focusFirst } from "../lib/spatial";
 import {
-  askLabel, askText, btnLabel, canAsk, dot, facts, kicker, missingReason, pathButtons, pathInfo, stepAction, stepDetailsPath, TOAST_ADDED,
+  btnLabel, dot, facts, kicker, missingReason, pathButtons, pathInfo, stepAction, stepDetailsPath, TOAST_ADDED,
   sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
 import { canMove, moveKey, partitionSteps, readJourneyOrder, writeJourneyOrder } from "../lib/journeyOrder";
 import { playStep, useResumable } from "./journeyPlay";
 import { playWord } from "../lib/playLabel";
-import { askKey, useAsks } from "./useAsks";
 import "./Journeys.css";
 
 const KIND = { curated: "Curated journey", list: "From a list", director: "A director's films", franchise: "A series in order" } as Record<string, string>;
+
+const LIST_OPEN = "jtJourneyList";
 
 export function Journey({ id }: { id: string }) {
   const L = useJourney(id);
@@ -72,10 +73,10 @@ function Monograph({ j }: { j: JvJourney }) {
   const activeEntry = activePos >= 0 ? playable[activePos] : null;
   const activeStep = activeEntry?.step ?? (nowOrig != null ? j.steps[nowOrig] : null);
 
-  const [showUnavailable, setShowUnavailable] = useState(false);
+  // Kept in this history entry: Back from a film's details finds the list open
+  const [showUnavailable, setShowUnavailable] = useState(() => (history.state as Record<string, unknown> | null)?.[LIST_OPEN] === true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const { asks, ask } = useAsks(id, j.steps);
   const resumes = useResumable(j.steps, nowOrig ?? 0);
 
   const writing = useRef(false);
@@ -296,7 +297,14 @@ function Monograph({ j }: { j: JvJourney }) {
             className="jv-unavail-toggle"
             type="button"
             aria-expanded={showUnavailable}
-            onClick={() => setShowUnavailable((v) => !v)}
+            onClick={() => {
+              setShowUnavailable(!showUnavailable);
+              try {
+                history.replaceState({ ...(history.state ?? {}), [LIST_OPEN]: !showUnavailable }, "");
+              } catch {
+                // Safari limits how often: Back then finds the list closed
+              }
+            }}
           >
             <span>
               {unavailable.length} {unavailable.length === 1 ? "film" : "films"} not in your library
@@ -308,8 +316,6 @@ function Monograph({ j }: { j: JvJourney }) {
               {unavailable.map((entry) => {
                 const st = entry.step;
                 const act = stepAction(st);
-                const k = askKey(st, entry.origIndex);
-                const a = asks[k];
                 const reason = missingReason(st);
                 const d = dot(j.steps, entry.origIndex, nowOrig);
                 return (
@@ -322,18 +328,13 @@ function Monograph({ j }: { j: JvJourney }) {
                       {st.why && <p className="jv-unavail-why">{st.why}</p>}
                     </div>
                     <div className="jv-unavail-act">
-                      {act === "get" ? (
-                        <button
-                          className={`btn small jv-get${a ? ` st-${a.state}` : ""}`}
-                          disabled={!canAsk(a)}
-                          onClick={() => ask(entry.origIndex)}
-                        >
-                          {askLabel(a)}
+                      {act === "details" ? (
+                        <button className="btn small" data-nav data-fkey={`jv-missing:${st.tmdbId}`} aria-label={`${st.title}, ${stepAsked(st) ? "requested" : "not here yet"}. Details`} onClick={() => openStep(st)}>
+                          {stepAsked(st) ? "Requested" : "Details"}
                         </button>
                       ) : (
                         <span className="jv-ask">{reason ?? "Unavailable"}</span>
                       )}
-                      {act === "get" && a && a.state !== "asking" && <span className={`jv-ask st-${a.state}`}>{askText(a)}</span>}
                     </div>
                   </li>
                 );
