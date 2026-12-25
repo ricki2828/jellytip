@@ -31,6 +31,10 @@ class ContinueOfThePersonTest {
     private val anna = "anna-$run"
     private val ben = "ben-$run"
 
+    /** New titles in each test too: a list left by the test before must not pass for this one's. */
+    private val harbour = "Night Harbour $run"
+    private val lighthouse = "Paper Lighthouse $run"
+
     /** What the server answers each person: a film's title, or null = refused. */
     private val films = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val asked = AtomicInteger()
@@ -84,10 +88,10 @@ class ContinueOfThePersonTest {
 
     /** Anna's Home, with her lists. */
     private fun annaAtHome() {
-        films[anna] = "Night Harbour"
+        films[anna] = harbour
         signedIn = anna
         store.refresh(force = true)
-        until("Anna's lists") { shown() == of("Night Harbour") }
+        until("Anna's lists") { shown() == of(harbour) }
     }
 
     @Test
@@ -104,16 +108,16 @@ class ContinueOfThePersonTest {
     @Test
     fun `the next person's own lists come at once, also right after the last person's`() {
         annaAtHome()
-        films[ben] = "Paper Lighthouse"
+        films[ben] = lighthouse
         signedIn = ben
         store.refresh()
-        until("Ben's lists") { shown() == of("Paper Lighthouse") }
+        until("Ben's lists") { shown() == of(lighthouse) }
     }
 
     @Test
     fun `an answer for the last person that comes late is dropped`() {
-        films[anna] = "Night Harbour"
-        films[ben] = "Paper Lighthouse"
+        films[anna] = harbour
+        films[ben] = lighthouse
         val late = CompletableDeferred<Unit>()
         held[anna] = late
         signedIn = anna
@@ -121,12 +125,12 @@ class ContinueOfThePersonTest {
         until("asked for Anna") { asked.get() >= 1 }
         signedIn = ben
         store.refresh(force = true)
-        until("Ben's lists") { shown() == of("Paper Lighthouse") }
+        until("Ben's lists") { shown() == of(lighthouse) }
         val before = answered.get()
         late.complete(Unit)
         until("Anna's answer is in") { answered.get() > before }
         Thread.sleep(200)
-        assertEquals(of("Paper Lighthouse"), shown())
+        assertEquals(of(lighthouse), shown())
     }
 
     @Test
@@ -137,7 +141,7 @@ class ContinueOfThePersonTest {
         store.refresh(force = true)
         until("asked again") { answered.get() >= before + 2 }
         Thread.sleep(100)
-        assertEquals(of("Night Harbour"), shown())
+        assertEquals(of(harbour), shown())
     }
 
     /** Home draws as soon as the person is published: the last person's lists must be gone by then. */
