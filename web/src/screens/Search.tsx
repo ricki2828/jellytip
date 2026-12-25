@@ -8,6 +8,7 @@ import { searchJellyfin } from "../api/searchTask";
 import { chatCall, chatState } from "../api/chat";
 import { serverRows } from "../api/companion";
 import { NOTICE_TEXT, dismissNotice, noticeSeen, MAX_TEXT } from "../lib/askChat";
+import { missingMemory } from "../lib/missingTitle";
 import { isRestoring, go } from "../lib/router";
 import { withoutFilter, type SearchEntry } from "../lib/search";
 import { emptyHelper, SearchHelper, type HelperState } from "../lib/searchHelper";
@@ -49,7 +50,11 @@ const keepFocus = () =>
 
 export function Search({ initial }: { initial: string }) {
   const userId = uid();
-  const [restored] = useState<Snapshot | null>(() => (isRestoring() && snapshot && snapshot.user === userId && snapshot.urlQ === initial ? snapshot : null));
+  const [restored] = useState<Snapshot | null>(() => {
+    if (isRestoring() && snapshot && snapshot.user === userId && snapshot.urlQ === initial) return snapshot;
+    missingMemory.newSearch();
+    return null;
+  });
   const [q, setQ] = useState(restored?.q ?? initial);
   const [found, setFound] = useState<RunState>(restored?.run ?? emptyRun);
   const [help, setHelp] = useState<HelperState>(restored?.helper ?? (() => emptyHelper(chatState.off)));

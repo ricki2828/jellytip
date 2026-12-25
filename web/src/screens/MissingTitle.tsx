@@ -10,7 +10,7 @@ import { LoadError } from "../components/LoadError";
 import { useIsPhone } from "../lib/device";
 import { failureMessage } from "../lib/loadError";
 import { mayGet, minutes, missingMemory, parseDetails, type Answer, type Media, type MissingDetails } from "../lib/missingTitle";
-import { back } from "../lib/router";
+import { back, go } from "../lib/router";
 import { focusFirst } from "../lib/spatial";
 import type { SearchEntry } from "../lib/search";
 import { getButton, plural } from "../lib/searchPage";
@@ -37,11 +37,16 @@ export function MissingTitle({ media, tmdbId, words }: { media: Media; tmdbId: n
     let timer = 0;
     setAnswer("loading");
     const ask = async (more: number) => {
+      const before = missingMemory.asked(me, { kind: media === "tv" ? "series" : "film", tmdbId });
       const a = await companionCall("GET", `v1/titles/${media}/${tmdbId}`, undefined, { timeoutMs: WAIT_MS });
       if (!alive) return;
       const got = a.status === 200 ? parseDetails(a.data, tmdbId) : null;
       if (got) {
         setD(got);
+        if (before && got.stateKnown && !got.requested) {
+          missingMemory.forget(me, media, tmdbId);
+          setAsked(false);
+        }
         return setAnswer("ok");
       }
       if (a.status === 503 && more > 0) {
@@ -56,7 +61,7 @@ export function MissingTitle({ media, tmdbId, words }: { media: Media; tmdbId: n
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [media, tmdbId, attempt]);
+  }, [me, media, tmdbId, attempt]);
 
   const title = d?.title ?? offered?.title ?? words.get("t") ?? "";
   const can = mayGet(answer, !!offered);
@@ -99,7 +104,7 @@ export function MissingTitle({ media, tmdbId, words }: { media: Media; tmdbId: n
           <span>{facts.filter(Boolean).join("  ·  ")}</span>
         </div>
         {/* once it is on its way the button says so */}
-        {!b.done && <p className="mt-state">{b.state ? b.word : original ? "Only a dubbed copy plays here" : "Not in the library yet"}</p>}
+        {(!b.done || d?.itemId) && <p className="mt-state">{b.state ? b.word : original ? "Only a dubbed copy plays here" : "Not in the library yet"}</p>}
         <HeroOverview text={d?.overview} open={open} onToggle={() => setOpen((o) => !o)} />
         {answer === "loading" && <p className="dim mt-wait">Loading the details…</p>}
         {answer === "failed" && (
@@ -117,9 +122,14 @@ export function MissingTitle({ media, tmdbId, words }: { media: Media; tmdbId: n
         ) : null}
         {can && (
           <div className="buttons action-cluster">
-            <button className="btn primary mt-get" data-nav data-autofocus aria-disabled={b.done || undefined} aria-label={b.label} onClick={() => !b.done && setSheet(true)}>
+            {d?.itemId && (
+              <button className="btn primary" data-nav data-autofocus onClick={() => go(`/item/${d.itemId}`)}>
+                Open
+              </button>
+            )}
+            {!(d?.itemId && b.done) && <button className={`btn mt-get${d?.itemId ? "" : " primary"}`} data-nav data-autofocus aria-disabled={b.done || undefined} aria-label={b.label} onClick={() => !b.done && setSheet(true)}>
               {b.state && !b.done ? "Get more seasons" : b.word}
-            </button>
+            </button>}
           </div>
         )}
       </DetailsHero>

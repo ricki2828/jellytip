@@ -29,6 +29,10 @@ export interface MissingDetails {
   /** Get it's state: "requested", "downloading" (with `progress`), "in_library"; null = nobody asked. */
   requested: string | null;
   progress: number | null;
+  /** The server could read that state; false = null above means "not known". */
+  stateKnown: boolean;
+  /** It has landed in the library: open it instead. */
+  itemId: string | null;
 }
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null);
@@ -59,6 +63,8 @@ export function parseDetails(raw: unknown, tmdbId: number): MissingDetails | nul
     }),
     requested,
     progress,
+    stateKnown: "requested" in r,
+    itemId: typeof r.itemId === "string" && /^[0-9a-f]{32}$/i.test(r.itemId) ? r.itemId : null,
   };
 }
 
@@ -87,6 +93,15 @@ export class MissingMemory {
   ask(user: string, media: Media, tmdbId: number) {
     this.at(user);
     this.added.add(keyOf(media, tmdbId));
+  }
+  /** The server, asked after the request, says nobody asked: it was removed again. */
+  forget(user: string, media: Media, tmdbId: number) {
+    this.at(user);
+    this.added.delete(keyOf(media, tmdbId));
+  }
+  /** A new search asks the server anew; only Back to the old answer needs the marks. */
+  newSearch() {
+    this.added.clear();
   }
   asked(user: string, e: Pick<SearchEntry, "kind" | "tmdbId">): boolean {
     this.at(user);

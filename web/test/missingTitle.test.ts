@@ -51,4 +51,17 @@ test("what was asked for shows on Back, for that person only; a film and a show 
   assert.equal(m.asked("sam", entry()), false, "gone after someone else was here");
 });
 
+test("a removed request can be asked for again; an unreadable state is not a removed one", () => {
+  const raw = { tmdbId: 103, title: "Paper Storm", canGet: true };
+  assert.deepEqual([parseDetails(raw, 103)!.stateKnown, parseDetails({ ...raw, requested: null }, 103)!.stateKnown], [false, true]);
+  assert.deepEqual([parseDetails({ ...raw, itemId: "a".repeat(32) }, 103)!.itemId, parseDetails({ ...raw, itemId: "../x" }, 103)!.itemId], ["a".repeat(32), null]);
+  const m = new MissingMemory();
+  m.ask("sam", "movie", 103);
+  m.forget("sam", "movie", 103);
+  assert.equal(m.asked("sam", entry()), false);
+  m.ask("sam", "movie", 103);
+  m.newSearch();
+  assert.equal(m.asked("sam", entry()), false);
+});
+
 test("running time in words", () => assert.deepEqual([null, 20, 2700, 7200, 7500].map(minutes), [null, null, "45 min", "2 h", "2 h 5 min"]));
