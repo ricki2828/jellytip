@@ -66,7 +66,6 @@ data class IptvTarget(
                 episodeId = d.episodeId,
                 resumeMs = d.resumeMs,
                 onChannel = d.channel,
-                placeUnsure = d.placeUnsure,
             )
     }
 }

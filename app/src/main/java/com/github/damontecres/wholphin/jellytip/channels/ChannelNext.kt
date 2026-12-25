@@ -17,7 +17,7 @@ object ChannelNext {
     fun stays(
         onChannel: Boolean,
         how: String,
-    ): Boolean = onChannel && how == BY_ITSELF
+    ): Boolean = onChannel && how == BY_ITSELF && how.isEmpty()
 
     fun iptv(
         up: NextEpisodeLoader.UpNext,

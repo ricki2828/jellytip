@@ -339,7 +339,7 @@ object Channels {
     fun itemSub(it: ChanItem): String =
         if (it.type == "Episode" || it.seriesName != null) {
             val code = if (it.season != null && it.episode != null) "S${it.season}E${it.episode}" else ""
-            listOf(code, com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.ofTicks(it.runTimeTicks).orEmpty(), if (it.seriesName != null) it.name else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
+            listOf(code, "", if (it.seriesName != null) it.name else "").filter { s -> s.isNotEmpty() }.joinToString(" · ")
         } else {
             it.year?.toString() ?: ""
         }
