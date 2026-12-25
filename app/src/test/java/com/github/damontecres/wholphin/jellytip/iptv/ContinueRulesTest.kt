@@ -18,9 +18,10 @@ class ContinueRulesTest {
 
     @Test
     fun labels() {
-        assertEquals("S2 E5 · 23 min left", IptvContinueRules.rowLabel(r("episode", 600.0, 600.0 + 23 * 60)))
+        assertEquals("S2 E5 · 33 min · 23 min left", IptvContinueRules.rowLabel(r("episode", 600.0, 600.0 + 23 * 60)))
         assertEquals("1h 5m left", IptvContinueRules.rowLabel(r("movie", 0.5, 65 * 60.0, null, null)))
         assertEquals("Next: S2 E6", IptvContinueRules.rowLabel(r("episode", 0.0, 0.0, 2, 6)))
+        assertEquals("Next: S2 E6 · 42 min", IptvContinueRules.rowLabel(r("episode", 0.0, 42 * 60.0, 2, 6)))
         assertEquals("In progress", IptvContinueRules.rowLabel(r("movie", 50.0, 0.0, null, null)))
         assertEquals("1 min left", IptvContinueRules.leftText(10.0))
     }
