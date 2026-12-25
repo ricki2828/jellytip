@@ -43,10 +43,7 @@ export function MissingTitle({ media, tmdbId, words }: { media: Media; tmdbId: n
       const got = a.status === 200 ? parseDetails(a.data, tmdbId) : null;
       if (got) {
         setD(got);
-        if (before && got.stateKnown && !got.requested) {
-          missingMemory.forget(me, media, tmdbId);
-          setAsked(false);
-        }
+        if (before && got.stateKnown && !got.requested && missingMemory.forget(me, media, tmdbId)) setAsked(false);
         return setAnswer("ok");
       }
       if (a.status === 503 && more > 0) {
@@ -71,6 +68,11 @@ export function MissingTitle({ media, tmdbId, words }: { media: Media; tmdbId: n
   useEffect(() => {
     if (ready) focusFirst(document.querySelector(".details") ?? document);
   }, [ready]);
+  // Get it can turn into Open when the answer comes: the focus goes along
+  const landed = d?.itemId;
+  useEffect(() => {
+    if (landed && document.activeElement === document.body) focusFirst(document.querySelector(".details") ?? document);
+  }, [landed]);
   if (answer === "denied")
     return (
       <div className="details">
@@ -90,7 +92,7 @@ export function MissingTitle({ media, tmdbId, words }: { media: Media; tmdbId: n
   const original = offered?.original || words.get("original") === "1";
   const entry: SearchEntry = {
     key: "", source: "discover", score: 0, quality: [], tech: [], kind, title, year, tmdbId, original, seasons: d?.seasons ?? null,
-    ...(d ? { requested: d.requested, progress: d.progress } : { requested: offered?.requested, progress: offered?.progress }),
+    ...(d?.stateKnown ? { requested: d.requested, progress: d.progress } : { requested: offered?.requested, progress: offered?.progress }),
   };
   const b = getButton(entry, asked);
   const facts = [year, media === "tv" ? "Series" : "Film", d?.seasons ? plural(d.seasons, "season") : null, media === "movie" ? minutes(d?.runtime ?? null) : null, d?.genres.slice(0, 3).join(", ")];

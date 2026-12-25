@@ -56,8 +56,10 @@ test("a removed request can be asked for again; an unreadable state is not a rem
   assert.deepEqual([parseDetails(raw, 103)!.stateKnown, parseDetails({ ...raw, requested: null }, 103)!.stateKnown], [false, true]);
   assert.deepEqual([parseDetails({ ...raw, itemId: "a".repeat(32) }, 103)!.itemId, parseDetails({ ...raw, itemId: "../x" }, 103)!.itemId], ["a".repeat(32), null]);
   const m = new MissingMemory();
-  m.ask("sam", "movie", 103);
-  m.forget("sam", "movie", 103);
+  m.ask("sam", "movie", 103, 1000);
+  assert.equal(m.forget("sam", "movie", 103, 21_000), false, "the server's list may be from before the request");
+  assert.equal(m.asked("sam", entry()), true);
+  assert.equal(m.forget("sam", "movie", 103, 40_000), true);
   assert.equal(m.asked("sam", entry()), false);
   m.ask("sam", "movie", 103);
   m.newSearch();

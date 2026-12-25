@@ -73,7 +73,7 @@ export function parseDetails(raw: unknown, tmdbId: number): MissingDetails | nul
 export class MissingMemory {
   private user = "";
   private entries = new Map<string, SearchEntry>();
-  private added = new Set<string>();
+  private added = new Map<string, number>();
 
   private at(user: string) {
     if (user === this.user) return;
@@ -90,14 +90,17 @@ export class MissingMemory {
     this.at(user);
     return this.entries.get(keyOf(media, tmdbId)) ?? null;
   }
-  ask(user: string, media: Media, tmdbId: number) {
+  ask(user: string, media: Media, tmdbId: number, now = Date.now()) {
     this.at(user);
-    this.added.add(keyOf(media, tmdbId));
+    this.added.set(keyOf(media, tmdbId), now);
   }
-  /** The server, asked after the request, says nobody asked: it was removed again. */
-  forget(user: string, media: Media, tmdbId: number) {
+  /** The server, asked after the request, says nobody asked: it was removed again. Its list may be 20 s old, so a request
+   *  of the last half minute stays. True = forgotten. */
+  forget(user: string, media: Media, tmdbId: number, now = Date.now()): boolean {
     this.at(user);
-    this.added.delete(keyOf(media, tmdbId));
+    const key = keyOf(media, tmdbId);
+    const at = this.added.get(key);
+    return at != null && now - at > 30_000 && this.added.delete(key);
   }
   /** A new search asks the server anew; only Back to the old answer needs the marks. */
   newSearch() {
