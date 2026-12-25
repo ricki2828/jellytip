@@ -62,6 +62,7 @@ class ChannelNextTest {
         assertTrue(page.contains("ChannelNext.library(id, up, channel)"))
         assertTrue(lib.contains("ChannelNext.stays(jellytipOnChannel, how)"))
         assertTrue(lib.contains("ChannelNext.iptv(up, ms, unsure, channel)"))
+        assertTrue("the countdown says it started by itself", page.contains("playNext(com.github.damontecres.wholphin.jellytip.channels.ChannelNext.BY_ITSELF)"))
         listOf(page, lib).forEach { assertFalse(it.contains("episodeId = up.ep.id")) }
     }
 }

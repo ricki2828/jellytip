@@ -186,7 +186,7 @@ fun BoxScope.JellytipLibraryIptvUpNext(viewModel: PlaybackViewModel) {
             n--
             left = n
         }
-        go("auto")
+        go(com.github.damontecres.wholphin.jellytip.channels.ChannelNext.BY_ITSELF)
     }
     BackHandler {
         NextEpisodeLoader.traceCancelled(cur)
