@@ -1,15 +1,16 @@
 // Discover (admins only; the server refuses anyone else): what isn't in the library yet. Movies or TV: Trending /
 // Popular / Upcoming / New releases rows, or one genre as a grid; a search box (films and series together). Tiles show
 // "In library" or the request state; a tile opens its details page, where Get it is. Back finds this page as it was left.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { discoverGenres, discoverList, discoverSearch, DISCOVER_PATHS, type DiscoverPage } from "../api/companion";
-import { titleKey, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
+import { placeIn, titleKey, withPlace, wordsOf, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
+import { LoadError } from "../components/LoadError";
 import { PosterCard } from "../components/PosterCard";
 import { uid } from "../api/jellyfin";
 import { stateText } from "../lib/getItText";
 import { useIsPhone } from "../lib/device";
 import { askedFor, openPick } from "../lib/openMissing";
-import { go, isRestoring } from "../lib/router";
+import { go } from "../lib/router";
 import "./Discover.css";
 
 const SECTIONS: [DiscoverSection, string][] = [
@@ -18,16 +19,6 @@ const SECTIONS: [DiscoverSection, string][] = [
   ["upcoming", "Upcoming"],
   ["new", "New releases"],
 ];
-
-/** What was chosen here and how many pages of a grid were open: Back to this page puts it back (the lists are asked for again). */
-interface Place {
-  user: string;
-  media: MediaType;
-  genre: number | null;
-  q: string;
-  pages: number;
-}
-let left: Place | null = null;
 
 const openTile = (t: DiscoverTitle) => (t.itemId ? go(`/item/${t.itemId}`) : openPick(t));
 
@@ -68,10 +59,14 @@ function SectionRow({ title, path, media, width }: { title: string; path: string
 function PagedGrid({ title, load, empty, open, onPages }: { title: string; load: (page: number) => Promise<DiscoverPage | null>; empty: string; open: () => number; onPages: (n: number) => void }) {
   const [pages, setPages] = useState<DiscoverPage[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const now = useRef<{ load: typeof load; first: number } | null>(null); // what is on screen; Try again asks for as many pages
   useEffect(() => {
     let alive = true;
     setPages(null);
-    void Promise.all(Array.from({ length: open() }, (_, i) => load(i + 1))).then((ps) => {
+    setBusy(false);
+    if (now.current?.load !== load) now.current = { load, first: open() };
+    void Promise.all(Array.from({ length: now.current.first }, (_, i) => load(i + 1))).then((ps) => {
       if (!alive) return;
       const gap = ps.indexOf(null); // one that didn't come: up to there, and More asks again
       setPages((gap < 0 ? ps : ps.slice(0, gap)) as DiscoverPage[]);
@@ -79,12 +74,13 @@ function PagedGrid({ title, load, empty, open, onPages }: { title: string; load:
     return () => {
       alive = false;
     };
-  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [load, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (pages?.length) onPages(pages.length);
   }, [pages]); // eslint-disable-line react-hooks/exhaustive-deps
   const items = pages ? [...new Map(pages.flatMap((p) => p.items).map((t) => [titleKey(t), t])).values()] : null;
   const last = pages?.[pages.length - 1];
+  if (pages && !pages.length) return <LoadError inline title="Couldn't load this list" message="Something went wrong." onRetry={() => setAttempt((n) => n + 1)} />;
   return (
     <section className="grid-section">
       <h2 className="row-title">{pages === null ? "Loading…" : items?.length ? title : empty}</h2>
@@ -102,6 +98,7 @@ function PagedGrid({ title, load, empty, open, onPages }: { title: string; load:
             onClick={async () => {
               setBusy(true);
               const next = await load(last.page + 1);
+              if (now.current?.load !== load) return; // another genre or other words meanwhile
               if (next) setPages((ps) => [...(ps ?? []), next]);
               setBusy(false);
             }}
@@ -114,14 +111,11 @@ function PagedGrid({ title, load, empty, open, onPages }: { title: string; load:
   );
 }
 
-/** One letter is no search. */
-const wordsOf = (q: string) => (q.trim().length >= 2 ? q.trim() : "");
-
 export function Discover() {
   const phone = useIsPhone();
   const width = phone ? 112 : 150;
   const user = uid();
-  const [back] = useState(() => (isRestoring() && left?.user === user ? left : null));
+  const [back] = useState(() => placeIn(history.state, user));
   const [media, setMedia] = useState<MediaType>(back?.media ?? "movie");
   const [genres, setGenres] = useState<Genre[]>([]);
   const [genre, setGenre] = useState<number | null>(back?.genre ?? null);
@@ -144,7 +138,12 @@ export function Discover() {
   const searchLoad = useCallback((p: number) => discoverSearch(term, p), [term]);
   const genreLoad = useCallback((p: number) => discoverList(DISCOVER_PATHS.section("genre", media, genre, p), media), [media, genre]);
   const keep = () => {
-    left = { user, media, genre, q, pages: pages.now };
+    if (!location.hash.startsWith("#/discover")) return; // already leaving: that entry isn't ours
+    try {
+      history.replaceState(withPlace(history.state, { user, media, genre, q, pages: pages.now }), "");
+    } catch {
+      // Safari limits how often: the next change keeps it
+    }
   };
   useEffect(keep, [user, media, genre, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const grid = {

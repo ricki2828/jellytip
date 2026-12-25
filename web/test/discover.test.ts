@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseGenres, parseTitles, withStatuses } from "../src/lib/discover.ts";
+import { parseGenres, parseTitles, placeIn, withPlace, withStatuses } from "../src/lib/discover.ts";
 
 test("titles: companion or raw TMDB shapes, junk and duplicates dropped", () => {
   const t = parseTitles(
@@ -36,4 +36,15 @@ test("statuses merge by media:id", () => {
 
 test("genres", () => {
   assert.deepEqual(parseGenres({ genres: [{ id: 18, name: "Drama" }, { id: "x" }] }), [{ id: 18, name: "Drama" }]);
+});
+
+test("Discover's place is kept in its own history entry, for one person; pages count only while a grid is open", () => {
+  const nav = { jtNav: { depth: 2 } };
+  const at = { user: "sam", media: "tv" as const, genre: 35, q: "", pages: 3 };
+  const kept = withPlace(nav, at);
+  assert.deepEqual([kept.jtNav, placeIn(kept, "sam"), placeIn(kept, "kim")], [nav.jtNav, at, null]);
+  assert.equal(placeIn(withPlace(nav, { ...at, genre: null }), "sam")!.pages, 1);
+  assert.equal(placeIn(withPlace(nav, { ...at, genre: null, q: "storm" }), "sam")!.pages, 3);
+  assert.equal(placeIn(withPlace(nav, { ...at, genre: null, q: "s" }), "sam")!.pages, 1);
+  for (const fresh of [null, undefined, 3, nav]) assert.equal(placeIn(fresh, "sam"), null);
 });
