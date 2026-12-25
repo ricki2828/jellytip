@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefO
 import type Hls from "hls.js";
 import { splitNextFor } from "../api/playerNext";
 import { targetPath } from "../lib/iptvPlay";
+import { episodeLength, withLength } from "../lib/epLength";
 import { endAction, type NextTarget } from "../lib/playerNext";
 import { episodes, getItem, getSession, TICKS_PER_SECOND, type Item, type MediaStream } from "../api/jellyfin";
 import { fetchSubtitles, negotiate, reportProgress, reportStart, reportStopped, stopEncoding, type PlayPlan } from "../api/playback";
@@ -1046,7 +1047,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       )}
       {(next || nextTv) && (nearEnd || (waitingNext && !!nextTv)) && (
         <button className="btn primary next-up" data-nav onClick={playNext}>
-          {nextTv ? `Next episode · E${nextTv.episode} ${nextTv.name}` : next ? (thenId ? `Up next · ${next.Name}` : `Next episode · E${next.IndexNumber} ${next.Name}`) : null}
+          {nextTv ? withLength(`Next episode · E${nextTv.episode} ${nextTv.name}`, nextTv.length) : next ? (thenId ? `Up next · ${next.Name}` : withLength(`Next episode · E${next.IndexNumber} ${next.Name}`, episodeLength(next))) : null}
         </button>
       )}
 

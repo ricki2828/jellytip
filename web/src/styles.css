@@ -625,6 +625,18 @@ img {
   color: var(--vanilla);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
+/* A season strip tile: its name fills the bottom, so the length has the free top-left corner */
+.card-len {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(10, 10, 10, 0.75);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vanilla);
+}
 .card-watched {
   position: absolute;
   top: 6px;

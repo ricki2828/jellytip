@@ -4,6 +4,7 @@
 import type { Item } from "../api/jellyfin";
 import { filterChips, parseChannelHits, parseEntry, parseLiveHits, seasonHint, type Chip, type ChannelHit, type DiscoverHit, type LibHit, type ListHit, type LiveHit, type SearchEntry, type SearchResult } from "./search.ts";
 import { clockS } from "./clock.ts";
+import { episodeLength, lengthText } from "./epLength.ts";
 import { isPre } from "./preGame.ts";
 import { fixedLine } from "./searchFix.ts";
 import { stateText } from "./getItText.ts";
@@ -23,6 +24,8 @@ export interface EpisodeHit {
   season: number;
   episode: number | null;
   poster: string | null;
+  /** "42 min"; null = not known (or an older server). */
+  length: string | null;
 }
 /** `key` is what React and Back know the item by: it never changes once the item is on screen. */
 export type PageItem =
@@ -84,7 +87,7 @@ export function parseItem(raw: unknown): PageItem | null {
       return {
         t: "episode",
         key: `e:${showId}:${x.season}:${episode ?? x.title}`,
-        ep: { source: "iptv", showId, title: x.title, show: typeof x.show === "string" && x.show ? x.show : null, season: x.season, episode, poster: typeof x.poster === "string" && x.poster ? x.poster : null },
+        ep: { source: "iptv", showId, title: x.title, show: typeof x.show === "string" && x.show ? x.show : null, season: x.season, episode, poster: typeof x.poster === "string" && x.poster ? x.poster : null, length: typeof x.runtime === "number" ? lengthText(x.runtime * 60) : null }, // minutes on the wire
       };
     }
     default: {
@@ -259,7 +262,7 @@ export function pageFromItems(items: Item[], intent: SearchIntent): Page {
     .map((i): SearchEntry => ({ ...bare, key: `l:${id(i.Id)}`, kind: i.Type === "Series" ? "series" : "film", source: "library", title: i.Name, id: id(i.Id), year: i.ProductionYear }));
   const episodes = items.flatMap((i): PageItem[] =>
     i.Type === "Episode" && i.SeriesId && i.ParentIndexNumber != null
-      ? [{ t: "episode", key: `e:${id(i.SeriesId)}:${i.ParentIndexNumber}:${i.IndexNumber ?? i.Name}`, ep: { source: "library", showId: id(i.SeriesId), title: i.Name, show: i.SeriesName ?? null, season: i.ParentIndexNumber, episode: i.IndexNumber ?? null, poster: null } }]
+      ? [{ t: "episode", key: `e:${id(i.SeriesId)}:${i.ParentIndexNumber}:${i.IndexNumber ?? i.Name}`, ep: { source: "library", showId: id(i.SeriesId), title: i.Name, show: i.SeriesName ?? null, season: i.ParentIndexNumber, episode: i.IndexNumber ?? null, poster: null, length: episodeLength(i) } }]
       : [],
   );
   return assemble({ ...build(list, intent, { episodes }, false, false), canGet: false }, { fixed: null, chips: [], text: "", filters: {}, untitled: [] });
@@ -275,7 +278,7 @@ export function titleLine(e: SearchEntry): string {
   const what = e.kind === "film" ? "Film" : e.season != null ? seasonHint(e) : e.seasons ? n(e.seasons, "season") : "Series";
   return [e.year, what].filter(Boolean).join(" · ");
 }
-export const episodeLine = (ep: EpisodeHit): string => [ep.show, `S${ep.season}${ep.episode != null ? ` E${ep.episode}` : ""}`].filter(Boolean).join(" · ");
+export const episodeLine = (ep: EpisodeHit): string => [ep.show, `S${ep.season}${ep.episode != null ? ` E${ep.episode}` : ""}`, ep.length].filter(Boolean).join(" · ");
 
 /** The button under a title that isn't here. `added`: asked for on this page a moment ago. A film on its way is done; a show can
  *  still get more seasons, so its button keeps opening the sheet. */

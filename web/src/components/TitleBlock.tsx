@@ -1,4 +1,5 @@
 import { logoUrl, runtimeText, type Item } from "../api/jellyfin";
+import { episodeLength } from "../lib/epLength";
 import { logoOwner } from "../lib/logoStyle";
 import { HeroLogo } from "./DetailsScaffold";
 
@@ -11,7 +12,7 @@ export function infoLine(item: Item): string {
   return [
     item.ProductionYear?.toString(),
     item.OfficialRating,
-    item.Type === "Series" ? null : runtimeText(item.RunTimeTicks),
+    item.Type === "Series" ? null : item.Type === "Episode" ? episodeLength(item) : runtimeText(item.RunTimeTicks),
     item.Genres?.slice(0, 3).join(", ") || null,
   ]
     .filter(Boolean)

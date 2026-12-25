@@ -2,6 +2,7 @@
 // Jellyfin's real files + its missing/unaired placeholders + episodes the person's own IPTV has.
 // Reasons are stated only from data the client holds.
 import type { Item } from "../api/jellyfin.ts";
+import { iptvEpisodeLength } from "./epLength.ts";
 import type { VodEpisode, VodItem } from "./iptvVod.ts";
 import { episodeReason, providerOf } from "./availability.ts";
 
@@ -19,7 +20,7 @@ export interface EpRow {
   /** Unaired: the air date from Jellyfin. */
   airDate?: string;
   /** A missing episode this person's IPTV has (their own / shared provider). */
-  iptv?: { id: string; title?: string | null };
+  iptv?: { id: string; title?: string | null; length?: string | null };
   /** The IPTV copy's audio language is not confirmed (the companion's `langUnknown`). */
   langUnknown?: boolean;
 }
@@ -108,7 +109,7 @@ export function mergeEpisodes(
       (r) => r.status === "missing" && r.index === v.episode && !r.iptv,
     );
     if (have && titlesAgree(have.name, v.title))
-      have.iptv = { id: v.id, title: v.title };
+      have.iptv = { id: v.id, title: v.title, length: iptvEpisodeLength(v) };
   }
   return out.sort((a, b) => a.index - b.index);
 }
@@ -250,7 +251,7 @@ export function iptvSeasonRows(episodes: VodEpisode[], langUnknown?: boolean): E
       status: "missing" as const,
       index: v.episode,
       name: v.title || `Episode ${v.episode}`,
-      iptv: { id: v.id, title: v.title },
+      iptv: { id: v.id, title: v.title, length: iptvEpisodeLength(v) },
       ...(langUnknown ? { langUnknown: true } : {}),
     }));
 }

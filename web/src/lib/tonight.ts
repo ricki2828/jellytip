@@ -4,6 +4,7 @@
 // thin). Constraint chips reuse lib/askParse.ts (parseAsk + filterItems + the kids rule); nothing is invented.
 import type { Item } from "../api/jellyfin.ts";
 import type { RowEntry } from "./continueRow.ts";
+import { episodeLength, lengthText } from "./epLength.ts";
 import { vodPath, type VodItem } from "./iptvVod.ts";
 import { continuePath } from "./continue.ts";
 import { filterItems, parseAsk, type Chip } from "./askParse.ts";
@@ -80,7 +81,7 @@ function fromEntry(e: RowEntry): Cand | null {
       key: undash(it.Id),
       source: e.next ? "nextup" : "resume",
       title: ep ? (it.SeriesName ?? it.Name) : it.Name,
-      sub: ep ? [label, it.Name].filter(Boolean).join(" · ") : null,
+      sub: ep ? [label, it.Name, episodeLength(it)].filter(Boolean).join(" · ") : null,
       reason: e.next ? `Next episode of ${it.SeriesName ?? it.Name}` : into(e.pos),
       play: `/play/${it.Id}`,
       playLabel: playWord(!e.next, ep ? it.ParentIndexNumber : null, it.IndexNumber),
@@ -101,7 +102,7 @@ function fromEntry(e: RowEntry): Cand | null {
     key: `iptv:${v.kind}:${v.id}`,
     source: e.next ? "nextup" : "resume",
     title: v.seriesTitle ?? v.title,
-    sub: v.kind === "episode" ? [se(v.season ?? undefined, v.episode ?? undefined), v.title].filter(Boolean).join(" · ") : null,
+    sub: v.kind === "episode" ? [se(v.season ?? undefined, v.episode ?? undefined), v.title, lengthText(v.dur)].filter(Boolean).join(" · ") : null,
     reason: e.next ? `Next episode of ${v.seriesTitle ?? v.title}` : into(v.pos),
     play: continuePath(v),
     playLabel: playWord(!e.next, v.kind === "episode" ? v.season : null, v.episode),

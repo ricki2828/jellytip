@@ -2,6 +2,7 @@
 // The series button names the episode through lib/splitNext with an empty library list (an IPTV-only series), as the
 // library series page does; IPTV has no server "next" claim (seriesNextFor only takes library ids).
 import type { VodEpisode, VodProgress } from "./iptvVod.ts";
+import { iptvEpisodeLength } from "./epLength.ts";
 import { iptvResumeAt, seriesPrimary, splitEpisodes, type SplitEp } from "./splitNext.ts";
 
 export type IptvSeasons = readonly { season: number; episodes: readonly VodEpisode[] }[] | null | undefined;
@@ -57,10 +58,10 @@ export function iptvOpenSeason(seasons: IptvSeasons, asked: string | null, prima
   return (list.find((s) => s.episodes.some((e) => !epPlayed(e))) ?? list[0]!).season;
 }
 
-/** Under an episode's name: "48m  ·  Watched" / "48m  ·  15m in". */
+/** Under an episode's name: "48 min  ·  Watched" / "48 min  ·  15m in". */
 export function episodeMeta(e: VodEpisode): string {
   const at = iptvResumeAt(e);
-  return [vodMins(e.runtime), epPlayed(e) ? "Watched" : at ? `${vodMins(at)} in` : null].filter(Boolean).join("  ·  ");
+  return [iptvEpisodeLength(e), epPlayed(e) ? "Watched" : at ? `${vodMins(at)} in` : null].filter(Boolean).join("  ·  ");
 }
 
 /** Episode progress bar width in percent (0 = none). */

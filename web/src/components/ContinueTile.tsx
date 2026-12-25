@@ -91,7 +91,7 @@ export function ContinueTile({ entry, autoFocus, onFocusItem, onAction }: Props)
   return (
     <span ref={wrap} className="continue-wrap" {...handlers}>
       {e.lib ? (
-        <Card item={e.lib} tag={label} autoFocus={autoFocus} onFocusItem={onFocusItem} />
+        <Card item={e.lib} tag={label} lengthInTag autoFocus={autoFocus} onFocusItem={onFocusItem} />
       ) : (
         <IptvCard
           item={{ id: e.iptv!.id, title: continueTitle(e.iptv!), year: null, quality: [], tech: e.iptv!.tech, poster: e.iptv!.poster, backdrop: e.iptv!.backdrop, progress: e.pos > 0 && e.dur > 0 ? { position: e.pos, duration: e.dur } : null }}

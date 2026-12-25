@@ -78,9 +78,9 @@ test("opening season: ?season= wins, then the next episode's, then first unwatch
 });
 
 test("episode line and progress", () => {
-  assert.equal(episodeMeta(ep(1, { played: true })), "48m  ·  Watched");
-  assert.equal(episodeMeta(ep(2, { pos: 900 })), "48m  ·  15m in");
-  assert.equal(episodeMeta(ep(3)), "48m");
+  assert.equal(episodeMeta(ep(1, { played: true })), "48 min  ·  Watched");
+  assert.equal(episodeMeta(ep(2, { pos: 900 })), "48 min  ·  15m in");
+  assert.equal(episodeMeta(ep(3)), "48 min");
   assert.equal(episodeMeta({ ...ep(4), runtime: null }), "");
   assert.equal(Math.round(episodePct(ep(2, { pos: 1440 }))), 50);
   assert.equal(episodePct(ep(1, { played: true })), 0);
