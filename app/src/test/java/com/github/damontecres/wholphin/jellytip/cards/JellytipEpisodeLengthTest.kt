@@ -88,6 +88,14 @@ class JellytipEpisodeLengthTest {
     }
 
     @Test
+    fun underATileTheLengthComesFirst() {
+        assertEquals("42 min · A long description", JellytipEpisodeLength.under(lib(BaseItemKind.EPISODE, 42.0), "A long description"))
+        assertEquals("42 min", JellytipEpisodeLength.under(lib(BaseItemKind.EPISODE, 42.0), " "))
+        assertEquals("1994", JellytipEpisodeLength.under(lib(BaseItemKind.MOVIE, 90.0), "1994"))
+        assertEquals("", JellytipEpisodeLength.under(null, null))
+    }
+
+    @Test
     fun myChannels() {
         val e = ChanItem(id = "e", name = "Pilot", type = "Episode", seriesName = "Tidewrack", season = 1, episode = 2, runTimeTicks = 42 * 600_000_000L)
         assertEquals("S1E2 · 42 min · Pilot", Channels.itemSub(e))

@@ -371,6 +371,7 @@ fun JellytipIptvPlayPage(
         if (top == null || top.episodeId != target.episodeId) return
         NextEpisodeLoader.trace(up, how)
         playback.saveProgress(target)
+        val channel = com.github.damontecres.wholphin.jellytip.channels.ChannelNext.stays(target.onChannel, how)
         when (up.ep.source) {
             NextEpisode.Source.IPTV -> {
                 fun open(
@@ -378,10 +379,12 @@ fun JellytipIptvPlayPage(
                     unsure: Boolean = false,
                 ) =
                     viewModel.navigationManager.replaceTop(
-                        Destination.JellytipIptvPlay(title = up.label, seriesId = up.iptvSeriesId, episodeId = up.ep.id, resumeMs = ms, placeUnsure = unsure),
+                        com.github.damontecres.wholphin.jellytip.channels.ChannelNext.iptv(up, ms, unsure, channel),
                     )
                 val known =
-                    if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) {
+                    if (channel) {
+                        0L
+                    } else if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) {
                         up.resumeMs
                     } else {
                         nextPlace.take(com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.keyOf(up))
@@ -408,7 +411,7 @@ fun JellytipIptvPlayPage(
                 val id = runCatching { java.util.UUID.fromString(up.ep.id) }.getOrNull() ?: return
                 // The IPTV stream stops now (not after the page's handover), so the library player starts alone
                 playback.stop("next: library")
-                viewModel.navigationManager.replaceTop(Destination.Playback(id, up.ep.resumeMs, placeOf = org.jellyfin.sdk.model.api.BaseItemKind.EPISODE))
+                viewModel.navigationManager.replaceTop(com.github.damontecres.wholphin.jellytip.channels.ChannelNext.library(id, up, channel))
             }
         }
     }

@@ -37,4 +37,10 @@ object JellytipEpisodeLength {
         text: String?,
         length: String?,
     ): String? = listOfNotNull(text?.takeIf { it.isNotBlank() }, length).joinToString(" · ").ifBlank { null }
+
+    /** Under a tile: the length first, because the line is cut at its end and may be a whole description. */
+    fun under(
+        item: BaseItem?,
+        subtitle: String?,
+    ): String = listOfNotNull(of(item), subtitle?.takeIf { it.isNotBlank() }).joinToString(" · ")
 }

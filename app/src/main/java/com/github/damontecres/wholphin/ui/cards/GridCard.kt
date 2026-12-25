@@ -130,7 +130,7 @@ fun GridCard(
                             .enableMarquee(focusedAfterDelay),
                 )
                 Text(
-                    text = item?.subtitle ?: "",
+                    text = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.under(item, item?.subtitle),
                     maxLines = 1,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodySmall,

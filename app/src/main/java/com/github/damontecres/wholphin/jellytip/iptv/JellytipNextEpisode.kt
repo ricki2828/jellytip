@@ -77,7 +77,7 @@ object NextEpisodeLoader {
                 val n = e.indexNumber ?: return@mapNotNull null
                 // Its own resume point (Jellyfin clears it once played): ticks are 100 ns
                 val resume = (e.userData?.playbackPositionTicks ?: 0L).takeIf { e.userData?.played != true }?.div(10_000) ?: 0L
-                NextEpisode.Ep(NextEpisode.Source.LIBRARY, e.id.toString(), s, n, e.name ?: "Episode $n", resume, missing = e.locationType == LocationType.VIRTUAL, played = e.userData?.played == true)
+                NextEpisode.Ep(NextEpisode.Source.LIBRARY, e.id.toString(), s, n, e.name ?: "Episode $n", resume, missing = e.locationType == LocationType.VIRTUAL, played = e.userData?.played == true, length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.ofTicks(e.runTimeTicks))
             }
 
     /**
@@ -245,7 +245,7 @@ internal fun JellytipUpNextCard(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
             Text("Next up...", color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontFamily = JellytipFontFamily, fontSize = 14.sp)
             Text(
-                "${up.ep.code} · ${up.ep.title}",
+                listOfNotNull(up.ep.code, up.ep.length, up.ep.title).joinToString(" · "),
                 color = JellytipPalette.Vanilla,
                 fontFamily = JellytipFontFamily,
                 fontWeight = FontWeight.Medium,

@@ -21,6 +21,8 @@ object NextEpisode {
         /** A Jellyfin "missing" placeholder (LocationType VIRTUAL): never played; an IPTV copy takes its slot. */
         val missing: Boolean = false,
         val played: Boolean = false,
+        /** "42 min"; null = not known. */
+        val length: String? = null,
     ) {
         /** "S2 E2" */
         val code: String get() = "S$season E$episode"
@@ -56,7 +58,7 @@ object NextEpisode {
         byId: Map<java.util.UUID, Ep>,
     ): Ep? =
         s.lib?.let { byId[it.id] }
-            ?: s.iptv?.let { Ep(Source.IPTV, it.id, s.season, it.episode, it.title, played = it.progress?.played == true) }
+            ?: s.iptv?.let { Ep(Source.IPTV, it.id, s.season, it.episode, it.title, played = it.progress?.played == true, length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(it)) }
 
     /** The episode after [current] by the shared [nextAfter] (crossing seasons, either source); null after the last one. */
     fun after(
@@ -76,7 +78,7 @@ object NextEpisode {
     ): Ep? {
         for (s in iptv) {
             val e = s.episodes.firstOrNull { it.id == episodeId } ?: continue
-            return Ep(Source.IPTV, e.id, s.season, e.episode, e.title)
+            return Ep(Source.IPTV, e.id, s.season, e.episode, e.title, length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(e))
         }
         return null
     }
