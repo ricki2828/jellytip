@@ -1,0 +1,17 @@
+/* A title that isn't here: the details page's own shapes; only its state line is new */
+.mt-state {
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.mt-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.mt-get[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}

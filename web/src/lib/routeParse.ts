@@ -25,6 +25,10 @@ export function parseHash(hash: string): Route {
       // Letterboxd list slugs
       if (!/^[a-z0-9][a-z0-9_-]{0,120}$/i.test(seg[1] ?? "")) return { name: "home", params: {}, query };
       return { name: "list", params: { id: seg[1] }, query };
+    case "title":
+      // A film or series that isn't here: #/title/movie/<TMDB id>
+      if (!/^(movie|tv)$/.test(seg[1] ?? "") || !/^[1-9]\d{0,8}$/.test(seg[2] ?? "")) return { name: "home", params: {}, query };
+      return { name: "title", params: { id: `${seg[1]}:${seg[2]}`, media: seg[1], tmdb: seg[2] }, query };
     case "collection":
       // TMDB collection ids are numeric
       if (!/^\d{1,9}$/.test(seg[1] ?? "")) return { name: "home", params: {}, query };

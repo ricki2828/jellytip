@@ -197,16 +197,6 @@
   color: var(--sr-faint);
   font-size: 12px;
 }
-.sr .sr-get {
-  width: 100%;
-  margin-top: 8px;
-  padding: 0 6px;
-  font-size: 14px;
-  font-weight: 600;
-  /* "Downloading 40%" is wider than a phone tile */
-  line-height: 1.15;
-  white-space: normal;
-}
 
 /* ---------- the best match ---------- */
 .sr-best {
