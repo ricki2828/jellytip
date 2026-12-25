@@ -267,6 +267,6 @@ test("a title that is gone from the library has no tile, no heading and is not c
 
 test("Search's screen: what was added here is kept for Back, and an empty list page keeps its spacing", () => {
   const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-  assert.match(read("components/SearchTiles.tsx"), /getButton\(e, missingMemory\.asked\(uid\(\), e\)\)/); // asked for on the title's page
+  assert.match(read("components/SearchTiles.tsx"), /getButton\(e, askedFor\(e\)\)/); // asked for on the title's page
   assert.match(read("styles.css"), /\n\.search \.empty \{\n {2}padding-top: 20px;/);
 });

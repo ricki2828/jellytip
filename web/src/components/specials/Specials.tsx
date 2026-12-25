@@ -10,7 +10,6 @@ import {
   type Extras,
   type AroundHouse,
   type BecauseLoved,
-  type ClosetPick,
   type ClosetPicks,
   type FourFavourites,
   type DoubleFeature,
@@ -38,7 +37,7 @@ import { tmdbSized } from "../FranchiseRow";
 import { vodPath, type VodItem } from "../../lib/iptvVod";
 import { PosterCard } from "../PosterCard";
 import { atLabel, pickState } from "../../lib/clipPicks";
-import { GetItSheet } from "../GetItSheet";
+import { openPick } from "../../lib/openMissing";
 import { filmCount, PersonTile } from "../PersonTile";
 import "./specials.css";
 import { playWord } from "../../lib/playLabel";
@@ -526,7 +525,6 @@ function ClipPicksBlock({ s, kicker, fallback, wide }: { s: ClosetPicks | FourFa
   const [t, setT] = useState(0);
   const passedKey = useRef("");
   const [sound, setSound] = useState(false);
-  const [getIt, setGetIt] = useState<ClosetPick | null>(null);
   const blocked = useVideoBlocked(s.id);
   const { soundOn, mute } = useSoundBack(s.id, sound, () => setSound(false));
   const admin = !!s.canRequest; // the server decides who may "Get it" (admin-only; re-checked per request)
@@ -613,7 +611,7 @@ function ClipPicksBlock({ s, kicker, fallback, wide }: { s: ClosetPicks | FourFa
             const inLib = state === "library";
             const lit = p.atSec != null && t >= p.atSec;
             const label = `${p.title}${p.year ? ` (${p.year})` : ""}${inLib ? "" : state === "iptv" ? " · via IPTV" : " · not in the library"}`;
-            const open = inLib ? () => go(`/item/${item!.Id}`) : state === "iptv" ? () => go(vodPath(p.iptv!.id)) : state === "get" ? () => setGetIt(p) : undefined;
+            const open = inLib ? () => go(`/item/${item!.Id}`) : state === "iptv" ? () => go(vodPath(p.iptv!.id)) : state === "get" ? () => openPick({ title: p.title, year: p.year, tmdbId: p.tmdbId }) /* its picture comes with the details */ : undefined;
             const card = (
               <PosterCard
                 item={item}
@@ -655,7 +653,6 @@ function ClipPicksBlock({ s, kicker, fallback, wide }: { s: ClosetPicks | FourFa
           })}
         </div>
       </div>
-      {getIt && <GetItSheet pick={getIt} onClose={() => setGetIt(null)} />}
     </section>
   );
 }

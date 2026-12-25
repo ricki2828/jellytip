@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { mayGet, minutes, MissingMemory, missingPath, parseDetails } from "../src/lib/missingTitle.ts";
+import { mayGet, minutes, MissingMemory, missingPath, parseDetails, pickEntry } from "../src/lib/missingTitle.ts";
 import { parseHash } from "../src/lib/routeParse.ts";
 import { parseEntry } from "../src/lib/search.ts";
 
@@ -20,10 +20,21 @@ test("only a film or series number opens the page", () => {
   for (const h of ["#/title", "#/title/movie", "#/title/movie/0", "#/title/movie/12x", "#/title/movie/1234567890", "#/title/person/5", "#/title/movie/..%2f5", "#/title/tv/-1"]) assert.equal(parseHash(h).name, "home", h);
 });
 
-test("a tap in search never opens the request itself; Get it is on the page", () => {
-  const read = (f: string) => readFileSync(`src/${f}`, "utf8");
-  for (const f of ["screens/Search.tsx", "components/SearchTiles.tsx"]) assert.ok(!/GetItSheet|requestTitle/.test(read(f)), f);
-  assert.match(read("screens/MissingTitle.tsx"), /<GetItSheet/);
+test("a tap on a title that isn't here never opens the request itself, wherever it is shown; Get it is on its page", () => {
+  const files = (readdirSync("src", { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f));
+  const asks = files.filter((f) => /<GetItSheet|requestTitle\(/.test(readFileSync(`src/${f}`, "utf8"))).sort();
+  assert.deepEqual(asks, ["api/companion.ts", "components/GetItSheet.tsx", "screens/Details.tsx", "screens/MissingTitle.tsx"]);
+  const opens = files.filter((f) => /openPick\(|openMissing\(/.test(readFileSync(`src/${f}`, "utf8"))).sort();
+  assert.deepEqual(opens, ["components/SearchTiles.tsx", "components/ServerRow.tsx", "components/TrendingRow.tsx", "components/specials/Specials.tsx", "lib/openMissing.ts", "screens/Collection.tsx", "screens/CollectionRow.tsx", "screens/Discover.tsx", "screens/Person.tsx"]);
+});
+
+test("a title from a list, a collection or Discover as its page wants it", () => {
+  const show = pickEntry({ title: "Paper & Storm?", year: 2003, tmdbId: 103, mediaType: "tv", posterUrl: "p", state: "downloading", progress: 40 })!;
+  assert.deepEqual([show.kind, show.requested, show.progress, show.posterUrl], ["series", "downloading", 40, "p"]);
+  assert.equal(parseHash(`#${missingPath(show)}`).params.id, "tv:103");
+  const film = pickEntry({ title: "Rain", tmdbId: 7, state: "none", progress: 3 })!;
+  assert.deepEqual([film.kind, film.year, film.requested, film.progress, missingPath(film)], ["film", null, null, null, "/title/movie/7?t=Rain"]);
+  assert.equal(pickEntry({ title: "Rain" }), null);
 });
 
 test("the answer: only for this title, and only when the server says Get it may be shown", () => {

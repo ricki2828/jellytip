@@ -35,6 +35,9 @@
 .pm-cap {
   margin: 7px 0 8px;
 }
+.pm-cap.opens {
+  cursor: pointer;
+}
 .pm-cap strong,
 .pm-cap span {
   display: block;
@@ -49,24 +52,4 @@
 .pm-cap span {
   color: var(--dim, rgba(255, 255, 255, 0.62));
   font-size: 12px;
-}
-.pm-get {
-  width: 100%;
-  min-height: 44px;
-  margin-top: auto;
-  padding: 0 6px;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 600;
-  /* "Downloading 40%" is wider than a phone tile */
-  line-height: 1.15;
-  white-space: normal;
-}
-.pm-get[aria-disabled="true"] {
-  opacity: 0.6;
-  cursor: default;
-}
-.pm-state {
-  margin: 0;
-  font-size: 13px;
 }
