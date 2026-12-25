@@ -202,8 +202,9 @@ fun JellytipTitledImage(
         }
     // Premium formats (4K/DV/HDR, ATMOS/DTS:X) from what the companion's payloads already carried; no request here
     val tech = JellytipTech.tileBadges(JellytipTech.of(item.id, item.data.seriesId?.takeIf { item.type == BaseItemKind.EPISODE }))
-    // An episode tile outside Continue Watching says how long the episode is in the same place
-    val info = LocalJellytipTileInfo.current?.invoke(item) ?: JellytipEpisodeLength.of(item)
+    // An episode tile outside Continue Watching says how long the episode is in the same place (there: in the corner pill)
+    val line = LocalJellytipTileInfo.current
+    val info = if (line != null) line(item) else JellytipEpisodeLength.of(item)
     JellytipTitledArt(art = art, title = item.title, tech = tech, cardWidth = cardWidth, cardHeight = cardHeight, modifier = modifier, info = info)
 }
 

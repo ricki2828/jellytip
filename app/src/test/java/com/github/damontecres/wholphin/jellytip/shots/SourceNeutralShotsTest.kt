@@ -280,7 +280,7 @@ class SourceNeutralShotsTest {
         logAll(name, "text ATMOS", hasText("ATMOS", substring = true))
         logAll(name, "text tick (IPTV only)", hasText("✓"))
         logAll(name, "text heart", hasText(heart))
-        logAll(name, "text E5 (library episode pill)", hasText("E5"))
+        logAll(name, "text E5 (library episode pill)", hasText("E5", substring = true))
     }
 
     // ---- asserts (unmerged tree, getUnclippedBoundsInRoot, 0.5 dp tolerance: as Audit3ShotsTest) ----
@@ -810,6 +810,7 @@ class SourceNeutralShotsTest {
             assertSameInside(n, "progress bar", tiles, listOf(0 to 1, 2 to 3), hasTestTag(JellytipTileTags.BAR))
             assertSameInside(n, "corner pill (episode E5)", tiles, listOf(0 to 1), hasTestTag(JellytipTileTags.PILL))
             assertSomewhere(n, "corner pill", hasTestTag(JellytipTileTags.PILL), 2)
+            assertEquals("both episode tiles say how long it is", 2, compose.onAllNodes(hasText("E5 · 48 min"), useUnmergedTree = true).fetchSemanticsNodes().size)
             assertSomewhere(n, "progress bar", hasTestTag(JellytipTileTags.BAR), 4)
             assertInfoMatches(n, tiles, listOf(0 to 1, 2 to 3))
             assertNoCornerMark(n)

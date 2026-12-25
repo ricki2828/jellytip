@@ -170,7 +170,9 @@ fun BannerCard(
                             .align(Alignment.Center),
                 )
             }
-            JellytipTileBadges(played, favorite, playPercent, cornerText, titled)
+            val inContinue = titled && com.github.damontecres.wholphin.jellytip.cards.LocalJellytipTileInfo.current != null
+            val corner = if (inContinue) com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.corner(cornerText, com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(item)) else cornerText
+            JellytipTileBadges(played, favorite, playPercent, corner, titled)
         }
     }
 }

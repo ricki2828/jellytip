@@ -57,13 +57,13 @@ class JellytipContinueInfoTest {
 
     @Test
     fun episodeInProgress() {
-        assertEquals("S2 E5 · 48 min · 28 min left", JellytipContinueInfo.forLibrary(lib(BaseItemKind.EPISODE, 20, 48, 2, 5)))
-        assertEquals("S2 E5 · 48 min · 28 min left", JellytipContinueInfo.forIptv(iptv("episode", 20.0, 48.0, 2, 5)))
+        assertEquals("S2 E5 · 28 min left", JellytipContinueInfo.forLibrary(lib(BaseItemKind.EPISODE, 20, 48, 2, 5)))
+        assertEquals("S2 E5 · 28 min left", JellytipContinueInfo.forIptv(iptv("episode", 20.0, 48.0, 2, 5)))
     }
 
     @Test
     fun nextUpEpisodeNotStarted() {
-        assertEquals("Next: S2 E6 · 48 min", JellytipContinueInfo.forLibrary(lib(BaseItemKind.EPISODE, 0, 48, 2, 6)))
+        assertEquals("Next: S2 E6", JellytipContinueInfo.forLibrary(lib(BaseItemKind.EPISODE, 0, 48, 2, 6)))
         assertEquals("Next: S2 E6", JellytipContinueInfo.forIptv(iptv("episode", 0.0, 0.0, 2, 6)))
     }
 
@@ -78,9 +78,7 @@ class JellytipContinueInfoTest {
     @Test
     fun nothingToSay() {
         assertNull(JellytipContinueInfo.forLibrary(lib(BaseItemKind.MOVIE, 0, 100)))
-        // An episode without numbers still says how long it is
-        assertEquals("48 min", JellytipContinueInfo.forLibrary(lib(BaseItemKind.EPISODE, 0, 48)))
-        assertNull(JellytipContinueInfo.forLibrary(lib(BaseItemKind.EPISODE, 0, 0)))
+        assertNull(JellytipContinueInfo.forLibrary(lib(BaseItemKind.EPISODE, 0, 48)))
         assertEquals("1 min left", JellytipContinueInfo.text(false, null, null, 3590.0, 3600.0))
     }
 }
