@@ -129,13 +129,13 @@ object SubSync {
         before: Set<String>,
         result: Result,
     ): MediaStream? {
-        // Only a track that wasn't there before; with a file name, it must be that file
-        // The re-timed track is always an external file
-        val fresh = subs.filter { it.path != null && it.path !in before }
+        // The re-timed track is always an external file. With its name it is that file, also when the title had it already
+        // (matched before, by anybody); without a name only a track that wasn't there before
+        val files = subs.filter { it.path != null }
         return if (result.fileName != null) {
-            fresh.firstOrNull { f -> f.path?.endsWith(result.fileName) == true }
+            files.firstOrNull { it.path?.endsWith(result.fileName) == true }
         } else {
-            fresh.firstOrNull { it.index == result.newStreamIndex }
+            files.firstOrNull { it.path !in before && it.index == result.newStreamIndex }
         }
     }
 
@@ -144,7 +144,7 @@ object SubSync {
         audioIndex: Int,
         track: MediaStream,
         before: Set<String>,
-    ): Int = if (audioIndex != TrackIndex.UNSPECIFIED && audioIndex >= track.index) audioIndex + 1 else audioIndex
+    ): Int = if (track.path !in before && audioIndex != TrackIndex.UNSPECIFIED && audioIndex >= track.index) audioIndex + 1 else audioIndex
 
     /** "+1.2 s", "−0.5 s". */
     fun offsetLabel(s: Double): String = (if (s > 0) "+" else if (s < 0) "−" else "") + String.format(java.util.Locale.US, "%.1f s", Math.abs(s))
