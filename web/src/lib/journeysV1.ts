@@ -78,15 +78,9 @@ export interface JvHome {
   builtAt: number | null;
 }
 
-export type JvStepAction = "play" | "get" | "none";
+export type JvStepAction = "play" | "details" | "none";
 export type JvBtn = "play" | "remove" | "addBack" | "drop" | "dropConfirm" | "dropCancel";
 export type JvDot = "done" | "now" | "next" | "gap" | "skipped";
-
-/** A "Get it" for one step. `error` = the ask didn't get through (network / 5xx): tap again, never shown as Blocked. */
-export interface JvAsk {
-  state: "asking" | "queued" | "blocked" | "error";
-  reason?: string;
-}
 
 // ---------- parsing (lenient: a bad entry is dropped, never the whole answer) ----------
 
@@ -279,9 +273,9 @@ export function nowIndex(steps: JvStep[]): number | null {
   return b >= 0 ? b : null;
 }
 
-/** The step a bare "Get it" fetches: the first unseen gettable one, as the server's /get picks it. */
+/** The next step that isn't here but can be got: the first unseen one. */
 export function getIndex(steps: JvStep[]): number | null {
-  const i = steps.findIndex((s) => !s.seen && s.source === "gettable");
+  const i = steps.findIndex((s) => !s.seen && canOpen(s));
   return i >= 0 ? i : null;
 }
 
@@ -337,12 +331,15 @@ export function statusAfter(status: string, action: "start" | "pause" | "drop"):
   return "dropped";
 }
 
-// ---------- Get it for any step ----------
+// ---------- a step that isn't here ----------
 
-/** What a tap on a step does: play it, ask for it (gettable: the server only marks that for an admin), or nothing (missing). */
+/** Not here, and this person may get it (the server only marks that for an admin): it opens its details, where Get it is. */
+export const canOpen = (st: JvStep): boolean => st.source === "gettable" && st.tmdbId != null;
+
+/** What a tap on a step does: play it, open its details (canOpen), or nothing (missing). */
 export function stepAction(st: JvStep): JvStepAction {
   if (isPlayable(st.source)) return "play";
-  if (st.source === "gettable") return "get";
+  if (canOpen(st)) return "details";
   return "none";
 }
 
@@ -351,62 +348,10 @@ export function missingReason(st: JvStep): string | null {
   return st.source === "missing" ? "Not in the library or on TV, and it can't be fetched" : null;
 }
 
-/** The /get body for one chosen step: its place (0-based) and its TMDB id, so the server can check both. {} = next missing. */
-export function getBody(steps: JvStep[], index: number | null): { index?: number; tmdbId?: number } {
-  const st = index == null ? undefined : steps[index];
-  if (!st || index == null) return {};
-  return st.tmdbId ? { index, tmdbId: st.tmdbId } : { index };
-}
-
-/** A /get answer as the step's feedback. 409 reasons are shown as they are; 0 / 5xx / 429 are "try again", never Blocked. */
-export function askFromReply(status: number, data: unknown): JvAsk {
-  const reason = str(obj(data)?.reason);
-  if (status === 200) return { state: "queued" };
-  if (status === 409) return { state: "blocked", reason: reason ?? "Can't get it right now." };
-  if (status === 403) return { state: "blocked", reason: "Only an admin can get films." };
-  if (status === 404) return { state: "blocked", reason: "That step isn't in this journey any more. Go back and open it again." };
-  if (status === 0) return { state: "error", reason: "Couldn't reach the server. Try again." };
-  return { state: "error", reason: `Couldn't ask for it (${status}). Try again.` };
-}
-
-export function askLabel(a: JvAsk | null | undefined): string {
-  switch (a?.state) {
-    case undefined:
-      return "Get it";
-    case "asking":
-      return "Asking…";
-    case "queued":
-      return "On its way";
-    case "blocked":
-      return "Blocked";
-    case "error":
-      return "Try again";
-  }
-}
-
-export function askText(a: JvAsk): string {
-  switch (a.state) {
-    case "asking":
-      return "Asking for it…";
-    case "queued":
-      return "On its way. It shows up here when it's downloaded.";
-    case "blocked":
-      return `Blocked: ${a.reason ?? "Can't get it right now."}`;
-    case "error":
-      return a.reason ?? "Couldn't ask for it. Try again.";
-  }
-}
-
-/** A header / hero "Get <title>" button: its name until asked, then how the ask went (Asking… / On its way / Blocked / Try again). */
-export const getButtonLabel = (title: string, a: JvAsk | null | undefined): string => (a ? askLabel(a) : `Get ${title}`);
-
 /** The path header's facts line (TV PathPage:273: "n of m seen · k ready to play · up to R", with the web's films count). */
 export function pathInfo(s: Pick<JvSummary, "done" | "total" | "playable">, films: number, maxRating: string | null): string {
   return [maxRating ? `Rated ${maxRating}` : null, `${films} films`, `${s.done}/${s.total} seen`, s.playable > 0 ? `${s.playable} ready to play` : null].filter(Boolean).join(" · ");
 }
-
-/** Get it can be tapped again only when it isn't asking or already on its way. */
-export const canAsk = (a: JvAsk | null | undefined): boolean => !a || a.state === "blocked" || a.state === "error";
 
 // ---------- path strip + step facts ----------
 
@@ -555,9 +500,6 @@ export function activeRetryMs(failures: number, status: number): number | null {
   if (failures < 1 || failures > ACTIVE_RETRIES) return null;
   return retryMs(failures);
 }
-
-/** An answer still for what is on screen: a late answer for another journey (or person) is dropped. */
-export const isCurrent = (answerFor: string, showing: string | null | undefined): boolean => !!showing && answerFor === showing;
 
 /**
  * One at a time: `run` does nothing while a previous run is still going, and the flag always clears (resolve, throw, or a

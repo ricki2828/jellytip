@@ -3,15 +3,15 @@
 import { Backdrop } from "./Backdrop";
 import { imageUrl } from "../api/jellyfin";
 import { heroView, heroWidth, tmdbHero } from "../lib/heroSize";
+import { askedFor, openPick } from "../lib/openMissing";
 import { go } from "../lib/router";
 import {
-  askLabel, askText, btnLabel, canAsk, dot, getButtonLabel, journeyPath, kicker, meta, pathWindow, progress, progressLabel, yourJourneyLine, type JvAsk, type JvJourney, type JvStep, type JvSummary,
+  btnLabel, canOpen, dot, journeyPath, kicker, meta, pathWindow, progress, progressLabel, yourJourneyLine, type JvJourney, type JvStep, type JvSummary,
 } from "../lib/journeysV1";
 import { useMemo } from "react";
 import { offeredIndex, offeredStep } from "../api/journeysV1";
 import { seenLast, stepStableKey } from "../lib/journeyOrder";
 import { playTonight, useResumable } from "../screens/journeyPlay";
-import { askKey } from "../screens/useAsks";
 import "../screens/Journeys.css";
 
 /** The step's own art: TMDB's, the library's, the IPTV copy's; never another film's. Without a step the journey's. Null = the gradient. */
@@ -25,15 +25,12 @@ export function heroArt(s: JvSummary, step: JvStep | null): string | null {
   );
 }
 
-/** Admin "Get it" on the hub hero: the next gettable step, and how asking for it has gone. */
-export interface HeroGet {
-  index: number;
-  title: string;
-  ask: JvAsk | undefined;
-  onGet: () => void;
-}
+/** A step that isn't here opens its details, where Get it is. (Journeys are films.) */
+export const openStep = (st: JvStep) => openPick({ title: st.title, year: st.year, tmdbId: st.tmdbId, posterUrl: st.poster });
+/** Asked for on its details a moment ago. */
+export const stepAsked = (st: JvStep) => askedFor({ kind: "film", tmdbId: st.tmdbId });
 
-export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journeys hub: Play is where the first key press lands. */ defaultPlay?: boolean; s: JvSummary; j: JvJourney | null; get?: HeroGet | null; failed?: { onRetry: () => void; retrying: boolean } | null }) {
+export function JourneyHero({ s, j, missing, failed, defaultPlay }: { /** The Journeys hub: Play is where the first key press lands. */ defaultPlay?: boolean; s: JvSummary; j: JvJourney | null; /** The next step that isn't here (the hub; admin). */ missing?: JvStep | null; failed?: { onRetry: () => void; retrying: boolean } | null }) {
   const steps = j?.steps ?? null;
   // (until the steps are here the film is not known: no name rather than another one than Play starts)
   const now = j ? offeredIndex(j) : s.nowIndex;
@@ -81,13 +78,12 @@ export function JourneyHero({ s, j, get, failed, defaultPlay }: { /** The Journe
           <button className="btn jv-btn" data-nav onClick={() => go(journeyPath(s.id))}>
             See the path
           </button>
-          {!failed && get && (
-            <button className={`btn jv-btn jv-get${get.ask ? ` st-${get.ask.state}` : ""}`} data-nav disabled={!canAsk(get.ask)} onClick={get.onGet}>
-              {getButtonLabel(get.title, get.ask)}
+          {!failed && missing && (
+            <button className="btn jv-btn" data-nav data-fkey="jv-hero-missing" onClick={() => openStep(missing)}>
+              {missing.title}: {stepAsked(missing) ? "requested" : "not here yet"}
             </button>
           )}
         </div>
-        {get?.ask && get.ask.state !== "asking" && <p className={`jv-ask st-${get.ask.state}`}>{askText(get.ask)}</p>}
       </div>
     </div>
   );
@@ -97,9 +93,9 @@ const DOT_MARK = { done: "✓", now: "●", next: "○", gap: "○", skipped: "�
 const DOT_WORD = { done: "Seen", now: "Tonight", next: "Next", gap: "Not here yet", skipped: "Skipped" } as const;
 
 /** The path under the hero: up to 5 steps around tonight's ("+n" either side), in a row that scrolls sideways on a phone. */
-export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number) => void; asks?: Record<string, JvAsk> }) {
+export function PathStrip({ j }: { j: JvJourney }) {
   const now = offeredIndex(j);
-  // Seen films at the back, as on the journey's page; shown[p] is the step's own index, which Get / asks / dots keep using
+  // Seen films at the back, as on the journey's page; shown[p] is the step's own index, which the dots keep using
   const shown = seenLast(j.steps);
   const w = pathWindow(shown.length, now == null ? null : shown.indexOf(now));
   if (w.to < 0) return null;
@@ -118,18 +114,17 @@ export function PathStrip({ j, onGet, asks }: { j: JvJourney; onGet?: (i: number
           const place = w.from + k + 1;
           const d = dot(j.steps, i, now);
           const word = d === "gap" && st.source === "missing" ? "Not available" : DOT_WORD[d];
-          if (onGet && st.source === "gettable") {
-            // admin: a gettable step on the strip is a "Get it" chip (or how the ask went), as on the TV (V1Page:544-549)
-            const a = asks?.[askKey(st, i)];
+          if (canOpen(st)) {
+            const state = stepAsked(st) ? "Requested" : "Details";
             return (
-              <button key={`${st.n}:${st.tmdbId ?? st.title}`} className={`jv-step-chip gap jv-get-chip${a ? ` st-${a.state}` : ""}`} data-nav disabled={!canAsk(a)} onClick={() => onGet(i)} aria-label={`Step ${place}: ${st.title}. ${getButtonLabel("it", a)}`}>
+              <button key={`${st.n}:${st.tmdbId ?? st.title}`} className="jv-step-chip gap jv-get-chip" data-nav data-fkey={`jv-step:${st.tmdbId}`} onClick={() => openStep(st)} aria-label={`Step ${place}: ${st.title}, not here yet. ${state}`}>
                 <span className="jv-dot" aria-hidden>
                   ○
                 </span>
                 <span className="jv-chip-text">
                   <span className="jv-chip-n">{place}</span> {st.title}
                 </span>
-                <span className="jv-chip-state">{askLabel(a)}</span>
+                <span className="jv-chip-state">{state}</span>
               </button>
             );
           }
