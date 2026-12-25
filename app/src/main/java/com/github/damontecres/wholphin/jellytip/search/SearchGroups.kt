@@ -345,7 +345,7 @@ object SearchWords {
             r.lang?.takeIf { r.source == "iptv" && !it.equals("en", ignoreCase = true) }?.let { SearchRules.languageName(it) },
         ).joinToString(" · ")
 
-    fun episodeLine(e: SearchEpisode): String = listOfNotNull(e.show, "S${e.season}" + (e.episode?.let { " E$it" } ?: ""), e.length).joinToString(" · ")
+    fun episodeLine(e: SearchEpisode): String = listOfNotNull("S${e.season}" + (e.episode?.let { " E$it" } ?: ""), e.length, e.show).joinToString(" · ")
 
     /** The button's word for something that can be played. */
     const val WATCH = "Watch"

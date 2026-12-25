@@ -86,7 +86,7 @@ class SearchPagesTest {
     fun twoEpisodesOfOneShowAreTwoCards() {
         val p = SearchPages.toPage(grouped("salt", everything[0]), "salt", adult)
         assertEquals(2, p.groups.single().items.count { it is PageItem.Episode })
-        assertEquals("Salt Harbour · S2 E3", SearchWords.episodeLine((p.groups.single().items[1] as PageItem.Episode).e))
+        assertEquals("S2 E3 · Salt Harbour", SearchWords.episodeLine((p.groups.single().items[1] as PageItem.Episode).e))
         assertUniqueKeys(p)
     }
 
