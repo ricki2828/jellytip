@@ -490,6 +490,7 @@ object SearchParse {
                 season = season,
                 episode = o.optInt("episode", -1).takeIf { it >= 0 },
                 poster = o.str("poster"),
+                length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.text(o.optInt("runtime", 0) * 60.0), // minutes on the wire
             ),
         )
     }

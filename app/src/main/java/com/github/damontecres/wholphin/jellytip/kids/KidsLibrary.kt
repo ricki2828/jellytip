@@ -42,6 +42,8 @@ data class KidsEpisode(
     val imageUrl: String?,
     val progress: Float,
     val played: Boolean,
+    /** "42 min"; null = not known. */
+    val length: String? = null,
 )
 
 data class KidsSeason(
@@ -366,6 +368,7 @@ class KidsLibraryService
                                     imageUrl = selectJellytipCardArt(images, BaseItem(e), 320, 180).baseUrl,
                                     progress = if (pct > 0.0 && pct < 100.0) (pct / 100.0).toFloat() else 0f,
                                     played = e.userData?.played ?: false,
+                                    length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.ofTicks(e.runTimeTicks),
                                 )
                             },
                     )

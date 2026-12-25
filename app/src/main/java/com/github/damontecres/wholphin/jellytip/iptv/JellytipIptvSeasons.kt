@@ -250,7 +250,7 @@ internal fun IptvEpisodeCard(
             e.still?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
             Text(
-                text = (IptvEpisodeName.name(e.title, e.episode, show)?.let { "${e.episode}. $it" } ?: "Episode ${e.episode}") + (e.runtimeMin?.let { "  ·  ${it}m" } ?: ""),
+                text = (IptvEpisodeName.name(e.title, e.episode, show)?.let { "${e.episode}. $it" } ?: "Episode ${e.episode}") + (com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(e)?.let { "  ·  $it" } ?: ""),
                 color = Color.White,
                 fontFamily = JellytipFontFamily,
                 fontSize = 12.sp,

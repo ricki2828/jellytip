@@ -1075,6 +1075,7 @@ private fun KidsEpisodeCard(
                     }
                 }
                 KidsText(ep.title, 13.sp, Modifier.padding(top = 5.dp), black = true)
+                if (ep.length != null) KidsText(ep.length, 12.sp, color = t.sub)
             }
         }
     }

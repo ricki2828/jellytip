@@ -238,7 +238,7 @@ fun BannerCardWithTitle(
                         .enableMarquee(focusedAfterDelay),
             )
             Text(
-                text = subtitle ?: "",
+                text = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.join(subtitle, com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(item)) ?: "",
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = if (jellytipHome) sizes.sp(JellytipHomeTokens.CARD_SUBTITLE_PX) else TextUnit.Unspecified,
                 color = if (jellytipHome) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else Color.Unspecified,

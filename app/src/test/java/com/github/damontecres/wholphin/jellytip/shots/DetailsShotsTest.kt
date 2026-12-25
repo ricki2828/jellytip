@@ -941,9 +941,9 @@ class DetailsShotsTest {
             Column(Modifier.padding(start = 24.dp, top = 28.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Unwatched, part-watched with the Next pill, watched
-                    JellytipEpisodeTile(still, 2, "Work Ethic", episodeOverview, played = false, progress = 0f, isNext = false, onClick = {}, onLongClick = {})
-                    JellytipEpisodeTile(still, 3, "Hey, Joe", episodeOverview, played = false, progress = 0.44f, isNext = true, onClick = {}, onLongClick = {})
-                    JellytipEpisodeTile(still, 1, "Failure's Contagious", episodeOverview, played = true, progress = 0f, isNext = false, onClick = {}, onLongClick = {})
+                    JellytipEpisodeTile(still, 2, "Work Ethic", episodeOverview, played = false, progress = 0f, isNext = false, onClick = {}, onLongClick = {}, length = "42 min")
+                    JellytipEpisodeTile(still, 3, "Hey, Joe", episodeOverview, played = false, progress = 0.44f, isNext = true, onClick = {}, onLongClick = {}, length = "1h 5m")
+                    JellytipEpisodeTile(still, 1, "Failure's Contagious", episodeOverview, played = true, progress = 0f, isNext = false, onClick = {}, onLongClick = {}, length = "48 min")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     // Long name, no overview, no still
