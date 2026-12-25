@@ -1,13 +1,15 @@
 // Discover (admins only; the server refuses anyone else): what isn't in the library yet. Movies or TV: Trending /
 // Popular / Upcoming / New releases rows, or one genre as a grid; a search box (films and series together). Tiles show
-// "In library" or the request state; a tile opens the details + Get it sheet (series pick their seasons there).
-import { useEffect, useState } from "react";
+// "In library" or the request state; a tile opens its details page, where Get it is. Back finds this page as it was left.
+import { useCallback, useEffect, useState } from "react";
 import { discoverGenres, discoverList, discoverSearch, DISCOVER_PATHS, type DiscoverPage } from "../api/companion";
 import { titleKey, type DiscoverSection, type DiscoverTitle, type Genre, type MediaType } from "../lib/discover";
 import { PosterCard } from "../components/PosterCard";
-import { GetItSheet } from "../components/GetItSheet";
+import { uid } from "../api/jellyfin";
 import { stateText } from "../lib/getItText";
 import { useIsPhone } from "../lib/device";
+import { askedFor, openPick } from "../lib/openMissing";
+import { go, isRestoring } from "../lib/router";
 import "./Discover.css";
 
 const SECTIONS: [DiscoverSection, string][] = [
@@ -17,15 +19,29 @@ const SECTIONS: [DiscoverSection, string][] = [
   ["new", "New releases"],
 ];
 
-function DiscoverTile({ t, width, onOpen }: { t: DiscoverTitle; width: number; onOpen: (t: DiscoverTitle) => void }) {
-  const state = stateText(t.state, t.progress);
+/** What was chosen here and how many pages of a grid were open: Back to this page puts it back (the lists are asked for again). */
+interface Place {
+  user: string;
+  media: MediaType;
+  genre: number | null;
+  q: string;
+  pages: number;
+}
+let left: Place | null = null;
+
+const openTile = (t: DiscoverTitle) => (t.itemId ? go(`/item/${t.itemId}`) : openPick(t));
+
+/** `place`: the row it is in, as one title can be in several (Back finds the tile by it; its label changes once it is asked for). */
+function DiscoverTile({ t, width, place }: { t: DiscoverTitle; width: number; place: string }) {
+  const asked = askedFor({ kind: t.mediaType === "tv" ? "series" : "film", tmdbId: t.tmdbId });
+  const state = stateText(t.state, t.progress) ?? (asked ? stateText("requested") : null);
   const label = `${t.title}${t.year ? ` (${t.year})` : ""}${t.mediaType === "tv" ? " · series" : ""}${state ? ` · ${state}` : ""}`;
   const tag = t.state === "downloading" && t.progress != null ? `${t.progress}%` : state ?? undefined;
-  return <PosterCard width={width} src={t.posterUrl} name={t.title} label={label} tag={tag} faded={t.state === "in_library"} onOpen={() => onOpen(t)} />;
+  return <PosterCard width={width} src={t.posterUrl} name={t.title} label={label} tag={tag} faded={t.state === "in_library"} fkey={`${place}|${titleKey(t)}`} onOpen={() => openTile(t)} />;
 }
 
 /** One section as a row (loads when the page opens; the server caches TMDB). */
-function SectionRow({ title, path, media, width, onOpen }: { title: string; path: string; media: MediaType; width: number; onOpen: (t: DiscoverTitle) => void }) {
+function SectionRow({ title, path, media, width }: { title: string; path: string; media: MediaType; width: number }) {
   const [items, setItems] = useState<DiscoverTitle[] | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
@@ -41,25 +57,32 @@ function SectionRow({ title, path, media, width, onOpen }: { title: string; path
       <h2 className="row-title">{title}</h2>
       <div className="row-scroll">
         {items
-          ? items.map((t) => <DiscoverTile key={titleKey(t)} t={t} width={width} onOpen={onOpen} />)
+          ? items.map((t) => <DiscoverTile key={titleKey(t)} t={t} width={width} place={path} />)
           : Array.from({ length: 7 }, (_, i) => <div key={i} className="poster card-skeleton" style={{ width }} />)}
       </div>
     </section>
   );
 }
 
-/** A paged grid (one genre, or search results) with "More" for the next page. */
-function PagedGrid({ title, load, empty, onOpen }: { title: string; load: (page: number) => Promise<DiscoverPage | null>; empty: string; onOpen: (t: DiscoverTitle) => void }) {
+/** A paged grid (one genre, or search results) with "More" for the next page. `open`: pages to start with; `onPages`: how many are open. */
+function PagedGrid({ title, load, empty, open, onPages }: { title: string; load: (page: number) => Promise<DiscoverPage | null>; empty: string; open: () => number; onPages: (n: number) => void }) {
   const [pages, setPages] = useState<DiscoverPage[] | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let alive = true;
     setPages(null);
-    load(1).then((p) => alive && setPages(p ? [p] : []));
+    void Promise.all(Array.from({ length: open() }, (_, i) => load(i + 1))).then((ps) => {
+      if (!alive) return;
+      const gap = ps.indexOf(null); // one that didn't come: up to there, and More asks again
+      setPages((gap < 0 ? ps : ps.slice(0, gap)) as DiscoverPage[]);
+    });
     return () => {
       alive = false;
     };
-  }, [load]);
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (pages?.length) onPages(pages.length);
+  }, [pages]); // eslint-disable-line react-hooks/exhaustive-deps
   const items = pages ? [...new Map(pages.flatMap((p) => p.items).map((t) => [titleKey(t), t])).values()] : null;
   const last = pages?.[pages.length - 1];
   return (
@@ -67,7 +90,7 @@ function PagedGrid({ title, load, empty, onOpen }: { title: string; load: (page:
       <h2 className="row-title">{pages === null ? "Loading…" : items?.length ? title : empty}</h2>
       <div className="poster-grid">
         {items?.map((t) => (
-          <DiscoverTile key={titleKey(t)} t={t} width={0} onOpen={onOpen} />
+          <DiscoverTile key={titleKey(t)} t={t} width={0} place="grid" />
         ))}
       </div>
       {last && last.page < last.totalPages && (
@@ -91,34 +114,51 @@ function PagedGrid({ title, load, empty, onOpen }: { title: string; load: (page:
   );
 }
 
+/** One letter is no search. */
+const wordsOf = (q: string) => (q.trim().length >= 2 ? q.trim() : "");
+
 export function Discover() {
   const phone = useIsPhone();
   const width = phone ? 112 : 150;
-  const [media, setMedia] = useState<MediaType>("movie");
+  const user = uid();
+  const [back] = useState(() => (isRestoring() && left?.user === user ? left : null));
+  const [media, setMedia] = useState<MediaType>(back?.media ?? "movie");
   const [genres, setGenres] = useState<Genre[]>([]);
-  const [genre, setGenre] = useState<number | null>(null);
-  const [q, setQ] = useState("");
-  const [term, setTerm] = useState("");
-  const [open, setOpen] = useState<DiscoverTitle | null>(null);
-  const [gen, setGen] = useState(0); // bumped after a request so the badges refresh
+  const [genre, setGenre] = useState<number | null>(back?.genre ?? null);
+  const [q, setQ] = useState(back?.q ?? "");
+  const [term, setTerm] = useState(() => wordsOf(back?.q ?? ""));
+  const [pages] = useState(() => ({ first: back?.pages ?? 1, now: back?.pages ?? 1 })); // of the grid: to start with (once), and open now
 
   useEffect(() => {
-    setGenre(null);
     setGenres([]);
     discoverGenres(media).then(setGenres);
   }, [media]);
 
   useEffect(() => {
-    const t = setTimeout(() => setTerm(q.trim().length >= 2 ? q.trim() : ""), 300);
+    const t = setTimeout(() => setTerm(wordsOf(q)), 300);
     return () => clearTimeout(t);
   }, [q]);
 
   const genreName = genres.find((g) => g.id === genre)?.name;
   // Stable per inputs so the grids reload only when they change
-  const [searchLoad, setSearchLoad] = useState<(p: number) => Promise<DiscoverPage | null>>(() => () => Promise.resolve(null));
-  const [genreLoad, setGenreLoad] = useState<(p: number) => Promise<DiscoverPage | null>>(() => () => Promise.resolve(null));
-  useEffect(() => setSearchLoad(() => (p: number) => discoverSearch(term, p)), [term, gen]);
-  useEffect(() => setGenreLoad(() => (p: number) => discoverList(DISCOVER_PATHS.section("genre", media, genre, p), media)), [media, genre, gen]);
+  const searchLoad = useCallback((p: number) => discoverSearch(term, p), [term]);
+  const genreLoad = useCallback((p: number) => discoverList(DISCOVER_PATHS.section("genre", media, genre, p), media), [media, genre]);
+  const keep = () => {
+    left = { user, media, genre, q, pages: pages.now };
+  };
+  useEffect(keep, [user, media, genre, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const grid = {
+    open: () => {
+      const n = pages.first;
+      pages.first = 1;
+      pages.now = n;
+      return n;
+    },
+    onPages: (n: number) => {
+      pages.now = n;
+      keep();
+    },
+  };
 
   return (
     <div className="discover">
@@ -126,7 +166,7 @@ export function Discover() {
         <h1 className="page-title">Discover</h1>
         <div className="chips" role="radiogroup" aria-label="Movies or TV">
           {(["movie", "tv"] as MediaType[]).map((m) => (
-            <button key={m} className={`chip${media === m ? " on" : ""}`} data-nav role="radio" aria-checked={media === m} onClick={() => setMedia(m)}>
+            <button key={m} className={`chip${media === m ? " on" : ""}`} data-nav role="radio" aria-checked={media === m} onClick={() => m !== media && (setMedia(m), setGenre(null))}>
               {m === "movie" ? "Movies" : "TV"}
             </button>
           ))}
@@ -134,7 +174,7 @@ export function Discover() {
       </div>
       <input className="search-input" data-nav type="search" placeholder="Search all films and series" value={q} onChange={(e) => setQ(e.target.value)} />
       {term ? (
-        <PagedGrid title={`Results for “${term}”`} empty={`Nothing found for “${term}”`} load={searchLoad} onOpen={setOpen} />
+        <PagedGrid title={`Results for “${term}”`} empty={`Nothing found for “${term}”`} load={searchLoad} {...grid} />
       ) : (
         <>
           {genres.length > 0 && (
@@ -150,18 +190,17 @@ export function Discover() {
             </div>
           )}
           {genre != null ? (
-            <PagedGrid title={`${genreName ?? "Genre"} · ${media === "movie" ? "films" : "series"}`} empty="Nothing in this genre right now." load={genreLoad} onOpen={setOpen} />
+            <PagedGrid title={`${genreName ?? "Genre"} · ${media === "movie" ? "films" : "series"}`} empty="Nothing in this genre right now." load={genreLoad} {...grid} />
           ) : (
             <>
               {SECTIONS.map(([s, label]) => (
-                <SectionRow key={`${s}:${media}:${gen}`} title={label} path={DISCOVER_PATHS.section(s, media)} media={media} width={width} onOpen={setOpen} />
+                <SectionRow key={`${s}:${media}`} title={label} path={DISCOVER_PATHS.section(s, media)} media={media} width={width} />
               ))}
               <DiscoverUnavailable media={media} />
             </>
           )}
         </>
       )}
-      {open && <GetItSheet pick={open} onClose={() => setOpen(null)} onRequested={() => setGen((n) => n + 1)} />}
     </div>
   );
 }

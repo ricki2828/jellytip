@@ -1,5 +1,5 @@
 // One collection (#/collections/<id>): a poster grid of the full list in its order, library and IPTV tiles together, rank
-// badges on ranked lists, "Not available" for titles that are nowhere (admins: Get it). Uncapped, played titles ticked.
+// badges on ranked lists, "Not available" for titles that are nowhere (admins: opens its details, with Get it). Uncapped, played titles ticked.
 import { useEffect, useState } from "react";
 import type { Item } from "../api/jellyfin";
 import { getSession } from "../api/jellyfin";
@@ -11,14 +11,13 @@ import { useIsPhone } from "../lib/device";
 import { itemsByIds } from "../components/ServerRow";
 import { PosterCard } from "../components/PosterCard";
 import { IptvPoster } from "../components/IptvTile";
-import { GetItSheet, type GetItPick } from "../components/GetItSheet";
+import { openPick } from "../lib/openMissing";
 import "./Collections.css";
 
 /** `load` replaces the collection fetch (My list pages build their row from the Home rows); `missingText` is shown when it gives nothing. */
 export function CollectionRow({ id, load, missingText = "This collection isn't available." }: { id: string; load?: () => Promise<ServerRow | null>; missingText?: string }) {
   const [row, setRow] = useState<ServerRow | null | undefined>(undefined);
   const [items, setItems] = useState<Map<string, Item> | null>(null);
-  const [getIt, setGetIt] = useState<GetItPick | null>(null);
   const phone = useIsPhone();
   useEffect(() => {
     let alive = true;
@@ -77,13 +76,12 @@ export function CollectionRow({ id, load, missingText = "This collection isn't a
                 faded
                 tag="Not available"
                 label={`${m.title}, not available`}
-                onOpen={admin && m.tmdbId != null ? () => setGetIt({ title: m.title, year: m.year, tmdbId: m.tmdbId, mediaType: row.mediaType, posterUrl: m.poster }) : undefined}
+                onOpen={admin && m.tmdbId != null ? () => openPick({ title: m.title, year: m.year, tmdbId: m.tmdbId, mediaType: row.mediaType, posterUrl: m.poster }) : undefined}
               />
             </span>
           );
         })}
       </div>
-      {getIt && <GetItSheet pick={getIt} onClose={() => setGetIt(null)} />}
     </div>
   );
 }

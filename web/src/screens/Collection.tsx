@@ -1,5 +1,5 @@
 // A franchise / collection as a real thing (#/collection/<tmdbId>): the series' backdrop, blurb, progress, every
-// film in series order. Parts not in the library are faded posters; admins can "Get it" (POST /v1/request).
+// film in series order. Parts not in the library are faded posters; who may "Get it" opens their details page.
 import { DetailsLoading } from "../components/DetailsScaffold";
 import { useEffect, useState } from "react";
 import { getItems, type Item } from "../api/jellyfin";
@@ -11,19 +11,16 @@ import { PosterCard } from "../components/PosterCard";
 import { IptvPoster } from "../components/IptvTile";
 import { iptvPart } from "../lib/iptvVod";
 import { ProgressBar, progressText, tmdbSized } from "../components/FranchiseRow";
-import { GetItSheet } from "../components/GetItSheet";
 import { useIsPhone } from "../lib/device";
+import { openPick } from "../lib/openMissing";
 import { back, go } from "../lib/router";
 import "../components/FranchiseRow.css";
-
-type Missing = CollectionPage["missing"][number];
 
 export function Collection({ tmdbId }: { tmdbId: number }) {
   const [c, setC] = useState<CollectionPage | null | undefined>(undefined);
   const [items, setItems] = useState<Map<string, Item>>(new Map());
   const [failed, setFailed] = useState<string | null>(null); // a load that failed (not a 404): LoadError + Try again
   const [tries, setTries] = useState(0);
-  const [getIt, setGetIt] = useState<Missing | null>(null);
   const phone = useIsPhone();
 
   useEffect(() => {
@@ -114,13 +111,12 @@ export function Collection({ tmdbId }: { tmdbId: number }) {
                 label={label}
                 tag={String(n)}
                 faded
-                onOpen={canGet ? () => setGetIt(miss ?? { tmdbId: p.tmdbId, title: p.title, year: p.year }) : undefined}
+                onOpen={canGet ? () => openPick({ tmdbId: p.tmdbId, title: p.title, year: p.year, posterUrl: miss?.posterUrl }) : undefined}
               />
             );
           })}
         </div>
       </section>
-      {getIt && <GetItSheet pick={getIt} onClose={() => setGetIt(null)} />}
     </div>
   );
 }

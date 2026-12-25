@@ -1,6 +1,5 @@
-// "Get it" for a title not in the library (closet picks, collection parts, Discover): a dry run first shows what
+// "Get it" for a title not in the library, opened from its page (MissingTitle) or a series' own (Details): a dry run first shows what
 // would happen (size estimate, free space, or why it's refused), then POST /v1/request. Series choose which seasons.
-// With an overview / poster it doubles as the Discover details sheet.
 import { useEffect, useRef, useState } from "react";
 import { requestTitle, type RequestResult, type SeasonChoice } from "../api/companion";
 import { go } from "../lib/router";

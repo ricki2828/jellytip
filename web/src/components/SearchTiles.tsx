@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { imageUrl, uid, type Item } from "../api/jellyfin";
 import { useIsPhone } from "../lib/device";
-import { missingMemory, missingPath } from "../lib/missingTitle";
 import { ItemStore } from "../lib/itemStore";
 import { vodTech } from "../lib/iptvVod";
 import { OpenLater } from "../lib/openLater";
+import { askedFor, openMissing } from "../lib/openMissing";
 import { go } from "../lib/router";
 import type { ListHit, SearchEntry } from "../lib/search";
 import { episodeLine, getButton, playWord, plural, titleLine, type EpisodeHit } from "../lib/searchPage";
@@ -86,15 +86,12 @@ export function TitleTile({ e, itemKey, lib, untitled, note, onOpened }: TilePro
   const label = `${e.title}, ${line}${note ? `, ${note}` : ""}`;
   if (e.source === "discover") {
     // Not here: its details page, and Get it is there (Ricki 25-Dec). The line says how far a request is.
-    const to = missingPath(e);
-    const said = getButton(e, missingMemory.asked(uid(), e));
+    const said = getButton(e, askedFor(e));
     const state = said.state ? said.word : null; // in place of the year: "Downloading 40%" doesn't fit on a phone's picture
     const open = () => {
-      if (!to) return;
       onOpened?.();
       opener.cancel();
-      missingMemory.open(uid(), e);
-      go(to);
+      openMissing(e);
     };
     return (
       <Tile title={e.title} line={state ?? line} onClick={open} poster={<PosterCard width={width} src={e.posterUrl} name={e.title} label={`${e.title}, ${line}, ${state ?? (e.original ? "the original, not here yet" : "not here yet")}`} tag={e.original && !state ? "The original" : undefined} fkey={itemKey} onOpen={open} />} />
