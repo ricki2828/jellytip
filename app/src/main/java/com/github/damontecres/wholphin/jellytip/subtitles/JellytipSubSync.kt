@@ -15,6 +15,7 @@ import com.github.damontecres.wholphin.ui.showToast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
+import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import org.json.JSONObject
@@ -122,6 +123,29 @@ object SubSync {
         return Poll.Failed(CHECK_FAILED)
     }
 
+    /** The re-timed track among the title's subtitles [subs]; [before] = the subtitle files it had when the match was asked for. */
+    fun track(
+        subs: List<MediaStream>,
+        before: Set<String>,
+        result: Result,
+    ): MediaStream? {
+        // The re-timed track is always an external file. With its name it is that file, also when the title had it already
+        // (matched before, by anybody); without a name only a track that wasn't there before
+        val files = subs.filter { it.path != null }
+        return if (result.fileName != null) {
+            files.firstOrNull { it.path?.endsWith(result.fileName) == true }
+        } else {
+            files.firstOrNull { it.path !in before && it.index == result.newStreamIndex }
+        }
+    }
+
+    /** The chosen audio track's number once [track] is in the list: a new external subtitle can be numbered before it. */
+    fun audioAfter(
+        audioIndex: Int,
+        track: MediaStream,
+        before: Set<String>,
+    ): Int = if (track.path !in before && audioIndex != TrackIndex.UNSPECIFIED && audioIndex >= track.index) audioIndex + 1 else audioIndex
+
     /** "+1.2 s", "−0.5 s". */
     fun offsetLabel(s: Double): String = (if (s > 0) "+" else if (s < 0) "−" else "") + String.format(java.util.Locale.US, "%.1f s", Math.abs(s))
 }
@@ -196,28 +220,20 @@ fun PlaybackViewModel.jellytipMatchSubtitleTiming() {
                 return@launchIO
             }
             // The server added the re-timed track: re-read the item until it shows, then switch to it
-            var found: Pair<org.jellyfin.sdk.model.api.MediaSourceInfo, Int>? = null
+            var found: Pair<org.jellyfin.sdk.model.api.MediaSourceInfo, MediaStream>? = null
             repeat(6) {
                 if (found != null) return@repeat
                 val base = BaseItem(jellytipUserItem(playback.itemId))
                 val source = base.data.mediaSources?.firstOrNull { it.id?.toUUIDOrNull() == playback.sourceId } ?: base.data.mediaSources?.firstOrNull()
                 val subs = source?.mediaStreams?.filter { it.type == MediaStreamType.SUBTITLE }.orEmpty()
-                // Only a track that wasn't there before; with a file name, it must be that file
-                // The re-timed track is always an external file
-                val fresh = subs.filter { it.path != null && it.path !in before }
-                val stream =
-                    if (result.fileName != null) {
-                        fresh.firstOrNull { f -> f.path?.endsWith(result.fileName) == true }
-                    } else {
-                        fresh.firstOrNull { it.index == result.newStreamIndex }
-                    }
+                val stream = SubSync.track(subs, before, result)
                 if (source != null && stream != null && stillHere()) {
                     currentItem =
                         when (currentItem) {
                             is PlaylistItem.Intro -> PlaylistItem.Intro(base)
                             is PlaylistItem.Media -> PlaylistItem.Media(base)
                         }
-                    found = source to stream.index
+                    found = source to stream
                 } else {
                     delay(1500)
                 }
@@ -226,18 +242,16 @@ fun PlaybackViewModel.jellytipMatchSubtitleTiming() {
                 showToast(context, "Subtitles matched: pick the re-timed track next time you play this", Toast.LENGTH_LONG)
                 return@launchIO
             }
-            val (source, index) =
+            val (source, track) =
                 found ?: run {
                     showToast(context, "Matched, but the new subtitles didn't show up yet. Pick them from the list in a moment.", Toast.LENGTH_LONG)
                     return@launchIO
                 }
-            // A new external subtitle can be numbered before the chosen audio track: shift that choice (as the subtitle download does)
-            var audioIndex = playback.audioIndex
-            if (audioIndex != TrackIndex.UNSPECIFIED && audioIndex >= index) {
-                audioIndex += 1
-                if ((state.value.currentItemPlayback?.audioIndex ?: TrackIndex.UNSPECIFIED) != TrackIndex.UNSPECIFIED) {
-                    saveTrackSelection(audioIndex, MediaStreamType.AUDIO)
-                }
+            val index = track.index
+            // Shift the chosen audio track with the list (as the subtitle download does)
+            val audioIndex = SubSync.audioAfter(playback.audioIndex, track, before)
+            if (audioIndex != playback.audioIndex && (state.value.currentItemPlayback?.audioIndex ?: TrackIndex.UNSPECIFIED) != TrackIndex.UNSPECIFIED) {
+                saveTrackSelection(audioIndex, MediaStreamType.AUDIO)
             }
             saveTrackSelection(index, MediaStreamType.SUBTITLE)
             updateCurrentMedia { it.copy(sourceId = source.id, audioStreams = getAudioStreams(source), subtitleStreams = getSubtitleStreams(source)) }
