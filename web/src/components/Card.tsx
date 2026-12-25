@@ -156,10 +156,12 @@ function CardImpl({ item, onFocusItem, width: widthProp, autoFocus, onOpen, labe
         />
       )}
       {(caption ? !!layer : showText) && <span className={`card-title${baseReady || layer?.kind === "text" ? "" : " pending"}`}>{caption ?? name}</span>}
-      {!caption && item.Type === "Episode" && layer && (!titledShown || length) && (
-        <span className="card-ep">{withLength(`S${item.ParentIndexNumber} E${item.IndexNumber}`, length)}</span>
+      {!caption && item.Type === "Episode" && layer && !titledShown && (
+        <span className="card-ep">
+          S{item.ParentIndexNumber} E{item.IndexNumber}
+        </span>
       )}
-      {caption && length && layer && width >= PHONE_CARD_W && <span className="card-len">{length}</span>}
+      {length && layer && (!caption || width >= PHONE_CARD_W) && <span className={`card-len${tag ? " under-tag" : ""}`}>{length}</span>}
       {tag && <span className="card-tag">{tag}</span>}
       {avail && <span className="card-avail"><AvailBadge badge={avail} /></span>}
       {techShown && <TechBadges tech={tech} />}

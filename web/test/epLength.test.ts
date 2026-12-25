@@ -54,8 +54,8 @@ test("a season row for an IPTV-only episode carries the length", () => {
 
 test("search: under an episode", () => {
   const ep: EpisodeHit = { source: "iptv", showId: `${P}:s:9`, title: "Slack Tide", show: "Tidewrack", season: 1, episode: 1, poster: null, length: "42 min" };
-  assert.equal(episodeLine(ep), "Tidewrack · S1 E1 · 42 min");
-  assert.equal(episodeLine({ ...ep, length: null }), "Tidewrack · S1 E1");
+  assert.equal(episodeLine(ep), "S1 E1 · 42 min · Tidewrack");
+  assert.equal(episodeLine({ ...ep, length: null }), "S1 E1 · Tidewrack");
 });
 
 // The places are screens (no DOM here): each must go through the shared rule
@@ -63,4 +63,8 @@ test("every screen that draws an episode uses the shared length", () => {
   const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
   for (const f of ["components/Card.tsx", "components/TitleBlock.tsx", "components/EpisodePlaceholder.tsx", "screens/Details.tsx", "screens/Downloads.tsx", "screens/Manage.tsx", "screens/Player.tsx", "lib/continueRow.ts", "lib/tonight.ts", "lib/playerNext.ts", "lib/searchPage.ts"])
     assert.match(src(f), /episodeLength\(|iptvEpisodeLength\(|lengthText\(/, f);
+  // Drawn, not only read out
+  assert.match(src("components/Card.tsx"), /className=\{`card-len[^>]*>\{length\}</);
+  // The channel player's own "Up next" too
+  assert.match(src("screens/Player.tsx"), /withLength\(`Up next · \$\{next\.Name\}`, episodeLength\(next\)\)/);
 });

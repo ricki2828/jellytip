@@ -17,6 +17,9 @@ test("labels: episode left, film left, next, unknown length", () => {
   assert.equal(rowLabel({ next: true, episode: "S2 E6", pos: 0, dur: 42 * 60 }), "Next: S2 E6 · 42 min");
   assert.equal(rowLabel({ next: false, episode: "S2 E5", pos: 60, dur: 0 }), "S2 E5 · In progress");
   assert.equal(rowLabel({ next: false, episode: null, pos: 0, dur: 65 * 60 }), "1h 5m left");
+  // An episode without numbers still says its length
+  assert.equal(rowLabel({ next: false, episode: null, isEpisode: true, pos: 600, dur: 42 * 60 }), "42 min · 32 min left");
+  assert.equal(rowLabel({ next: true, episode: null, isEpisode: true, pos: 0, dur: 42 * 60 }), "Up next · 42 min");
   assert.equal(rowLabel({ next: true, episode: "S2 E6", pos: 0, dur: 0 }), "Next: S2 E6");
   assert.equal(rowLabel({ next: false, episode: null, pos: 5, dur: 0 }), "In progress");
   assert.equal(leftText(10), "1 min left");

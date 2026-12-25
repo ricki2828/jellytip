@@ -278,7 +278,8 @@ export function titleLine(e: SearchEntry): string {
   const what = e.kind === "film" ? "Film" : e.season != null ? seasonHint(e) : e.seasons ? n(e.seasons, "season") : "Series";
   return [e.year, what].filter(Boolean).join(" · ");
 }
-export const episodeLine = (ep: EpisodeHit): string => [ep.show, `S${ep.season}${ep.episode != null ? ` E${ep.episode}` : ""}`, ep.length].filter(Boolean).join(" · ");
+/** "S1 E1 · 42 min · Tidewrack": the show last, because a phone tile has room for about 16 letters and cuts the end. */
+export const episodeLine = (ep: EpisodeHit): string => [`S${ep.season}${ep.episode != null ? ` E${ep.episode}` : ""}`, ep.length, ep.show].filter(Boolean).join(" · ");
 
 /** The button under a title that isn't here. `added`: asked for on this page a moment ago. A film on its way is done; a show can
  *  still get more seasons, so its button keeps opening the sheet. */

@@ -160,6 +160,7 @@ test("channelById accepts built-ins only", () => {
 test("itemLabel: films show the year, episodes show series and code", () => {
   assert.deepEqual(itemLabel(it("a", 90, { ProductionYear: 1994 })), { title: "Item a", sub: "1994" });
   assert.deepEqual(itemLabel({ Id: "e", Name: "Pilot", Type: "Episode", SeriesName: "Show", ParentIndexNumber: 1, IndexNumber: 2 }), { title: "Show", sub: "S1E2 · Pilot" });
+  assert.deepEqual(itemLabel({ Id: "e", Name: "Pilot", Type: "Episode", SeriesName: "Show", ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 42 * 600_000_000 }), { title: "Show", sub: "S1E2 · 42 min · Pilot" });
 });
 
 test("hidden list: tolerant parse and toggle", () => {

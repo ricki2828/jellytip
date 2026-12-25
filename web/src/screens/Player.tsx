@@ -1047,7 +1047,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       )}
       {(next || nextTv) && (nearEnd || (waitingNext && !!nextTv)) && (
         <button className="btn primary next-up" data-nav onClick={playNext}>
-          {nextTv ? withLength(`Next episode · E${nextTv.episode} ${nextTv.name}`, nextTv.length) : next ? (thenId ? `Up next · ${next.Name}` : withLength(`Next episode · E${next.IndexNumber} ${next.Name}`, episodeLength(next))) : null}
+          {nextTv ? withLength(`Next episode · E${nextTv.episode} ${nextTv.name}`, nextTv.length) : next ? (thenId ? withLength(`Up next · ${next.Name}`, episodeLength(next)) : withLength(`Next episode · E${next.IndexNumber} ${next.Name}`, episodeLength(next))) : null}
         </button>
       )}
 

@@ -625,7 +625,7 @@ img {
   color: var(--vanilla);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
-/* A season strip tile: its name fills the bottom, so the length has the free top-left corner */
+/* An episode's length: the bottom holds the name and S1 E2, so it has the free top-left corner (under a tag, if there is one) */
 .card-len {
   position: absolute;
   top: 6px;
@@ -636,6 +636,9 @@ img {
   font-size: 11px;
   font-weight: 600;
   color: var(--vanilla);
+}
+.card-len.under-tag {
+  top: 30px;
 }
 .card-watched {
   position: absolute;
