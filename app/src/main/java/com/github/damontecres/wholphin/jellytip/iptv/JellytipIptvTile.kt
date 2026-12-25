@@ -62,7 +62,7 @@ fun IptvVodItem.toTileModel(
         played = tilePlayed,
         favorite = favorite,
         playPercent = tilePercent,
-        cornerText = tileCornerText(poster),
+        cornerText = if (poster) tileCornerText(poster) else com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.corner(tileCornerText(poster), episodeLength),
         poster = poster,
         info = if (poster) null else infoLine,
     )

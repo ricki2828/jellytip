@@ -38,6 +38,12 @@ object JellytipEpisodeLength {
         length: String?,
     ): String? = listOfNotNull(text?.takeIf { it.isNotBlank() }, length).joinToString(" · ").ifBlank { null }
 
+    /** Continue Watching / Next Up tiles: "E5" + "42 min" = "E5 · 42 min" in the corner; the line below has no room beside a logo. */
+    fun corner(
+        cornerText: String?,
+        length: String?,
+    ): String? = join(cornerText, length)
+
     /** Under a tile: the length first, because the line is cut at its end and may be a whole description. */
     fun under(
         item: BaseItem?,

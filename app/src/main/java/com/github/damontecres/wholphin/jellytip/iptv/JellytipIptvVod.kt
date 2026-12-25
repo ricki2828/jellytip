@@ -61,6 +61,8 @@ data class IptvVodItem(
     val episodeNumber: Int? = null,
     /** Continue Watching / Next Up info line (set by [IptvResume.asTileItem]); null = none. */
     val infoLine: String? = null,
+    /** Continue Watching / Next Up episodes: "42 min", in the corner pill after "E5"; null = not known. */
+    val episodeLength: String? = null,
     /** TMDB genre ids (`genreIds`, list route): Ask checks moods / left-out genres against them; empty = unknown. */
     val genreIds: List<Int> = emptyList(),
 ) {

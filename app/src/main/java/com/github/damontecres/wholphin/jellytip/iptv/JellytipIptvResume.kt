@@ -109,6 +109,7 @@ data class IptvResume(
             backdropTextless = backdropTextless,
             episodeNumber = if (kind == "episode") episode else null,
             infoLine = com.github.damontecres.wholphin.jellytip.cards.JellytipContinueInfo.forIptv(this),
+            episodeLength = if (kind == "episode") com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.text(dur) else null,
         )
 
     /** The library series of an IPTV episode entry (the server's `seriesLibraryId`, else the library entry of `seriesSources`). */
