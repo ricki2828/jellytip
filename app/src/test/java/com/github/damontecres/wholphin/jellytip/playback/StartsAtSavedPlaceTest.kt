@@ -1113,6 +1113,17 @@ class StartsAtSavedPlaceTest {
         )
     }
 
+    /** [ChannelNext.iptv] takes the place it is given: each of these callers has just read it. */
+    @Test
+    fun `only these screens open the next episode through the channel rule`() {
+        val calls = sortedMapOf<String, Int>()
+        File("src/main/java/com/github/damontecres/wholphin").walkTopDown().filter { it.extension == "kt" }.forEach { file ->
+            val n = Regex("""ChannelNext\s*\.iptv\(""").findAll(file.readText()).count()
+            if (n > 0) calls[file.name] = n
+        }
+        assertEquals(sortedMapOf("JellytipIptvPlayPage.kt" to 1, "JellytipLibraryNextIptv.kt" to 2).toMap(), calls.toMap())
+    }
+
     /** Where the bracket at [open] closes. */
     private fun closing(
         text: String,
