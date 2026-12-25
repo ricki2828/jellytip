@@ -360,7 +360,7 @@ fun JellytipIptvPlayPage(
         val up = upNext ?: return
         if (opening != null) return // the press before is still being answered
         // Sleep timer: a manual Next counts for the kids count (the auto advance at an episode's end was counted already)
-        if (how != "auto" && !sleepCounted[0] && com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
+        if (how != com.github.damontecres.wholphin.jellytip.channels.ChannelNext.BY_ITSELF && !sleepCounted[0] && com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.onManualNext()) {
             com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.off()
             sleepStop()
             return
@@ -514,7 +514,7 @@ fun JellytipIptvPlayPage(
             left--
             countdown = left
         }
-        if (!upNextCancelled) playNext("auto")
+        if (!upNextCancelled) playNext(com.github.damontecres.wholphin.jellytip.channels.ChannelNext.BY_ITSELF)
     }
     // Back on the card (overlay hidden): cancel and stay; it doesn't come back for this episode
     androidx.activity.compose.BackHandler(enabled = cardShown && !overlay) {
