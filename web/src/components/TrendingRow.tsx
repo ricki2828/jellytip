@@ -1,5 +1,5 @@
 // "Top 10 trending" (trending-top10-series / -movies): the Top 10 look (big rank numerals behind posters) over library,
-// IPTV and not-available tiles in rank order. A missing tile is dimmed "Not available": admins open Get it, anyone else
+// IPTV and not-available tiles in rank order. A missing tile is dimmed "Not available": admins open its details (Get it is there), anyone else
 // can't focus it.
 import { useEffect, useState } from "react";
 import { getSession, type Item } from "../api/jellyfin";
@@ -11,13 +11,12 @@ import { itemsByIds } from "./ServerRow";
 import { RowTitle } from "./Row";
 import { PosterCard } from "./PosterCard";
 import { IptvPoster } from "./IptvTile";
-import { GetItSheet, type GetItPick } from "./GetItSheet";
+import { openPick } from "../lib/openMissing";
 import "./specials/specials.css";
 
 export function TrendingRow({ row }: { row: ServerRow }) {
   const phone = useIsPhone();
   const [items, setItems] = useState<Item[] | null>(row.itemIds.length ? null : []);
-  const [getIt, setGetIt] = useState<GetItPick | null>(null);
   useEffect(() => {
     let alive = true;
     if (row.itemIds.length) itemsByIds(row.itemIds).then((r) => alive && setItems(r), () => alive && setItems([]));
@@ -55,13 +54,12 @@ export function TrendingRow({ row }: { row: ServerRow }) {
                 faded
                 tag="Not available"
                 label={`${e.rank}. ${e.title.title}, not available`}
-                onOpen={admin && e.title.tmdbId != null ? () => setGetIt({ title: e.title.title, year: e.title.year, tmdbId: e.title.tmdbId, mediaType: row.mediaType, posterUrl: e.title.poster }) : undefined}
+                onOpen={admin && e.title.tmdbId != null ? () => openPick({ title: e.title.title, year: e.title.year, tmdbId: e.title.tmdbId, mediaType: row.mediaType, posterUrl: e.title.poster }) : undefined}
               />
             )}
           </div>
         ))}
       </div>
-      {getIt && <GetItSheet pick={getIt} onClose={() => setGetIt(null)} />}
     </section>
   );
 }

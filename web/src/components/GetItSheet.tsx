@@ -1,9 +1,7 @@
-// "Get it" for a title not in the library (closet picks, collection parts, Discover): a dry run first shows what
+// "Get it" for a title not in the library, opened from its page (MissingTitle) or a series' own (Details): a dry run first shows what
 // would happen (size estimate, free space, or why it's refused), then POST /v1/request. Series choose which seasons.
-// With an overview / poster it doubles as the Discover details sheet.
 import { useEffect, useRef, useState } from "react";
 import { requestTitle, type RequestResult, type SeasonChoice } from "../api/companion";
-import { go } from "../lib/router";
 import { recordRequest } from "../api/inboxStore";
 import { refusalText, stateText } from "../lib/getItText";
 import "./GetItSheet.css";
@@ -15,13 +13,9 @@ export interface GetItPick {
   /** Default movie. */
   mediaType?: "movie" | "tv";
   posterUrl?: string | null;
-  overview?: string | null;
-  rating?: number | null;
-  /** Library / request state from the server (Discover): none | requested | downloading | in_library. */
+  /** Library / request state from the server: none | requested | downloading | in_library. */
   state?: string | null;
   progress?: number | null;
-  /** In the library already: open it instead. */
-  itemId?: string | null;
 }
 
 const SEASONS: [SeasonChoice, string][] = [
@@ -88,7 +82,7 @@ export function GetItSheet({ pick, onClose, onRequested }: { pick: GetItPick; on
   const status = stateText(pick.state, pick.progress);
   return (
     <div className="getit-scrim" onClick={onClose}>
-      <div ref={box} className={`getit${pick.overview || pick.posterUrl ? " rich" : ""}`} role="dialog" aria-modal="true" aria-label={`Get ${pick.title}`} onClick={(e) => e.stopPropagation()}>
+      <div ref={box} className={`getit${pick.posterUrl ? " rich" : ""}`} role="dialog" aria-modal="true" aria-label={`Get ${pick.title}`} onClick={(e) => e.stopPropagation()}>
         {pick.posterUrl && <img className="getit-poster" src={pick.posterUrl} alt="" />}
         <div className="getit-body">
           <strong className="getit-title">
@@ -96,9 +90,8 @@ export function GetItSheet({ pick, onClose, onRequested }: { pick: GetItPick; on
             {pick.year ? ` (${pick.year})` : ""}
           </strong>
           <span className="getit-meta">
-            {[tv ? "Series" : "Film", pick.rating ? `TMDB ${pick.rating.toFixed(1)}` : null, status ?? "Not in the library yet"].filter(Boolean).join(" · ")}
+            {[tv ? "Series" : "Film", status ?? "Not in the library yet"].filter(Boolean).join(" · ")}
           </span>
-          {pick.overview && <p className="getit-overview">{pick.overview}</p>}
           {done ? (
             <>
               <span className="getit-note">{done.body.status === "added" ? "Added. It's searching now." : dryRunText(done)}</span>
@@ -110,12 +103,7 @@ export function GetItSheet({ pick, onClose, onRequested }: { pick: GetItPick; on
             </>
           ) : have ? (
             <div className="buttons">
-              {pick.itemId && (
-                <button className="btn primary" data-nav data-autofocus onClick={() => go(`/item/${pick.itemId}`)}>
-                  Open
-                </button>
-              )}
-              <button className="btn" data-nav data-autofocus={!pick.itemId || undefined} onClick={onClose}>
+              <button className="btn" data-nav data-autofocus onClick={onClose}>
                 Close
               </button>
             </div>
@@ -132,11 +120,6 @@ export function GetItSheet({ pick, onClose, onRequested }: { pick: GetItPick; on
               )}
               <span className={`getit-note${check && !can ? " warn" : ""}`} role="status">{dryRunText(check)}</span>
               <div className="buttons">
-                {pick.itemId && (
-                  <button className="btn" data-nav onClick={() => go(`/item/${pick.itemId}`)}>
-                    Open
-                  </button>
-                )}
                 <button
                   className="btn primary"
                   data-nav

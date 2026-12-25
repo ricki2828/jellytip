@@ -1,5 +1,5 @@
 // Filmography for an actor/director: first what is available (the library, newest first, then this person's IPTV), then separately
-// what is not (Ricki 24-Dec), with Get it where the server allows it.
+// what is not (Ricki 24-Dec); a tile there opens its details, where Get it is, if the server allows that.
 import { LoadError } from "../components/LoadError";
 import { failureMessage, statusOf } from "../lib/loadError";
 import { useEffect, useRef, useState } from "react";
@@ -12,9 +12,8 @@ import { IptvPoster } from "../components/IptvTile";
 import { PosterCard } from "../components/PosterCard";
 import "./Person.css";
 import { FollowButton } from "../components/FollowButton";
-import { GetItSheet } from "../components/GetItSheet";
 import { missingCount, type MissingTitles } from "../lib/personMissing";
-import type { SearchEntry } from "../lib/search";
+import { askedFor, openMissing } from "../lib/openMissing";
 import { getButton, titleLine } from "../lib/searchPage";
 
 export function Person({ id, name }: { id: string; name: string | null }) {
@@ -115,9 +114,8 @@ export function Person({ id, name }: { id: string; name: string | null }) {
   );
 }
 
+/** The poster opens the title's page, where Get it is; the line says how far a request is. */
 function NotAvailable({ m }: { m: MissingTitles }) {
-  const [getIt, setGetIt] = useState<SearchEntry | null>(null);
-  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
   return (
     <section className="person-missing" aria-label="Not available">
       <h2 className="row-title person-part">
@@ -125,34 +123,23 @@ function NotAvailable({ m }: { m: MissingTitles }) {
       </h2>
       <div className="poster-grid">
         {m.items.map((e) => {
-          const b = getButton(e, requested.has(e.key));
-          const open = () => !b.done && setGetIt({ ...e, requested: b.state });
+          const b = getButton(e, askedFor(e));
+          const state = b.state ? b.word : null;
+          const line = titleLine(e);
+          const open = m.canGet ? () => openMissing(e) : undefined;
           return (
             <div className="pm-tile" key={e.key}>
-              <div className="pm-poster" aria-hidden onClick={m.canGet ? open : undefined}>
-                <PosterCard width={0} src={e.posterUrl} name={e.title} />
+              <div className="pm-poster" aria-hidden={!open || undefined}>
+                <PosterCard width={0} src={e.posterUrl} name={e.title} label={`${e.title}, ${line}, ${state ?? "not here yet"}`} fkey={e.key} onOpen={open} />
               </div>
-              <p className="pm-cap" aria-hidden={m.canGet || undefined}>
+              <p className={open ? "pm-cap opens" : "pm-cap"} aria-hidden={!!open || undefined} onClick={open}>
                 <strong>{e.title}</strong>
-                <span>{titleLine(e)}</span>
+                <span>{state ?? line}</span>
               </p>
-              {m.canGet && (
-                <button className="btn pm-get" data-nav data-fkey={e.key} aria-disabled={b.done || undefined} aria-label={b.label} onClick={open}>
-                  {b.word}
-                </button>
-              )}
-              {!m.canGet && b.state && <p className="pm-state dim">{b.word}</p>}
             </div>
           );
         })}
       </div>
-      {getIt && (
-        <GetItSheet
-          pick={{ title: getIt.title, year: getIt.year, tmdbId: getIt.tmdbId, mediaType: getIt.kind === "series" ? "tv" : "movie", posterUrl: getIt.posterUrl, state: getIt.requested, progress: getIt.progress }}
-          onClose={() => setGetIt(null)}
-          onRequested={() => setRequested((s) => new Set(s).add(getIt.key))}
-        />
-      )}
     </section>
   );
 }

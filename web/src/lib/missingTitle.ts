@@ -13,6 +13,25 @@ export function missingPath(e: SearchEntry): string | null {
   return `/title/${mediaOf(e)}/${e.tmdbId}?${q}`;
 }
 
+/** A title a list, a collection or Discover shows that isn't here, as the page wants it; null without a number to ask for. */
+export interface MissingPick {
+  title: string;
+  year?: number | null;
+  tmdbId?: number | null;
+  /** Default movie. */
+  mediaType?: Media;
+  posterUrl?: string | null;
+  /** none | requested | downloading | in_library */
+  state?: string | null;
+  progress?: number | null;
+}
+export function pickEntry(p: MissingPick): SearchEntry | null {
+  if (p.tmdbId == null) return null;
+  const kind = p.mediaType === "tv" ? "series" : "film";
+  const requested = p.state && p.state !== "none" ? p.state : null;
+  return { key: `d:${kind}:${p.tmdbId}`, kind, source: "discover", title: p.title, year: p.year ?? null, tmdbId: p.tmdbId, score: 0, quality: [], tech: [], posterUrl: p.posterUrl ?? null, requested, progress: requested ? p.progress ?? null : null };
+}
+
 export interface MissingDetails {
   title: string;
   year: number | null;

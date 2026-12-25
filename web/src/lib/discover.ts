@@ -24,6 +24,25 @@ export interface Genre {
   name: string;
 }
 
+/** What was chosen in Discover and how many pages of a grid were open. Kept in its own history entry, so Back to it puts it back. */
+export interface DiscoverPlace {
+  user: string;
+  media: MediaType;
+  genre: number | null;
+  q: string;
+  pages: number;
+}
+/** One letter is no search. */
+export const wordsOf = (q: string) => (q.trim().length >= 2 ? q.trim() : "");
+const PLACE = "jtDiscover";
+/** The entry's state with this place in it; pages count only while a grid is open. */
+export const withPlace = (state: unknown, p: DiscoverPlace): Record<string, unknown> => ({ ...(state && typeof state === "object" ? state : {}), [PLACE]: { ...p, pages: p.genre != null || wordsOf(p.q) ? p.pages : 1 } });
+/** The place kept in an entry, for this person only. */
+export function placeIn(state: unknown, user: string): DiscoverPlace | null {
+  const p = state && typeof state === "object" ? ((state as Record<string, unknown>)[PLACE] as DiscoverPlace | undefined) : undefined;
+  return p && p.user === user ? p : null;
+}
+
 export const titleKey = (t: { mediaType: MediaType; tmdbId: number }) => `${t.mediaType}:${t.tmdbId}`;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() && v !== "null" ? v : null);
