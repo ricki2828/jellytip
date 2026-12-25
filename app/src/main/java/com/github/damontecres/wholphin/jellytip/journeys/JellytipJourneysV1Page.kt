@@ -319,6 +319,7 @@ private const val PLACE_UNREADABLE = "Couldn't check where you stopped. Try agai
 /**
  * Play step [index] of [j]: library or IPTV alike. Navigate first; only a navigation that went counts as a play (pattern
  * navigate-before-play): then start the journey if it wasn't active, and the play.
+ * Returns the play under way (cancelled = the film does not start), null when this OK began none.
  */
 internal fun jvPlay(
     scope: kotlinx.coroutines.CoroutineScope,
@@ -327,13 +328,13 @@ internal fun jvPlay(
     navigationManager: NavigationManager,
     j: JvJourney,
     index: Int,
-) {
-    val step = j.steps.getOrNull(index) ?: return
-    if (!step.source.playable) return
+): Job? {
+    val step = j.steps.getOrNull(index) ?: return null
+    if (!step.source.playable) return null
     // One play at a time: a second OK while the first is still resolving does nothing (no double navigation / events)
-    if (!jvPlayBusy.compareAndSet(false, true)) return
+    if (!jvPlayBusy.compareAndSet(false, true)) return null
     JellytipTrailerControl.stop()
-    scope.launch {
+    val job = scope.launch {
       try {
         if (JourneysV1.opensSeriesPage(step)) {
             // A series step: its page (no stream opens here), no start / skip / play signals
@@ -380,7 +381,9 @@ internal fun jvPlay(
       } finally {
         jvPlayBusy.set(false)
       }
-    }.invokeOnCompletion { jvPlayBusy.set(false) } // also when cancelled before it ever ran (scope gone)
+    }
+    job.invokeOnCompletion { jvPlayBusy.set(false) } // also when cancelled before it ever ran (scope gone)
+    return job
 }
 
 /** Frames the return focus is retried for while its card / button attaches (a refused request returns true). */

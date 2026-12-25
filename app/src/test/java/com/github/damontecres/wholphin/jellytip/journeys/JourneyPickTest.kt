@@ -524,6 +524,74 @@ class JourneyPickTest {
         path.viewModelScope.cancel()
     }
 
+    /** A path page whose Play waits for the saved place until [place] is completed. */
+    private fun waitingPath(place: CompletableDeferred<Long?>): JellytipJourneyV1ViewModel {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(6)
+        val (service, api) = service()
+        coEvery { api.libraryResumeMsOrNull(any()) } coAnswers { place.await() }
+        return JellytipJourneyV1ViewModel(service, api, nav).also { it.load("cur:harbour") }
+    }
+
+    private fun JellytipJourneyV1ViewModel.shown() = (state.value.load as JvLoad.Ok).value
+
+    /** The journey is told of a play after the film opened, from another thread. */
+    private fun plays() = synchronized(sent) { sent.filter { it.contains("\"play\"") } }
+
+    @Test
+    fun `Skip while Play still waits for the saved place, the film does not start`() {
+        // The film he pressed Play on, and another one: either way he went on choosing
+        for (skipped in listOf(2, 4)) {
+            went.clear()
+            sent.clear()
+            val place = CompletableDeferred<Long?>()
+            val path = waitingPath(place)
+            path.play(path.shown(), 2)
+            path.skip(path.shown(), skipped)
+            place.complete(0L)
+            assertEquals("skipped film ${skipped + 1}", emptyList<Destination>(), went)
+            Thread.sleep(200)
+            assertEquals(emptyList<String>(), plays())
+            path.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun `after a Skip the next film plays at once, not only when the old wait is over`() {
+        val place = CompletableDeferred<Long?>()
+        val path = waitingPath(place)
+        path.play(path.shown(), 2)
+        path.skip(path.shown(), 2)
+        path.play(path.shown(), 3)
+        place.complete(0L)
+        assertEquals(listOf<Destination>(played("tmdb:4")), went)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `without a Skip the film starts when its place is there, also after a second OK`() {
+        val place = CompletableDeferred<Long?>()
+        val path = waitingPath(place)
+        path.play(path.shown(), 2)
+        path.play(path.shown(), 2) // does nothing
+        assertEquals(emptyList<Destination>(), went)
+        place.complete(0L)
+        assertEquals(listOf<Destination>(played("tmdb:3")), went)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `a second OK does not hide the waiting Play from Skip`() {
+        val place = CompletableDeferred<Long?>()
+        val path = waitingPath(place)
+        path.play(path.shown(), 2)
+        path.play(path.shown(), 2)
+        path.skip(path.shown(), 2)
+        place.complete(0L)
+        assertEquals(emptyList<Destination>(), went)
+        path.viewModelScope.cancel()
+    }
+
     @Test
     fun `Skip is for a film that could be offered`() {
         val st = film(1)

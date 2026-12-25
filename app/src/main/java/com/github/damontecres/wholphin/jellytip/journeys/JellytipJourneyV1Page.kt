@@ -73,6 +73,9 @@ class JellytipJourneyV1ViewModel
         private var id: String? = null
         private var who: String? = null
 
+        /** The last Play: it waits up to a few seconds for the saved place before the film opens. */
+        private var playing: Job? = null
+
         /** The tile last focused ([JourneyOrder] key): Back lands on it. */
         var lastKey: String? = null
 
@@ -135,7 +138,8 @@ class JellytipJourneyV1ViewModel
             j: JvJourney,
             i: Int,
         ) {
-            jvPlay(viewModelScope, service, api, navigationManager, j, i)
+            // A second OK begins nothing: the first Play stays the one a Skip ends
+            jvPlay(viewModelScope, service, api, navigationManager, j, i)?.let { playing = it }
         }
 
         /** A library / IPTV step's own page (library films open as films; an IPTV copy with a library twin opens the library page). */
@@ -213,12 +217,14 @@ class JellytipJourneyV1ViewModel
 
         /**
          * Skip step [i] of [j]: shown at once, and the journey offers another film. A skip the server didn't take is put back.
+         * A Play still waiting to open its film ends, whichever film it was: he went on choosing.
          * Returns the key of the film offered now.
          */
         fun skip(
             j: JvJourney,
             i: Int,
         ): String? {
+            playing?.cancel()
             val jid = j.summary.id
             val step = j.steps.getOrNull(i) ?: return null
             val tmdbId = step.tmdbId ?: return null
