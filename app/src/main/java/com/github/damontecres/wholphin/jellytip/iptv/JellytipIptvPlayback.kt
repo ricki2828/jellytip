@@ -46,12 +46,29 @@ data class IptvTarget(
     val resumeMs: Long = 0,
     /** Its saved place could not be read: nothing is saved until it is known and passed. */
     val placeUnsure: Boolean = false,
+    /** A film / episode shown by My Channels: it follows the channel's clock, not the person's place in it. */
+    val onChannel: Boolean = false,
 ) {
     val isLive get() = recordingId == null && vodId == null && episodeId == null && start == null
 
     /** The `item` key for POST /progress (recordings and IPTV films/episodes). */
     val progressItem: String?
         get() = recordingId?.let { "rec:$it" } ?: episodeId ?: vodId
+
+    companion object {
+        fun of(d: com.github.damontecres.wholphin.ui.nav.Destination.JellytipIptvPlay) =
+            IptvTarget(
+                channelId = d.recordingId ?: d.episodeId ?: d.vodId ?: "item",
+                label = d.title,
+                recordingId = d.recordingId,
+                vodId = d.vodId,
+                seriesId = d.seriesId,
+                episodeId = d.episodeId,
+                resumeMs = d.resumeMs,
+                onChannel = d.channel,
+                placeUnsure = d.placeUnsure,
+            )
+    }
 }
 
 sealed interface IptvPlayState {
@@ -1032,6 +1049,13 @@ class JellytipIptvPlayback
             positionSecs: Double,
             durationSecs: Double,
         ) {
+            // The save is also what keeps a Direct play's place in the provider's connections (75 s, renewed every 30 s). My
+            // Channels must not write the person's place, so it sends the server's keep-alive at the same moments instead: the
+            // same hold, for as long, and it runs out the same way when nothing is sent any more.
+            if (target.onChannel) {
+                scope.launch { service.keepAlive(item) }
+                return
+            }
             // Episodes name their series (pid:s:sid) so the server's Next Up works however the episode was opened
             val series = target.seriesId?.takeIf { target.episodeId != null }
             val hold =
