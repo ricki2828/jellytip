@@ -972,6 +972,7 @@ internal fun IptvEpisodesSection(
                         modifier = Modifier.ifElse(i == focusTile, Modifier.focusRequester(tileRequester)),
                         // The failed-stream note ("Failed 2 h ago") sits under the title line
                         sourceMark = IptvStreamFail.note(IptvStreamFail.failOf(e.id, e.lastFail), now),
+                        length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(e),
                     )
                 }
             }

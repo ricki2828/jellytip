@@ -358,7 +358,7 @@ class KidsModeShotsTest {
         title: String,
         played: Boolean = false,
         progress: Float = 0f,
-    ) = KidsEpisode(id = "ep$n", number = n, title = title, imageUrl = "fixture://ep$n", progress = progress, played = played)
+    ) = KidsEpisode(id = "ep$n", number = n, title = title, imageUrl = "fixture://ep$n", progress = progress, played = played, length = "11 min")
 
     private val details =
         KidsDetails(

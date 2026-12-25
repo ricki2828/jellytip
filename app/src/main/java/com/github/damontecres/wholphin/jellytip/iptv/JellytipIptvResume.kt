@@ -138,12 +138,13 @@ object IptvContinueRules {
         return if (m >= 60) "${m / 60}h" + (if (m % 60 > 0) " ${m % 60}m" else "") + " left" else "$m min left"
     }
 
-    /** "S2 E5 · 23 min left", "23 min left" (film), "Next: S2 E6", or "In progress" when the length is unknown. */
+    /** "S2 E5 · 42 min · 23 min left", "23 min left" (film), "Next: S2 E6 · 42 min", or "In progress" when the length is unknown. */
     fun rowLabel(r: IptvResume): String {
         val ep = if (r.kind == "episode" && r.season != null && r.episode != null) "S${r.season} E${r.episode}" else null
-        if (r.pos <= 0 && r.kind == "episode") return ep?.let { "Next: $it" } ?: "Up next"
+        val length = if (r.kind == "episode") com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.text(r.dur) else null
+        if (r.pos <= 0 && r.kind == "episode") return listOfNotNull(ep?.let { "Next: $it" } ?: "Up next", length).joinToString(" · ")
         val left = if (r.dur > 0) leftText(maxOf(0.0, r.dur - r.pos)) else "In progress"
-        return listOfNotNull(ep, left).joinToString(" · ")
+        return listOfNotNull(ep, length, left).joinToString(" · ")
     }
 
     /** Finished: from 95 % watched, or under two minutes left (needs a known length). */

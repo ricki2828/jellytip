@@ -1064,6 +1064,7 @@ private fun LibraryEpisodeTile(
         onLongClick = onLongClick,
         modifier = modifier,
         sourceMark = sourceMark,
+        length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(episode),
     )
 }
 
@@ -1094,6 +1095,7 @@ private fun IptvEpisodeTile(
         onLongClick = {},
         modifier = modifier,
         sourceMark = mark,
+        length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(e),
     )
 }
 

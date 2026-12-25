@@ -260,7 +260,7 @@ class JellytipTonightViewModel
                     out +=
                         Tonight.Cand(
                             key(it), 0, if (ep) it.data.seriesName ?: it.name.orEmpty() else it.name.orEmpty(),
-                            if (ep) listOfNotNull(it.data.parentIndexNumber?.let { s -> "S$s E${it.data.indexNumber ?: "?"}" }, it.name).joinToString(" · ") else null,
+                            if (ep) listOfNotNull(it.data.parentIndexNumber?.let { s -> "S$s E${it.data.indexNumber ?: "?"}" }, it.name, com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(it)).joinToString(" · ") else null,
                             Tonight.into(pos), "Resume", left.toInt(), i, item = it,
                             probe = probe(it, left), rating = it.data.officialRating, started = true,
                         )
@@ -274,7 +274,7 @@ class JellytipTonightViewModel
                 if (left >= Tonight.MIN_LEFT_MIN) {
                     out +=
                         Tonight.Cand(
-                            "iptv:${r.key}", 0, r.seriesTitle ?: r.title, if (r.kind == "episode") r.label else null, Tonight.into(r.pos), "Resume", left.toInt(), 100 + i,
+                            "iptv:${r.key}", 0, r.seriesTitle ?: r.title, if (r.kind == "episode") com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.join(r.label, com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.text(r.dur)) else null, Tonight.into(r.pos), "Resume", left.toInt(), 100 + i,
                             iptv = r, iptvTile = r.asVodItem(), probe = AskItem("Movie", (left * 600_000_000L).toLong(), null, null), started = true,
                         )
                 }

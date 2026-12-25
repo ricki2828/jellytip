@@ -58,6 +58,8 @@ fun buildDetailsHero(
     productionYear: Int? = null,
     officialRating: String? = null,
     runTimeTicks: Long? = null,
+    /** An episode's length in the episode tiles' words; null = [runTimeTicks] in the film words. */
+    episodeLength: String? = null,
     premium: List<String> = emptyList(),
     genres: List<String>? = null,
     fileBadges: List<String> = emptyList(),
@@ -72,7 +74,7 @@ fun buildDetailsHero(
         listOfNotNull(
             productionYear?.toString(),
             officialRating,
-            runtimeText(runTimeTicks),
+            episodeLength ?: runtimeText(runTimeTicks),
             premium.joinToString(SEP).takeIf { it.isNotEmpty() },
             genres?.take(3)?.joinToString(", ")?.takeIf { it.isNotBlank() },
         ).joinToString(SEP)
@@ -114,6 +116,7 @@ fun heroOf(
         productionYear = dto.productionYear,
         officialRating = dto.officialRating,
         runTimeTicks = dto.runTimeTicks,
+        episodeLength = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.of(item),
         premium = premium,
         genres = dto.genres,
         fileBadges = fileBadges(item),
