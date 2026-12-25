@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.channels.ChanItem
+import com.github.damontecres.wholphin.jellytip.channels.Channels
 import com.github.damontecres.wholphin.jellytip.details.JellytipEpisodeTile
 import com.github.damontecres.wholphin.jellytip.details.heroOf
 import com.github.damontecres.wholphin.jellytip.iptv.IptvEpisode
@@ -81,8 +83,16 @@ class JellytipEpisodeLengthTest {
     @Test
     fun searchedEpisode() {
         val e = SearchEpisode("p:s:9", "Slack Tide", "Tidewrack", 1, 1, null, "42 min")
-        assertEquals("Tidewrack · S1 E1 · 42 min", SearchWords.episodeLine(e))
-        assertEquals("Tidewrack · S1 E1", SearchWords.episodeLine(e.copy(length = null)))
+        assertEquals("S1 E1 · 42 min · Tidewrack", SearchWords.episodeLine(e))
+        assertEquals("S1 E1 · Tidewrack", SearchWords.episodeLine(e.copy(length = null)))
+    }
+
+    @Test
+    fun myChannels() {
+        val e = ChanItem(id = "e", name = "Pilot", type = "Episode", seriesName = "Tidewrack", season = 1, episode = 2, runTimeTicks = 42 * 600_000_000L)
+        assertEquals("S1E2 · 42 min · Pilot", Channels.itemSub(e))
+        assertEquals("S1E2 · Pilot", Channels.itemSub(e.copy(runTimeTicks = null)))
+        assertEquals("1994", Channels.itemSub(ChanItem(id = "m", name = "Heat Haze", type = "Movie", year = 1994, runTimeTicks = 90 * 600_000_000L)))
     }
 
     @Test
