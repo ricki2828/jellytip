@@ -47,6 +47,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -327,6 +328,19 @@ class HomeStageShotsTest {
         on("r0-5")
         press(listOf(Key.DirectionUp))
         on("play")
+    }
+
+    /** From the rows only Up opens the screen: whatever else asks for focus there (a search to the side, a late list) gets none. */
+    @Test
+    fun theHiddenScreenTakesNoFocus() {
+        show()
+        press(listOf(Key.DirectionDown))
+        on("r0-0")
+        for (id in listOf("entry:a", "switch", "movienight", "details")) {
+            compose.onNodeWithTag("home-stage-$id").performSemanticsAction(SemanticsActions.RequestFocus)
+            settle()
+            on("r0-0")
+        }
     }
 
     @Test

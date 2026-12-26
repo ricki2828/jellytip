@@ -120,6 +120,12 @@ class HomeStageRulesTest {
     }
 
     @Test
+    fun anInternetTvTitleThatWasNotStartedIsNotInProgress() {
+        val tiles = listOf(ResumeTile.Iptv(tv("next", kind = "episode", pos = 0.0)), ResumeTile.Iptv(tv("begun")))
+        assertEquals(listOf("movie:begun"), HomeStageRules.inProgress(tiles).map { HomeStageRules.entry(it, eight, utc).key })
+    }
+
+    @Test
     fun theCountIsAllOfThem() {
         assertEquals("Continue watching · 7 in progress", HomeStageRules.panelLine(7))
         assertEquals("Nothing in progress", HomeStageRules.panelLine(0))
