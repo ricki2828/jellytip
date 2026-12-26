@@ -47,6 +47,7 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.BaseItemKind
 
 private const val CONTROLS_MS = 4_000L
 private const val SAVE_EVERY_MS = 30_000L
@@ -62,6 +63,7 @@ fun JellytipIptvPlayPage(
     target: IptvTarget,
     modifier: Modifier = Modifier,
     viewModel: JellytipLiveTvPlayerViewModel = hiltViewModel(),
+    help: JellytipStreamHelpModel = hiltViewModel(),
 ) {
     val playback = viewModel.playback
     val playState by playback.state.collectAsState()
@@ -79,6 +81,18 @@ fun JellytipIptvPlayPage(
     var scrubFocused by remember(target) { mutableStateOf(false) }
     var lastSeekRefusedAt by remember(target) { androidx.compose.runtime.mutableLongStateOf(0L) }
     val playingThis = (playState as? IptvPlayState.Playing)?.target == target
+    // Failed for good: a full screen with the library's own copy and similar films (JellytipStreamHelpScreen)
+    val failed = (playState as? IptvPlayState.Failed)?.takeIf { StreamHelp.shows(it, target) }
+    val helpState by help.state.collectAsState()
+    // How far it got before it failed (a failed player is empty and says 0)
+    var reachedMs by remember(target) { mutableLongStateOf(0L) }
+    var hasPlayed by remember(target) { mutableStateOf(false) }
+    LaunchedEffect(playingThis, position) {
+        if (playingThis && playback.holds(target)) {
+            hasPlayed = true
+            if (position > 0) reachedMs = position
+        }
+    }
     LaunchedEffect(playingThis) {
         if (playingThis) {
             delay(3_000) // (a container's seek index can arrive a moment after READY)
@@ -252,7 +266,11 @@ fun JellytipIptvPlayPage(
     }
     // A failed stream: hide the overlay so OK is "try again" again (the status card says so)
     LaunchedEffect(playState is IptvPlayState.Failed) {
-        if (playState is IptvPlayState.Failed) overlay = false
+        if (playState is IptvPlayState.Failed) {
+            overlay = false
+            trackMenu = false
+            moreOpen = false
+        }
     }
     // Back: hides the overlay; with it hidden the page's own Back leaves the player
     androidx.activity.compose.BackHandler(enabled = overlay) { overlay = false }
@@ -276,6 +294,7 @@ fun JellytipIptvPlayPage(
     var countdown by remember(target) { mutableStateOf<Long?>(null) }
     // The film / series detail, loaded once: the title block (logo, "S2 E5 · title") and the next episode both read it
     var detail by remember(target) { mutableStateOf<IptvVodDetail?>(null) }
+    var detailAnswered by remember(target) { mutableStateOf(false) }
     LaunchedEffect(target) {
         val did = target.seriesId ?: target.vodId ?: return@LaunchedEffect
         detail =
@@ -287,6 +306,7 @@ fun JellytipIptvPlayPage(
                 JellytipTrace.log("player", "detail: lookup failed ${e.javaClass.simpleName}")
                 null
             }
+        detailAnswered = true
         val sid = target.seriesId ?: return@LaunchedEffect
         val eid = target.episodeId ?: return@LaunchedEffect
         upNext =
@@ -302,6 +322,25 @@ fun JellytipIptvPlayPage(
             }
         JellytipTrace.log("player", "next episode for ${target.label}: ${upNext?.let { "${it.ep.code} via ${it.ep.source.name.lowercase()}" } ?: "none"}")
     }
+    // Looked up while it still reconnects, so the screen is complete when it gives up
+    val struggling by playback.note.collectAsState()
+    LaunchedEffect(target, detailAnswered, failed != null, struggling != null) {
+        if (detailAnswered && StreamHelp.covers(target) && (failed != null || struggling != null)) help.load(target, detail)
+    }
+    LaunchedEffect(failed != null) {
+        if (failed == null && !overlay) focus.tryRequestFocus() // the buttons are gone: the page has the keys again
+    }
+
+    /** Plays a library title in this page's place: Back from it goes to where this one was opened. */
+    fun leaveFor(
+        to: Destination,
+        why: String,
+    ) {
+        if (viewModel.navigationManager.backStack.lastOrNull() !is Destination.JellytipIptvPlay) return
+        playback.stop("stream help: $why")
+        viewModel.navigationManager.replaceTop(to)
+    }
+
     // The library player's next-up choices: auto play next + its seconds; "never show next up" = no card (the button stays)
     val upNextPrefs by androidx.compose.runtime.produceState<Pair<Boolean, Long>?>(null) {
         value =
@@ -595,6 +634,8 @@ fun JellytipIptvPlayPage(
                     seekHeld = false
                     return@onPreviewKeyEvent pendingSeek != null
                 }
+                // The failed-stream screen's own buttons have the keys
+                if (failed != null) return@onPreviewKeyEvent false
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 overlayTick++
                 val p = playback.player
@@ -707,7 +748,7 @@ fun JellytipIptvPlayPage(
                 is IptvPlayState.Failed -> if (s.canRetry) "${s.message}\nOK: try again" else s.message
                 else -> null
             }
-        status?.let {
+        status?.takeIf { failed == null }?.let {
             Text(
                 text = it,
                 color = JellytipPalette.Vanilla,
@@ -729,7 +770,7 @@ fun JellytipIptvPlayPage(
                 if (overlay) playFocus.tryRequestFocus() else focus.tryRequestFocus()
             }
         }
-        if (overlay || controlsVisible) {
+        if (failed == null && (overlay || controlsVisible)) {
             val tp2 = playback.player
             val block = remember(target, detail) { IptvTitleBlock.of(target.label, detail, target.episodeId) }
             block.logo?.let { logo ->
@@ -783,6 +824,38 @@ fun JellytipIptvPlayPage(
                 label = IptvChapterSkip.label(skipSeg.kind),
                 // Above the seek strip while it shows (just after a seek), as the Up next card; else in the bottom safe area
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible) UP_NEXT_OVER_OVERLAY else 32.dp),
+            )
+        }
+        if (failed != null) {
+            val found = helpState.takeIf { it.target == target } ?: JellytipStreamHelpModel.State(target)
+            JellytipStreamHelpScreen(
+                name = remember(target, detail) { StreamHelp.nameOf(target.label, detail, target.episodeId) },
+                facts = listOfNotNull(detail?.item?.year?.toString(), detail?.genres?.take(2)?.joinToString(", ")?.takeIf { it.isNotEmpty() }),
+                failed = failed,
+                played = hasPlayed,
+                offline = playback.offline,
+                found = found,
+                startMs = found.own?.let { StreamHelp.startAt(reachedMs, target.resumeMs, it) },
+                me = help.me,
+                myId = help.myId,
+                art = detail?.item?.backdrop,
+                onPlayOwn = { copy, startMs ->
+                    // No place reached here: the player reads the library's own saved place itself
+                    val kind = if (target.vodId != null) BaseItemKind.MOVIE else BaseItemKind.EPISODE
+                    leaveFor(if (startMs != null) Destination.Playback(copy.id, startMs) else Destination.Playback(copy.id, 0L, placeOf = kind), "library copy")
+                },
+                onRetry = { playback.retry() },
+                onHome = {
+                    playback.stop("stream help: home")
+                    viewModel.navigationManager.goToHome()
+                },
+                onTitle = { t ->
+                    if (t.film) {
+                        leaveFor(Destination.Playback(t.id, 0L, placeOf = BaseItemKind.MOVIE), "similar film")
+                    } else {
+                        leaveFor(Destination.MediaItem(itemId = t.id, type = BaseItemKind.SERIES), "similar series")
+                    }
+                },
             )
         }
         com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(onStop = sleepStop)

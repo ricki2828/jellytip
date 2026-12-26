@@ -71,6 +71,12 @@ object NextEpisode {
         return all.firstOrNull { it.first === next }?.second
     }
 
+    /** [current] in the library; a "missing" placeholder is no copy. */
+    fun sameEpisode(
+        current: Ep,
+        library: List<Ep>,
+    ): Ep? = library.firstOrNull { !it.missing && it.season == current.season && it.episode == current.episode }
+
     /** The IPTV episode [episodeId] as an [Ep], from the IPTV series' seasons; null when it isn't there. */
     fun iptvEpisode(
         iptv: List<IptvSeason>,

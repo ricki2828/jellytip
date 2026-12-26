@@ -139,6 +139,17 @@ object NextEpisodeLoader {
         }
     }
 
+    /** The library's own file of this IPTV episode (same season and number); null = none known. */
+    internal suspend fun libraryCopy(
+        api: ApiClient,
+        userId: UUID?,
+        d: IptvVodDetail,
+        episodeId: String,
+    ): UUID? {
+        val current = NextEpisode.iptvEpisode(d.seasons, episodeId) ?: return null
+        return NextEpisode.sameEpisode(current, libraryFor(api, userId, d).second)?.let { runCatching { UUID.fromString(it.id) }.getOrNull() }
+    }
+
     private fun resumeOf(
         d: IptvVodDetail,
         id: String,
