@@ -350,7 +350,7 @@ object Channels {
         return listOf(it.seriesName ?: "", code, it.name).filter { s -> s.isNotEmpty() }.joinToString(" · ")
     }
 
-    private fun targetFor(
+    internal fun targetFor(
         it: ChanItem,
         startS: Long,
         then: ChanItem?,

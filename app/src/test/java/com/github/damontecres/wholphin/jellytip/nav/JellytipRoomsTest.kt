@@ -176,7 +176,7 @@ class JellytipRoomsTest {
             Destination.JellytipLiveTv to NavDrawerItem.LiveTv.id,
             Destination.JellytipRecordings to NavDrawerItem.Recordings.id,
             Destination.JellytipUpcomingSport to NavDrawerItem.UpcomingSport.id,
-            Destination.JellytipMyChannels to NavDrawerItem.MyChannels.id,
+            Destination.JellytipMyChannels() to NavDrawerItem.MyChannels.id,
             Destination.JellytipMovieNight to NavDrawerItem.MovieNight.id,
             Destination.JellytipCollections to "Movies",
             Destination.JellytipHubCollection("award:best", "Prize winners") to "Movies",

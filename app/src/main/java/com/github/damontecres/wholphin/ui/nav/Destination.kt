@@ -263,9 +263,11 @@ sealed class Destination(
     @Serializable
     data object JellytipMovieNight : Destination(false)
 
-    /** Jellytip: My Channels, personal always-on channels (web #/channels). */
+    /** Jellytip: My Channels, personal always-on channels (web #/channels), opened on [channelId]. */
     @Serializable
-    data object JellytipMyChannels : Destination(false)
+    data class JellytipMyChannels(
+        val channelId: String? = null,
+    ) : Destination(false)
 
     // ---- t5n (21-Nov): Ask (plain-language discovery, web #/ask) + Journeys (web #/journeys) ----
 

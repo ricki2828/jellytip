@@ -221,4 +221,28 @@ class ChannelKeepsPlaceTest {
             assertTrue(tuned(e, fromStart).let { it.episodeId == episode && it.channel })
         }
     }
+
+    // ---- the channel's own place (this TV only) ----
+
+    @Test
+    fun `a film and an episode on a channel keep the channel's place, and nothing is sent about it`() {
+        for ((item, target) in listOf(ChanItem(id = film, name = "Night Harbour", runTimeTicks = 78_000_000_000L) to filmTarget(true), ChanItem(id = episode, name = "Slack Water", type = "Episode", seriesId = show, runTimeTicks = 28_000_000_000L) to episodeTarget(true))) {
+            tuned(item, fromStart = true)
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(2))
+            playback(target, 1_320_000L).save(target)
+            val kept = JellytipChannelPlaces.of("", "cinema")!!
+            assertEquals(item.id to 1_320_000L, kept.itemId to kept.posMs)
+            assertEquals(target.label to target.seriesId, kept.item?.name to kept.item?.seriesId)
+            assertSent(held(item.id))
+        }
+    }
+
+    @Test
+    fun `a film he opens himself never moves the channel's place`() {
+        tuned(ChanItem(id = film, name = "Night Harbour", runTimeTicks = 78_000_000_000L), fromStart = true)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(2))
+        playback(filmTarget(true), 1_320_000L).save(filmTarget(true))
+        playback(filmTarget(false), 3_120_000L).save(filmTarget(false))
+        assertEquals(1_320_000L, JellytipChannelPlaces.of("", "cinema")?.posMs)
+    }
 }

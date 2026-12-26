@@ -55,6 +55,7 @@ class WholphinApplication :
     override fun onCreate() {
         super.onCreate()
         com.github.damontecres.wholphin.jellytip.jellytipInitGlobalState()
+        com.github.damontecres.wholphin.jellytip.channels.JellytipChannelPlaces.open(this)
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy
