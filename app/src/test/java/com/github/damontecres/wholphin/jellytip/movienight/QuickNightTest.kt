@@ -51,18 +51,20 @@ class QuickNightTest {
         tmdb: Map<String, Set<Int>> = emptyMap(),
     ) = HouseholdSeen(everybody, by.associate { (p, films) -> p.id to films.map { id(it) }.toSet() }, tmdb)
 
-    private val grownUps = everybody.associate { it.id to true }
+    private val grownUps = everybody.associate { it.id to QuickProfile.FULL }
 
     /** Friday 8:00 pm; everybody can be checked and nobody else has seen anything, unless said otherwise. */
     private fun page(
         films: List<QuickFilm>,
         seen: HouseholdSeen? = answer(ana to emptyList(), bo to emptyList(), cy to emptyList(), dee to emptyList()),
-        adults: Map<String, Boolean> = grownUps,
+        profiles: Map<String, QuickProfile> = grownUps,
         now: Long = at(20, 0),
     ): QuickState {
         val open = QuickNight.withPeople(QuickNight.open(ana.id, now, zone), everybody)
-        return QuickNight.withFilms(QuickNight.withSeen(open, seen, adults), films)
+        return QuickNight.withFilms(QuickNight.withSeen(open, seen, profiles), films)
     }
+
+    private fun counts(q: QuickState) = QuickNight.countParts(q).joinToString("") { it.first }
 
     private val five = (1..5).map { film(it) }
 
@@ -82,7 +84,7 @@ class QuickNightTest {
         val q = QuickNight.finish(page(listOf(film(1, 100), film(2, 160)), now = at(22, 10)), at(0, 30, 26))
         assertEquals(listOf("Film 1"), q.shown.map { it.name })
         assertEquals("Ends at 11:50 pm", QuickNight.ends(q.shown[0], q))
-        assertTrue(QuickNight.counts(q), QuickNight.counts(q).contains("1 finishes by 12:30 am"))
+        assertTrue(counts(q), counts(q).contains("1 finishes by 12:30 am"))
     }
 
     @Test
@@ -117,7 +119,7 @@ class QuickNightTest {
         assertEquals("Ends at 10:35 pm", QuickNight.ends(later.shown[0], later))
         assertEquals("After 10:30 pm", QuickNight.late(later.shown[0], later))
         // The line does not count a film that is late now
-        assertEquals("5 films Ana has not seen · 0 finish by 10:30 pm", QuickNight.counts(later))
+        assertEquals("5 films Ana has not seen · 0 finish by 10:30 pm", counts(later))
         val over = QuickNight.tick(later, at(22, 30))
         assertNull(over.finishBy)
         assertEquals(QuickNight.finishChoices(at(22, 30), zone), over.choices)
@@ -153,7 +155,7 @@ class QuickNightTest {
         val without = QuickNight.toggle(QuickNight.toggle(q, bo.id), ana.id)
         assertEquals(setOf(bo.id), without.chosen)
         assertEquals(setOf("Film 1", "Film 2", "Film 3", "Film 4"), without.pool.map { it.name }.toSet())
-        assertTrue(QuickNight.counts(without), QuickNight.counts(without).startsWith("4 films Bo has not seen"))
+        assertTrue(counts(without), counts(without).startsWith("4 films Bo has not seen"))
         // Ticked again, their marks count again
         assertFalse(QuickNight.toggle(without, ana.id).pool.any { it.name == "Film 1" })
         // The household knows it too (watched elsewhere), and the other person's own marks still count
@@ -172,20 +174,54 @@ class QuickNightTest {
 
     @Test
     fun `without an answer nobody else can be chosen and the page says who was checked`() {
-        val q = page(five + film(6, mine = true), seen = null, adults = emptyMap())
-        assertEquals("Only checked for Ana", QuickNight.note(q))
+        val q = page(five + film(6, mine = true), seen = null, profiles = emptyMap())
+        assertEquals("Could not check Bo and 2 others", QuickNight.note(q))
         assertEquals(everybody, QuickNight.chips(q))
         assertEquals(listOf(true, false, false, false), everybody.map { QuickNight.canChoose(q, it.id) })
         assertEquals(q, QuickNight.toggle(q, bo.id))
         assertEquals(5, q.pool.size)
-        assertEquals("5 films Ana has not seen · 5 finish by 10:30 pm · Showing 3 of 5", QuickNight.counts(q))
+        assertEquals("5 films not marked as seen by Ana · 5 finish by 10:30 pm · Showing 3 of 5", counts(q))
+        // The same with one profile on the TV
+        assertTrue(counts(QuickNight.withPeople(q, listOf(ana))).startsWith("5 films not marked as seen by Ana"))
     }
 
     @Test
     fun `the signed-in person missing from the answer is still checked by their own marks`() {
         val q = page(five + film(6, mine = true), answer(bo to listOf(1)))
         assertEquals(5, q.pool.size)
-        assertEquals(4, QuickNight.toggle(q, bo.id).pool.size)
+        assertEquals("Could not check Ana and 2 others", QuickNight.note(q))
+        val two = QuickNight.toggle(q, bo.id)
+        assertEquals(4, two.pool.size)
+        assertTrue(counts(two), counts(two).startsWith("4 films not marked as seen by Ana or Bo"))
+        // Only Bo, who was checked
+        assertTrue(counts(QuickNight.toggle(two, ana.id)).startsWith("5 films Bo has not seen"))
+    }
+
+    @Test
+    fun `without an answer for the signed-in person nobody is said not to have seen it`() {
+        val q = page(five, answer(bo to emptyList(), cy to emptyList(), dee to emptyList()))
+        val three = QuickNight.toggle(QuickNight.toggle(q, bo.id), cy.id)
+        assertTrue(counts(three), counts(three).startsWith("5 films not marked as seen by Ana, Bo or Cy"))
+        val four = QuickNight.toggle(three, dee.id)
+        assertTrue(counts(four), counts(four).startsWith("5 films not marked as seen by Ana, Bo or 2 others"))
+        val nameless = QuickNight.withPeople(page(five, seen = null, profiles = emptyMap()), emptyList())
+        assertTrue(counts(nameless), counts(nameless).startsWith("5 films not marked as seen by you"))
+    }
+
+    @Test
+    fun `a grown-up's profile that does not open every film is shown, cannot be chosen, and the reason is said`() {
+        val rules = grownUps + (cy.id to QuickProfile.LIMITED)
+        val q = page(five, profiles = rules)
+        assertEquals(everybody, QuickNight.chips(q))
+        assertFalse(QuickNight.canChoose(q, cy.id))
+        assertEquals(q, QuickNight.toggle(q, cy.id))
+        assertEquals("Cy can't open every film", QuickNight.note(q))
+        val both = page(five, answer(ana to emptyList(), bo to emptyList(), cy to emptyList()), rules)
+        assertEquals("Could not check Dee · Cy can't open every film", QuickNight.note(both))
+        // Chosen when their rules change: taken off, with that reason only
+        val late = QuickNight.withSeen(QuickNight.toggle(page(five), cy.id), answer(ana to emptyList(), bo to emptyList(), cy to emptyList(), dee to emptyList()), rules)
+        assertEquals(setOf(ana.id), late.chosen)
+        assertEquals("Cy can't open every film", QuickNight.note(late))
     }
 
     @Test
@@ -201,7 +237,7 @@ class QuickNightTest {
 
     @Test
     fun `a kid's profile is not offered and one with unknown rules cannot be chosen`() {
-        val q = page(five, adults = mapOf(ana.id to true, bo.id to false, cy.id to true))
+        val q = page(five, profiles = mapOf(ana.id to QuickProfile.FULL, bo.id to QuickProfile.KID, cy.id to QuickProfile.FULL))
         assertEquals(listOf(ana, cy, dee), QuickNight.chips(q))
         assertFalse(QuickNight.canChoose(q, bo.id))
         assertFalse(QuickNight.canChoose(q, dee.id))
@@ -219,6 +255,32 @@ class QuickNightTest {
         // The nudge never lifts a much weaker film over a good one
         val mixed = QuickNight.rank(listOf(film(1, rating = 6f), film(2, rating = 8f), film(3, rating = null)), 7)
         assertEquals("Film 2", mixed.first().name)
+    }
+
+    @Test
+    fun `two library entries of one film are one, with the marks of both`() {
+        val hd = film(1)
+        val uhd = film(6).copy(tmdb = hd.tmdb)
+        val q = page(listOf(uhd, hd, film(2), film(3)))
+        assertEquals(setOf(id(1), id(2), id(3)), q.pool.map { it.id }.toSet())
+        assertEquals(q.films, page(listOf(film(3), hd, film(2), uhd)).films)
+        // Seen, or started, as the other one
+        assertEquals(setOf(id(2), id(3)), page(listOf(hd, uhd.copy(mine = true), film(2), film(3))).pool.map { it.id }.toSet())
+        val byCopy = QuickNight.toggle(page(listOf(hd, uhd, film(2), film(3)), answer(ana to emptyList(), bo to listOf(6))), bo.id)
+        assertEquals(setOf(id(2), id(3)), byCopy.pool.map { it.id }.toSet())
+        assertEquals(setOf(id(2), id(3)), QuickNight.withPlayed(q, id(6)).pool.map { it.id }.toSet())
+        // Not known is not the same
+        assertEquals(4, page(listOf(film(1).copy(tmdb = null), film(2).copy(tmdb = null), film(3).copy(tmdb = 0), film(4).copy(tmdb = 0))).films.size)
+    }
+
+    @Test
+    fun `a film started from here stays away after start again, whoever is ticked`() {
+        val q = QuickNight.withPlayed(page(five.take(3)), id(1))
+        val none = QuickNight.pass(QuickNight.pass(q, q.slots.indexOf(id(2))), q.slots.indexOf(id(3)))
+        assertEquals(QuickAction.AGAIN, QuickNight.action(none))
+        val again = QuickNight.act(none, 0)
+        assertEquals(setOf(id(2), id(3)), again.shown.map { it.id }.toSet())
+        assertEquals(setOf(id(2), id(3)), QuickNight.toggle(QuickNight.toggle(again, bo.id), ana.id).pool.map { it.id }.toSet())
     }
 
     @Test
@@ -245,7 +307,7 @@ class QuickNightTest {
         val again = QuickNight.pass(p, 1)
         assertFalse(again.slots[1] in setOf(q.slots[1], p.slots[1]))
         assertEquals(5, (again.shown.map { it.id } + again.passed).toSet().size)
-        assertEquals("5 films Ana has not seen · 5 finish by 10:30 pm · Showing 3 of 5", QuickNight.counts(again))
+        assertEquals("5 films Ana has not seen · 5 finish by 10:30 pm · Showing 3 of 5", counts(again))
         assertEquals("Own library", QuickNight.note(again))
     }
 
@@ -293,7 +355,7 @@ class QuickNightTest {
         val q = QuickNight.toggle(page(five, answer(ana to emptyList(), bo to listOf(1, 2, 3, 4, 5))), bo.id)
         assertEquals(QuickAction.ONLY_ME, QuickNight.action(q))
         assertEquals("Only Ana", QuickNight.actionLabel(q, QuickAction.ONLY_ME))
-        assertEquals("0 films neither has seen", QuickNight.counts(q).substringBefore(" ·"))
+        assertEquals("0 films neither has seen", counts(q).substringBefore(" ·"))
         assertEquals(setOf(ana.id), QuickNight.act(q, 0).chosen)
         assertEquals(3, QuickNight.act(q, 0).shown.size)
         assertEquals(QuickAction.RETRY, QuickNight.action(page(emptyList())))
@@ -339,15 +401,15 @@ class QuickNightTest {
     @Test
     fun `the counts line for one, two and more people`() {
         var q = page((1..18).map { film(it, if (it <= 12) 100 else 200) })
-        assertEquals("18 films Ana has not seen · 12 finish by 10:30 pm · Showing 3 of 12", QuickNight.counts(q))
+        assertEquals("18 films Ana has not seen · 12 finish by 10:30 pm · Showing 3 of 12", counts(q))
         assertEquals("Own library · 9 more ready", QuickNight.note(q))
         q = QuickNight.toggle(q, bo.id)
-        assertEquals("18 films neither has seen · 12 finish by 10:30 pm · Showing 3 of 12", QuickNight.counts(q))
+        assertEquals("18 films neither has seen · 12 finish by 10:30 pm · Showing 3 of 12", counts(q))
         q = QuickNight.finish(QuickNight.toggle(q, cy.id), null)
-        assertEquals("18 films Ana, Bo and Cy have not seen · Showing 3 of 18", QuickNight.counts(q))
+        assertEquals("18 films Ana, Bo and Cy have not seen · Showing 3 of 18", counts(q))
         q = QuickNight.toggle(q, dee.id)
-        assertEquals("18 films Ana, Bo and 2 others have not seen · Showing 3 of 18", QuickNight.counts(q))
-        assertEquals("1 film Ana has not seen · Showing 1 of 1", QuickNight.counts(page(listOf(film(1)))))
+        assertEquals("18 films Ana, Bo and 2 others have not seen · Showing 3 of 18", counts(q))
+        assertEquals("1 film Ana has not seen · Showing 1 of 1", counts(page(listOf(film(1)))))
     }
 
     @Test

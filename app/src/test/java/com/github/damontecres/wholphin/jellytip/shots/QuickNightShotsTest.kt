@@ -6,8 +6,11 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +22,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
@@ -44,6 +48,7 @@ import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
 import com.github.damontecres.wholphin.jellytip.movienight.QuickFilm
 import com.github.damontecres.wholphin.jellytip.movienight.QuickNight
 import com.github.damontecres.wholphin.jellytip.movienight.QuickNightScreen
+import com.github.damontecres.wholphin.jellytip.movienight.QuickProfile
 import com.github.damontecres.wholphin.jellytip.movienight.QuickState
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
@@ -119,12 +124,15 @@ class QuickNightShotsTest {
     ): QuickState {
         val open = QuickNight.withPeople(QuickNight.open(who[0].id, now, zone), who)
         val seen = if (checked) HouseholdSeen(who, who.associate { it.id to emptySet() }, emptyMap()) else null
-        return QuickNight.withFilms(QuickNight.withSeen(open, seen, if (checked) who.associate { it.id to true } else emptyMap()), films)
+        return QuickNight.withFilms(QuickNight.withSeen(open, seen, if (checked) who.associate { it.id to QuickProfile.FULL } else emptyMap()), films)
     }
 
     private var q by mutableStateOf(page(library))
 
-    private fun show(start: QuickState) {
+    private fun show(
+        start: QuickState,
+        menu: Boolean = false,
+    ) {
         q = start
         compose.setContent {
             CompositionLocalProvider(
@@ -134,6 +142,7 @@ class QuickNightShotsTest {
             ) {
                 MaterialTheme(colorScheme = com.github.damontecres.wholphin.ui.theme.colors.PurpleThemeColors.darkScheme) {
                     Surface(Modifier.fillMaxSize()) {
+                        if (menu) Box(Modifier.size(20.dp).testTag("menu").focusable())
                         QuickNightScreen(
                             q = q,
                             art = { "https://x/${it.id}.jpg" },
@@ -153,7 +162,7 @@ class QuickNightShotsTest {
     }
 
     private fun settle() {
-        compose.mainClock.advanceTimeBy(500)
+        compose.mainClock.advanceTimeBy(700)
         compose.waitForIdle()
     }
 
@@ -212,8 +221,106 @@ class QuickNightShotsTest {
     @Test
     fun notAnAdministrator() {
         show(page(library, checked = false))
-        compose.onNodeWithTag("quick-note").assertTextContains("Only checked for Ana")
+        compose.onNodeWithTag("quick-note").assertTextContains("Could not check Bo and 3 others")
+        compose.onNodeWithTag("quick-counts").assertTextContains("18 films not marked as seen by Ana · 12 finish by 10:30 pm · Showing 3 of 12")
         shot("only-me")
+    }
+
+    @Test
+    fun aLimitedProfile() {
+        show(QuickNight.withSeen(q, q.seen, q.profiles + (people[2].id to QuickProfile.LIMITED)))
+        compose.onNodeWithTag("quick-note").assertTextContains("Cy can't open every film")
+        shot("limited")
+    }
+
+    /** Pass on place 2, then a late answer leaves one film: nothing to do in place 2 any more. */
+    @Test
+    fun aPassButtonTakenAwayHandsTheFocusToAFilm() {
+        show(page(three))
+        compose.onNodeWithTag("quick-1-side").requestFocus()
+        settle()
+        val keep = q.film(0)!!
+        compose.runOnIdle { q = QuickNight.withFilms(q, three.map { if (it.id == keep.id) it else it.copy(mine = true) }) }
+        settle()
+        assertEquals(listOf(keep), q.shown)
+        compose.onNodeWithTag("quick-1-side").assertDoesNotExist()
+        compose.onNodeWithTag("quick-0-play").assertIsFocused()
+    }
+
+    @Test
+    fun aPassButtonTakenAwayWithTheLastFilmHandsTheFocusToTheOneButtonLeft() {
+        show(page(three))
+        compose.onNodeWithTag("quick-2-side").requestFocus()
+        settle()
+        compose.runOnIdle { q = QuickNight.withFilms(q, three.map { it.copy(mine = true) }) }
+        settle()
+        assertEquals(0, q.shown.size)
+        compose.onNodeWithTag("quick-0-side").assertIsFocused()
+    }
+
+    /** The cards stay the same, only the button of the empty place goes. */
+    @Test
+    fun anEmptyPlacesButtonTakenAwayHandsTheFocusToAFilm() {
+        show(QuickNight.pass(page(three), 2))
+        compose.onNodeWithTag("quick-2-side").requestFocus()
+        settle()
+        val passed = q.passed.single()
+        val before = q.slots
+        compose.runOnIdle { q = QuickNight.withFilms(q, three.map { if (it.id == passed) it.copy(mine = true) else it }) }
+        settle()
+        assertEquals(before, q.slots)
+        compose.onNodeWithTag("quick-2-side").assertDoesNotExist()
+        compose.onNodeWithTag("quick-0-play").assertIsFocused()
+    }
+
+    @Test
+    fun aLateAnswerDoesNotTakeTheFocusBackFromTheMenu() {
+        show(page(three), menu = true)
+        compose.onNodeWithTag("quick-1-play").requestFocus()
+        settle()
+        compose.onNodeWithTag("menu").requestFocus()
+        settle()
+        compose.runOnIdle { q = QuickNight.withFilms(q, three.map { it.copy(mine = true) }) }
+        settle()
+        assertEquals(0, q.shown.size)
+        compose.onNodeWithTag("menu").assertIsFocused()
+    }
+
+    /** OK on the button that has just become Pass, 100 ms after the film came. */
+    private fun quickSecondOk() {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithTag("quick-0-side").assertTextContains("Pass")
+        compose.onNodeWithTag("quick-0-side").performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.mainClock.advanceTimeBy(100)
+        compose.mainClock.autoAdvance = true
+        settle()
+    }
+
+    @Test
+    fun aSecondOkOnLoadingPassesNothing() {
+        show(QuickNight.withPeople(QuickNight.open(people[0].id, now, zone), people))
+        press("quick-0-side")
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { q = QuickNight.withFilms(q, three) }
+        quickSecondOk()
+        assertEquals(emptySet<String>(), q.passed)
+        press("quick-0-side")
+        assertEquals(1, q.passed.size)
+    }
+
+    @Test
+    fun aSecondOkOnStartAgainPassesNothing() {
+        show(page(three))
+        compose.onNodeWithTag("quick-0-side").requestFocus()
+        press("quick-0-side")
+        assertEquals(1, q.passed.size)
+        compose.onNodeWithTag("quick-0-side").assertTextContains("Start again")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("quick-0-side").performKeyInput { pressKey(Key.DirectionCenter) }
+        quickSecondOk()
+        assertEquals(emptySet<String>(), q.passed)
+        assertEquals(3, q.shown.size)
     }
 
     @Test

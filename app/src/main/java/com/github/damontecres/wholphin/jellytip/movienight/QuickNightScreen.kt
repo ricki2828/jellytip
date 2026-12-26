@@ -65,12 +65,46 @@ import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import kotlinx.coroutines.delay
 
 /*
  * The quick version of Movie night (design sprint 26-Dec, "together"): who is watching, when it must finish, three films.
  * The cards belong to their PLACE, not to their film: Pass changes what a card shows while its button stays the same node,
  * so the focus never moves. A place without a film keeps that button too, with another word on it.
  */
+
+/** Pass waits this long after an empty place got a film: the button under the finger had another word a moment ago. */
+private const val SETTLE_MS = 500L
+
+/** Where the focus is, for the repair below. Not a state: nothing is drawn from it. */
+private class Held {
+    var place = -1
+
+    /** Play, not the button beside it. */
+    var play = false
+
+    /** The place whose focus may just have been lost; -1 = none. */
+    var repair = -1
+
+    /** Called while the old buttons still stand. */
+    fun note(): Int {
+        if (place >= 0) repair = place
+        return repair
+    }
+
+    fun change(
+        i: Int,
+        isPlay: Boolean,
+        on: Boolean,
+    ) {
+        if (on) {
+            place = i
+            play = isPlay
+        } else if (place == i && play == isPlay) {
+            place = -1
+        }
+    }
+}
 
 private val Gold = Color(0xFFE8B838)
 private val Ready = Color(0xFF4ADE80)
@@ -100,7 +134,7 @@ internal fun QuickNightScreen(
     // A key was pressed: from then on the focus belongs to the person, arriving films do not move it
     var touched by remember { mutableStateOf(false) }
     var hasFocus by remember { mutableStateOf(false) }
-    var lastPlay by remember { mutableStateOf(-1) }
+    val held = remember { Held() }
 
     val none = q.shown.isEmpty()
     LaunchedEffect(q.load) {
@@ -109,12 +143,19 @@ internal fun QuickNightScreen(
         val i = (0 until QuickNight.SLOTS).firstOrNull { q.film(it) != null }
         if (i != null) play[i].tryRequestFocus() else side[q.anchor].tryRequestFocus()
     }
-    // A late answer can take the film away under a focused Play: its place still has a button
-    LaunchedEffect(q.slots) {
-        val i = lastPlay
-        if (i < 0 || q.film(i) != null) return@LaunchedEffect
+    // A late answer can take away the button that has the focus: Play, or the one beside it. It goes to what is left in that
+    // place, else to the first place with a button; there always is one, a page without films keeps the anchor's
+    val empty = QuickNight.action(q) != null
+    val buttons = List(QuickNight.SLOTS) { q.film(it) != null || (empty && (!none || it == q.anchor)) }
+    // Somebody who had left the cards by then keeps their focus: nothing is noted
+    remember(q.slots, buttons) { held.note() }
+    LaunchedEffect(q.slots, buttons) {
+        val i = held.repair
+        if (i < 0) return@LaunchedEffect
         withFrameNanos { }
-        if (!hasFocus) side[if (none) q.anchor else i].tryRequestFocus()
+        val to = if (buttons[i]) i else buttons.indexOf(true)
+        if (!hasFocus && to >= 0) (if (q.film(to) != null) play[to] else side[to]).tryRequestFocus()
+        held.repair = -1
     }
 
     Column(
@@ -182,7 +223,7 @@ internal fun QuickNightScreen(
                             art = art,
                             play = play[i],
                             side = side[i],
-                            onPlayFocus = { lastPlay = if (it) i else -1 },
+                            onFocus = { isPlay, on -> held.change(i, isPlay, on) },
                             onPlay = onPlay,
                             onPass = { onPass(i) },
                             onAct = { onAct(i) },
@@ -308,7 +349,8 @@ private fun Place(
     art: (QuickFilm) -> String?,
     play: FocusRequester,
     side: FocusRequester,
-    onPlayFocus: (Boolean) -> Unit,
+    /** Play (true) or the button beside it, and whether it has the focus. */
+    onFocus: (Boolean, Boolean) -> Unit,
     onPlay: (QuickFilm) -> Unit,
     onPass: () -> Unit,
     onAct: () -> Unit,
@@ -317,6 +359,11 @@ private fun Place(
 ) {
     val shape = RoundedCornerShape(12.dp)
     var inside by remember { mutableStateOf(false) }
+    var settled by remember { mutableStateOf(film != null) }
+    LaunchedEffect(film != null) {
+        if (film != null && !settled) delay(SETTLE_MS)
+        settled = film != null
+    }
     Column(
         modifier
             .onFocusChanged { inside = it.hasFocus }
@@ -349,7 +396,7 @@ private fun Place(
                     Modifier
                         .weight(1f)
                         .focusRequester(play)
-                        .onFocusChanged { if (it.isFocused) onPlayFocus(true) }
+                        .onFocusChanged { onFocus(true, it.isFocused) }
                         .testTag("$tag-play"),
                     wide = true,
                 ) { onPlay(film) }
@@ -361,9 +408,14 @@ private fun Place(
                     if (film != null) JtIcons.Next else null,
                     Modifier
                         .focusRequester(side)
-                        .onFocusChanged { if (it.isFocused) onPlayFocus(false) }
+                        .onFocusChanged { onFocus(false, it.isFocused) }
                         .testTag("$tag-side"),
-                ) { if (film != null) onPass() else onAct() }
+                ) {
+                    when {
+                        film == null -> onAct()
+                        settled -> onPass()
+                    }
+                }
             }
         }
     }

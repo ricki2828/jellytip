@@ -14,7 +14,8 @@ import java.util.UUID
  * films nobody chosen has seen. Pure rules: every step takes a state and answers the next one; the clock and the zone come in.
  *
  * What is claimed: the signed-in person's own marks come with the films. Anybody else counts only when the household answer
- * knows them AND their profile is known to be a grown-up's; everyone else cannot be chosen.
+ * knows them AND their profile is known to be a grown-up's that opens the whole library; everyone else cannot be chosen.
+ * Nobody is said NOT to have seen a film without the household answer for them: their own marks alone are only "not marked".
  */
 
 /** One library film with the facts the cards show. */
@@ -33,7 +34,21 @@ data class QuickFilm(
     /** The signed-in person has played it or started it. */
     val mine: Boolean,
     val hasBackdrop: Boolean = true,
-)
+    /** The other library entries of this film (an HD and a 4K one, say): seen, passed or played as one is as all. */
+    val copies: List<String> = emptyList(),
+) {
+    val ids: List<String> get() = listOf(id) + copies
+}
+
+/** What a profile's rules say about choosing it. */
+enum class QuickProfile {
+    /** A grown-up's that opens the whole library. */
+    FULL,
+
+    /** A grown-up's that does not open every film: "not seen" could be a film it may not see. */
+    LIMITED,
+    KID,
+}
 
 enum class QuickLoad { LOADING, READY, FAILED }
 
@@ -54,8 +69,8 @@ data class QuickState(
     /** The household question was answered (also with "no answer"). */
     val asked: Boolean = false,
     val seen: HouseholdSeen? = null,
-    /** Profiles whose rules were read: true = a grown-up's, false = a kid's. Not in here = not known. */
-    val adults: Map<String, Boolean> = emptyMap(),
+    /** Profiles whose rules were read. Not in here = not known. */
+    val profiles: Map<String, QuickProfile> = emptyMap(),
     val chosen: Set<String> = setOf(me),
     /** Chosen people who could no longer be checked and were taken off. */
     val dropped: List<String> = emptyList(),
@@ -64,6 +79,8 @@ data class QuickState(
     val finishBy: Long? = null,
     val finishTouched: Boolean = false,
     val passed: Set<String> = emptySet(),
+    /** Started from this page: not offered again in this visit, whoever is ticked, also after "Start again". */
+    val played: Set<String> = emptySet(),
     /** The films nobody chosen has seen, best first, whatever the time. */
     val pool: List<QuickFilm> = emptyList(),
     val slots: List<String?> = List(QuickNight.SLOTS) { null },
@@ -159,11 +176,24 @@ object QuickNight {
         films: List<QuickFilm>,
         day: Long,
     ): List<QuickFilm> =
-        films
-            .distinctBy { it.id }
+        merged(films)
             .map { it to (it.rating ?: NO_RATING) + DAY_NUDGE * nudge(it.id, day) }
             .sortedWith(compareByDescending<Pair<QuickFilm, Float>> { it.second }.thenBy { it.first.id })
             .map { it.first }
+
+    /**
+     * One entry per film: library entries with the same TMDB id are one, with the marks of all. The entry that stays is always
+     * the same one, whatever the order they come in. Without a TMDB id a film stands alone.
+     */
+    private fun merged(films: List<QuickFilm>): List<QuickFilm> =
+        films
+            .distinctBy { it.id }
+            .groupBy { f -> f.tmdb?.takeIf { it > 0 }?.let { "tmdb $it" } ?: f.id }
+            .values
+            .map { same ->
+                val all = same.sortedBy { it.id }
+                all.first().copy(mine = all.any { it.mine }, copies = all.drop(1).map { it.id })
+            }
 
     /** 0 to 1, the same for one film on one day. */
     private fun nudge(
@@ -194,18 +224,24 @@ object QuickNight {
     fun withSeen(
         q: QuickState,
         seen: HouseholdSeen?,
-        adults: Map<String, Boolean>,
-    ): QuickState = settle(q.copy(asked = true, seen = seen, adults = adults))
+        profiles: Map<String, QuickProfile>,
+    ): QuickState = settle(q.copy(asked = true, seen = seen, profiles = profiles))
+
+    /** Play was pressed for this film (also one that won the vote). */
+    fun withPlayed(
+        q: QuickState,
+        id: String,
+    ): QuickState = settle(q.copy(played = q.played + id))
 
     // ---- who is watching ----
 
     /** Kids' profiles are not offered: which films are allowed for them is only known to the server. */
-    fun chips(q: QuickState): List<HouseholdPerson> = q.people.filter { it.id == q.me || q.adults[it.id] != false }
+    fun chips(q: QuickState): List<HouseholdPerson> = q.people.filter { it.id == q.me || q.profiles[it.id] != QuickProfile.KID }
 
     fun canChoose(
         q: QuickState,
         id: String,
-    ): Boolean = id == q.me || (q.seen?.known(id) == true && q.adults[id] == true)
+    ): Boolean = id == q.me || (q.seen?.known(id) == true && q.profiles[id] == QuickProfile.FULL)
 
     fun toggle(
         q: QuickState,
@@ -233,8 +269,8 @@ object QuickNight {
         f: QuickFilm,
         others: List<String>,
     ): Boolean {
-        if (q.me in q.chosen && (f.mine || q.seen?.saw(q.me, f.id, f.tmdb) == true)) return false
-        return others.isEmpty() || q.seen?.unseenByAll(others, f.id, f.tmdb) == true
+        if (q.me in q.chosen && (f.mine || f.ids.any { q.seen?.saw(q.me, it, f.tmdb) == true })) return false
+        return others.isEmpty() || f.ids.all { q.seen?.unseenByAll(others, it, f.tmdb) == true }
     }
 
     // ---- the three films ----
@@ -243,9 +279,9 @@ object QuickNight {
     private fun settle(q: QuickState): QuickState {
         val gone = q.chosen.filterNot { canChoose(q, it) }
         val chosen = (q.chosen - gone.toSet()).ifEmpty { setOf(q.me) }
-        val c = q.copy(chosen = chosen, dropped = q.dropped + gone.mapNotNull { name(q, it) })
+        val c = q.copy(chosen = chosen, dropped = q.dropped + gone.filter { q.profiles[it] != QuickProfile.LIMITED }.mapNotNull { name(q, it) })
         val others = chosen.filter { it != c.me }
-        val p = c.copy(pool = c.films.filter { unseen(c, it, others) })
+        val p = c.copy(pool = c.films.filter { f -> f.ids.none { it in c.played } && unseen(c, f, others) })
         if (p.load != QuickLoad.READY || p.finishTouched) return refill(p)
         val by = p.choices.lastOrNull()?.takeIf { t -> p.pool.count { fits(it, p.now, t) } >= ENOUGH }
         return refill(p.copy(finishBy = by, choices = if (by == null) finishChoices(p.now, p.zone) else p.choices))
@@ -373,6 +409,24 @@ object QuickNight {
             else -> "${names[0]}, ${names[1]} and ${names.size - 2} others have not seen"
         }
 
+    /**
+     * Without the household answer for the signed-in person only their own marks were read; what they watched elsewhere is not
+     * in them. So nobody is said not to have seen it: "not marked as seen by Ana", "… by Ana or Bo".
+     */
+    private fun claim(q: QuickState): String {
+        val names = names(q)
+        if (q.me !in q.chosen || q.seen?.known(q.me) == true) return seenWords(names) ?: "you have not seen"
+        val who =
+            when (names.size) {
+                0 -> "you"
+                1 -> names[0]
+                2 -> "${names[0]} or ${names[1]}"
+                3 -> "${names[0]}, ${names[1]} or ${names[2]}"
+                else -> "${names[0]}, ${names[1]} or ${names.size - 2} others"
+            }
+        return "not marked as seen by $who"
+    }
+
     fun fitting(q: QuickState): Int = q.pool.count { fits(it, q.now, q.finishBy) }
 
     /** The counts line in pieces; true = strong. "18 films neither has seen · 12 finish by 10:30 pm · Showing 3 of 12". */
@@ -381,7 +435,7 @@ object QuickNight {
         val all = q.pool.size
         val out = ArrayList<Pair<String, Boolean>>()
         out += "${number(all)} film${if (all == 1) "" else "s"}" to true
-        out += " ${seenWords(names(q)) ?: "you have not seen"}" to false
+        out += " ${claim(q)}" to false
         var of = all
         if (q.finishBy != null) {
             of = fitting(q)
@@ -394,8 +448,6 @@ object QuickNight {
         return out
     }
 
-    fun counts(q: QuickState): String = countParts(q).joinToString("") { it.first }
-
     private fun number(n: Int): String = String.format(Locale.US, "%,d", n)
 
     /** Films that would come next. */
@@ -406,12 +458,16 @@ object QuickNight {
         if (q.load != QuickLoad.READY) return null
         if (q.dropped.isNotEmpty()) return "Could not check ${join(q.dropped.distinct())}"
         val others = chips(q).filter { it.id != q.me }
-        if (others.isNotEmpty()) {
-            if (!q.asked) return "Checking the others…"
-            val not = others.filterNot { canChoose(q, it.id) }
-            if (not.size == others.size) return "Only checked for ${name(q, q.me) ?: "you"}"
-            if (not.isNotEmpty()) return "Could not check ${join(not.map { it.name })}"
-        }
+        if (others.isNotEmpty() && !q.asked) return "Checking the others…"
+        val (limited, unread) = others.filterNot { canChoose(q, it.id) }.partition { q.profiles[it.id] == QuickProfile.LIMITED }
+        // An answer that lacks the signed-in person: they are named too
+        val me = q.people.filter { it.id == q.me && it.id in q.chosen && q.seen?.known(it.id) == false }
+        val why =
+            listOfNotNull(
+                (me + unread).takeIf { it.isNotEmpty() }?.let { p -> "Could not check ${join(p.map { it.name })}" },
+                limited.takeIf { it.isNotEmpty() }?.let { p -> "${join(p.map { it.name })} can't open every film" },
+            )
+        if (why.isNotEmpty()) return why.joinToString(" · ")
         val n = more(q)
         return if (n > 0) "Own library · ${number(n)} more ready" else "Own library"
     }

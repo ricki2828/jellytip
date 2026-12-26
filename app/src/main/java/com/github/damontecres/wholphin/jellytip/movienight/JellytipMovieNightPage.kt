@@ -42,11 +42,13 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.jellytip.household.Household
+import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
 import com.github.damontecres.wholphin.jellytip.household.JellytipHouseholdService
 import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.jellytip.rows.JellytipRowsService
@@ -79,6 +81,7 @@ import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.SortOrder
+import org.jellyfin.sdk.model.api.UserPolicy
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -182,8 +185,11 @@ class JellytipMovieNightViewModel
         private var quickJob: Job? = null
         private var voteJob: Job? = null
 
-        /** The film Play now started: not offered again on the way back, also before the server has its mark. */
+        /** The film started from here (Play now, or the vote's winner): not offered again on the way back, also before the server has its mark. */
         private var started: String? = null
+
+        /** The shortlist was made while the signed-in person was not watching: its winner starts at the beginning. */
+        private var fromStart = false
 
         private val prefs by lazy { context.getSharedPreferences("jellytip_movienight", Context.MODE_PRIVATE) }
 
@@ -191,8 +197,18 @@ class JellytipMovieNightViewModel
 
         private fun remembered(): String? = prefs.getString(codeKey(), null)
 
-        private fun saveCode(code: String?) {
-            prefs.edit().apply { if (code == null) remove(codeKey()) else putString(codeKey(), code) }.apply()
+        private fun fromStartKey() = "fromStart.${serverRepository.currentUser?.id ?: "none"}"
+
+        /** [beginning]: kept with the night, which may be resumed long after this page is gone. */
+        private fun saveCode(
+            code: String?,
+            beginning: Boolean = false,
+        ) {
+            prefs
+                .edit()
+                .apply { if (code == null) remove(codeKey()) else putString(codeKey(), code) }
+                .apply { if (code == null || !beginning) remove(fromStartKey()) else putBoolean(fromStartKey(), true) }
+                .apply()
         }
 
         fun start() {
@@ -227,19 +243,14 @@ class JellytipMovieNightViewModel
             val me = Household.hex(user.id.toString())
             val now = System.currentTimeMillis()
             _quick.value = _quick.value?.takeIf { it.me == me }?.let { QuickNight.tick(it, now) } ?: QuickNight.open(me, now, ZoneId.systemDefault())
-            started?.let { id -> changeQuick { it.copy(passed = it.passed + id) } }
+            started?.let { id -> changeQuick { QuickNight.withPlayed(it, id) } }
             started = null
             quickJob =
                 viewModelScope.launch {
                     val people = orNull("people") { household.people() }.orEmpty()
                     changeQuick { QuickNight.withPeople(it, people) }
                     val films = async { orNull("films") { quickFilms(user.id) } }
-                    val others =
-                        async {
-                            val seen = orNull("seen") { household.seen() }
-                            val adults = if (seen != null) orNull("profiles") { grownUps() }.orEmpty() else emptyMap<String, Boolean>()
-                            seen to adults
-                        }
+                    val others = async { askOthers() }
                     val got = films.await()
                     val early = withTimeoutOrNull(SEEN_WAIT_MS) { others.await() }
                     if (early != null) changeQuick { QuickNight.withSeen(it, early.first, early.second) }
@@ -249,6 +260,11 @@ class JellytipMovieNightViewModel
                         changeQuick { QuickNight.withSeen(it, late.first, late.second) }
                     }
                 }
+        }
+
+        private suspend fun askOthers(): Pair<HouseholdSeen?, Map<String, QuickProfile>> {
+            val seen = orNull("seen") { household.seen() }
+            return seen to (if (seen != null) orNull("profiles") { profiles() }.orEmpty() else emptyMap())
         }
 
         private suspend fun <T> orNull(
@@ -320,19 +336,39 @@ class JellytipMovieNightViewModel
         }
 
         /**
-         * Which profiles are a grown-up's, by the app's own kids rule on each profile's policy (an administrator may read them).
+         * What each profile's policy says (an administrator may read them): a kid's by the app's own kids rule; a grown-up's that
+         * does not open every library or only films with certain tags is limited.
          * A profile without a policy is left out: not known, so it cannot be chosen.
          */
-        private suspend fun grownUps(): Map<String, Boolean> =
+        private suspend fun profiles(): Map<String, QuickProfile> =
             withContext(WholphinDispatchers.IO) {
                 api.userApi
                     .getUsers()
                     .content
-                    .mapNotNull { u -> u.policy?.let { Household.hex(u.id.toString()) to !JellytipKids.isKid(it) } }
+                    .mapNotNull { u -> u.policy?.let { Household.hex(u.id.toString()) to profile(it) } }
                     .toMap()
             }
 
-        fun quickTick() = changeQuick { QuickNight.tick(it, System.currentTimeMillis()) }
+        private fun profile(p: UserPolicy): QuickProfile =
+            when {
+                JellytipKids.isKid(p) -> QuickProfile.KID
+                !p.enableAllFolders || !p.allowedTags.isNullOrEmpty() -> QuickProfile.LIMITED
+                else -> QuickProfile.FULL
+            }
+
+        /** Every [QUICK_TICK_MS]: the clock, and for an administrator the others again while there is no answer about them. */
+        fun quickTick() {
+            changeQuick { QuickNight.tick(it, System.currentTimeMillis()) }
+            val q = _quick.value ?: return
+            if (!JellytipAdmin.isAdmin || !q.asked || quickJob?.isActive == true) return
+            if (q.seen != null && q.profiles.isNotEmpty()) return
+            // The service itself asks the server at most once a minute after no answer
+            quickJob =
+                viewModelScope.launch {
+                    val (seen, profiles) = askOthers()
+                    if (seen != null) changeQuick { QuickNight.withSeen(it, seen, profiles) }
+                }
+        }
 
         /** A press on the quick version: a message about the last night has been read by then. */
         private fun pressQuick(f: (QuickState) -> QuickState) {
@@ -355,15 +391,21 @@ class JellytipMovieNightViewModel
         }
 
         fun quickPlay(f: QuickFilm) {
+            // A second press before the player has taken the screen: one player is enough
+            if (navigationManager.backStack.lastOrNull() is Destination.Playback) return
             voteJob?.cancel()
             _state.value = _state.value.copy(busy = false, notice = null)
             started = f.id
             JellytipTrailerControl.stop()
             JellytipTrace.log("movienight", "play quick ${f.id}")
-            // Offered although the signed-in person started it: they are not watching. From the start, not from their place
-            val place = if (f.mine) null else BaseItemKind.MOVIE
-            navigationManager.navigateTo(Destination.Playback(f.uuid, 0L, placeOf = place), "movie night quick")
+            navigationManager.navigateTo(playback(f.uuid, beginning = f.mine), "movie night quick")
         }
+
+        /** [beginning]: offered while the signed-in person was not watching. From the start, not from their place. */
+        private fun playback(
+            id: UUID,
+            beginning: Boolean,
+        ) = Destination.Playback(id, 0L, placeOf = if (beginning) null else BaseItemKind.MOVIE)
 
         fun quickArt(f: QuickFilm): String? =
             if (f.hasBackdrop) images.getItemImageUrl(f.uuid, ImageType.BACKDROP, maxWidth = 960) else images.getItemImageUrl(f.uuid, ImageType.PRIMARY, maxWidth = 600)
@@ -383,7 +425,10 @@ class JellytipMovieNightViewModel
                         backdrop = images.getItemImageUrl(it.uuid, ImageType.BACKDROP, maxWidth = 1920),
                     )
                 }
-            val not = shown.map { it.id }.toSet() + q?.passed.orEmpty()
+            fromStart = q != null && q.me !in q.chosen
+            // With the other library entries of the same films
+            val out = shown.map { it.id }.toSet() + q?.passed.orEmpty() + q?.played.orEmpty()
+            val not = out + q?.films.orEmpty().filter { f -> f.ids.any { it in out } }.flatMap { it.ids }
             _state.value = _state.value.copy(busy = true, error = null, notice = null)
             voteJob =
                 viewModelScope.launch {
@@ -464,8 +509,8 @@ class JellytipMovieNightViewModel
                     return@launch
                 }
                 JellytipTrace.log("movienight", "created ${s.code} with ${s.items.size} films")
-                saveCode(s.code)
-                _state.value = _state.value.copy(busy = false, phase = Phase.Night(s))
+                saveCode(s.code, fromStart)
+                _state.value = _state.value.copy(busy = false, phase = Phase.Night(s), revealed = false)
                 follow(s.code)
             }
         }
@@ -635,7 +680,11 @@ class JellytipMovieNightViewModel
         fun play(f: MnFilm) {
             JellytipTrailerControl.stop()
             JellytipTrace.log("movienight", "play winner ${f.id}")
-            finish { navigationManager.navigateTo(Destination.Playback(f.uuid, 0L, placeOf = BaseItemKind.MOVIE), "movie night winner") }
+            val beginning = prefs.getBoolean(fromStartKey(), false) // before finish() forgets the night
+            finish {
+                started = f.id
+                navigationManager.navigateTo(playback(f.uuid, beginning), "movie night winner")
+            }
         }
 
         fun details(f: MnFilm) = navigationManager.navigateTo(Destination.MediaItem(f.uuid, BaseItemKind.MOVIE), "movie night winner details")
@@ -675,7 +724,7 @@ fun JellytipMovieNightPage(
                 Header(
                     sub =
                         state.error
-                            ?: if (state.offline) "Can't reach the server. Trying again…" else "Finding films you haven't watched…",
+                            ?: if (state.offline) "Can't reach the server. Trying again…" else "Opening your movie night…",
                 )
             JellytipMovieNightViewModel.Phase.Empty ->
                 Column {
@@ -684,7 +733,7 @@ fun JellytipMovieNightPage(
                         withFrameNanos { }
                         back.tryRequestFocus()
                     }
-                    Header(sub = state.notice ?: "Not enough unwatched films in your recommendations to start one yet.")
+                    Header(sub = state.notice ?: "Not enough films in your recommendations to start one yet.")
                     Button(
                         "Back to Movie night",
                         primary = true,
