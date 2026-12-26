@@ -2,6 +2,8 @@ package com.github.damontecres.wholphin.jellytip.journeys
 
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
+import com.github.damontecres.wholphin.jellytip.similar.JellytipSimilar
+import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +64,7 @@ class JellytipJourneysV1Service
         /** His order of each journey's strip (journey page, list hero, Home slide all read it). */
         val orders: JellytipJourneyOrderStore,
         private val images: com.github.damontecres.wholphin.services.ImageUrlService,
+        private val watch: FavoriteWatchManager,
     ) {
         init {
             shared = this
@@ -163,6 +166,33 @@ class JellytipJourneysV1Service
                 .async {
                     val r = runCatching { api.userCall("v1/journeys/${enc(id)}/event", body = eventBody("skip", tmdbId)) }.getOrNull()
                     r != null && r.first in 200..299
+                }.await()
+        }
+
+        /**
+         * A film of a journey seen without playing it here ([JourneyChoice.canMarkWatched]): a library film as everywhere else in the
+         * app, an IPTV film by the route its own page uses. True when the server took it. Sent to the end also when he leaves the page.
+         */
+        suspend fun markWatched(st: JvStep): Boolean {
+            JellytipTrace.log("journeys", "mark watched ${st.source} ${st.tmdbId}")
+            return scope
+                .async {
+                    runCatching {
+                        when (st.source) {
+                            JvSource.LIBRARY -> {
+                                watch.setWatched(requireNotNull(st.itemId).toUUID(), true)
+                                true
+                            }
+                            JvSource.IPTV -> {
+                                val body = JSONObject().put("id", requireNotNull(st.iptv).id).put("played", true).toString()
+                                val r = api.userCall("v1/iptv/played", body = body)
+                                val ok = r != null && r.first in 200..299
+                                if (ok) JellytipSimilar.invalidate()
+                                ok
+                            }
+                            else -> false
+                        }
+                    }.getOrDefault(false)
                 }.await()
         }
 
