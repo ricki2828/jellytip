@@ -175,7 +175,15 @@ object IptvContinueRules {
         user: String,
         key: String,
         at: Long,
-    ) = prefs(context).edit().putLong("$user|$key", at).apply()
+    ) {
+        prefs(context).edit().putLong("$user|$key", at).apply()
+        _hides.value++
+    }
+
+    private val _hides = MutableStateFlow(0)
+
+    /** Goes up with every [hide]: Home's panel and the row under it leave the same entry out. */
+    val hides: StateFlow<Int> = _hides
 }
 
 object IptvResumeParse {
@@ -232,6 +240,10 @@ object JellytipIptvResumeStore {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _continue = MutableStateFlow<List<IptvResume>>(emptyList())
     val continueItems: StateFlow<List<IptvResume>> = _continue
+    private val _known = MutableStateFlow(false)
+
+    /** The continue list has answered for this person (also "no internet TV"); a failed call leaves it as it was. */
+    val known: StateFlow<Boolean> = _known
     private val _next = MutableStateFlow<List<IptvResume>>(emptyList())
     val nextItems: StateFlow<List<IptvResume>> = _next
 
@@ -254,6 +266,7 @@ object JellytipIptvResumeStore {
             owner = who
             lastLoad = 0L
             _continue.value = emptyList()
+            _known.value = false
             _next.value = emptyList()
             _seriesNext.value = emptyMap()
         }
@@ -282,7 +295,17 @@ object JellytipIptvResumeStore {
             api.userCall("v1/me/continue?limit=20", timeoutMs = 6_000)?.let { (code, body) ->
                 // Before reading it: that also notes which titles this person has in the library
                 if (!own.still(who)) return@launch
-                if (code == 200) runCatching { IptvResumeParse.items(body, base) }.getOrNull()?.let { keep(who) { _continue.value = it } }
+                if (code == 200) {
+                    runCatching { IptvResumeParse.items(body, base) }.getOrNull()?.let {
+                        keep(who) {
+                            _continue.value = it
+                            _known.value = true
+                        }
+                    }
+                } else if (code == 403 || code == 404) {
+                    // No internet TV for this person, or on this server
+                    keep(who) { _known.value = true }
+                }
                 JellytipTrace.log("iptv", "continue -> $code (${_continue.value.size})")
             }
             api.userCall("v1/me/next", timeoutMs = 6_000)?.let { (code, body) ->
@@ -324,7 +347,7 @@ fun rememberIptvResume(
     }
 }
 
-private sealed interface ResumeTile {
+internal sealed interface ResumeTile {
     val at: Long
 
     data class Lib(
@@ -339,6 +362,76 @@ private sealed interface ResumeTile {
     ) : ResumeTile {
         override val at get() = r.at
     }
+}
+
+/**
+ * The IPTV entries a Continue Watching row shows beside its [library] titles: hidden ones (this person, until played again) and
+ * finished ones are left out. One tile per title, library wins: an IPTV film the row also has as a library film (same TMDB id)
+ * is left out; an episode would need its series' TMDB id on the library episode, which the item does not carry, so only films
+ * are matched today.
+ */
+internal fun resumeShownIptv(
+    library: List<BaseItem?>,
+    iptv: List<IptvResume>,
+    hiddenAt: (String) -> Long?,
+): List<IptvResume> =
+    com.github.damontecres.wholphin.jellytip.cards.JellytipSourceMerge.filterResume(library.filterNotNull().map { it.libRef() }, iptv).filter { r ->
+        !(r.pos > 0 && IptvContinueRules.nearlyDone(r.pos, r.dur)) && !IptvContinueRules.stillHidden(r, hiddenAt(r.key))
+    }
+
+/** Library and IPTV entries in one list, last played first; equal (unknown) dates keep the library's own order (stable sort). */
+internal fun resumeTiles(
+    library: List<BaseItem?>,
+    shownIptv: List<IptvResume>,
+): List<ResumeTile> {
+    val lib =
+        library.mapIndexedNotNull { i, item ->
+            item ?: return@mapIndexedNotNull null
+            ResumeTile.Lib(item, i, item.data.userData?.lastPlayedDate?.toEpochSecond(ZoneOffset.UTC) ?: 0L)
+        }
+    return (lib + shownIptv.map { ResumeTile.Iptv(it) }).sortedByDescending { it.at }
+}
+
+/** Long press on an IPTV Continue Watching entry: go to the title, start over, mark watched, hide (web 3059b998). */
+@Composable
+internal fun JellytipResumeMenu(
+    r: IptvResume,
+    viewModel: JellytipIptvVodViewModel,
+    onClose: () -> Unit,
+    /** The entry leaves the list. */
+    onGone: () -> Unit = {},
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val user = remember { com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty() }
+    com.github.damontecres.wholphin.jellytip.JellytipDialog(
+        showDialog = true,
+        title = r.label,
+        dialogItems =
+            listOfNotNull(
+                (if (r.kind == "episode") r.seriesId else r.id)?.takeIf { r.kind != "recording" }?.let { id ->
+                    com.github.damontecres.wholphin.ui.components.DialogItem(if (r.kind == "episode") "Go to the show" else "Go to the film", dismissOnClick = true) {
+                        viewModel.navigationManager.navigateTo(Destination.JellytipIptvDetails(id, r.seriesTitle ?: r.title), "continue IPTV details")
+                    }
+                },
+                com.github.damontecres.wholphin.ui.components.DialogItem("Start from beginning", dismissOnClick = true) {
+                    JellytipTrailerControl.stop()
+                    viewModel.navigationManager.navigateTo(r.fromStart(), "continue IPTV restart")
+                },
+                com.github.damontecres.wholphin.ui.components.DialogItem("Mark as watched", dismissOnClick = true) {
+                    com.github.damontecres.wholphin.jellytip.me.JellytipMe.setIptvPlayed(r.id, true) { err ->
+                        if (err != null) android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    IptvContinueRules.hide(ctx, user, r.key, System.currentTimeMillis() / 1000)
+                    onGone()
+                }.takeIf { r.kind != "recording" },
+                com.github.damontecres.wholphin.ui.components.DialogItem("Hide from Continue Watching", dismissOnClick = true) {
+                    IptvContinueRules.hide(ctx, user, r.key, System.currentTimeMillis() / 1000)
+                    onGone()
+                },
+            ),
+        onDismissRequest = onClose,
+        dismissOnClick = true,
+    )
 }
 
 /**
@@ -361,63 +454,11 @@ fun JellytipResumeRow(
     // Hidden ones (this person, until played again) and finished ones are left out; the tile says what's left / next
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val user = remember { com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey().orEmpty() }
-    var hideTick by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val hides by IptvContinueRules.hides.collectAsState()
     var menuFor by remember { androidx.compose.runtime.mutableStateOf<IptvResume?>(null) }
-    val shownIptv =
-        remember(iptv, hideTick, library) {
-            // One tile per title, library wins: an IPTV film the row also has as a library film (same TMDB id) is left out; an episode
-            // would need its series' TMDB id on the library episode, which the item does not carry, so only films are matched today
-            com.github.damontecres.wholphin.jellytip.cards.JellytipSourceMerge.filterResume(
-                library.filterNotNull().map { it.libRef() },
-                iptv,
-            ).filter { r ->
-                !(r.pos > 0 && IptvContinueRules.nearlyDone(r.pos, r.dur)) &&
-                    !IptvContinueRules.stillHidden(r, IptvContinueRules.hiddenAt(ctx, user, r.key))
-            }
-        }
-    menuFor?.let { r ->
-        val close = { menuFor = null }
-        com.github.damontecres.wholphin.jellytip.JellytipDialog(
-            showDialog = true,
-            title = r.label,
-            dialogItems =
-                listOfNotNull(
-                    (if (r.kind == "episode") r.seriesId else r.id)?.takeIf { r.kind != "recording" }?.let { id ->
-                        com.github.damontecres.wholphin.ui.components.DialogItem(if (r.kind == "episode") "Go to the show" else "Go to the film", dismissOnClick = true) {
-                            viewModel.navigationManager.navigateTo(Destination.JellytipIptvDetails(id, r.seriesTitle ?: r.title), "continue IPTV details")
-                        }
-                    },
-                    com.github.damontecres.wholphin.ui.components.DialogItem("Start from beginning", dismissOnClick = true) {
-                        JellytipTrailerControl.stop()
-                        viewModel.navigationManager.navigateTo(r.fromStart(), "continue IPTV restart")
-                    },
-                    com.github.damontecres.wholphin.ui.components.DialogItem("Mark as watched", dismissOnClick = true) {
-                        com.github.damontecres.wholphin.jellytip.me.JellytipMe.setIptvPlayed(r.id, true) { err ->
-                            if (err != null) android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                        IptvContinueRules.hide(ctx, user, r.key, System.currentTimeMillis() / 1000)
-                        hideTick++
-                    }.takeIf { r.kind != "recording" },
-                    com.github.damontecres.wholphin.ui.components.DialogItem("Hide from Continue Watching", dismissOnClick = true) {
-                        IptvContinueRules.hide(ctx, user, r.key, System.currentTimeMillis() / 1000)
-                        hideTick++
-                    },
-                ),
-            onDismissRequest = close,
-            dismissOnClick = true,
-        )
-    }
-    val tiles =
-        remember(library, shownIptv) {
-            val lib =
-                library.mapIndexedNotNull { i, item ->
-                    item ?: return@mapIndexedNotNull null
-                    val played = item.data.userData?.lastPlayedDate?.toEpochSecond(ZoneOffset.UTC) ?: 0L
-                    ResumeTile.Lib(item, i, played)
-                }
-            // Stable sort: equal (unknown) dates keep the library's own order
-            (lib + shownIptv.map { ResumeTile.Iptv(it) }).sortedByDescending { it.at }
-        }
+    val shownIptv = remember(iptv, hides, library) { resumeShownIptv(library, iptv) { IptvContinueRules.hiddenAt(ctx, user, it) } }
+    menuFor?.let { r -> JellytipResumeMenu(r, viewModel, onClose = { menuFor = null }) }
+    val tiles = remember(library, shownIptv) { resumeTiles(library, shownIptv) }
     val h = viewOptions.heightDp.dp
     // The library tiles of this row draw the same info line the IPTV tiles do ("23 min left", "S2 E5 · 23 min left", "Next: S2 E6")
     androidx.compose.runtime.CompositionLocalProvider(
