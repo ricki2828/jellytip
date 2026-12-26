@@ -1,0 +1,355 @@
+/* The wide series page. Everything is under .show-page, which only a show on a wide screen has. */
+.show-page .details-hero {
+  height: auto;
+  min-height: 0;
+  padding: calc(var(--nav-h) + 26px) var(--gutter) 34px;
+}
+/* The picture keeps to the right: the words never lie on its bright parts */
+.show-page .details-hero .backdrop,
+.show-page .details-hero .hero-trailer {
+  left: 30%;
+  width: 70%;
+}
+.show-page .details-hero .scrim-left {
+  background: linear-gradient(90deg, var(--bg-void) 30%, rgba(8, 8, 10, 0.82) 48%, rgba(8, 8, 10, 0.2) 78%, rgba(8, 8, 10, 0.1));
+}
+.show-page .details-hero .scrim-bottom {
+  background: linear-gradient(rgba(8, 8, 10, 0.4), transparent 26%, transparent 55%, var(--bg-void));
+}
+.show-page .details-text {
+  position: relative;
+  z-index: 2;
+  left: auto;
+  bottom: auto;
+  width: min(820px, 100%);
+  gap: 9px;
+}
+.show-page .details-text .overview {
+  max-width: 660px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  -webkit-line-clamp: 2;
+}
+.show-page .details-text .overview.open {
+  -webkit-line-clamp: unset;
+}
+.show-page .line.info {
+  gap: 2px 0;
+  color: var(--ink-secondary);
+  font-size: 0.9375rem;
+}
+.show-page .line.info > span:not(:last-child)::after {
+  content: "·";
+  margin: 0 7px;
+  color: var(--ink-muted);
+}
+/* A logo that arrives late moves nothing */
+.show-page .title-logo.big {
+  box-sizing: border-box;
+  height: 96px;
+  width: auto;
+  max-width: min(420px, 100%);
+  object-fit: contain;
+  object-position: left center;
+}
+.show-star {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+.show-star i {
+  color: var(--accent-gold);
+  font-style: normal;
+}
+.show-watchers {
+  display: flex;
+  gap: 20px;
+  max-width: 100%;
+  min-height: 32px;
+  box-sizing: border-box;
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  padding: 2px;
+  list-style: none;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+.show-watchers li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.show-watchers b {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+.show-watchers i {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1.5px var(--border-elevated);
+  color: var(--ink-primary);
+  font-size: 0.75rem;
+  font-style: normal;
+  font-weight: 600;
+}
+.show-watchers .me i {
+  box-shadow: 0 0 0 1.5px var(--accent-jelly);
+}
+.show-page .details-text .action-cluster .btn {
+  min-height: 46px;
+}
+.show-page .details-text .action-cluster .btn.primary {
+  max-width: 100%;
+  padding: 0 22px;
+  font-size: 0.9375rem;
+}
+.show-page .btn.primary .show-play-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 26ch;
+}
+.show-page .details-text .buttons.action-cluster {
+  flex-wrap: wrap;
+}
+.show-page .details-text .buttons.action-cluster .btn.primary {
+  flex: 0 1 auto;
+}
+.show-page .details-text .buttons.action-cluster .btn.icon-btn {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 16px;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+.show-ends {
+  margin-left: 6px;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+.show-ends .film-ends {
+  color: var(--ink-primary);
+}
+.show-source {
+  align-self: flex-start;
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+  text-shadow: none;
+  overflow: hidden;
+}
+.show-source > span {
+  padding: 13px 16px;
+}
+.show-source b {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+.show-source em {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: var(--accent-positive);
+}
+.show-source button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--surface-3);
+  color: var(--ink-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.show-source button:hover,
+.show-source button:focus-visible {
+  background: var(--focus-fill);
+  color: var(--focus-ink);
+}
+.show-page .details-below {
+  margin-top: 0;
+}
+.show-season {
+  padding: 0 var(--gutter);
+}
+.show-season .chips {
+  padding-left: 0;
+  padding-right: 0;
+}
+.show-season-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 4px 0 14px;
+}
+.show-season-head h2 {
+  margin: 0;
+  font-size: 1.1875rem;
+  font-weight: 600;
+}
+.show-season-head span {
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+.show-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 372px), 1fr));
+  gap: 14px;
+}
+.show-ep {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  min-height: 112px;
+  padding: 13px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+}
+.show-ep.is-next {
+  border-color: rgba(255, 255, 255, 0.36);
+  background: var(--surface-2);
+}
+.show-ep:hover {
+  border-color: var(--border-elevated);
+}
+.show-ep .card {
+  flex: none;
+}
+/* The number is in the name beside it */
+.show-ep .card .card-title,
+.show-ep .card .card-watched {
+  display: none;
+}
+/* The internet TV page's watched button; its colours are in iptv.css */
+.show-ep > .ep-watch-row {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -4px -4px 0 0;
+  padding: 0;
+  border: 1px solid rgba(242, 242, 240, 0.25);
+  border-radius: 50%;
+  background: none;
+  color: rgba(242, 242, 240, 0.4);
+  font-size: 15px;
+  cursor: pointer;
+}
+.show-ep > .ep-watch-row.on {
+  background: rgba(242, 242, 240, 0.9);
+  color: #111;
+  border-color: transparent;
+}
+.show-ep-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+.show-ep-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.show-ep-meta {
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
+}
+.show-ep-meta > span + span::before {
+  content: "·";
+  margin: 0 6px;
+}
+.show-ep-meta .jt-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  color: var(--accent-positive);
+}
+.show-next {
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+.show-ep-story {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.show-ep-slot {
+  padding: 0;
+}
+.show-ep-slot .ep-ph {
+  flex: 1;
+  width: auto;
+  min-height: 0;
+  align-self: stretch;
+  padding: 13px 15px;
+}
+.show-ep-slot > .show-next {
+  position: absolute;
+  top: 13px;
+  right: 15px;
+  font-size: 0.8125rem;
+}
+.show-ep-slot.is-next .ep-ph-name {
+  padding-right: 70px;
+}
+.show-all {
+  margin-top: 14px;
+  min-height: 44px;
+}
+.show-cast {
+  padding: 26px var(--gutter) 8px;
+}
+.show-cast .film-part {
+  border: 0;
+  padding: 0;
+}
+.show-cast .film-part ul {
+  gap: 10px 30px;
+}
+.show-cast .film-cast li {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 13px;
+  max-width: none;
+  text-align: left;
+}
+.show-cast .film-cast .film-face {
+  grid-row: 1 / 3;
+  width: 54px;
+  height: 54px;
+  margin: 0;
+}
+.show-cast li b {
+  align-self: end;
+  white-space: nowrap;
+}
+.show-cast li small {
+  align-self: start;
+  max-width: 22ch;
+}
+.show-page .film-after {
+  padding: 18px var(--gutter);
+  max-width: 900px;
+}

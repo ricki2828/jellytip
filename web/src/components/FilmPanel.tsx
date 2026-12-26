@@ -104,12 +104,12 @@ export interface CastFace {
   img?: string | null;
 }
 
-export function Starring({ people, director }: { people: readonly CastFace[]; director?: string | null }) {
+export function Starring({ people, director, title = "Starring" }: { people: readonly CastFace[]; director?: string | null; title?: string }) {
   if (!people.length && !director) return null;
   return (
     <section className="film-part film-cast" aria-label="Cast">
       <div className="film-part-head">
-        <h2>{people.length ? "Starring" : "Director"}</h2>
+        <h2>{people.length ? title : "Director"}</h2>
         {director && <span>{people.length ? `Directed by ${director}` : director}</span>}
       </div>
       {people.length > 0 && (

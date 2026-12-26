@@ -24,7 +24,10 @@ import { SimilarRow } from "../../components/SimilarRow";
 import { CARD_W } from "../../components/Card";
 import { WaysToWatch } from "../../components/WaysToWatch";
 import { EndsAt, FilmPanel, SourceStrip, Starring } from "../../components/FilmPanel";
-import { sourceChoices } from "../../lib/plainSource";
+import { pictureWords, SOURCE_LABEL, sourceChoices } from "../../lib/plainSource";
+import { EpisodeGrid, ShowSource, ShowWatchers } from "../../components/ShowPanel";
+import { mins, ownProgress, seasonFacts } from "../../lib/showProgress";
+import { iptvEpisodeLength } from "../../lib/epLength";
 import { availabilityOf, type IptvCopy, type Way } from "../../lib/availability";
 import { vodPath } from "../../lib/iptvVod";
 import { flashNote, IptvTasteButtons } from "../../components/TasteButtons";
@@ -262,6 +265,13 @@ export function IptvDetails({ id }: { id: string }) {
       ];
   const ways = availabilityOf(null, { iptv: copies, iptvChecked: true, iptvRanked: ranked });
   const film = phone && !series; // a film on a phone: the same layout as a library film (components/FilmPanel)
+  const show = series && !phone; // a show on a wide screen: components/ShowPanel
+  const plain = film || show;
+  const chosen = show ? primary?.ep.iptv : undefined;
+  const nextEp = chosen && (allEps.find((e) => e.id === chosen.id) ?? chosen); // as playPrimary: its place may have been cleared since
+  const nextName = nextEp ? episodeName(nextEp.title, nextEp.episode, d.title) : null;
+  const nextLeft = nextEp?.runtime ? nextEp.runtime - iptvResumeAt(nextEp) : 0;
+  const mine = show ? ownProgress(allEps.map((e) => ({ played: epPlayed(e), seconds: e.runtime || null, position: iptvResumeAt(e) }))) : null;
   const tv = sourceChoices(ways)[0] ?? null;
   const own = ways.find((w) => w.iptvId === d.id); // this page's copy: the one Play opens
   const onWay = (w: Way) => {
@@ -318,13 +328,19 @@ export function IptvDetails({ id }: { id: string }) {
       name: episodeLine(own, e.episode, ". "),
       meta: episodeMeta(e),
       overview: e.overview,
+      cell: {
+        title: own ? `E${e.episode} · ${own}` : `Episode ${e.episode}`,
+        length: iptvEpisodeLength(e),
+        state: done ? "seen" : iptvResumeAt(e) ? "part" : "unseen",
+        left: !done && iptvResumeAt(e) && e.runtime ? `${mins(e.runtime - iptvResumeAt(e))} left` : null,
+      },
       onOpen: () => playEp(season!, e),
       extra: toggle("ep-watch-row"),
     };
   });
 
   return (
-    <div className={`details iptv-details${film ? " film-page" : ""}`}>
+    <div className={`details iptv-details${film ? " film-page" : show ? " show-page" : ""}`}>
       <DetailsHero url={tmdbSized(safeArt(d.backdrop ?? d.poster, 960), phone ? "w1280" : "original")} focal={null} preview={preview}>
         {film ? (
           <div className="film-title">
@@ -345,6 +361,18 @@ export function IptvDetails({ id }: { id: string }) {
             {d.runtime ? <span>{vodMins(d.runtime)}</span> : null}
             {d.runtime ? <EndsAt leftMs={(d.runtime - resume) * 1000} /> : null}
             {d.genre && <span>{d.genre}</span>}
+          </div>
+        ) : show ? (
+          <div className="line info">
+            {d.year && <span>{d.year}</span>}
+            {d.genre && <span>{d.genre}</span>}
+            {seasonCount > 0 && <span>{seasonCount} season{seasonCount > 1 ? "s" : ""}</span>}
+            {allEps.length > 0 && <span>{allEps.length} episode{allEps.length > 1 ? "s" : ""}</span>}
+            {d.rating ? (
+              <span className="show-star">
+                <i aria-hidden>★</i> {d.rating.toFixed(1)}
+              </span>
+            ) : null}
           </div>
         ) : (
         <div className="line info">
@@ -368,7 +396,8 @@ export function IptvDetails({ id }: { id: string }) {
         )}
         {d.director && !film && <div className="line dim">Directed by {d.director}</div>}
         <HeroOverview text={d.overview} open={overviewOpen} onToggle={() => setOverviewOpen((o) => !o)} />
-        {d.rating && !film ? (
+        {show && <ShowWatchers seriesId={null} mine={mine} files={0} seasons={0} />}
+        {d.rating && !plain ? (
           <div className="scores">
             <span className="score">★ {d.rating.toFixed(1)}</span>
           </div>
@@ -380,6 +409,7 @@ export function IptvDetails({ id }: { id: string }) {
               <button className="btn primary" data-nav data-autofocus onClick={playPrimary}>
                 <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden><path d="M6.5 4.8v14.4L19 12Z" /></svg>
                 {primaryLabel(primary)}
+                {nextName && <span className="show-play-name">· {nextName}</span>}
               </button>
             )
           ) : (
@@ -391,7 +421,7 @@ export function IptvDetails({ id }: { id: string }) {
           {fav !== null && (
             <button className={`btn icon-btn${fav ? " is-active" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav} aria-label={fav ? "In Favorites" : "Add to Favorites"} title={fav ? "In Favorites" : "Add to Favorites"}>
               <svg viewBox="0 0 24 24" aria-hidden><path d={fav ? "M5 12.5 9.5 17 19 7.5" : "M12 5v14M5 12h14"} /></svg>
-              {film && <span aria-hidden>Favorites</span>}
+              {plain && <span aria-hidden>Favorites</span>}
             </button>
           )}
           {trailer && (
@@ -400,7 +430,7 @@ export function IptvDetails({ id }: { id: string }) {
                 <rect x="3" y="5" width="18" height="14" rx="2.5" />
                 <path d="m10 9.5 5 2.5-5 2.5Z" fill="currentColor" stroke="none" />
               </svg>
-              {film && <span aria-hidden>Trailer</span>}
+              {plain && <span aria-hidden>Trailer</span>}
             </button>
           )}
           <button className="btn icon-btn" data-nav aria-haspopup="dialog" aria-expanded={actionsOpen} onClick={() => setActionsOpen(true)} aria-label="More actions" title="More actions">
@@ -409,9 +439,17 @@ export function IptvDetails({ id }: { id: string }) {
               <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
               <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
             </svg>
-            {film && <span aria-hidden>More</span>}
+            {plain && <span aria-hidden>More</span>}
           </button>
+          {nextLeft > 0 && (
+            <span className="show-ends">
+              {mins(nextLeft)} · <EndsAt leftMs={nextLeft * 1000} />
+            </span>
+          )}
         </div>
+        {show && tv && !noEpisodes && (
+          <ShowSource from={SOURCE_LABEL.iptv} words={[pictureWords((own ?? tv.way).quality)]} other={tv.copies > 1 ? `${tv.copies} copies: choose one` : null} onOther={() => setActionsOpen(true)} />
+        )}
       </DetailsHero>
 
       <CinemaSheet open={actionsOpen} title={d.title} subtitle={facts || null} onClose={() => setActionsOpen(false)}>
@@ -433,7 +471,7 @@ export function IptvDetails({ id }: { id: string }) {
             <IptvTasteButtons subject={taste} />
           </div>
         </CinemaSheetGroup>
-        {film && ways.length > 0 && (
+        {plain && ways.length > 0 && (
           <CinemaSheetGroup label="Copies and formats">
             {(formats.length > 0 || d.langUnknown) && (
               <div className="film-badges">
@@ -457,7 +495,7 @@ export function IptvDetails({ id }: { id: string }) {
             <Starring people={people} director={d.director} />
           </FilmPanel>
         )}
-        {!film && ways.length > 0 && (
+        {!plain && ways.length > 0 && (
           <WaysToWatch
             ways={ways}
             currentIptvId={d.id}
@@ -475,7 +513,7 @@ export function IptvDetails({ id }: { id: string }) {
           </LoadError>
         )}
         {series && seasonCount > 0 && (
-          <section className="row iptv-episodes" aria-label="Episodes">
+          <section className={show ? "row show-season" : "row iptv-episodes"} aria-label="Episodes">
             <SeasonChips
               seasons={d.seasons!.map((s) => ({ key: String(s.season), name: seasonName(s.season) }))}
               current={season == null ? null : String(season)}
@@ -484,10 +522,25 @@ export function IptvDetails({ id }: { id: string }) {
                 rememberSeason(key);
               }}
             />
-            <EpisodeList phone={phone} entries={season == null ? null : epEntries} />
+            {show ? (
+              <>
+                <div className="show-season-head">
+                  <h2>{season == null ? "Episodes" : seasonName(season)}</h2>
+                  {eps.length > 0 && <span>{seasonFacts(eps.map((e) => e.runtime || null))}</span>}
+                </div>
+                <EpisodeGrid entries={season == null ? null : epEntries} season={String(season)} />
+              </>
+            ) : (
+              <EpisodeList phone={phone} entries={season == null ? null : epEntries} />
+            )}
           </section>
         )}
-        {!film && <PeopleRow people={people} />}
+        {show && (
+          <div className="show-cast">
+            <Starring people={people} title="Cast" />
+          </div>
+        )}
+        {!plain && <PeopleRow people={people} />}
         <SimilarRow key={`sim-${d.id}`} query={{ kind: d.kind, tmdb: d.tmdbId, iptvId: d.id }} />
       </div>
       {trailerUrl && (
