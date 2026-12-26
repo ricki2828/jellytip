@@ -216,7 +216,7 @@ class HomeStageShotsTest {
         compose.waitForIdle()
     }
 
-    private fun press(vararg keys: Key) =
+    private fun press(keys: List<Key>) =
         keys.forEach {
             compose.onRoot().performKeyInput { pressKey(it) }
             settle()
@@ -231,7 +231,7 @@ class HomeStageShotsTest {
         show()
         on("play")
         shot("play")
-        press(Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter))
         assertEquals(listOf("play"), pressed)
     }
 
@@ -240,19 +240,19 @@ class HomeStageShotsTest {
     fun allButtonsAreReached() {
         show()
         for (id in listOf("details", "mylist", "more", "trailer")) {
-            press(Key.DirectionRight)
+            press(listOf(Key.DirectionRight))
             on(id)
-            press(Key.DirectionCenter)
+            press(listOf(Key.DirectionCenter))
         }
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         on("entry:a")
-        press(Key.DirectionUp)
+        press(listOf(Key.DirectionUp))
         on("switch")
-        press(Key.DirectionCenter, Key.DirectionLeft)
+        press(listOf(Key.DirectionCenter, Key.DirectionLeft))
         on("movienight")
-        press(Key.DirectionCenter, Key.DirectionUp)
+        press(listOf(Key.DirectionCenter, Key.DirectionUp))
         on("movienight")
-        press(Key.DirectionDown)
+        press(listOf(Key.DirectionDown))
         on("play")
         assertEquals(listOf("details", "mylist", "more", "trailer", "switch", "movienight"), pressed)
     }
@@ -261,40 +261,40 @@ class HomeStageShotsTest {
     @Test
     fun thePanelScrollsToItsLastEntryThenTheRows() {
         show()
-        press(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)
+        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
         for (id in listOf("a", "b", "c", "d", "e")) {
             on("entry:$id")
-            press(Key.DirectionDown)
+            press(listOf(Key.DirectionDown))
         }
         on("entry:f")
         shot("panel-end")
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         on("entry:f")
-        press(Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter))
         assertEquals(listOf("entry f"), pressed)
-        press(Key.DirectionDown)
+        press(listOf(Key.DirectionDown))
         on("r0-0")
     }
 
     @Test
     fun downToTheRowsAndUpToPlay() {
         show()
-        press(Key.DirectionRight, Key.DirectionDown)
+        press(listOf(Key.DirectionRight, Key.DirectionDown))
         on("r0-0")
         shot("rows")
         // The hidden panel stands where Right looks: it takes no focus
-        repeat(5) { press(Key.DirectionRight) }
+        repeat(5) { press(listOf(Key.DirectionRight)) }
         on("r0-5")
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         on("r0-5")
-        press(Key.DirectionUp)
+        press(listOf(Key.DirectionUp))
         on("play")
     }
 
     @Test
     fun backLandsOnTheEntryThatWasOpened() {
         show()
-        press(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown)
+        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown))
         on("entry:e")
         there = false
         settle()
@@ -310,15 +310,15 @@ class HomeStageShotsTest {
     @Test
     fun anEntryDoesNotVanishUnderTheRemote() {
         show()
-        press(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown)
+        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
         on("entry:a")
         model = full.copy(entries = six.drop(1))
         settle()
         on("entry:a")
-        press(Key.DirectionDown)
+        press(listOf(Key.DirectionDown))
         on("entry:b")
         compose.onNodeWithTag("home-stage-entry:a").assertDoesNotExist()
-        press(Key.DirectionUp)
+        press(listOf(Key.DirectionUp))
         on("switch")
     }
 
@@ -330,11 +330,11 @@ class HomeStageShotsTest {
         show()
         on("play")
         shot("least-on-white")
-        press(Key.DirectionRight, Key.DirectionRight)
+        press(listOf(Key.DirectionRight, Key.DirectionRight))
         on("more")
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         on("switch")
-        press(Key.DirectionDown)
+        press(listOf(Key.DirectionDown))
         on("r0-0")
     }
 }
