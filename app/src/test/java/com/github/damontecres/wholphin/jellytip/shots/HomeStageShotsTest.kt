@@ -126,7 +126,12 @@ class HomeStageShotsTest {
     private val full = HomeStageModel(pick, seen = "Ana saw it · Unseen for Bo", myListOn = false, hasTrailer = true, person = "Bo", entries = six, pictures = six.associate { it.key to "https://x/${it.key}.jpg" })
 
     private var model by mutableStateOf(full)
-    private var onStage by mutableStateOf(true)
+    private var stageFocused by mutableStateOf(false)
+    private var pageFocused by mutableStateOf(false)
+    private var leftFromStage by mutableStateOf(true)
+
+    /** HomePageContent's stageFull: he is on it, or nothing has focus and it is what he came from (or the first look). */
+    private val onStage get() = stageFocused || (!pageFocused && leftFromStage)
     private var last by mutableStateOf("play")
     private var there by mutableStateOf(true)
     private val pressed = mutableListOf<String>()
@@ -154,7 +159,7 @@ class HomeStageShotsTest {
     private fun Home() {
         val opening = remember { booleanArrayOf(false) }
         val row = remember { FocusRequester() }
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF08080A))) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF08080A)).onFocusChanged { pageFocused = it.hasFocus }) {
             JellytipStageBackdrop("https://x/a.jpg", Modifier.fillMaxWidth().height(378.dp), scrim = false)
             if (onStage) JellytipHomeStageScrim()
             Column(Modifier.fillMaxSize().padding(start = 88.dp, end = 16.dp)) {
@@ -184,12 +189,15 @@ class HomeStageShotsTest {
                             Modifier
                                 .homeStagePlace(540.dp)
                                 .graphicsLayer { alpha = if (onStage) 1f else 0f }
-                                .onFocusChanged { onStage = it.hasFocus }
+                                .onFocusChanged {
+                                    stageFocused = it.hasFocus
+                                    if (it.hasFocus) leftFromStage = true
+                                }
                                 .focusGroup(),
                     )
                 }
                 LazyColumn(
-                    Modifier.fillMaxWidth().height(238.dp).graphicsLayer { alpha = if (onStage) 0f else 1f }.onPreviewKeyEvent {
+                    Modifier.onFocusChanged { if (it.hasFocus) leftFromStage = false }.fillMaxWidth().height(238.dp).graphicsLayer { alpha = if (onStage) 0f else 1f }.onPreviewKeyEvent {
                         if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionUp) {
                             opening[0] = true
                             play.requestFocus()
@@ -299,7 +307,6 @@ class HomeStageShotsTest {
         there = false
         settle()
         there = true
-        onStage = true
         settle()
         compose.runOnIdle { back.requestFocus() }
         settle()
