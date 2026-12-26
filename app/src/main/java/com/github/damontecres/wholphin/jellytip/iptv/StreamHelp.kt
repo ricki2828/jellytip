@@ -201,7 +201,7 @@ object StreamHelp {
         return listOfNotNull(length, JellytipStageRules.endsAt(nowMs, left, zone)).joinToString(" · ")
     }
 
-    /** "Resume from 42m · Thriller", "Mystery, Noir · Unseen for Bo". */
+    /** "Resume from 42m · Thriller", "Mystery, Noir · Ana saw it". Internet TV views are not in that data: "unseen" is never said. */
     fun factLine(
         t: HelpTitle,
         me: String?,
@@ -211,7 +211,7 @@ object StreamHelp {
     ): String {
         val genres = t.genres.take(2).joinToString(", ").takeIf { it.isNotEmpty() }
         if (t.placeMs >= MIN_PLACE_MS) return listOfNotNull("Resume from ${JellytipStageRules.runtime(minutes(t.placeMs))}", genres).joinToString(" · ")
-        return listOfNotNull(genres, if (t.film) Household.line(others, me, watched) else null).joinToString(" · ")
+        return listOfNotNull(genres, if (t.film) Household.line(others, me.takeIf { watched }, true) else null).joinToString(" · ")
     }
 
     /** "All finish by 10:30 pm" (the next half hour); null unless every one of them is a film with a known length. */
