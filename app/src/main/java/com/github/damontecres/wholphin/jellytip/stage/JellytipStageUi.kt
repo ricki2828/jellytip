@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
@@ -38,12 +33,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,19 +43,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import com.github.damontecres.wholphin.jellytip.JellytipFocus
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.jellytip.appendMark
-import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.home.BakedGradient
 import com.github.damontecres.wholphin.jellytip.home.jellytipBakedGradients
-import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 
 /** System 2030 stage tokens (values from ui/theme/colors/Jellytip2030ThemeColors.kt and the web tokens.css). */
@@ -116,6 +103,10 @@ data class StageModel(
     val reason: String? = null,
     val quote: String? = null,
     val quoteSource: String? = null,
+    /** The full-screen stage only: the story, genres and where the copy is. */
+    val overview: String? = null,
+    val genres: List<String> = emptyList(),
+    val source: String? = null,
 )
 
 /** The stage's left-aligned text block: eyebrow, title, meta + chips, critic strip + gold pill, reason, quote. Stateless. */
@@ -277,161 +268,12 @@ internal fun CriticStrip(
     }
 }
 
-/**
- * The stage's action row: the primary Play pill (warm ivory filled) and three round icon buttons (+ My list, trailer,
- * ⋯ more). [firstRequester] is the page's hero-buttons requester (Up from the ribbon / first focus land on Play). Stateless.
- * [onTrailer] null = no trailer known yet: the button is drawn dimmed and is not focusable.
- */
-@Composable
-internal fun JellytipStageActions(
-    playLabel: String,
-    onPlay: () -> Unit,
-    onPlayLong: () -> Unit,
-    /** null = My list is not available for this pick (button left out). */
-    myListOn: Boolean?,
-    onMyList: () -> Unit,
-    onTrailer: (() -> Unit)?,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-    firstRequester: FocusRequester? = null,
-    /** Always on Play (first focus, Up from below); [firstRequester] follows [lastButton] for Back. */
-    playRequester: FocusRequester? = null,
-    focusable: Boolean = true,
-    /** The button focus last sat on ([STAGE_PLAY] / [STAGE_MYLIST] / [STAGE_TRAILER] / [STAGE_MORE]): [firstRequester] is on it. */
-    lastButton: String = STAGE_PLAY,
-    onButtonFocused: (String) -> Unit = {},
-) {
-    val canFocus = Modifier.focusProperties { canFocus = focusable }
-    // Back to Home lands on the button that was used (Ricki: Back returns to the same place); gone = Play
-    val shown = listOfNotNull(STAGE_PLAY, STAGE_MYLIST.takeIf { myListOn != null }, STAGE_TRAILER.takeIf { onTrailer != null }, STAGE_MORE)
-    val target = lastButton.takeIf { it in shown } ?: STAGE_PLAY
-    fun Modifier.stageButton(id: String): Modifier =
-        this
-            .let { m -> if (firstRequester != null && id == target) m.focusRequester(firstRequester) else m }
-            .onFocusChanged { if (it.hasFocus) onButtonFocused(id) }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
-        val pill = RoundedCornerShape(8.dp)
-        Surface(
-            onClick = onPlay,
-            onLongClick = onPlayLong,
-            shape = ClickableSurfaceDefaults.shape(pill),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
-            // Quiet at rest (glass + ivory text), warm-ivory fill and a lift when focused: focus on Play is plain to see
-            // even when the ribbon below holds it
-            colors =
-                ClickableSurfaceDefaults.colors(
-                    containerColor = StageTokens.PillRest,
-                    contentColor = StageTokens.Ivory,
-                    focusedContainerColor = StageTokens.WarmIvory,
-                    focusedContentColor = StageTokens.Void,
-                ),
-            border =
-                ClickableSurfaceDefaults.border(
-                    border = Border(androidx.compose.foundation.BorderStroke(1.dp, StageTokens.Hairline), shape = pill),
-                    focusedBorder = Border(androidx.compose.foundation.BorderStroke(2.dp, StageTokens.Ivory), inset = (-3).dp, shape = pill),
-                ),
-            glow = ClickableSurfaceDefaults.glow(focusedGlow = androidx.tv.material3.Glow(StageTokens.WarmIvory.copy(alpha = 0.45f), 12.dp)),
-            modifier =
-                canFocus
-                    .let { m -> if (playRequester != null) m.focusRequester(playRequester) else m }
-                    .stageButton(STAGE_PLAY)
-                    .height(StageTokens.ROUND)
-                    .testTag("stage-play"),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(playLabel, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
-            }
-        }
-        if (myListOn != null) {
-            RoundButton(
-                icon = if (myListOn) Icons.Filled.Check else Icons.Filled.Add,
-                text = null,
-                contentDescription = if (myListOn) "Remove from My list" else "Add to My list",
-                onClick = onMyList,
-                modifier = canFocus.stageButton(STAGE_MYLIST).testTag("stage-mylist"),
-            )
-        }
-        RoundButton(
-            icon = null,
-            text = "⋯",
-            contentDescription = "More picks for tonight",
-            onClick = onMore,
-            modifier = canFocus.stageButton(STAGE_MORE).testTag("stage-more"),
-        )
-        // Last (it appears late, once the trailer is ready: nothing shifts under focus). Trailer: a film-strip glyph, never a second play triangle next to Play. No trailer = no button (a disabled TV
-        // Surface can still take D-pad focus, so it is left out rather than dimmed)
-        if (onTrailer != null) {
-            RoundButton(
-                icon = null,
-                text = stringResource(R.string.fa_film),
-                fontAwesome = true,
-                contentDescription = "Trailer",
-                onClick = onTrailer,
-                modifier = canFocus.stageButton(STAGE_TRAILER).testTag("stage-trailer"),
-            )
-        }
-    }
-}
-
-internal const val STAGE_PLAY = "play"
-internal const val STAGE_MYLIST = "mylist"
-internal const val STAGE_TRAILER = "trailer"
-internal const val STAGE_MORE = "more"
-
-@Composable
-private fun RoundButton(
-    icon: ImageVector?,
-    text: String?,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    /** [text] is a Font Awesome glyph. */
-    fontAwesome: Boolean = false,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = ClickableSurfaceDefaults.shape(CircleShape),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
-        colors =
-            ClickableSurfaceDefaults.colors(
-                containerColor = Color.Black.copy(alpha = 0.35f),
-                contentColor = StageTokens.Ivory,
-                focusedContainerColor = JellytipSurfaceFocus.Pastel,
-                focusedContentColor = JellytipSurfaceFocus.Ink,
-                disabledContainerColor = Color.Black.copy(alpha = 0.2f),
-                disabledContentColor = StageTokens.Ivory.copy(alpha = 0.35f),
-            ),
-        border =
-            ClickableSurfaceDefaults.border(
-                border = Border(androidx.compose.foundation.BorderStroke(1.dp, StageTokens.Hairline), shape = CircleShape),
-                focusedBorder = Border(androidx.compose.foundation.BorderStroke(2.dp, StageTokens.Ivory), inset = (-3).dp, shape = CircleShape),
-            ),
-        modifier = modifier.size(StageTokens.ROUND),
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.align(Alignment.Center).size(20.dp))
-        } else if (text != null) {
-            if (fontAwesome) {
-                Text(text, fontFamily = FontAwesome, fontSize = 17.sp, modifier = Modifier.align(Alignment.Center).semantics { this.contentDescription = contentDescription })
-            } else {
-                Text(text, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
-            }
-        }
-    }
-}
-
 /** Full-bleed art for a pick that is not a library item (IPTV-only) and for shots: the picture plus the stage's scrims. */
 @Composable
 internal fun JellytipStageBackdrop(
     url: String?,
     modifier: Modifier = Modifier,
+    scrim: Boolean = true,
 ) {
     var failed by remember(url) { mutableStateOf(false) }
     Box(modifier.fillMaxSize().background(StageTokens.Void)) {
@@ -445,7 +287,7 @@ internal fun JellytipStageBackdrop(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        JellytipStageScrim()
+        if (scrim) JellytipStageScrim()
     }
 }
 

@@ -140,6 +140,9 @@ fun rememberJellytipStageModel(pick: JellytipStagePick): StageModel {
             reason = pick.special.reason.takeIf { it.isNotBlank() },
             quote = q?.text,
             quoteSource = q?.source?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.titlecase(Locale.ENGLISH) },
+            overview = item.data.overview?.trim()?.takeIf { it.isNotEmpty() },
+            genres = item.data.genres.orEmpty(),
+            source = "Own library",
         )
     } else {
         val iptv = pick.iptv
@@ -149,6 +152,8 @@ fun rememberJellytipStageModel(pick: JellytipStagePick): StageModel {
             meta = JellytipStageRules.meta(iptv?.year, null, null),
             chips = iptv?.tech.orEmpty().take(2),
             reason = pick.special.reason.takeIf { it.isNotBlank() },
+            overview = iptv?.overview?.trim()?.takeIf { it.isNotEmpty() },
+            source = "Internet TV",
         )
     }
 }

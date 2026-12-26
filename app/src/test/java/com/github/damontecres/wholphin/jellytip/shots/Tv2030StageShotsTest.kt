@@ -13,15 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
@@ -34,7 +31,6 @@ import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.stage.JellytipNightRibbonView
-import com.github.damontecres.wholphin.jellytip.stage.JellytipStageActions
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageBackdrop
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Slot
@@ -43,7 +39,6 @@ import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.Target
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageText
 import com.github.damontecres.wholphin.jellytip.stage.StageModel
 import com.github.takahirom.roborazzi.captureRoboImage
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
@@ -147,8 +142,6 @@ class Tv2030StageShotsTest {
     @Composable
     private fun Stage(
         slots: List<Slot>,
-        myListOn: Boolean? = false,
-        trailer: Boolean = true,
     ) {
         Box(Modifier.fillMaxSize()) {
             JellytipStageBackdrop("https://image.tmdb.org/t/p/w1280/fixture.jpg", Modifier.fillMaxSize())
@@ -157,29 +150,9 @@ class Tv2030StageShotsTest {
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 96.dp, bottom = 28.dp),
             ) {
                 JellytipStageText(model)
-                JellytipStageActions(
-                    playLabel = "Play",
-                    onPlay = {},
-                    onPlayLong = {},
-                    myListOn = myListOn,
-                    onMyList = {},
-                    onTrailer = if (trailer) ({}) else null,
-                    onMore = {},
-                    firstRequester = remember { FocusRequester() },
-                )
                 JellytipNightRibbonView(slots, restoreKey = null, onFocusSlot = {}, onOpen = {})
             }
         }
-    }
-
-    @Test
-    fun stagePlayFocused() = shot("tv2030-stage-play", "stage-play") { Stage(listOf(game, fits, alt)) }
-
-    @Test
-    fun stageNoRibbonNoTrailer() {
-        shot("tv2030-stage-noribbon", "stage-more") { Stage(emptyList(), myListOn = true, trailer = false) }
-        // No trailer: the button is left out, so D-pad cannot stop on a dead control
-        assertEquals(0, compose.onAllNodesWithTag("stage-trailer", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -239,6 +212,6 @@ class Tv2030StageShotsTest {
     @Test
     fun stageOverWhiteBackdrop() {
         bright = true
-        shot("tv2030-stage-white", "stage-play") { Stage(listOf(fits)) }
+        shot("tv2030-stage-white", "ribbon-f:1") { Stage(listOf(fits)) }
     }
 }
