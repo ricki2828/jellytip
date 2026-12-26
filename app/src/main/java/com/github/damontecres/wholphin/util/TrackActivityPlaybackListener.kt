@@ -108,6 +108,7 @@ class TrackActivityPlaybackListener internal constructor(
         released = true
         task.cancel()
         TIMER.purge()
+        if (onChannel) noteChannelPlace(player.currentPosition, player.duration)
         if (onChannel || hold?.open == false) {
             launch("stopEncodingProcess") {
                 getState.invoke()?.transcodeSession()?.let { api.hlsSegmentApi.stopEncodingProcess(api.deviceInfo.id, it) }
@@ -153,8 +154,22 @@ class TrackActivityPlaybackListener internal constructor(
         }
     }
 
+    /** Jellytip: the place on the channel (this TV only), never the person's place in the title. */
+    private fun noteChannelPlace(
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        val id = getState.invoke()?.itemId?.toString()?.replace("-", "") ?: return
+        com.github.damontecres.wholphin.jellytip.channels.JellytipChannelPlaces
+            .note(id, positionMs, durationMs)
+    }
+
     private fun saveActivity(position: Long) {
         if (onChannel) {
+            launch("channelPlace") {
+                val (at, run) = withContext(WholphinDispatchers.Main) { (if (position >= 0) position else player.currentPosition) to player.duration }
+                if (!released) noteChannelPlace(at, run)
+            }
             launch("pingPlaybackSession") {
                 getState.invoke()?.transcodeSession()?.let { api.playStateApi.pingPlaybackSession(it) }
             }

@@ -61,6 +61,21 @@ class JellytipChannelsService
 
         private fun user() = serverRepository.currentUser?.id?.toString() ?: ""
 
+        fun userId(): String = user()
+
+        fun userName(): String? = serverRepository.currentUser?.name
+
+        /** The person's own mark of library titles ([ids] dashless hex): resume place and watched. Internet TV titles have none here. */
+        suspend fun marks(ids: List<String>): Map<String, ChannelMark> {
+            val uuids = ids.filter { !Channels.isIptvId(it) }.mapNotNull { hexUuid(it) }
+            if (uuids.isEmpty()) return emptyMap()
+            return query(GetItemsRequest(userId = serverRepository.currentUser?.id, ids = uuids, enableUserData = true, enableImages = false))
+                .mapNotNull { i ->
+                    val u = i.userData ?: return@mapNotNull null
+                    hex(i.id)?.let { it to ChannelMark(u.played, u.playbackPositionTicks / 10_000) }
+                }.toMap()
+        }
+
         /** The taste profile (30 min), waiting at most 3 s; null = none (or not reachable: then not remembered). */
         suspend fun profile(): Pair<TasteProfile?, Boolean> {
             val u = user()
