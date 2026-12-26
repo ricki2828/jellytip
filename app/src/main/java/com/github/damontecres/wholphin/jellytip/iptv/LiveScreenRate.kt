@@ -28,7 +28,6 @@ class FrameRateMeter {
 
     fun add(timeUs: Long): Float? {
         val gap = last?.let { timeUs - it }
-        if (gap == 0L) return null // the same moment twice (two fields of one picture)
         last = timeUs
         if (gap == null) return null
         // A jump (a zap, a reconnect): start again. A dropped frame or two is only a longer gap, and the median ignores it
@@ -93,7 +92,6 @@ class LiveScreenRate(
 
     /** The page went. A page that took over (another game swapped in) keeps the rate. */
     fun leave(by: Any) {
-        if (owner != by) return
         owner = null
         ask(0)
     }
