@@ -516,6 +516,7 @@ export function Details({ id }: { id: string }) {
               {item.RunTimeTicks ? <span>{runtimeText(item.RunTimeTicks)}</span> : null}
               {/* The internet TV copy has a saved place of its own, asked for at the press: no end time is promised for it */}
               {item.RunTimeTicks && !viaTv ? <EndsAt leftMs={(item.RunTimeTicks - resumeTicks) / (TICKS_PER_SECOND / 1000)} /> : null}
+              {item.OfficialRating && <span>{item.OfficialRating}</span>}
               {!!item.Genres?.length && <span>{item.Genres.slice(0, 2).join(", ")}</span>}
             </div>
           ) : (
