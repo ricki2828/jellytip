@@ -170,7 +170,7 @@ class MyChannelsGuideShotsTest {
         compose.waitForIdle()
     }
 
-    private fun press(vararg keys: Key) =
+    private fun press(keys: List<Key>) =
         keys.forEach {
             compose.onRoot().performKeyInput { pressKey(it) }
             settle()
@@ -185,28 +185,28 @@ class MyChannelsGuideShotsTest {
         show()
         focused("90s Thrillers")
         shot("list-focused")
-        press(Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter))
         assertEquals(emptyList<String>(), pressed)
         focused("Resume saved place")
         shot("saved-place")
-        press(Key.DirectionCenter, Key.DirectionRight, Key.DirectionCenter, Key.DirectionRight, Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter, Key.DirectionRight, Key.DirectionCenter, Key.DirectionRight, Key.DirectionCenter))
         assertEquals(listOf("resume 101", "live 101", "start 101"), pressed)
     }
 
     @Test
     fun withoutAPlaceOkJoinsAndRightGoesToTheButtons() {
         show()
-        press(Key.DirectionDown, Key.DirectionDown)
+        press(listOf(Key.DirectionDown, Key.DirectionDown))
         focused("Late Night Noir")
-        press(Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter))
         assertEquals(listOf("live 103"), pressed)
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         focused("Tune in live")
         compose.onNode(hasText("Resume saved place")).assertDoesNotExist()
         shot("no-place")
-        press(Key.DirectionDown, Key.DirectionUp)
+        press(listOf(Key.DirectionDown, Key.DirectionUp))
         focused("Tune in live")
-        press(Key.DirectionLeft)
+        press(listOf(Key.DirectionLeft))
         focused("Late Night Noir")
     }
 
