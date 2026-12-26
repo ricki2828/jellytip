@@ -201,7 +201,7 @@ object StreamHelp {
         return listOfNotNull(length, JellytipStageRules.endsAt(nowMs, left, zone)).joinToString(" · ")
     }
 
-    /** "Resume from 42m · Thriller", "Mystery, Noir · Ana saw it". Internet TV views are not in that data: "unseen" is never said. */
+    /** "Resume from 42m · Thriller", "Mystery, Noir · Ana saw it". What was not seen is never said: a view the server can't match is not in that data. */
     fun factLine(
         t: HelpTitle,
         me: String?,

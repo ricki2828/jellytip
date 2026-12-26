@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -105,14 +106,15 @@ internal fun JellytipStreamHelpScreen(
     }
     val first = remember { FocusRequester() }
     var touched by remember(failed) { mutableStateOf(false) }
-    LaunchedEffect(failed, own != null) {
-        if (!touched) {
-            withFrameNanos { }
-            first.tryRequestFocus()
-        }
+    val hasFocus = remember { booleanArrayOf(false) }
+    LaunchedEffect(failed, own != null, next != null, titles.map { it.id }) {
+        withFrameNanos { }
+        // Also after a key press when what he stood on went away: a copy found late takes "Next", a lost network the copy and the films
+        if (!touched || !hasFocus[0]) first.tryRequestFocus()
     }
     Column(
         modifier
+            .onFocusChanged { hasFocus[0] = it.hasFocus }
             .fillMaxSize()
             .background(JellytipPalette.Night)
             .onPreviewKeyEvent {
