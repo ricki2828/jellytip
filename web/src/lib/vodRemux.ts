@@ -6,6 +6,36 @@ export interface RemuxAnswer { remux?: boolean; startAt?: number; duration?: num
 /** Seconds into the title the stream began (0 when the answer isn't a remux). */
 export const remuxOffset = (a: RemuxAnswer | null | undefined): number => (a?.remux ? Math.max(0, Math.floor(a.startAt ?? 0)) : 0);
 
+/** The browser's own words for a refused file, for the debug log only: short, and never a link (it can carry a stream token). */
+export const mediaErrorText = (message: string | null | undefined): string | null =>
+  (message ?? "").replace(/\S*(?:\/\/|\/s\/)\S*/g, "<link>").trim().slice(0, 160) || null;
+
+/** A film or episode that connected but never played on this device. */
+export interface RefusedFile {
+  /** A film or episode from the provider (not live, catch-up or a recording). */
+  title: boolean;
+  /** The answer that failed was already the server's repackaged stream. */
+  remux: boolean;
+  /** Repackaging was asked for once already on this title. */
+  asked: boolean;
+  /** This title's file has shown a picture here, now or before a reopen. */
+  played: boolean;
+  /** The answer's file type: an MP4 is already what repackaging would give. */
+  mime: string | null | undefined;
+  /** What the stream link answers now, and the element's MediaError code. */
+  status: number;
+  mediaError: number | null | undefined;
+}
+
+/**
+ * Ask the server once to repackage the file (`remux=1`, as the TV app does)? Only when the browser refused the file itself: the link
+ * works and the error is 4, "source not supported" (26-Dec: an MKV with plain H.264 + AAC, refused five times in a row). The picture
+ * is copied, so this can't help a picture format the browser can't decode. The link's own check (HEAD) says 200 without asking the
+ * provider, so a reopen the provider turned down also reads as error 4: a file that has played, or an MP4, is left to recovery.
+ */
+export const wantsRepackage = (f: RefusedFile): boolean =>
+  f.title && !f.remux && !f.asked && !f.played && !!f.mime && !/mp4/i.test(f.mime) && f.status >= 200 && f.status < 300 && f.mediaError === 4;
+
 /** Element time → position in the title. */
 export const toTimeline = (elementTime: number, offset: number): number => Math.max(0, elementTime) + offset;
 

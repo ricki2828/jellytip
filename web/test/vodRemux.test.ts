@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline, heldAfterTick, reportPoint, keepHold, resumeFrom } from "../src/lib/vodRemux.ts";
+import { planSeek, progressFor, rangesOf, remuxOffset, toTimeline, heldAfterTick, reportPoint, keepHold, resumeFrom, mediaErrorText, wantsRepackage } from "../src/lib/vodRemux.ts";
 import { playQuery } from "../src/lib/iptvPlay.ts";
 
 test("offset only for a remux answer", () => {
@@ -128,4 +128,35 @@ test("both reports of the player send a converted film's place without a length"
   const page = readFileSync(new URL("../src/screens/iptv/IptvPlayer.tsx", import.meta.url), "utf8");
   assert.match(page, /if \(!key \|\| !v \|\| !\(dur > 0 \|\| rm\)/);
   assert.match(page, /skip: growRef\.current \|\| !!channelId \|\| !\(dur > 0 \|\| rm\)/);
+});
+
+test("a refused film or episode file asks for the repackaged stream once", () => {
+  const refused = { title: true, remux: false, asked: false, played: false, mime: "video/x-matroska", status: 200, mediaError: 4 };
+  assert.equal(wantsRepackage(refused), true);
+  assert.equal(wantsRepackage({ ...refused, status: 206 }), true);
+  assert.equal(wantsRepackage({ ...refused, title: false }), false); // live, catch-up, a recording
+  assert.equal(wantsRepackage({ ...refused, remux: true }), false); // that was the repackaged one
+  assert.equal(wantsRepackage({ ...refused, asked: true }), false);
+  assert.equal(wantsRepackage({ ...refused, played: true }), false); // it can play the file: something else went wrong
+  for (const mime of ["video/mp4", "", null, undefined]) assert.equal(wantsRepackage({ ...refused, mime }), false, `type ${mime}`);
+  for (const status of [0, 403, 404, 409, 410, 502]) assert.equal(wantsRepackage({ ...refused, status }), false, `status ${status}`);
+  for (const mediaError of [null, undefined, 1, 2, 3]) assert.equal(wantsRepackage({ ...refused, mediaError }), false, `error ${mediaError}`);
+});
+
+test("playQuery: remux=1 only when asked, with the start, never for the phone's player or live TV", () => {
+  const q = (...a: Parameters<typeof playQuery>) => new URLSearchParams(playQuery(...a).split("?")[1]);
+  const ep = { series: "a:s:1", episode: "a:e:2" };
+  assert.equal(q(ep, "d").get("remux"), null);
+  const r = q(ep, "d", "ts", false, 754.9, true);
+  assert.deepEqual([r.get("remux"), r.get("start"), r.get("compat")], ["1", "754", "web"]);
+  assert.equal(q(ep, "d", "ts", true, 0, true).get("remux"), null);
+  assert.equal(q({ channel: "a:7" }, "d", "ts", false, 0, true).get("remux"), null);
+});
+
+test("mediaErrorText: the browser's words without a link", () => {
+  assert.equal(mediaErrorText("DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed"), "DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed");
+  assert.equal(mediaErrorText("Failed to init decoder for https://host.example/v1/iptv/s/abc.mkv now"), "Failed to init decoder for <link> now");
+  assert.equal(mediaErrorText("bad v1/iptv/s/abc.mkv"), "bad <link>");
+  assert.equal(mediaErrorText("x".repeat(400))?.length, 160);
+  for (const m of ["", " ", null, undefined]) assert.equal(mediaErrorText(m), null);
 });

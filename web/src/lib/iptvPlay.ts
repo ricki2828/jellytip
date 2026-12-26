@@ -40,7 +40,7 @@ export function targetPath(t: PlayTarget): string {
  * /play query for a target; live TV goes as TS unless the browser can only do HLS. [native]: the phone's ExoPlayer
  * (`client=native`), which may get a direct-from-provider link.
  */
-export function playQuery(t: PlayTarget, device: string, format: "ts" | "m3u8" = "ts", native = false, vodStart = 0): string {
+export function playQuery(t: PlayTarget, device: string, format: "ts" | "m3u8" = "ts", native = false, vodStart = 0, repackage = false): string {
   const q = new URLSearchParams();
   for (const k of KEYS) if (t[k] != null) q.set(k, String(t[k]));
   if (t.channel && t.start == null) q.set("format", format);
@@ -52,6 +52,7 @@ export function playQuery(t: PlayTarget, device: string, format: "ts" | "m3u8" =
   if ((t.vod || t.episode) && !native) {
     q.set("compat", "web");
     if (vodStart > 0) q.set("start", String(Math.floor(vodStart)));
+    if (repackage) q.set("remux", "1"); // the browser refused the file as it is (vodRemux.wantsRepackage)
   }
   q.set("device", device);
   if (native) q.set("client", "native");
