@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.jellytip.movienight
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,9 @@ import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
+import com.github.damontecres.wholphin.jellytip.household.Household
+import com.github.damontecres.wholphin.jellytip.household.JellytipHouseholdService
+import com.github.damontecres.wholphin.jellytip.kids.JellytipKids
 import com.github.damontecres.wholphin.jellytip.rows.JellytipRowsService
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -53,23 +57,33 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.GetItemsRequestHandler
+import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.userApi
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
+import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
@@ -80,11 +94,23 @@ import javax.inject.Inject
  * Details & trailer. The code is remembered per person, so leaving and coming back resumes the same night; Cancel and
  * Done close it on the server (a host may only have three open at once).
  *
- * Shortlist: the web ranks Tonight's candidates client-side; the TV takes unstarted library films from the server's
+ * It opens on the quick version (QuickNight.kt: who is watching, when it must finish, three films); "Vote on phones" leads
+ * from there to the shortlist. A night that is still open is resumed instead.
+ *
+ * Shortlist: the films on the quick version's cards first, then: the web ranks Tonight's candidates client-side; the TV takes unstarted library films from the server's
  * Home recommendation rows in server order instead (same row filter as the web's Tonight loader).
  */
 
 private const val POLL_MS = 3_000L
+
+/** The quick version's times ("Ends at …") follow the clock this often. */
+private const val QUICK_TICK_MS = 30_000L
+
+/** The films wait this long for the household's answer, so the cards do not change right after they appear. */
+private const val SEEN_WAIT_MS = 3_000L
+
+/** Films asked for at a time; the whole library is read, or the counts would not be true. */
+private const val QUICK_PAGE = 500
 
 /** Where phones vote: the web app next to the companion (…/jellytip-api → …/jellytip), Movie night → Join. */
 fun movieNightJoinHint(companionBase: String): String {
@@ -111,10 +137,14 @@ class JellytipMovieNightViewModel
         private val api: ApiClient,
         private val images: ImageUrlService,
         private val serverRepository: ServerRepository,
+        private val household: JellytipHouseholdService,
         val navigationManager: NavigationManager,
     ) : ViewModel() {
         sealed interface Phase {
             data object Loading : Phase
+
+            /** The quick version; its own state is in [quick]. */
+            data object Quick : Phase
 
             data class Pick(
                 val films: List<MnFilm>,
@@ -146,6 +176,15 @@ class JellytipMovieNightViewModel
         val state: StateFlow<State> = _state
         private var poll: Job? = null
 
+        /** The quick version: kept while the page is open (also while its film plays), so passes and choices are still there. */
+        private val _quick = MutableStateFlow<QuickState?>(null)
+        val quick: StateFlow<QuickState?> = _quick
+        private var quickJob: Job? = null
+        private var voteJob: Job? = null
+
+        /** The film Play now started: not offered again on the way back, also before the server has its mark. */
+        private var started: String? = null
+
         private val prefs by lazy { context.getSharedPreferences("jellytip_movienight", Context.MODE_PRIVATE) }
 
         private fun codeKey() = "code.${serverRepository.currentUser?.id ?: "none"}"
@@ -165,24 +204,200 @@ class JellytipMovieNightViewModel
             if (code != null) {
                 follow(code)
             } else {
-                loadShortlist()
+                showQuick()
             }
         }
 
-        private fun loadShortlist() {
-            _state.value = _state.value.copy(phase = Phase.Loading)
-            viewModelScope.launch {
-                val films = runCatching { shortlist() }.onFailure { Timber.w(it, "movie night shortlist") }.getOrDefault(emptyList())
-                _state.value =
-                    _state.value.copy(
-                        phase = if (films.size < MovieNight.MIN_FILMS) Phase.Empty else Phase.Pick(films, films.map { it.id }.toSet()),
-                        films = _state.value.films + films.associateBy { it.id },
-                    )
+        // ---- The quick version (rules in QuickNight.kt) ----
+
+        /** Back to the quick version; its films are read again (one may have been played since). */
+        fun showQuick(reload: Boolean = true) {
+            voteJob?.cancel()
+            _state.value = _state.value.copy(phase = Phase.Quick, busy = false, error = null)
+            if (reload || _quick.value == null) loadQuick()
+        }
+
+        private fun changeQuick(f: (QuickState) -> QuickState) {
+            _quick.value = _quick.value?.let(f)
+        }
+
+        private fun loadQuick() {
+            quickJob?.cancel()
+            val user = serverRepository.currentUser ?: return
+            val me = Household.hex(user.id.toString())
+            val now = System.currentTimeMillis()
+            _quick.value = _quick.value?.takeIf { it.me == me }?.let { QuickNight.tick(it, now) } ?: QuickNight.open(me, now, ZoneId.systemDefault())
+            started?.let { id -> changeQuick { it.copy(passed = it.passed + id) } }
+            started = null
+            quickJob =
+                viewModelScope.launch {
+                    val people = orNull("people") { household.people() }.orEmpty()
+                    changeQuick { QuickNight.withPeople(it, people) }
+                    val films = async { orNull("films") { quickFilms(user.id) } }
+                    val others =
+                        async {
+                            val seen = orNull("seen") { household.seen() }
+                            val adults = if (seen != null) orNull("profiles") { grownUps() }.orEmpty() else emptyMap<String, Boolean>()
+                            seen to adults
+                        }
+                    val got = films.await()
+                    val early = withTimeoutOrNull(SEEN_WAIT_MS) { others.await() }
+                    if (early != null) changeQuick { QuickNight.withSeen(it, early.first, early.second) }
+                    changeQuick { if (got == null) QuickNight.failed(it) else QuickNight.withFilms(it, got) }
+                    if (early == null) {
+                        val late = others.await()
+                        changeQuick { QuickNight.withSeen(it, late.first, late.second) }
+                    }
+                }
+        }
+
+        private suspend fun <T> orNull(
+            what: String,
+            block: suspend () -> T,
+        ): T? =
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "movie night quick: %s", what)
+                null
             }
+
+        /** Every film in the signed-in person's library, with their own marks. Only the fields the cards and the check need. */
+        private suspend fun quickFilms(userId: UUID): List<QuickFilm> =
+            withContext(WholphinDispatchers.IO) {
+                val out = ArrayList<QuickFilm>()
+                var at = 0
+                while (true) {
+                    val page =
+                        GetItemsRequestHandler
+                            .execute(
+                                api,
+                                GetItemsRequest(
+                                    userId = userId,
+                                    includeItemTypes = listOf(BaseItemKind.MOVIE),
+                                    recursive = true,
+                                    sortBy = listOf(ItemSortBy.SORT_NAME),
+                                    sortOrder = listOf(SortOrder.ASCENDING),
+                                    fields = listOf(ItemFields.GENRES, ItemFields.PROVIDER_IDS),
+                                    enableUserData = true,
+                                    enableImageTypes = listOf(ImageType.BACKDROP),
+                                    imageTypeLimit = 1,
+                                    enableTotalRecordCount = false,
+                                    startIndex = at,
+                                    limit = QUICK_PAGE,
+                                ),
+                            ).content.items
+                    page.mapNotNullTo(out) { quickFilm(it) }
+                    if (page.size < QUICK_PAGE) break
+                    at += page.size
+                }
+                out
+            }
+
+        private fun quickFilm(d: BaseItemDto): QuickFilm? {
+            if (d.type != BaseItemKind.MOVIE) return null
+            val name = d.name?.takeIf { it.isNotBlank() } ?: return null
+            return QuickFilm(
+                id = Household.hex(d.id.toString()),
+                uuid = d.id,
+                name = name,
+                year = d.productionYear,
+                runMs = (d.runTimeTicks ?: 0L) / 10_000L,
+                rating = d.communityRating,
+                genres = d.genres.orEmpty(),
+                tmdb =
+                    d.providerIds
+                        .orEmpty()
+                        .entries
+                        .firstOrNull { it.key.equals("Tmdb", true) }
+                        ?.value
+                        ?.toIntOrNull(),
+                mine = d.userData?.let { it.played || it.playbackPositionTicks > 0L } ?: false,
+                hasBackdrop = !d.backdropImageTags.isNullOrEmpty(),
+            )
+        }
+
+        /**
+         * Which profiles are a grown-up's, by the app's own kids rule on each profile's policy (an administrator may read them).
+         * A profile without a policy is left out: not known, so it cannot be chosen.
+         */
+        private suspend fun grownUps(): Map<String, Boolean> =
+            withContext(WholphinDispatchers.IO) {
+                api.userApi
+                    .getUsers()
+                    .content
+                    .mapNotNull { u -> u.policy?.let { Household.hex(u.id.toString()) to !JellytipKids.isKid(it) } }
+                    .toMap()
+            }
+
+        fun quickTick() = changeQuick { QuickNight.tick(it, System.currentTimeMillis()) }
+
+        /** A press on the quick version: a message about the last night has been read by then. */
+        private fun pressQuick(f: (QuickState) -> QuickState) {
+            _state.value = _state.value.copy(notice = null)
+            changeQuick(f)
+        }
+
+        fun quickToggle(id: String) = pressQuick { QuickNight.toggle(it, id) }
+
+        fun quickFinish(by: Long?) = pressQuick { QuickNight.finish(it, by) }
+
+        /** Swaps one card. Nothing is sent: a pass is not a taste. */
+        fun quickPass(slot: Int) = pressQuick { QuickNight.pass(it, slot) }
+
+        fun quickAct(slot: Int) {
+            val q = _quick.value ?: return
+            val a = QuickNight.action(q)
+            pressQuick { QuickNight.act(it, slot) }
+            if (a == QuickAction.RETRY) loadQuick()
+        }
+
+        fun quickPlay(f: QuickFilm) {
+            voteJob?.cancel()
+            _state.value = _state.value.copy(busy = false, notice = null)
+            started = f.id
+            JellytipTrailerControl.stop()
+            JellytipTrace.log("movienight", "play quick ${f.id}")
+            navigationManager.navigateTo(Destination.Playback(f.uuid, 0L, placeOf = BaseItemKind.MOVIE), "movie night quick")
+        }
+
+        fun quickArt(f: QuickFilm): String? =
+            if (f.hasBackdrop) images.getItemImageUrl(f.uuid, ImageType.BACKDROP, maxWidth = 960) else images.getItemImageUrl(f.uuid, ImageType.PRIMARY, maxWidth = 600)
+
+        /** "Vote on phones": today's shortlist, the films on the cards first; films passed on just now are not offered. */
+        fun voteOnPhones() {
+            if (_state.value.busy) return
+            val q = _quick.value
+            val shown =
+                q?.shown.orEmpty().map {
+                    MnFilm(
+                        id = it.id,
+                        uuid = it.uuid,
+                        name = it.name,
+                        year = it.year,
+                        poster = images.getItemImageUrl(it.uuid, ImageType.PRIMARY, maxHeight = 480),
+                        backdrop = images.getItemImageUrl(it.uuid, ImageType.BACKDROP, maxWidth = 1920),
+                    )
+                }
+            val not = shown.map { it.id }.toSet() + q?.passed.orEmpty()
+            _state.value = _state.value.copy(busy = true, error = null, notice = null)
+            voteJob =
+                viewModelScope.launch {
+                    val rest = orNull("shortlist") { shortlist(not) }.orEmpty()
+                    val films = (shown + rest).take(MovieNight.TV_SHORTLIST)
+                    _state.value =
+                        _state.value.copy(
+                            busy = false,
+                            phase = if (films.size < MovieNight.MIN_FILMS) Phase.Empty else Phase.Pick(films, films.map { it.id }.toSet()),
+                            films = _state.value.films + films.associateBy { it.id },
+                        )
+                }
         }
 
         /** Unstarted library films from the Home recommendation rows, server order, at most [MovieNight.TV_SHORTLIST]. */
-        private suspend fun shortlist(): List<MnFilm> {
+        private suspend fun shortlist(not: Set<String>): List<MnFilm> {
             val answer = rows.load("home") ?: return emptyList()
             val recRows =
                 answer.rows.filter { r ->
@@ -195,6 +410,7 @@ class JellytipMovieNightViewModel
             return load(ids.toList())
                 .filter { it.type == BaseItemKind.MOVIE && !it.played && it.resumeMs <= 0L }
                 .mapNotNull { film(it) }
+                .filter { it.id !in not }
                 .take(MovieNight.TV_SHORTLIST)
         }
 
@@ -282,7 +498,7 @@ class JellytipMovieNightViewModel
                             r.first == 404 -> {
                                 saveCode(null)
                                 _state.value = _state.value.copy(notice = "That movie night has ended or expired.")
-                                loadShortlist()
+                                showQuick()
                                 return@launch
                             }
                             r.first == 401 || r.first == 403 -> {
@@ -397,7 +613,7 @@ class JellytipMovieNightViewModel
             }
         }
 
-        /** Cancel (open) or Done (finished): close it on the server if it's ours and still open, forget it, back to the shortlist. */
+        /** Cancel (open) or Done (finished): close it on the server if it's ours and still open, forget it, back to the quick version. */
         fun finish(then: (() -> Unit)? = null) {
             if (_state.value.busy) return
             _state.value = _state.value.copy(busy = true)
@@ -410,7 +626,7 @@ class JellytipMovieNightViewModel
             viewModelScope.launch {
                 if (s != null && s.host && s.open) jellytipApi.userCall("v1/me/movienight/${s.code}/close", "{}")
                 _state.value = State(films = _state.value.films, joinHint = _state.value.joinHint, joinBase = _state.value.joinBase)
-                if (then != null) then() else loadShortlist()
+                if (then != null) then() else showQuick()
             }
         }
 
@@ -446,8 +662,13 @@ fun JellytipMovieNightPage(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.stopPolling() }
     }
+    // From the shortlist, Back is one step: to the films it came from
+    BackHandler(enabled = !state.busy && (state.phase is JellytipMovieNightViewModel.Phase.Pick || state.phase == JellytipMovieNightViewModel.Phase.Empty)) {
+        viewModel.showQuick(reload = false)
+    }
     Box(modifier.fillMaxSize().background(JellytipPalette.Night)) {
         when (val p = state.phase) {
+            JellytipMovieNightViewModel.Phase.Quick -> QuickPage(state, viewModel)
             JellytipMovieNightViewModel.Phase.Loading ->
                 Header(
                     sub =
@@ -456,7 +677,17 @@ fun JellytipMovieNightPage(
                 )
             JellytipMovieNightViewModel.Phase.Empty ->
                 Column {
+                    val back = remember { FocusRequester() }
+                    LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        back.tryRequestFocus()
+                    }
                     Header(sub = state.notice ?: "Not enough unwatched films in your recommendations to start one yet.")
+                    Button(
+                        "Back to Movie night",
+                        primary = true,
+                        modifier = Modifier.padding(start = com.github.damontecres.wholphin.jellytip.JellytipLayout.PageStart, top = 16.dp).focusRequester(back),
+                    ) { viewModel.showQuick(reload = false) }
                 }
             is JellytipMovieNightViewModel.Phase.Pick -> PickScreen(p, state, viewModel)
             is JellytipMovieNightViewModel.Phase.Night -> {
@@ -464,6 +695,35 @@ fun JellytipMovieNightPage(
                 if (state.revealed || viewModel.showReveal(s)) RevealScreen(s, state, viewModel) else NightScreen(s, state, viewModel)
             }
         }
+    }
+}
+
+/** The quick version with the page's own clock. */
+@Composable
+private fun QuickPage(
+    state: JellytipMovieNightViewModel.State,
+    vm: JellytipMovieNightViewModel,
+) {
+    val quick by vm.quick.collectAsState()
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(QUICK_TICK_MS)
+            vm.quickTick()
+        }
+    }
+    quick?.let { q ->
+        QuickNightScreen(
+            q = q,
+            art = vm::quickArt,
+            onToggle = vm::quickToggle,
+            onFinish = vm::quickFinish,
+            onPlay = vm::quickPlay,
+            onPass = vm::quickPass,
+            onAct = vm::quickAct,
+            onVote = vm::voteOnPhones,
+            voteBusy = state.busy,
+            notice = state.notice,
+        )
     }
 }
 
