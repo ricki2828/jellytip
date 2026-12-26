@@ -150,8 +150,10 @@ class HomeStageRulesTest {
 
     @Test
     fun whoHasSeenIt() {
-        assertEquals("Ana saw it · Unseen for Bo", line(seen(bo to emptySet(), ana to setOf(55))))
-        assertEquals("Unseen for Bo", line(seen(bo to emptySet(), ana to emptySet())))
+        assertEquals("Ana saw it", line(seen(bo to emptySet(), ana to setOf(55))))
+        assertEquals("Ana saw it · Seen by Bo", line(seen(bo to setOf(55), ana to setOf(55))))
+        // He may have watched it on internet TV, which is not in the data: "Unseen" is never said
+        assertNull(line(seen(bo to emptySet(), ana to emptySet())))
         // Watched elsewhere (Plex) counts as seen, and so does the library's own mark
         assertEquals("Seen by Bo", line(seen(bo to setOf(55), ana to emptySet())))
         assertEquals("Seen by Bo", line(seen(bo to emptySet(), ana to emptySet()), film(watched = true)))

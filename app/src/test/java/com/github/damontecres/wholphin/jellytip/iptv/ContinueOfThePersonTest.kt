@@ -9,6 +9,7 @@ import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -92,6 +93,20 @@ class ContinueOfThePersonTest {
         signedIn = anna
         store.refresh(force = true)
         until("Anna's lists") { shown() == of(harbour) }
+    }
+
+    /** Home says "Nothing in progress" only once the list has answered for this person. */
+    @Test
+    fun `the list is known only once it has answered for this person`() {
+        annaAtHome()
+        assertTrue(store.known.value)
+        val wait = CompletableDeferred<Unit>()
+        held[ben] = wait
+        signedIn = ben
+        store.refresh()
+        assertFalse(store.known.value)
+        wait.complete(Unit)
+        until("Ben has no internet TV") { store.known.value }
     }
 
     @Test

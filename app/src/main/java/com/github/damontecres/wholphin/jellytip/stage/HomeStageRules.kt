@@ -145,9 +145,9 @@ object HomeStageRules {
         }
 
     /**
-     * "Ana saw it · Unseen for Bo" for a library film. Without an answer ([seen] null: an older server, not an administrator) or
-     * for a series there is no line. The person's own mark is said only when it is known; internet TV views are not in that
-     * data, so of an internet TV film only what others saw is said.
+     * "Ana saw it · Seen by Bo" for a library film. Without an answer ([seen] null: an older server, not an administrator) or for
+     * a series there is no line. Internet TV views are not in that data, and a library film may have been watched there: that
+     * something was not seen is never said.
      */
     fun seenLine(
         seen: HouseholdSeen?,
@@ -161,8 +161,8 @@ object HomeStageRules {
             if (item.type != BaseItemKind.MOVIE) return null
             val id = item.id.toString()
             val tmdb = item.data.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", ignoreCase = true) }?.value?.toIntOrNull()
-            val mine = meId?.let { seen.saw(Household.hex(it), id, tmdb) }
-            return Household.line(seen.others(meId, id, tmdb), meName.takeIf { mine != null }, item.played || mine == true)
+            val mine = item.played || meId?.let { seen.saw(Household.hex(it), id, tmdb) } == true
+            return Household.line(seen.others(meId, id, tmdb), meName.takeIf { mine }, true)
         }
         val v = pick.iptv?.takeIf { it.kind == "movie" } ?: return null
         return Household.line(seen.others(meId, null, v.tmdbId), null, false)

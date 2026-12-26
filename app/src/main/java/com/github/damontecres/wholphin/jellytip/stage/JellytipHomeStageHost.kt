@@ -37,6 +37,8 @@ import com.github.damontecres.wholphin.jellytip.iptv.resumeTiles
 import com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill
 import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.nav.Destination
+import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvResumeStore
+import com.github.damontecres.wholphin.jellytip.rememberIsJellytipAdmin
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.ui.playback.playable
@@ -87,7 +89,9 @@ internal fun JellytipHomeStageHost(
             (r as? HomeRowLoadingState.Success)?.rowType.let { it is HomeRowConfig.ContinueWatching || it is HomeRowConfig.ContinueWatchingCombined }
         }
     val library = (homeRows.getOrNull(rowIndex) as? HomeRowLoadingState.Success)?.items.orEmpty()
-    val settled = homeRows.none { it is HomeRowLoadingState.Loading || it is HomeRowLoadingState.Pending }
+    // "Nothing in progress" only when both lists have answered: a row that failed says nothing about this person
+    val iptvKnown by JellytipIptvResumeStore.known.collectAsState()
+    val counted = iptvKnown && homeRows.none { it is HomeRowLoadingState.Loading || it is HomeRowLoadingState.Pending } && (rowIndex >= 0 || homeRows.none { it is HomeRowLoadingState.Error })
     val resume = rememberIptvResume(continueRow = true, nextUpRow = false)
     val hides by IptvContinueRules.hides.collectAsState()
     val user = JellytipApi.shared?.currentUserKey().orEmpty()
@@ -103,17 +107,21 @@ internal fun JellytipHomeStageHost(
     }
     val zone = remember { ZoneId.systemDefault() }
     val byKey = remember(tiles) { tiles.associateBy { HomeStageRules.entry(it, 0L, zone).key } }
+    // The panel keeps an entry that is gone while the remote is on it: it still opens
+    val known = remember(user) { HashMap<String, ResumeTile>() }
+    known.putAll(byKey)
     val entries = remember(tiles, nowMs) { tiles.map { HomeStageRules.entry(it, nowMs, zone) }.distinctBy { it.key } }
     val pictures =
         remember(tiles) {
-            byKey.mapValues { (_, t) ->
+            known.mapValues { (_, t) ->
                 when (t) {
                     is ResumeTile.Lib -> homeVm.backdropUrl(t.item)
                     is ResumeTile.Iptv -> t.r.backdrop ?: t.r.poster
                 }
             }
         }
-    val seen by produceState<HouseholdSeen?>(null, user, pick.key) { value = homeVm.seen() }
+    val admin by rememberIsJellytipAdmin()
+    val seen by produceState<HouseholdSeen?>(null, user, pick.key, admin) { value = homeVm.seen() }
 
     val openDetails = {
         JellytipTrailerControl.stop()
@@ -142,7 +150,8 @@ internal fun JellytipHomeStageHost(
                 // OK = sound for the muted trailer behind the text. Found once for the pick, it stays
                 hasTrailer = item != null && JellytipTrailerControl.stageHasTrailer(item.id),
                 person = homeVm.personName,
-                entries = entries.takeIf { settled || it.isNotEmpty() },
+                entries = entries.takeIf { counted || it.isNotEmpty() },
+                counted = counted,
                 pictures = pictures,
             ),
         actions =
@@ -180,7 +189,7 @@ internal fun JellytipHomeStageHost(
                 onSwitch = { homeVm.switchProfile() },
                 onEntry = { key ->
                     JellytipTrace.focus("stage continue $key")
-                    when (val t = byKey[key]) {
+                    when (val t = known[key]) {
                         is ResumeTile.Lib -> onPlayItem(t.item)
                         is ResumeTile.Iptv -> {
                             JellytipTrailerControl.stop()
@@ -190,8 +199,9 @@ internal fun JellytipHomeStageHost(
                     }
                 },
                 onEntryLong = { key ->
-                    when (val t = byKey[key]) {
-                        is ResumeTile.Lib -> onLongClickRowItem(RowColumn(rowIndex, t.index), t.item)
+                    when (val t = known[key]) {
+                        // Gone from the row: the menu without a place in it
+                        is ResumeTile.Lib -> onLongClickRowItem(if (key in byKey) RowColumn(rowIndex, t.index) else RowColumn(-1, -1), t.item)
                         is ResumeTile.Iptv -> menuFor = t.r
                         null -> Unit
                     }

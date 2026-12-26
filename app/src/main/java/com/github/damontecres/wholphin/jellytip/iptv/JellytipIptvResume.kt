@@ -240,6 +240,10 @@ object JellytipIptvResumeStore {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _continue = MutableStateFlow<List<IptvResume>>(emptyList())
     val continueItems: StateFlow<List<IptvResume>> = _continue
+    private val _known = MutableStateFlow(false)
+
+    /** The continue list has answered for this person (also "no internet TV"); a failed call leaves it as it was. */
+    val known: StateFlow<Boolean> = _known
     private val _next = MutableStateFlow<List<IptvResume>>(emptyList())
     val nextItems: StateFlow<List<IptvResume>> = _next
 
@@ -262,6 +266,7 @@ object JellytipIptvResumeStore {
             owner = who
             lastLoad = 0L
             _continue.value = emptyList()
+            _known.value = false
             _next.value = emptyList()
             _seriesNext.value = emptyMap()
         }
@@ -290,7 +295,17 @@ object JellytipIptvResumeStore {
             api.userCall("v1/me/continue?limit=20", timeoutMs = 6_000)?.let { (code, body) ->
                 // Before reading it: that also notes which titles this person has in the library
                 if (!own.still(who)) return@launch
-                if (code == 200) runCatching { IptvResumeParse.items(body, base) }.getOrNull()?.let { keep(who) { _continue.value = it } }
+                if (code == 200) {
+                    runCatching { IptvResumeParse.items(body, base) }.getOrNull()?.let {
+                        keep(who) {
+                            _continue.value = it
+                            _known.value = true
+                        }
+                    }
+                } else if (code == 403 || code == 404) {
+                    // No internet TV for this person, or on this server
+                    keep(who) { _known.value = true }
+                }
                 JellytipTrace.log("iptv", "continue -> $code (${_continue.value.size})")
             }
             api.userCall("v1/me/next", timeoutMs = 6_000)?.let { (code, body) ->

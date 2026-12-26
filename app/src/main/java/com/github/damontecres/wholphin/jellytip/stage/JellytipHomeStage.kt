@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +65,7 @@ import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 /** Everything the full-screen stage draws; null / empty = left out. */
 data class HomeStageModel(
     val pick: StageModel,
-    /** "Ana saw it · Unseen for Bo". */
+    /** "Ana saw it · Seen by Bo". */
     val seen: String? = null,
     val playLabel: String = "Play",
     /** null = My list is not available for this pick. */
@@ -74,6 +76,8 @@ data class HomeStageModel(
     val canSwitch: Boolean = true,
     /** null = not loaded yet. */
     val entries: List<HomeStageEntry>? = null,
+    /** Everything that can be in progress has answered: only then a count is said. */
+    val counted: Boolean = true,
     val pictures: Map<String, String?> = emptyMap(),
 )
 
@@ -140,6 +144,17 @@ internal fun JellytipHomeStage(
             HomeStageRules.MORE,
             HomeStageRules.TRAILER.takeIf { model.hasTrailer },
         )
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = remember { entries.indexOfFirst { HomeStageRules.entryButton(it.key) == lastButton }.coerceAtLeast(0) })
+    // The way into a scrolled list: its first entry may not be composed, and a request to it does nothing
+    val firstShown by remember { derivedStateOf { list.firstVisibleItemIndex } }
+    // A fresh list sorts by last watched: the entry under the remote can move far, and the list goes with it
+    val heldAt = entries.indexOfFirst { it.key == heldEntry }
+    val heldWas = remember { arrayOf<Pair<String?, Int>>(null to -1) }
+    LaunchedEffect(heldEntry, heldAt) {
+        val (key, at) = heldWas[0]
+        heldWas[0] = heldEntry to heldAt
+        if (heldAt >= 0 && key == heldEntry && at != heldAt) list.scrollToItem(heldAt)
+    }
     val target = HomeStageRules.backTo(lastButton, shown + HomeStageRules.MOVIE_NIGHT + listOfNotNull(HomeStageRules.SWITCH.takeIf { model.canSwitch }) + entries.map { HomeStageRules.entryButton(it.key) })
     val movieNight = remember { FocusRequester() }
     val switch = remember { FocusRequester() }
@@ -246,14 +261,13 @@ internal fun JellytipHomeStage(
                 }
             }
             Text(
-                HomeStageRules.panelLine(model.entries?.let { entries.size }),
+                HomeStageRules.panelLine(model.entries?.takeIf { model.counted }?.let { entries.size }),
                 color = StageTokens.InkSecondary,
                 fontFamily = JellytipFontFamily,
                 fontSize = 13.sp,
                 maxLines = 1,
                 modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
             )
-            val list = rememberLazyListState(initialFirstVisibleItemIndex = remember { entries.indexOfFirst { HomeStageRules.entryButton(it.key) == lastButton }.coerceAtLeast(0) })
             LazyColumn(
                 state = list,
                 verticalArrangement = Arrangement.spacedBy(HomeStageSizes.EntryGap),
@@ -268,7 +282,7 @@ internal fun JellytipHomeStage(
                         onLongClick = { actions.onEntryLong(e.key) },
                         modifier =
                             Modifier
-                                .let { m -> if (i == 0) m.focusRequester(firstEntry) else m }
+                                .let { m -> if (i == firstShown.coerceAtMost(entries.lastIndex)) m.focusRequester(firstEntry) else m }
                                 .focusProperties {
                                     if (i == 0) up = if (model.canSwitch) switch else FocusRequester.Cancel
                                     if (i == entries.lastIndex) down = rowsDown()

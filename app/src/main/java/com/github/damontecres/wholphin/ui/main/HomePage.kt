@@ -204,6 +204,8 @@ fun HomePage(
                         viewModel.onFocusPosition(it)
                     }
                 }
+            // null = not said yet
+            var stageCovers by remember { mutableStateOf<Boolean?>(null) }
             val currentHomePrefs by rememberUpdatedState(preferences.appPreferences.homePagePreferences)
             val onClickItem =
                 remember {
@@ -337,9 +339,14 @@ fun HomePage(
                     // My list = favourite, as the tile menu's "My list" line (onClickFavorite)
                     onToggleMyList = { item, on -> viewModel.setFavorite(item.id, on) },
                     onLongClickExtraItem = { item -> onLongClickItem(RowColumn(-1, -1), item) },
+                    onStageFull = { full ->
+                        stageCovers = full
+                        if (full) viewModel.onRowsLeft()
+                    },
                 )
-                // IPTV login notice: a quiet, unfocusable line (once a day per state; known adults only), never over the hero
-                com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginNotice(Modifier.align(Alignment.BottomStart).padding(start = 96.dp, bottom = 12.dp))
+                // IPTV login notice: a quiet, unfocusable line (once a day per state; known adults only), never over the hero or the
+                // full-screen stage's buttons: it waits for the rows
+                if (stageCovers == false) com.github.damontecres.wholphin.jellytip.iptv.JellytipLoginNotice(Modifier.align(Alignment.BottomStart).padding(start = 96.dp, bottom = 12.dp))
                 }
             }
             overviewDialog?.let { info ->
@@ -435,6 +442,8 @@ fun HomePageContent(
     iptvAppended: Map<Int, List<com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem>> = emptyMap(),
     /** System 2030 stage: the + (My list) button on a library pick; null hides it. */
     onToggleMyList: ((BaseItem, Boolean) -> Unit)? = null,
+    /** The full-screen stage opened (true) or the rows show (false); also said once at the start. */
+    onStageFull: (Boolean) -> Unit = {},
 ) {
     val pos = positionProvider?.invoke() ?: position
     var hasFocus by remember { mutableStateOf(false) }
@@ -758,6 +767,8 @@ fun HomePageContent(
     // Version B (Ricki 26-Dec): while the stage itself is where he is, it fills the screen and the rows wait below; on the ribbon
     // or a row it is the text over them. Nothing focused yet and nothing to go back to = the first look at Home
     val stageFull = stageActive && (heroButtonsFocused || (!hasFocus && (stageFocusSaved || (savedSpecialId == null && pos.row < 0))))
+    val currentOnStageFull by rememberUpdatedState(onStageFull)
+    LaunchedEffect(stageFull) { currentOnStageFull(stageFull) }
     // Set just before focus is sent to the hidden stage (Up from the top row): until then its buttons take none
     val stageOpening = remember { booleanArrayOf(false) }
     // Local My list state for the stage's + button (the pick's item comes from the day's specials answer, which is not refreshed)
@@ -1135,7 +1146,8 @@ fun HomePageContent(
                 )
             }
         }
-        if (stageFullAlpha > 0f) {
+        val stageFullDrawn by remember { androidx.compose.runtime.derivedStateOf { stageFullAlpha > 0f } }
+        if (stageFullDrawn) {
             Box(Modifier.fillMaxSize().fillFullBleed().graphicsLayer { alpha = stageFullAlpha }) { com.github.damontecres.wholphin.jellytip.stage.JellytipHomeStageScrim() }
         }
         // The ribbon's live games log through the same events (OK = launchFixture), so flush with a stage too
@@ -1238,6 +1250,18 @@ fun HomePageContent(
                         ?: homeRowRequester(currentPosition.row) ?: FocusRequester.Default
                 }
                 if (stagePick != null && stageModel != null && homeVm != null) {
+                    // The same objects on every key press in the rows, so the hidden stage is not rebuilt with them
+                    val currentRowsDown by rememberUpdatedState(rowsDown)
+                    val stableRowsDown = remember { { currentRowsDown() } }
+                    val stageHeight = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+                    val stageModifier =
+                        remember(stageHeight) {
+                            Modifier
+                                .homeStagePlace(stageHeight)
+                                .graphicsLayer { alpha = stageFullAlpha }
+                                .onFocusChanged { heroButtonsFocused = it.hasFocus }
+                                .focusGroup()
+                        }
                     // Drawn over the rows from the header's place, so entering Home and the drawer find it as they found the buttons
                     com.github.damontecres.wholphin.jellytip.stage.JellytipHomeStageHost(
                         pick = stagePick,
@@ -1260,13 +1284,8 @@ fun HomePageContent(
                         lastButton = stageButton,
                         onButtonFocused = { stageButton = it },
                         mayFocus = { stageFull || stageOpening[0] },
-                        rowsDown = rowsDown,
-                        modifier =
-                            Modifier
-                                .homeStagePlace(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp)
-                                .graphicsLayer { alpha = stageFullAlpha }
-                                .onFocusChanged { heroButtonsFocused = it.hasFocus }
-                                .focusGroup(),
+                        rowsDown = stableRowsDown,
+                        modifier = stageModifier,
                     )
                 }
                 if (heroButtonLine && stagePick == null) {
@@ -1398,7 +1417,7 @@ fun HomePageContent(
                                 // focus groups would otherwise decide by geometry
                                 heroButtonsShown && currentFocusedEntry <= currentTopEntry &&
                                     event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp &&
-                                    (toStage(stagePlayRequester, "home-up") || toStage(heroButtonsRequester, "home-up"))
+                                    ((stagePick != null && toStage(stagePlayRequester, "home-up")) || toStage(heroButtonsRequester, "home-up"))
                             }.focusRequester(anyRowFocus)
                             .focusRestorer(),
                 ) {
@@ -1903,7 +1922,8 @@ fun HomePageContent(
             LoadingState.Pending,
             LoadingState.Loading,
             -> {
-                Box(
+                // Not over the stage's own Switch button
+                if (!stageFull) Box(
                     modifier =
                         Modifier
                             .padding(if (showClock) 40.dp else 20.dp)

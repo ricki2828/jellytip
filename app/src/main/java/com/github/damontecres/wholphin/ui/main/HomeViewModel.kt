@@ -399,6 +399,15 @@ class HomeViewModel
             focusedItemId = (state.value.homeRows.getOrNull(position.row) as? HomeRowLoadingState.Success)?.items?.getOrNull(position.column)?.id
         }
 
+        /** Focus went to the stage's screen: no row is under the remote, so nothing waits, and the panel shows the fresh row. */
+        fun onRowsLeft() {
+            idleApplyJob?.cancel()
+            applyDeferredRows(refocus = false)
+            focusedRow = -1
+            focusedColumn = -1
+            focusedItemId = null
+        }
+
         // Focus-stable refresh: a refreshed row that would put a different item under the focused column waits until focus moves away
         private var focusedRow = -1
         private var focusedColumn = -1

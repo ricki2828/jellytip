@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
@@ -129,7 +131,7 @@ class HomeStageShotsTest {
             HomeStageEntry("e", "Copper Dusk", "1994", "1h 41m left", "Ends at 9:41 pm", 0.1f),
             HomeStageEntry("f", "A Title Far Too Long For The Width Of This Panel", "S11 E24 · An Equally Long Name", "1h 59m left", "Ends at 12:59 am", 0.2f),
         )
-    private val full = HomeStageModel(pick, seen = "Ana saw it · Unseen for Bo", myListOn = false, hasTrailer = true, person = "Bo", entries = six, pictures = six.associate { it.key to "https://x/${it.key}.jpg" })
+    private val full = HomeStageModel(pick, seen = "Ana saw it · Seen by Bo", myListOn = false, hasTrailer = true, person = "Bo", entries = six, pictures = six.associate { it.key to "https://x/${it.key}.jpg" })
 
     private var model by mutableStateOf(full)
     private var stageFocused by mutableStateOf(false)
@@ -371,6 +373,48 @@ class HomeStageShotsTest {
         compose.onNodeWithTag("home-stage-entry:a").assertDoesNotExist()
         press(listOf(Key.DirectionUp))
         on("switch")
+    }
+
+    /** The first entry has scrolled away: Right and Down still find the list. */
+    @Test
+    fun theScrolledPanelIsReachedAgain() {
+        show()
+        press(listOf(Key.DirectionUp, Key.DirectionRight) + List(6) { Key.DirectionDown })
+        on("entry:f")
+        compose.onNodeWithTag("home-stage-entry:a").assertDoesNotExist()
+        press(listOf(Key.DirectionLeft))
+        on("trailer")
+        press(listOf(Key.DirectionRight))
+        assertTrue(last.startsWith("entry:"))
+        on(last)
+        press(listOf(Key.DirectionLeft, Key.DirectionUp, Key.DirectionRight))
+        on("switch")
+        press(listOf(Key.DirectionDown))
+        assertTrue(last.startsWith("entry:"))
+        on(last)
+    }
+
+    /** What he just watched is sorted first in the fresh list: it stays under the remote and in the picture. */
+    @Test
+    fun theWatchedEntryStaysInViewWhenItMovesUp() {
+        show()
+        press(listOf(Key.DirectionUp, Key.DirectionRight) + List(6) { Key.DirectionDown })
+        on("entry:f")
+        model = full.copy(entries = listOf(six[5]) + six.take(5))
+        settle()
+        on("entry:f")
+        compose.onNodeWithTag("home-stage-entry:f").assertIsDisplayed()
+    }
+
+    /** A list that has not answered is not counted. */
+    @Test
+    fun anUnfinishedCountIsNotSaid() {
+        model = full.copy(counted = false)
+        show()
+        compose.onAllNodes(hasText("in progress", substring = true)).assertCountEquals(0)
+        model = full
+        settle()
+        compose.onAllNodes(hasText("6 in progress", substring = true)).assertCountEquals(1)
     }
 
     /** An older server, internet TV only, nothing started, no trailer, no name. */
