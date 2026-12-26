@@ -118,7 +118,9 @@ export type EpisodeEntry =
       meta: string;
       overview?: string | null;
       onOpen: () => void;
-      /** Phone only: a control at the end of the row (IPTV's watched toggle). */
+      /** The wide series page's own words for it (components/ShowPanel). */
+      cell?: { title: string; length: string | null; state: "seen" | "part" | "unseen"; left: string | null };
+      /** Phone and the wide series page: a control at the end of the row (IPTV's watched toggle). */
       extra?: ReactNode;
     };
 
