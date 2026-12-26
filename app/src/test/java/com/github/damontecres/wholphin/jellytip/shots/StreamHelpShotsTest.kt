@@ -93,6 +93,8 @@ class StreamHelpShotsTest {
     private var found by mutableStateOf(JellytipStreamHelpModel.State(target))
     private val pressed = mutableListOf<String>()
 
+    private var offlineNow by mutableStateOf(false)
+
     private fun show(
         name: String = "Signal Road",
         cause: FailCause = FailCause.GAVE_UP,
@@ -117,7 +119,7 @@ class StreamHelpShotsTest {
                             facts = listOf("2019", "Crime, Thriller"),
                             failed = failed,
                             played = played,
-                            offline = offline,
+                            offline = offline || offlineNow,
                             found = found,
                             startMs = null,
                             me = "Bo",
@@ -229,6 +231,20 @@ class StreamHelpShotsTest {
         found = found.copy(own = own)
         settle()
         compose.onNode(hasText("Next: S2 E6")).assertDoesNotExist()
+        focused("Play from your library")
+        press(Key.DirectionRight)
+        focused("Try internet TV again")
+    }
+
+    /** The network drops while he stands on a film of the library: it goes, and the focus with it. */
+    @Test
+    fun theNetworkDropsUnderTheFocus() {
+        found = JellytipStreamHelpModel.State(target, looking = false, own = own, titles = titles)
+        show(played = true)
+        press(Key.DirectionDown)
+        offlineNow = true
+        settle()
+        focused("Try internet TV again")
     }
 
     @Test
