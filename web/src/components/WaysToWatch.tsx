@@ -26,10 +26,11 @@ export function useDownloaded(itemId: string | null | undefined): boolean {
 /** Button label per kind. */
 const ACTION: Record<Way["kind"], string | null> = { library: "Play", downloaded: "Play offline", iptv: "Play via IPTV", request: "Request", unavailable: null };
 
-export function WaysToWatch({ ways, onAct, currentIptvId }: { ways: readonly Way[]; onAct: (w: Way) => void; currentIptvId?: string }) {
+/** [quiet] = inside a sheet that has its own heading: no title, and no button in the main colour. */
+export function WaysToWatch({ ways, onAct, currentIptvId, quiet = false }: { ways: readonly Way[]; onAct: (w: Way) => void; currentIptvId?: string; quiet?: boolean }) {
   return (
-    <section className="row ways" aria-label="Ways to watch">
-      <h2 className="row-title">Ways to watch</h2>
+    <section className={quiet ? "ways" : "row ways"} aria-label="Ways to watch">
+      {!quiet && <h2 className="row-title">Ways to watch</h2>}
       <ul className="ways-list">
         {ways.map((w, i) => {
           const label = ACTION[w.kind];
@@ -53,7 +54,7 @@ export function WaysToWatch({ ways, onAct, currentIptvId }: { ways: readonly Way
                 {w.iptvId && <FailNote id={w.iptvId} className="way-meta fail-note" />}
               </div>
               {label && (
-                <button className={`btn${i === 0 ? " primary" : ""}`} data-nav onClick={() => onAct(w)} aria-label={`${label}: ${w.title}`}>
+                <button className={`btn${i === 0 && !quiet ? " primary" : ""}`} data-nav onClick={() => onAct(w)} aria-label={`${label}: ${w.title}`}>
                   {w.iptvId && currentIptvId && w.iptvId !== currentIptvId ? "Pick this copy" : label}
                 </button>
               )}
