@@ -141,6 +141,7 @@ export function Details({ id }: { id: string }) {
   const [siblings, setSiblings] = useState<Item[]>([]);
   // Phone film page: where Play plays from, once the person switched it
   const [fromPick, setFromPick] = useState<SourceKey | null>(null);
+  const nextPictureRef = useRef<{ id: string; words: string | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [subtitleProgress, setSubtitleProgress] = useState<Progress | null>(null);
   const [subtitleActive, setSubtitleActive] = useState(false);
@@ -441,7 +442,9 @@ export function Details({ id }: { id: string }) {
   const nextKey: SourceKey = nextTv ? "iptv" : "library";
   // The file's own picture: the season on screen has it. A show's own tags say nothing about one episode
   const nextFile = nextLib && rows?.find((r) => r.item?.Id === nextLib.Id)?.item;
-  const nextPicture = nextTv ? pictureWords(choices.find((c) => c.key === "iptv")?.way.quality ?? []) : nextFile?.MediaSources?.length ? filePicture({ ...nextFile, Id: "" }) : null;
+  // Kept once known: another season on screen does not have this file
+  if (nextFile?.MediaSources?.length) nextPictureRef.current = { id: nextFile.Id, words: filePicture({ ...nextFile, Id: "" }) };
+  const nextPicture = nextTv ? pictureWords(choices.find((c) => c.key === "iptv")?.way.quality ?? []) : nextLib && nextPictureRef.current?.id === nextLib.Id ? nextPictureRef.current.words : null;
   const otherWay = choices.find((c) => c.key === "iptv" && nextKey !== "iptv");
   const ticksOf = new Map((show ? seriesEps ?? [] : []).map((e) => [e.Id, e.RunTimeTicks ?? 0]));
   const mine = !show || !splitReady ? null : ownProgress(split.map((e) => ({ played: e.played, seconds: (e.lib ? (ticksOf.get(e.lib.id) ?? 0) / TICKS_PER_SECOND : e.iptv?.runtime) || null, position: e.lib ? (e.lib.positionTicks ?? 0) / TICKS_PER_SECOND : iptvResumeAt(e.iptv) })));

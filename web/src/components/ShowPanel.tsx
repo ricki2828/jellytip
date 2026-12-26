@@ -9,6 +9,9 @@ import { JtIcon } from "../kit/JtIcon.tsx";
 import type { EpisodeEntry } from "./DetailsScaffold";
 import "./ShowPanel.css";
 
+/** As many as fit on the line. */
+const OTHERS = 3;
+
 /** You, then everybody else who has begun. The line keeps its height from the start: the buttons under it never move. Others only for an administrator, and only when every record could be read. */
 export function ShowWatchers({ seriesId, mine, files, seasons }: { seriesId: string | null; mine: string | null; files: number; seasons: number }) {
   const [users, setUsers] = useState<ShowUser[] | null>(null);
@@ -28,7 +31,7 @@ export function ShowWatchers({ seriesId, mine, files, seasons }: { seriesId: str
       })
     : [];
   return (
-    <ul className="show-watchers" aria-label="Who is watching this show">
+    <ul className="show-watchers" aria-label="Who is watching this show" aria-hidden={!mine && !others.length}>
       {mine && (
         <li className="me">
           <i aria-hidden>{firstName(s?.userName ?? "You").charAt(0)}</i>
@@ -37,7 +40,7 @@ export function ShowWatchers({ seriesId, mine, files, seasons }: { seriesId: str
           </span>
         </li>
       )}
-      {others.map((o) => (
+      {others.slice(0, OTHERS).map((o) => (
         <li key={o.key}>
           <i aria-hidden>{o.name.charAt(0)}</i>
           <span>
@@ -45,6 +48,7 @@ export function ShowWatchers({ seriesId, mine, files, seasons }: { seriesId: str
           </span>
         </li>
       ))}
+      {others.length > OTHERS && <li title={others.slice(OTHERS).map((o) => `${o.name}: ${o.note}`).join("\n")}>+{others.length - OTHERS} more</li>}
     </ul>
   );
 }
@@ -80,7 +84,8 @@ export function EpisodeGrid({ entries, season }: { entries: readonly EpisodeEntr
   useEffect(() => {
     // The button pressed is gone: the first episode it brought takes the focus
     if (focusAt.current == null) return;
-    grid.current?.children[focusAt.current]?.querySelector<HTMLElement>("[data-nav]")?.focus({ preventScroll: true });
+    const from = focusAt.current; // a missing or unaired episode may have nothing to press: then the next one that has
+    [...(grid.current?.children ?? [])].slice(from).flatMap((c) => [...c.querySelectorAll<HTMLElement>("[data-nav]")])[0]?.focus({ preventScroll: true });
     focusAt.current = null;
   }, [all]);
   if (!entries)
