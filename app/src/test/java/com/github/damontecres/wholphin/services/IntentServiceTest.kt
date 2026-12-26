@@ -504,4 +504,105 @@ class IntentServiceTest {
                     .firstMs(play, com.github.damontecres.wholphin.data.model.BaseItem(now)),
             )
         }
+
+    // ---- "OK to watch" on the screensaver's game card ----
+
+    private fun policy(rating: Int?) =
+        mockk<org.jellyfin.sdk.model.api.UserPolicy>(relaxed = true) {
+            every { maxParentalRating } returns rating
+            every { blockedTags } returns null
+            every { blockUnratedItems } returns null
+        }
+
+    private fun watch(channel: String? = "p:1") =
+        Intent(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.ACTION_WATCH).apply {
+            putExtra(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.EXTRA_CHANNEL, channel)
+            putExtra(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.EXTRA_MATCH, "m1")
+        }
+
+    /** The app was closed: nobody is signed in until the last session is restored, and the rules are unknown until then. */
+    private fun closedApp(
+        rating: Int? = null,
+        auto: Boolean = true,
+        rulesCome: Boolean = true,
+    ) {
+        com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+            .clear()
+        val signedIn = MutableStateFlow<CurrentUser?>(null)
+        setupPreferences { signInAutomatically = auto }
+        every { serverRepository.current } returns signedIn
+        coEvery { serverRepository.restoreLastSession() } answers {
+            signedIn.value = currentUser
+            if (rulesCome) {
+                com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+                    .set(policy(rating))
+            }
+            RestoredSession.Success(currentUser)
+        }
+    }
+
+    @org.junit.After
+    fun rulesBack() =
+        com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+            .clear()
+
+    @Test
+    fun `OK to watch with the app closed signs in first, then opens the channel`() =
+        runTest {
+            closedApp()
+            val result = intentService.parseIntent(watch())
+            assertIs<IntentResult.Target>(result)
+            assertEquals(listOf(Destination.JellytipLiveTvPlayer("p:1", "m1")), result.destinations)
+            coVerify(exactly = 1) { serverRepository.restoreLastSession() }
+        }
+
+    @Test
+    fun `OK to watch never opens a channel for a kid who is signed in by itself`() =
+        runTest {
+            closedApp(rating = 7)
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(watch()))
+        }
+
+    @Test
+    fun `OK to watch waits for the rules of the profile`() =
+        runTest {
+            closedApp(rulesCome = false)
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(watch()))
+        }
+
+    @Test
+    fun `OK to watch without auto sign-in or with a PIN is a normal start`() =
+        runTest {
+            closedApp(auto = false)
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(watch()))
+            coVerify(exactly = 0) { serverRepository.restoreLastSession() }
+
+            closedApp()
+            coEvery { serverRepository.restoreLastSession() } returns RestoredSession.ServerOnly(protectedCurrentUser.server)
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(watch()))
+        }
+
+    @Test
+    fun `OK to watch never chooses the person`() =
+        runTest {
+            closedApp()
+            val intent =
+                watch().apply {
+                    putExtra(IntentService.INTENT_USER_ID, UUID.randomUUID().toString())
+                    putExtra(IntentService.INTENT_SERVER_ID, serverId.toString())
+                }
+            assertIs<IntentResult.Target>(intentService.parseIntent(intent))
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+        }
+
+    @Test
+    fun `OK to watch with someone signed in opens the channel at once`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+                .set(policy(null))
+            assertIs<IntentResult.Target>(intentService.parseIntent(watch()))
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(watch(channel = null)))
+            coVerify(exactly = 0) { serverRepository.restoreLastSession() }
+        }
 }
