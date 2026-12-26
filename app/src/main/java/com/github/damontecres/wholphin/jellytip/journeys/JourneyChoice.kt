@@ -294,9 +294,10 @@ object JourneyChoice {
         saved: List<String>?,
         moved: List<String>,
     ): List<String>? {
-        if (moved == groups(steps, null).ready.map { it.key }) return null
         val inMove = moved.toSet()
         val next = moved.iterator()
-        return JourneyOrder.partition(steps, saved).strip.map { if (it.key in inMove) next.next() else it.key }
+        val all = JourneyOrder.partition(steps, saved).strip.map { if (it.key in inMove) next.next() else it.key }
+        // Films that are not ready can have a place he gave them too
+        return all.takeIf { it != JourneyOrder.partition(steps, null).strip.map { e -> e.key } }
     }
 }

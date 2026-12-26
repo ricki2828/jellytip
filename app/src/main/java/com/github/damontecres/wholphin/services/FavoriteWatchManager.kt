@@ -24,6 +24,7 @@ class FavoriteWatchManager
             played: Boolean,
         ): UserItemDataDto {
             datePlayedService.invalidate(itemId)
+            val who = com.github.damontecres.wholphin.jellytip.JellytipApi.shared?.currentUserKey()
             // Jellytip server rows holding this item reload their watched state on their next draw
             val result =
                 if (played) {
@@ -31,6 +32,8 @@ class FavoriteWatchManager
                 } else {
                     api.playStateApi.markUnplayedItem(itemId).content
                 }
+            // A journey's next answer can still have the old state for a minute
+            who?.let { com.github.damontecres.wholphin.jellytip.journeys.JourneyMarks.note(it, itemId.toString(), played) }
             // After the server has it: the rows' reload (the bump) must see the new state
             com.github.damontecres.wholphin.jellytip.rows.JellytipRowsService.markChanged(itemId)
             com.github.damontecres.wholphin.jellytip.home.HomeStaleSignal.bump()

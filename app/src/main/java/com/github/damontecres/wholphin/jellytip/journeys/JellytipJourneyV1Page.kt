@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.jellytip.journeys
 
-import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -89,8 +88,8 @@ class JellytipJourneyV1ViewModel
         /** Skips on their way (tmdbId): an answer asked for before one of them must not bring the film back. */
         private val skipping = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
-        /** Films marked watched here ([JourneyOrder] key) and until when that holds against an older answer; [Long.MAX_VALUE] = on its way. */
-        private val marked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        /** Marks on their way ([JourneyOrder] key), as [skipping]; once saved, [JourneyMarks] holds them against an older answer. */
+        private val marking = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
         /** Per person (the Jellyfin user id, stable across re-logins) and per journey: the shared store. */
         private fun readOrder(journeyId: String): List<String>? = service.orders.read(journeyId)
@@ -114,7 +113,7 @@ class JellytipJourneyV1ViewModel
                 who = u
                 lastKey = null
                 skipping.clear()
-                marked.clear()
+                marking.clear()
                 _state.value = JvJourneyState(order = readOrder(id))
             }
             loadPeople(id, u)
@@ -238,17 +237,10 @@ class JellytipJourneyV1ViewModel
             }
         }
 
-        /**
-         * A fresh answer with what he did here laid over it: skips still on their way, and films marked watched. The server keeps the
-         * library's watched state for a minute, so its first answers after a mark can still call the film unseen.
-         */
+        /** A fresh answer with what he did here and is still on its way laid over it. */
         private fun withHisOwn(j: JvJourney): JvJourney {
-            val now = SystemClock.elapsedRealtime()
-            val keys = JourneyOrder.keys(j.steps)
-            keys.forEachIndexed { i, k -> if (j.steps[i].seen && marked[k] != Long.MAX_VALUE) marked.remove(k) }
-            marked.entries.removeAll { it.value <= now }
             val out = if (skipping.isEmpty()) j else skippedIn(j, skipping.toSet(), true)
-            return if (marked.isEmpty()) out else seenIn(out, marked.keys.toSet(), true)
+            return if (marking.isEmpty()) out else seenIn(out, marking.toSet(), true)
         }
 
         /** [j] with the films [keys] seen or not, and the film it offers then (Home and the Journeys page read the same). */
@@ -263,16 +255,16 @@ class JellytipJourneyV1ViewModel
 
         /**
          * Mark step [i] of [j] watched: it moves to the watched films at once. A save that did not go through puts it back and says so.
-         * As with a skip, a Play still waiting to open its film ends.
+         * As with a skip, a Play still waiting to open its film ends. Returns the key of the film offered now.
          */
         fun markWatched(
             j: JvJourney,
             i: Int,
-        ) {
+        ): String? {
             val jid = j.summary.id
-            val step = j.steps.getOrNull(i) ?: return
+            val step = j.steps.getOrNull(i) ?: return null
             val key = JourneyOrder.keys(j.steps)[i]
-            if (id != jid || !JourneyChoice.canMarkWatched(step) || marked.putIfAbsent(key, Long.MAX_VALUE) != null) return
+            if (id != jid || !JourneyChoice.canMarkWatched(step) || !marking.add(key)) return null
             playing?.cancel()
             val u = who
             job?.cancel()
@@ -280,23 +272,21 @@ class JellytipJourneyV1ViewModel
 
             fun show(seen: Boolean) = _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(seenIn(it.value, setOf(key), seen))) } ?: s }
             show(true)
+            val offered = (_state.value.load as? JvLoad.Ok)?.value?.pick
             viewModelScope.launch {
                 val ok = service.markWatched(step)
                 if (id != jid || who != u) return@launch // another journey or person meanwhile
-                if (ok) {
-                    marked[key] = SystemClock.elapsedRealtime() + MARK_HOLDS_MS
-                } else {
-                    marked.remove(key)
-                    show(false)
-                }
+                marking -= key
+                if (!ok) show(false)
                 service.toast(if (ok) JourneyChoice.markedToast(step.title) else JourneysV1.TOAST_NOT_SAVED)
                 // What the server has now, once the last mark is through
-                if (marked.values.none { it == Long.MAX_VALUE }) {
+                if (marking.isEmpty()) {
                     job?.cancel()
                     job = null
                     load(jid)
                 }
             }
+            return offered
         }
 
         /** [j] with the films [tmdbIds] skipped or not, and the film it offers then. */
@@ -361,11 +351,6 @@ class JellytipJourneyV1ViewModel
         private fun setStatus(status: String) {
             _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(it.value.copy(summary = it.value.summary.copy(status = status)))) } ?: s }
         }
-
-        companion object {
-            /** Longer than the minute the server keeps the library's watched state. */
-            const val MARK_HOLDS_MS = 90_000L
-        }
     }
 
 @Composable
@@ -385,7 +370,7 @@ fun JellytipJourneyV1Page(
             JvFilmActions(
                 play = viewModel::play,
                 get = { j, i -> viewModel.getIt(j, i) },
-                skip = { j, i -> viewModel.skip(j, i) },
+                skip = viewModel::skip,
                 markWatched = viewModel::markWatched,
                 action = viewModel::action,
                 details = viewModel::details,

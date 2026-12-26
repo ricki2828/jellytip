@@ -127,7 +127,7 @@ class JellytipJourneysV1Service
             val j = JourneysV1.journey(r.second, api.companionBase()) ?: return JvLoad.Failed(r.first)
             // Another profile took over meanwhile: this answer is not theirs (asked again, for them)
             if (picks.user() != user || api.currentUserKey() != who) return JvLoad.Failed(null)
-            return JvLoad.Ok(picks.offer(user, j.copy(steps = j.steps.map(::withOwnArt)), orders.read(id)))
+            return JvLoad.Ok(picks.offer(user, j.copy(steps = JourneyMarks.over(who, j.steps).map(::withOwnArt)), orders.read(id)))
         }
 
         /** A library film without TMDB art: its own backdrop from the library (never another film's; not asked for until it is drawn). */

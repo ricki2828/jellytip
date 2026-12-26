@@ -363,6 +363,7 @@ class JourneyPickTest {
         }
         val people = mockk<ServerRepository>(relaxed = true)
         every { people.currentUser } answers { JellyfinUser(id = signedIn, name = null, serverId = UUID(0, 1), accessToken = null) }
+        JourneyMarks.clear()
         val app = ApplicationProvider.getApplicationContext<Context>()
         app.getSharedPreferences(JellytipJourneyOrderStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         every { nav.navigateToChecked(any(), any()) } answers {
@@ -382,6 +383,7 @@ class JourneyPickTest {
             coEvery { setWatched(any(), any()) } answers {
                 if (refuses) throw IllegalStateException("refused")
                 synchronized(markedInLibrary) { markedInLibrary += firstArg<UUID>() }
+                JourneyMarks.note(JellytipApi.shared!!.currentUserKey(), firstArg<UUID>().toString(), secondArg())
                 mockk(relaxed = true)
             }
         }
@@ -652,6 +654,46 @@ class JourneyPickTest {
         assertTrue("an old answer", path.shown().steps[at].seen)
         assertEquals(listOf(at), path.shown().steps.indices.filter { path.shown().steps[it].seen })
         path.viewModelScope.cancel()
+    }
+
+    /** He leaves the page within the minute the server keeps its old answer: nobody offers the film again. */
+    @Test
+    fun `a marked film stays watched on a page opened again, and taking the mark back shows at once`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(3)
+        val (real, api) = service()
+        val service = spyk(real)
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        val at = JourneyOrder.tonightOrig(path.shown())!!
+        val offered = path.markWatched(path.shown(), at)
+        assertEquals("the film Home has now", service.picks.slide(journey(films(3)).summary)?.nowKey, offered)
+        verify(timeout = 5_000) { service.toast(any()) }
+        path.viewModelScope.cancel()
+        val again = pathModel(service, api)
+        again.load("cur:harbour")
+        assertTrue("opened again", again.shown().steps[at].seen)
+        assertNotEquals("tmdb:${at + 1}", again.shown().pick)
+        // The wrong film: he sets it back on its own page
+        JourneyMarks.note(api.currentUserKey(), UUID(0, at + 1L).toString(), false)
+        again.load("cur:harbour")
+        until { !again.shown().steps[at].seen }
+        assertTrue("taken back", !again.shown().steps[at].seen)
+        again.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `his own mark counts until the server agrees, or the minute is over, and for him only`() {
+        val st = film(7)
+        JourneyMarks.note("anna", st.itemId!!, true)
+        assertTrue(JourneyMarks.over("anna", listOf(st)).single().seen)
+        assertTrue(!JourneyMarks.over("ben", listOf(st)).single().seen)
+        // The server has it: a later "unseen" is a newer word
+        JourneyMarks.over("anna", listOf(st.copy(seen = true)))
+        assertTrue(!JourneyMarks.over("anna", listOf(st)).single().seen)
+        JourneyMarks.note("anna", st.itemId!!, true)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(JourneyMarks.HOLDS_MS))
+        assertTrue(!JourneyMarks.over("anna", listOf(st)).single().seen)
     }
 
     @Test

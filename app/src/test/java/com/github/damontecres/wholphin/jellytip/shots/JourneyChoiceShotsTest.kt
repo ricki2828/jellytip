@@ -167,10 +167,15 @@ class JourneyChoiceShotsTest {
 
     private val state = mutableStateOf(JvJourneyState())
 
-    private fun steps(change: (JvStep) -> JvStep) {
+    /** What the journey offers after a skip or a mark; null = the first one left. The app picks at random. */
+    private var offers: String? = null
+
+    private fun steps(change: (JvStep) -> JvStep): String? {
         val j = (state.value.load as JvLoad.Ok).value
         val next = j.steps.map(change)
-        state.value = state.value.copy(load = JvLoad.Ok(j.copy(steps = next, pick = JourneyPick.choose(next, state.value.order ?: JourneyOrder.keys(next), null, emptyList(), kotlin.random.Random(1)))))
+        val pick = offers ?: JourneyPick.choose(next, state.value.order ?: JourneyOrder.keys(next), null, emptyList(), kotlin.random.Random(1))
+        state.value = state.value.copy(load = JvLoad.Ok(j.copy(steps = next, pick = pick)))
+        return pick
     }
 
     /** As the view model: a skip, a mark and his order are on screen at once. */
@@ -608,6 +613,69 @@ class JourneyChoiceShotsTest {
             assertEquals("nothing started", emptyList<String>(), played)
         }
 
+    /** The film Home shows from now on, not the neighbour: the same one everywhere, also far along the row. */
+    @Test
+    fun skippingTheOfferedFilmGoesToTheOneOfferedNow() {
+        offers = "tmdb:155"
+        page("journey-b-skip-offered", journey(sixty(), pick = "tmdb:125")) {
+            title("Film 25")
+            press(Key.DirectionRight, 3)
+            isFocused("jv-btn-skip")
+            ok()
+            advance(1_000)
+            title("Film 55")
+            isFocused("jv-btn-skip")
+            inSafe("skip-offered", "the large film", hasTestTag("jv-film-54"))
+            // Another film than the offered one: its neighbour
+            offers = "tmdb:155"
+            press(Key.DirectionUp)
+            press(Key.DirectionLeft)
+            title("Film 54")
+            press(Key.DirectionDown)
+            press(Key.DirectionRight, 3)
+            ok()
+            title("Film 55")
+            assertEquals(listOf("Film 25", "Film 54"), skipped)
+        }
+    }
+
+    @Test
+    fun markingTheOfferedFilmGoesToTheOneOfferedNow() {
+        offers = "tmdb:106"
+        page("journey-b-marked-offered") {
+            press(Key.DirectionRight, 2)
+            isFocused("jv-btn-watched")
+            ok()
+            title("Glass Ferry")
+            isFocused("jv-film-5")
+        }
+    }
+
+    /** To the left the next large film draws its buttons before the last one's are gone. */
+    @Test
+    fun afterLeftTheButtonsAreStillReached() =
+        page("journey-b-left") {
+            press(Key.DirectionUp)
+            press(Key.DirectionRight)
+            title("Signal Road")
+            press(Key.DirectionLeft)
+            title("Copper Dusk")
+            press(Key.DirectionDown)
+            isFocused("jv-btn-play")
+        }
+
+    @Test
+    fun skippingTheLastFilmGoesToTheOneBefore() =
+        page("journey-b-skip-last", restore = "tmdb:106") {
+            isFocused("jv-film-5")
+            press(Key.DirectionDown)
+            press(Key.DirectionRight, 3)
+            isFocused("jv-btn-skip")
+            ok()
+            title("Signal Road")
+            isFocused("jv-btn-skip")
+        }
+
     @Test
     fun markWatchedGoesOnToTheNextFilm() =
         page("journey-b-marked") {
@@ -736,6 +804,31 @@ class JourneyChoiceShotsTest {
             ok()
             assertEquals(listOf("drop"), acted)
             isFocused("jv-btn-options")
+        }
+
+    /** "Drop it" is the first option here, so it has two names: Keep it goes back to it and not to Play. */
+    @Test
+    fun keepItStaysInTheOptions() =
+        page("journey-b-keep", journey(status = "none").let { j -> j.copy(steps = j.steps.filter { it.n == 2 }, pick = "tmdb:102") }) {
+            openOptions()
+            val drop = compose.onAllNodes(hasTestTag("jv-btn-drop")).fetchSemanticsNodes().isNotEmpty()
+            assertTrue("this journey can be dropped", drop)
+            isFocused("jv-btn-drop")
+            ok()
+            isFocused("jv-btn-keep")
+            ok()
+            isFocused("jv-btn-drop")
+        }
+
+    /** The ready films change while he holds one: putting it down where it was saves no order. */
+    @Test
+    fun holdingAFilmWhileTheOthersChangeSavesNothing() =
+        page("journey-b-held-changed", moving = "tmdb:104") {
+            compose.runOnUiThread { steps { if (it.n == 2) it.copy(seen = true) else it } }
+            compose.waitForIdle()
+            advance(500)
+            ok()
+            assertEquals(emptyList<List<String>?>(), saved)
         }
 
     /** He leaves the question: it is not waiting for him when he comes back. */

@@ -176,6 +176,9 @@ class JourneyChoiceTest {
         assertEquals("nothing lost", noir.size, groups(noir, saved).total)
         // Moved back: the journey's own order, nothing to keep
         assertNull(JourneyChoice.orderAfterMove(noir, saved, listOf("tmdb:2", "tmdb:4", "tmdb:6")))
+        // A film that is not here keeps the place he gave it, also when the ready ones are back in theirs
+        val own = JourneyOrder.partition(noir, listOf("tmdb:3", "tmdb:6", "tmdb:2", "tmdb:4")).strip.map { it.key }
+        assertEquals("tmdb:3", JourneyChoice.orderAfterMove(noir, own, listOf("tmdb:2", "tmdb:4", "tmdb:6"))?.first())
         val ready = groups(noir.map { if (it.n == 6) it.copy(skipped = true) else it }).ready
         assertTrue(JourneyChoice.skippedStayLast(listOf("tmdb:4", "tmdb:2", "tmdb:6"), ready))
         assertFalse(JourneyChoice.skippedStayLast(listOf("tmdb:2", "tmdb:6", "tmdb:4"), ready))

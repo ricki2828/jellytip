@@ -132,7 +132,7 @@ internal object ChoiceTokens {
     const val TICK_MS = 30_000L
 
     /** Frames a wanted focus is tried for while its tile is being drawn. */
-    const val FOCUS_FRAMES = 20
+    const val FOCUS_FRAMES = 40
 }
 
 /** The page's callbacks (the view model; no-ops in the shots). Every index is the film's place in the server's journey. */
@@ -140,8 +140,9 @@ internal class JvFilmActions(
     val play: (JvJourney, Int) -> Unit,
     /** Ask for the film (the /get body checks index + tmdbId). */
     val get: (JvJourney, Int) -> Unit,
-    val skip: (JvJourney, Int) -> Unit,
-    val markWatched: (JvJourney, Int) -> Unit,
+    /** Both return the film the journey offers then ([JourneyOrder] key), as Home and the Journeys list show it. */
+    val skip: (JvJourney, Int) -> String?,
+    val markWatched: (JvJourney, Int) -> String?,
     /** start | pause | drop */
     val action: (JvJourney, String) -> Unit,
     /** A library / IPTV film's own details page. */
@@ -171,22 +172,37 @@ private object Spot {
  */
 private class FocusBook {
     private val requesters = HashMap<String, FocusRequester>()
-    val drawn = HashSet<String>()
+    private val drawn = HashMap<String, Int>()
     var at: String? = null
+
+    /** The film the focus is on its way to: one it only passes is not made the large one. */
+    var heading: String? = null
 
     /** The film whose tile, button or card has the focus. */
     var film: String? = null
 
     fun requester(spot: String) = requesters.getOrPut(spot) { FocusRequester() }
 
-    fun go(spot: String): Boolean = spot in drawn && requester(spot).tryRequestFocus()
+    /** Counted: the next large film draws its buttons before the last one takes the same names away. */
+    fun draw(spot: String) {
+        drawn[spot] = (drawn[spot] ?: 0) + 1
+    }
+
+    fun gone(spot: String) {
+        val n = (drawn[spot] ?: 0) - 1
+        if (n > 0) drawn[spot] = n else drawn.remove(spot)
+    }
+
+    fun has(spot: String) = spot in drawn
+
+    fun go(spot: String): Boolean = has(spot) && requester(spot).tryRequestFocus()
 }
 
 @Composable
 private fun FocusBook.spot(spot: String): Modifier {
     DisposableEffect(spot) {
-        drawn += spot
-        onDispose { drawn -= spot }
+        draw(spot)
+        onDispose { gone(spot) }
     }
     return Modifier.focusRequester(requester(spot)).onFocusChanged {
         if (it.isFocused) at = spot else if (at == spot) at = null
@@ -257,6 +273,8 @@ internal fun JourneyChoicePage(
     // Move mode: a working order and the held film; saved on OK, dropped on Back
     var moving by remember(s.id) { mutableStateOf(movingAtStart) }
     var draft by remember(s.id) { mutableStateOf(movingAtStart?.let { groups.ready.map { e -> e.key } }) }
+    // As it was when he took the film: only what he moved himself is his order
+    val taken = remember(s.id) { arrayOf(draft) }
     val ready = draft?.let { JourneyOrder.apply(groups.ready, it) } ?: groups.ready
 
     var selected by remember(s.id) { mutableStateOf(movingAtStart ?: JourneyChoice.startKey(j, groups, restoreKey)) }
@@ -302,7 +320,7 @@ internal fun JourneyChoicePage(
     }
 
     fun select(key: String) {
-        if (moving != null) return
+        if (moving != null || book.heading.let { it != null && it != key }) return
         selected = key
         actions.focused(key)
     }
@@ -314,6 +332,24 @@ internal fun JourneyChoicePage(
         actions.focused(next)
         book.go(Spot.film(next))
         return ready.firstOrNull { it.key == next }
+    }
+
+    /**
+     * [act] takes [e] from its place. Was it the offered film, the page goes on to the one offered now, which Home and the Journeys
+     * list show too; else to its neighbour.
+     */
+    fun goOn(
+        e: JvEntry,
+        act: () -> String?,
+    ): JvEntry? {
+        val neighbour = goOnFrom(e)
+        val offered = act()
+        val to = if (j.pick == e.key) ready.firstOrNull { it.key == offered && it.key != e.key } else null
+        if (to == null || to.key == neighbour?.key) return neighbour
+        book.heading = to.key
+        selected = to.key
+        actions.focused(to.key)
+        return to
     }
 
     fun cancelMove() {
@@ -328,7 +364,7 @@ internal fun JourneyChoicePage(
         val held = moving
         draft = null
         moving = null
-        if (keys != null && keys != groups.ready.map { it.key }) actions.saveOrder(JourneyChoice.orderAfterMove(j.steps, order, keys))
+        if (keys != null && keys != taken[0]) actions.saveOrder(JourneyChoice.orderAfterMove(j.steps, order, keys))
         want = held?.let { Spot.film(it) }
     }
 
@@ -338,6 +374,7 @@ internal fun JourneyChoicePage(
         confirming = false
         selected = key
         draft = ready.map { it.key }
+        taken[0] = draft
         moving = key
         want = Spot.film(key)
     }
@@ -373,7 +410,7 @@ internal fun JourneyChoicePage(
     LaunchedEffect(want) {
         val w = want ?: return@LaunchedEffect
         withFrameNanos { }
-        if (w !in book.drawn) {
+        if (!book.has(w)) {
             groups.watched.indexOfFirst { Spot.film(it.key) == w }.takeIf { it >= 0 }?.let { watchedRow.scrollToItem(it) }
             groups.missing.indexOfFirst { Spot.film(it.key) == w }.takeIf { it >= 0 }?.let { missingRow.scrollToItem(it) }
         }
@@ -382,7 +419,9 @@ internal fun JourneyChoicePage(
             book.go(w)
             withFrameNanos { }
         }
-        if (book.at != w) listOf(Spot.PLAY, Spot.OPTIONS, Spot.FIRST_OPTION).any { book.go(it) }
+        // Only when nothing has the focus: a button can go by two names, and it is there already
+        if (book.at == null) listOf(Spot.PLAY, Spot.OPTIONS, Spot.FIRST_OPTION).any { book.go(it) }
+        book.heading = null
         want = null
     }
 
@@ -495,13 +534,11 @@ internal fun JourneyChoicePage(
                                 actions.play(j, e.orig)
                             },
                             onMark = { e ->
-                                // To the neighbour's tile, not its buttons: a second OK there marks and starts nothing
-                                if (goOnFrom(e) == null) want = Spot.film(e.key)
-                                actions.markWatched(j, e.orig)
+                                // To the next film's tile, not its buttons: a second OK there marks and starts nothing
+                                want = Spot.film((goOn(e) { actions.markWatched(j, e.orig) } ?: e).key)
                             },
                             onSkip = { e ->
-                                val next = goOnFrom(e)
-                                actions.skip(j, e.orig)
+                                val next = goOn(e) { actions.skip(j, e.orig) }
                                 // Skip again skips the next one too; never on Play, where a second OK would start a film
                                 want = if (next != null && JourneysV1.canSkip(next.step)) Spot.SKIP else Spot.DETAILS
                             },
@@ -577,7 +614,7 @@ private const val PARTS = 4
 private fun upToPlay(
     book: FocusBook,
     on: Boolean,
-): Modifier = if (!on) Modifier else Modifier.focusProperties { if (Spot.PLAY in book.drawn) up = book.requester(Spot.PLAY) }
+): Modifier = if (!on) Modifier else Modifier.focusProperties { if (book.has(Spot.PLAY)) up = book.requester(Spot.PLAY) }
 
 @Composable
 private fun Line(
@@ -716,7 +753,7 @@ private fun ReadyRow(
                         modifier =
                             book
                                 .spot(Spot.film(e.key))
-                                .focusProperties { if (isLarge && moving == null && Spot.PLAY in book.drawn) down = book.requester(Spot.PLAY) }
+                                .focusProperties { if (isLarge && moving == null && book.has(Spot.PLAY)) down = book.requester(Spot.PLAY) }
                                 .testTag("jv-film-${e.orig}"),
                         onClick = { onOpen(e) },
                         onLongClick = { onHold(e) },
