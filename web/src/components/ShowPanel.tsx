@@ -1,6 +1,6 @@
-// The wide series page (card b_4b9ef090a063): who is where in the show, one line about the source, and the season as a grid whose
+// The wide series page: who is where in the show, one line about the source, and the season as a grid whose
 // episodes carry their name and a line of the story. Used by the library's series page and the internet TV one.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSession } from "../api/jellyfin";
 import { showUsers, type ShowUser } from "../api/household";
 import { firstName } from "../lib/household";
@@ -9,7 +9,7 @@ import { JtIcon } from "../kit/JtIcon.tsx";
 import type { EpisodeEntry } from "./DetailsScaffold";
 import "./ShowPanel.css";
 
-/** You, then everybody else who has begun. Others only for an administrator, and only when every record could be read. */
+/** You, then everybody else who has begun. The line keeps its height from the start: the buttons under it never move. Others only for an administrator, and only when every record could be read. */
 export function ShowWatchers({ seriesId, mine, files, seasons }: { seriesId: string | null; mine: string | null; files: number; seasons: number }) {
   const [users, setUsers] = useState<ShowUser[] | null>(null);
   useEffect(() => {
@@ -27,7 +27,6 @@ export function ShowWatchers({ seriesId, mine, files, seasons }: { seriesId: str
         return note ? [{ key: u.id, name: firstName(u.name), note }] : [];
       })
     : [];
-  if (!mine && !others.length) return null;
   return (
     <ul className="show-watchers" aria-label="Who is watching this show">
       {mine && (
@@ -68,11 +67,22 @@ export function ShowSource({ from, words, other, onOther }: { from: string; word
   );
 }
 
+const ALL_OPEN = "jtSeasonAll";
+
 const STATE = { seen: "Watched", unseen: "Unseen" } as const;
 
 /** The season. Null = still loading. The "Up next" mark is words in the episode's own line, so its arrival moves nothing. */
 export function EpisodeGrid({ entries, season }: { entries: readonly EpisodeEntry[] | null; season: string | null }) {
-  const [all, setAll] = useState<string | null>(null);
+  // Kept with the page's place in the history, so Back from an episode far down finds it again
+  const [all, setAll] = useState<string | null>(() => ((history.state as Record<string, unknown> | null)?.[ALL_OPEN] as string | undefined) ?? null);
+  const grid = useRef<HTMLDivElement>(null);
+  const focusAt = useRef<number | null>(null);
+  useEffect(() => {
+    // The button pressed is gone: the first episode it brought takes the focus
+    if (focusAt.current == null) return;
+    grid.current?.children[focusAt.current]?.querySelector<HTMLElement>("[data-nav]")?.focus({ preventScroll: true });
+    focusAt.current = null;
+  }, [all]);
   if (!entries)
     return (
       <div className="show-grid" aria-hidden>
@@ -85,7 +95,7 @@ export function EpisodeGrid({ entries, season }: { entries: readonly EpisodeEntr
   const shown = open ? entries.length : firstShown(entries.length, entries.findIndex((e) => e.next));
   return (
     <>
-      <div className="show-grid" data-row-id="episodes">
+      <div ref={grid} className="show-grid" data-row-id="episodes">
         {entries.slice(0, shown).map((r) => {
           if ("slot" in r)
             return (
@@ -104,7 +114,7 @@ export function EpisodeGrid({ entries, season }: { entries: readonly EpisodeEntr
                 {c && (
                   <span className={`show-ep-meta ${c.state}`}>
                     {c.length && <span>{c.length}</span>}
-                    {c.state === "seen" && !r.next ? (
+                    {c.state === "seen" ? (
                       <span className="state">
                         <JtIcon name="check" size={13} /> {STATE.seen}
                       </span>
@@ -123,7 +133,11 @@ export function EpisodeGrid({ entries, season }: { entries: readonly EpisodeEntr
         })}
       </div>
       {shown < entries.length && (
-        <button type="button" className="btn show-all" data-nav onClick={() => setAll(season)}>
+        <button type="button" className="btn show-all" data-nav onClick={() => {
+          focusAt.current = shown;
+          history.replaceState({ ...(history.state ?? {}), [ALL_OPEN]: season }, "");
+          setAll(season);
+        }}>
           Show all {entries.length} episodes
         </button>
       )}

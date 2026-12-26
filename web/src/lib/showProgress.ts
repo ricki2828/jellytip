@@ -15,31 +15,35 @@ export interface Watcher {
   note: string;
 }
 
-const mins = (s: number): string => {
+/** "44m", "1h 5m": rounded, as the episode lengths are (lib/epLength), so the button and the grid never differ by a minute. */
+export const mins = (s: number): string => {
   const m = Math.max(1, Math.round(s / 60));
   return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`;
 };
 
-/** "3 of 6 watched (2h 23m left)". The time only when every length left is known; null = not started, or no episodes. */
+/** "3 of 6 watched (2h 23m left)". The time only when every length left is known; null = no episodes. */
 export function ownProgress(eps: readonly EpLeft[]): string | null {
   const seen = eps.filter((e) => e.played).length;
   const left = eps.filter((e) => !e.played);
-  if (!eps.length || (!seen && !left.some((e) => e.position > 0))) return null;
+  if (!eps.length) return null;
+  if (!seen && !left.some((e) => e.position > 0)) return "not started";
   if (!left.length) return `all ${eps.length} watched`;
   const known = left.every((e) => e.seconds != null && e.seconds > 0);
   const secs = known ? left.reduce((n, e) => n + Math.max(0, e.seconds! - e.position), 0) : 0;
   return `${seen} of ${eps.length} watched${secs ? ` (${mins(secs)} left)` : ""}`;
 }
 
-/** Somebody else: the started episode says most ("18m left on E3"), then the count. Null = nothing watched: not named. */
+/** Somebody else: how many, and the episode they stopped in ("4 watched, 18m left on E3"). No total: their count is the library's files,
+ *  specials included, yours is the numbered episodes from both sources. Null = nothing watched: not named. */
 export function otherProgress(o: { files: number; unplayed: number | undefined; played: boolean; at: { season: number | null; episode: number | null; leftS: number | null } | null; seasons: number }): string | null {
   if (o.played) return "watched it all";
+  const seen = o.unplayed == null || !o.files ? 0 : o.files - o.unplayed;
+  const parts = seen > 0 ? [`${seen} watched`] : [];
   if (o.at?.episode != null) {
     const ep = o.seasons > 1 && o.at.season != null ? `S${o.at.season} E${o.at.episode}` : `E${o.at.episode}`;
-    return o.at.leftS ? `${mins(o.at.leftS)} left on ${ep}` : `started ${ep}`;
+    parts.push(o.at.leftS ? `${mins(o.at.leftS)} left on ${ep}` : `started ${ep}`);
   }
-  const seen = o.unplayed == null ? 0 : o.files - o.unplayed;
-  return seen > 0 && o.files > 0 ? `${seen} of ${o.files} watched` : null;
+  return parts.join(", ") || null;
 }
 
 /** "6 episodes · 4h 43m total"; the total only when every length is known. */

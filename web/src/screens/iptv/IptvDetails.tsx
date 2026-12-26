@@ -26,7 +26,7 @@ import { WaysToWatch } from "../../components/WaysToWatch";
 import { EndsAt, FilmPanel, SourceStrip, Starring } from "../../components/FilmPanel";
 import { pictureWords, SOURCE_LABEL, sourceChoices } from "../../lib/plainSource";
 import { EpisodeGrid, ShowSource, ShowWatchers } from "../../components/ShowPanel";
-import { ownProgress, seasonFacts } from "../../lib/showProgress";
+import { mins, ownProgress, seasonFacts } from "../../lib/showProgress";
 import { iptvEpisodeLength } from "../../lib/epLength";
 import { availabilityOf, type IptvCopy, type Way } from "../../lib/availability";
 import { vodPath } from "../../lib/iptvVod";
@@ -267,7 +267,8 @@ export function IptvDetails({ id }: { id: string }) {
   const film = phone && !series; // a film on a phone: the same layout as a library film (components/FilmPanel)
   const show = series && !phone; // a show on a wide screen: components/ShowPanel
   const plain = film || show;
-  const nextEp = show ? primary?.ep.iptv : undefined;
+  const chosen = show ? primary?.ep.iptv : undefined;
+  const nextEp = chosen && (allEps.find((e) => e.id === chosen.id) ?? chosen); // as playPrimary: its place may have been cleared since
   const nextName = nextEp ? episodeName(nextEp.title, nextEp.episode, d.title) : null;
   const nextLeft = nextEp?.runtime ? nextEp.runtime - iptvResumeAt(nextEp) : 0;
   const mine = show ? ownProgress(allEps.map((e) => ({ played: epPlayed(e), seconds: e.runtime || null, position: iptvResumeAt(e) }))) : null;
@@ -331,7 +332,7 @@ export function IptvDetails({ id }: { id: string }) {
         title: own ? `E${e.episode} · ${own}` : `Episode ${e.episode}`,
         length: iptvEpisodeLength(e),
         state: done ? "seen" : iptvResumeAt(e) ? "part" : "unseen",
-        left: !done && iptvResumeAt(e) && e.runtime ? `${vodMins(e.runtime - iptvResumeAt(e))} left` : null,
+        left: !done && iptvResumeAt(e) && e.runtime ? `${mins(e.runtime - iptvResumeAt(e))} left` : null,
       },
       onOpen: () => playEp(season!, e),
       extra: toggle("ep-watch-row"),
@@ -345,7 +346,7 @@ export function IptvDetails({ id }: { id: string }) {
           <div className="film-title">
             <HeroLogo url={safeArt(d.logo, 480)} name={d.title} owner={d.id} big />
             {d.rating ? (
-              <span className="film-star">
+              <span className="film-star" role="img" aria-label={`Score ${d.rating.toFixed(1)}`}>
                 <i aria-hidden>★</i>
                 {d.rating.toFixed(1)}
               </span>
@@ -442,7 +443,7 @@ export function IptvDetails({ id }: { id: string }) {
           </button>
           {nextLeft > 0 && (
             <span className="show-ends">
-              {vodMins(nextLeft)} · <EndsAt leftMs={nextLeft * 1000} />
+              {mins(nextLeft)} · <EndsAt leftMs={nextLeft * 1000} />
             </span>
           )}
         </div>
@@ -490,7 +491,7 @@ export function IptvDetails({ id }: { id: string }) {
       <div className="details-below">
         {film && (
           <FilmPanel>
-            {tv && <SourceStrip choices={[tv]} picked={{ ...tv, way: own ?? tv.way }} onPick={() => undefined} sound={null} online onCopies={() => setActionsOpen(true)} />}
+            {tv && <SourceStrip choices={[tv]} picked={{ ...tv, way: own ?? tv.way }} onPick={() => undefined} picture={null} sound={null} online onCopies={() => setActionsOpen(true)} />}
             <Starring people={people} director={d.director} />
           </FilmPanel>
         )}

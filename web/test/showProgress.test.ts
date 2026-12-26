@@ -9,8 +9,8 @@ test("own progress counts the started episode's rest", () => {
   assert.equal(ownProgress([ep(false, 45, 15)]), "0 of 1 watched (30m left)");
 });
 
-test("own progress: nothing begun says nothing, all seen says so, an unknown length drops the time", () => {
-  assert.equal(ownProgress([ep(false), ep(false)]), null);
+test("own progress: nothing begun says so, all seen says so, an unknown length drops the time", () => {
+  assert.equal(ownProgress([ep(false), ep(false)]), "not started");
   assert.equal(ownProgress([]), null);
   assert.equal(ownProgress([ep(true), ep(true)]), "all 2 watched");
   assert.equal(ownProgress([ep(true), ep(false, null)]), "1 of 2 watched");
@@ -18,9 +18,10 @@ test("own progress: nothing begun says nothing, all seen says so, an unknown len
 
 const o = { files: 6, unplayed: 6, played: false, at: null, seasons: 1 };
 test("others: the started episode first, then the count, and nobody who has not begun", () => {
-  assert.equal(otherProgress({ ...o, unplayed: 4, at: { season: 1, episode: 3, leftS: 18 * 60 } }), "18m left on E3");
+  assert.equal(otherProgress({ ...o, unplayed: 4, at: { season: 1, episode: 3, leftS: 18 * 60 } }), "2 watched, 18m left on E3");
+  assert.equal(otherProgress({ ...o, at: { season: 1, episode: 1, leftS: 1500 } }), "25m left on E1");
   assert.equal(otherProgress({ ...o, seasons: 2, at: { season: 2, episode: 3, leftS: null } }), "started S2 E3");
-  assert.equal(otherProgress({ ...o, unplayed: 2 }), "4 of 6 watched");
+  assert.equal(otherProgress({ ...o, unplayed: 2 }), "4 watched");
   assert.equal(otherProgress({ ...o, played: true, unplayed: 0 }), "watched it all");
   assert.equal(otherProgress(o), null);
   assert.equal(otherProgress({ ...o, unplayed: undefined }), null);

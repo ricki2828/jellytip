@@ -66,9 +66,9 @@ import { GetItSheet } from "../components/GetItSheet";
 import { WaysToWatch, useDownloaded } from "../components/WaysToWatch";
 import { availabilityOf, type IptvCopy, type Way } from "../lib/availability";
 import { EndsAt, FilmPanel, SeenRow, SourceStrip, Starring } from "../components/FilmPanel";
-import { pictureWords, SOURCE_LABEL, sourceChoices, soundWords, type SourceKey } from "../lib/plainSource";
+import { filePicture, pictureWords, SOURCE_LABEL, sourceChoices, soundWords, type SourceKey } from "../lib/plainSource";
 import { EpisodeGrid, ShowSource, ShowWatchers } from "../components/ShowPanel";
-import { ownProgress, seasonFacts } from "../lib/showProgress";
+import { mins, ownProgress, seasonFacts } from "../lib/showProgress";
 import { episodeName } from "../lib/episodeName";
 import { iptvMovieFor, type MovieIptv } from "../api/movieIptv";
 import { vodPath } from "../lib/iptvVod";
@@ -437,9 +437,11 @@ export function Details({ id }: { id: string }) {
   const nextLib = show && primary?.ep.lib ? seriesEps?.find((e) => e.Id === primary.ep.lib!.id) : undefined;
   const nextTv = show && !primary?.ep.lib ? primary?.ep.iptv : undefined;
   const nextName = !primary ? null : episodeName(nextLib?.Name ?? nextTv?.title, primary.ep.episode, item.Name);
-  const nextLeftS = nextLib ? ((nextLib.RunTimeTicks ?? 0) - (nextLib.UserData?.Played ? 0 : nextLib.UserData?.PlaybackPositionTicks ?? 0)) / TICKS_PER_SECOND : nextTv?.runtime ? nextTv.runtime - iptvResumeAt(nextTv) : 0;
+  const nextLeftS = nextLib ? ((nextLib.RunTimeTicks ?? 0) - (nextLib.UserData?.Played ? 0 : nextLib.UserData?.PlaybackPositionTicks ?? 0)) / TICKS_PER_SECOND : 0; // an internet TV episode: its saved place is asked for at the press, so no end is promised
   const nextKey: SourceKey = nextTv ? "iptv" : "library";
-  const nextWay = choices.find((c) => c.key === nextKey);
+  // The file's own picture: the season on screen has it. A show's own tags say nothing about one episode
+  const nextFile = nextLib && rows?.find((r) => r.item?.Id === nextLib.Id)?.item;
+  const nextPicture = nextTv ? pictureWords(choices.find((c) => c.key === "iptv")?.way.quality ?? []) : nextFile?.MediaSources?.length ? filePicture({ ...nextFile, Id: "" }) : null;
   const otherWay = choices.find((c) => c.key === "iptv" && nextKey !== "iptv");
   const ticksOf = new Map((show ? seriesEps ?? [] : []).map((e) => [e.Id, e.RunTimeTicks ?? 0]));
   const mine = !show || !splitReady ? null : ownProgress(split.map((e) => ({ played: e.played, seconds: (e.lib ? (ticksOf.get(e.lib.id) ?? 0) / TICKS_PER_SECOND : e.iptv?.runtime) || null, position: e.lib ? (e.lib.positionTicks ?? 0) / TICKS_PER_SECOND : iptvResumeAt(e.iptv) })));
@@ -463,6 +465,8 @@ export function Details({ id }: { id: string }) {
     try {
       await setPlayed(item.Id, !ud?.Played);
       setItem({ ...item, UserData: { ...ud, Played: !ud?.Played, PlaybackPositionTicks: 0, PlayedPercentage: 0 } });
+      // A whole show: every episode follows, as on the server
+      if (item.Type === "Series") setSeriesEps((l) => l && l.map((e) => ({ ...e, UserData: { ...e.UserData, Played: !ud?.Played, PlaybackPositionTicks: 0 } })));
     } catch {
       flash("Couldn't update watched. Try again.");
     }
@@ -505,7 +509,7 @@ export function Details({ id }: { id: string }) {
             title: [e.IndexNumber != null ? `E${e.IndexNumber}` : null, episodeName(e.Name, e.IndexNumber ?? 0, item.Name)].filter(Boolean).join(" · ") || e.Name,
             length: episodeLength(e),
             state: e.UserData?.Played ? "seen" : e.UserData?.PlaybackPositionTicks ? "part" : "unseen",
-            left: !e.UserData?.Played && e.UserData?.PlaybackPositionTicks && e.RunTimeTicks ? `${fmtClock(e.RunTimeTicks - e.UserData.PlaybackPositionTicks)} left` : null,
+            left: !e.UserData?.Played && e.UserData?.PlaybackPositionTicks && e.RunTimeTicks ? `${mins((e.RunTimeTicks - e.UserData.PlaybackPositionTicks) / TICKS_PER_SECOND)} left` : null,
           },
           onOpen: () => go(`/item/${e.Id}`),
         };
@@ -577,7 +581,7 @@ export function Details({ id }: { id: string }) {
           )}
           <HeroOverview text={item.Overview} open={overviewOpen} onToggle={() => setOverviewOpen((o) => !o)} />
           {!own && <ScoreLine extras={ext} />}
-          {show && <ShowWatchers seriesId={item.Id} mine={mine} files={files} seasons={seasonList.length} />}
+          {show && <ShowWatchers seriesId={splitReady ? item.Id : null} mine={mine} files={files} seasons={seasonList.length} />}
           {/* System 2030 4-Control ActionCluster: Primary Play + My List + Trailer + More CinemaSheet */}
           <div className="buttons action-cluster">
             {item.Type === "Series" ? (
@@ -637,14 +641,14 @@ export function Details({ id }: { id: string }) {
             </button>
             {show && nextLeftS > 0 && (
               <span className="show-ends">
-                {fmtClock(nextLeftS * TICKS_PER_SECOND)} · <EndsAt leftMs={nextLeftS * 1000} />
+                {mins(nextLeftS)} · <EndsAt leftMs={nextLeftS * 1000} />
               </span>
             )}
           </div>
           {show && primary && (
             <ShowSource
               from={SOURCE_LABEL[nextKey]}
-              words={[nextWay ? pictureWords(nextWay.way.quality) : null]}
+              words={[nextPicture]}
               other={otherWay ? "Open on Internet TV" : null}
               onOther={() => otherWay && onWay(otherWay.way)}
             />
@@ -667,7 +671,7 @@ export function Details({ id }: { id: string }) {
           )}
           {item.Type !== "Series" && resumeTicks > 0 && (
             <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?start=0`); }}>
-              <span>Play from beginning</span>
+              <span>{viaTv ? "Play from beginning (Own library)" : "Play from beginning"}</span>
               <span className="cs-hint">0:00</span>
             </button>
           )}
@@ -779,7 +783,7 @@ export function Details({ id }: { id: string }) {
       <div className="details-below">
         {film && (
           <FilmPanel>
-            {from && <SourceStrip choices={choices} picked={from} onPick={setFromPick} sound={soundWords(item.MediaSources?.[0])} online={online} onCopies={() => setActionsOpen(true)} />}
+            {from && <SourceStrip choices={choices} picked={from} onPick={setFromPick} picture={filePicture(item)} sound={soundWords(item.MediaSources?.[0])} online={online} onCopies={() => setActionsOpen(true)} />}
             <SeenRow itemId={item.Id} mine={item.UserData} runtimeTicks={item.RunTimeTicks} />
             <Starring people={people} director={director} />
           </FilmPanel>

@@ -1,7 +1,7 @@
 // Where a film comes from, in plain words, for the phone's film page (pure; tested in test/plainSource.test.ts). The technical
 // words (1080p, Language not confirmed) stay in the More sheet, which lists every copy. Nothing is guessed: what is not known is left out.
-import type { MediaSource } from "../api/jellyfin.ts";
-import type { Way } from "./availability.ts";
+import type { Item, MediaSource } from "../api/jellyfin.ts";
+import { availabilityOf, type Way } from "./availability.ts";
 import { languageName, toSearchLanguage } from "./remoteSubtitles.ts";
 
 export type SourceKey = "library" | "iptv";
@@ -34,6 +34,13 @@ const PICTURE: Record<string, string> = { "4K": "Ultra sharp", "1080p": "Sharp H
 
 /** The picture in plain words; null = the copy does not say. */
 export const pictureWords = (quality: readonly string[]): string | null => quality.map((q) => PICTURE[q]).find(Boolean) ?? null;
+
+/** The picture of the file that plays: the first version, which is the one the player takes, not the best one there is. */
+export function filePicture(item: Item): string | null {
+  const srcs = item.MediaSources ?? [];
+  const [way] = availabilityOf({ ...item, MediaSources: srcs.slice(0, 1) }, srcs.length === 1 ? {} : { tech: [] });
+  return way ? pictureWords(way.quality) : null;
+}
 
 const known = (code: string | undefined): code is string => !!code && !["und", "mis", "mul", "zxx"].includes(code.toLowerCase());
 const isEnglish = (code: string | undefined) => /^en(g|-|$)/i.test(code ?? "");

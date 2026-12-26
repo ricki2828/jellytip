@@ -43,6 +43,15 @@
   margin: 0 7px;
   color: var(--ink-muted);
 }
+/* A logo that arrives late moves nothing */
+.show-page .title-logo.big {
+  box-sizing: border-box;
+  height: 96px;
+  width: auto;
+  max-width: min(420px, 100%);
+  object-fit: contain;
+  object-position: left center;
+}
 .show-star {
   color: var(--ink-primary);
   font-weight: 600;
@@ -53,10 +62,15 @@
 }
 .show-watchers {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin: 2px 0;
-  padding: 0;
+  gap: 20px;
+  max-width: 100%;
+  min-height: 32px;
+  box-sizing: border-box;
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  padding: 2px;
   list-style: none;
   color: var(--ink-secondary);
   font-size: 0.875rem;
@@ -99,7 +113,14 @@
   text-overflow: ellipsis;
   max-width: 26ch;
 }
-.show-page .details-text .action-cluster .btn.icon-btn {
+.show-page .details-text .buttons.action-cluster {
+  flex-wrap: wrap;
+}
+.show-page .details-text .buttons.action-cluster .btn.primary {
+  flex: 0 1 auto;
+}
+.show-page .details-text .buttons.action-cluster .btn.icon-btn {
+  flex: 0 0 auto;
   width: auto;
   padding: 0 16px;
   gap: 8px;
@@ -213,6 +234,25 @@
 .show-ep .card .card-title,
 .show-ep .card .card-watched {
   display: none;
+}
+/* The internet TV page's watched button; its colours are in iptv.css */
+.show-ep > .ep-watch-row {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -4px -4px 0 0;
+  padding: 0;
+  border: 1px solid rgba(242, 242, 240, 0.25);
+  border-radius: 50%;
+  background: none;
+  color: rgba(242, 242, 240, 0.4);
+  font-size: 15px;
+  cursor: pointer;
+}
+.show-ep > .ep-watch-row.on {
+  background: rgba(242, 242, 240, 0.9);
+  color: #111;
+  border-color: transparent;
 }
 .show-ep-text {
   flex: 1;
