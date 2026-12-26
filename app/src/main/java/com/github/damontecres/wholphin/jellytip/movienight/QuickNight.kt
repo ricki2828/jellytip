@@ -226,7 +226,7 @@ object QuickNight {
 
     /**
      * Nobody chosen has seen it. A film the signed-in person played or started is out also while they are not watching: it
-     * plays under their profile, and starting it from the beginning would lose their place.
+     * plays under their profile, with their saved place.
      */
     private fun unseen(
         q: QuickState,

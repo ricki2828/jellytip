@@ -159,6 +159,9 @@ class QuickNightTest {
     fun `the last person stays chosen`() {
         val q = page(five)
         assertEquals(setOf(ana.id), QuickNight.toggle(q, ana.id).chosen)
+        // Also when that is somebody else than the signed-in person
+        val onlyBo = QuickNight.toggle(QuickNight.toggle(q, bo.id), ana.id)
+        assertEquals(setOf(bo.id), QuickNight.toggle(onlyBo, bo.id).chosen)
     }
 
     @Test
@@ -309,6 +312,20 @@ class QuickNightTest {
         assertFalse(r.slots.contains(gone.id))
         assertEquals(q.slots.drop(1), r.slots.drop(1))
         assertEquals(3, r.shown.size)
+    }
+
+    @Test
+    fun `a late answer about the others changes only the cards it rules out`() {
+        val open = QuickNight.withPeople(QuickNight.open(ana.id, at(20, 0), zone), everybody)
+        // Passing and starting again leaves an order on screen that is not the ranking's
+        var q = QuickNight.pass(QuickNight.withFilms(open, (1..8).map { film(it) }), 0)
+        q = q.copy(passed = emptySet())
+        val out = q.shown[1].tmdb!! - 1000
+        val late = QuickNight.withSeen(q, answer(ana to listOf(out), bo to emptyList()), grownUps)
+        assertEquals(q.slots[0], late.slots[0])
+        assertEquals(q.slots[2], late.slots[2])
+        assertNotEquals(q.slots[1], late.slots[1])
+        assertEquals(3, late.shown.size)
     }
 
     // ---- the words ----
