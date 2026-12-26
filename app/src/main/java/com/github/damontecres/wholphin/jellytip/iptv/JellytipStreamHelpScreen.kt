@@ -148,7 +148,7 @@ internal fun JellytipStreamHelpScreen(
                         .background(Brush.horizontalGradient(listOf(Panel, Panel.copy(alpha = 0.35f), Color.Transparent))),
                 )
             }
-            Column(Modifier.fillMaxHeight().width(600.dp).padding(start = 24.dp, top = 20.dp, bottom = 18.dp)) {
+            Column(Modifier.fillMaxHeight().width(640.dp).padding(start = 24.dp, top = 20.dp, bottom = 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(Amber)
                     Line(text.kicker, 14, Amber, FontWeight.Medium)

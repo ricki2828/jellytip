@@ -218,4 +218,16 @@ class StreamHelpShotsTest {
         compose.onNode(hasText("Glass Ferry")).assertDoesNotExist()
         shot("offline")
     }
+
+    /** The three buttons are shown whole (the third was cut to "Back to …" once). */
+    @Test
+    fun allThreeButtonsAreWhole() {
+        found = JellytipStreamHelpModel.State(target, own = own, titles = titles)
+        show()
+        for (t in listOf("Play from your library", "Try internet TV again", "Back to Home")) {
+            val out = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNode(hasText(t), useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(out)
+            org.junit.Assert.assertFalse("$t is cut", out.single().isLineEllipsized(0))
+        }
+    }
 }
