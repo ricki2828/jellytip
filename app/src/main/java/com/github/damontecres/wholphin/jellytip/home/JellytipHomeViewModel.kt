@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.jellytip.home
 
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.JellytipExtras
@@ -16,6 +17,7 @@ import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.TrailerService
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
+import com.github.damontecres.wholphin.ui.launchDefault
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,9 +51,30 @@ class JellytipHomeViewModel
         /** Journeys v1: the active journey is one slide of the hero carousel. */
         val journeys: com.github.damontecres.wholphin.jellytip.journeys.JellytipJourneysV1Service,
         screensaverService: com.github.damontecres.wholphin.services.ScreensaverService,
+        private val household: com.github.damontecres.wholphin.jellytip.household.JellytipHouseholdService,
+        private val serverRepository: com.github.damontecres.wholphin.data.ServerRepository,
+        private val setupNavigationManager: com.github.damontecres.wholphin.services.SetupNavigationManager,
+        private val musicService: com.github.damontecres.wholphin.services.MusicService,
     ) : ViewModel() {
         /** The in-app screensaver (or its dim) is up: the hero trailer must not play behind it. */
         val screensaverUp: Flow<Boolean> = screensaverService.state.map { it.show || it.showDim }.distinctUntilChanged()
+
+        val personId: String? get() = serverRepository.currentUser?.id?.toString()
+
+        val personName: String? get() = serverRepository.currentUser?.name
+
+        /** Who of this TV's profiles has seen what; null for anybody but an administrator and on a server without the route. */
+        suspend fun seen() = household.seen()
+
+        /** The app's own profile page (with its PIN), as the picture in the menu opens it. */
+        fun switchProfile() {
+            val server = serverRepository.currentServer ?: return
+            com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl.stop()
+            viewModelScope.launchDefault {
+                musicService.stop()
+                setupNavigationManager.navigateTo(com.github.damontecres.wholphin.services.SetupDestination.UserList(server))
+            }
+        }
 
         val settings: Flow<JellytipSettings> =
             preferences.data
