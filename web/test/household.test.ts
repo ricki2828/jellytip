@@ -26,7 +26,7 @@ test("an old Plex view counts as seen, and never turns seen into unseen", () => 
 
 test("two accounts with one first name: the name alone marks neither", () => {
   const v = viewers([u("1", "sam.a"), u("2", "sam.b")], [plex("Sam")], "9", undefined);
-  assert.deepEqual(v.map((x) => [x.name, x.state, viewerNote(x)]), [["Sam", "seen", "Seen"], ["Sam", "unseen", ""], ["Sam", "unseen", ""]]);
+  assert.deepEqual(v.map((x) => [x.name, x.state, viewerNote(x)]), [["Sam", "unseen", ""], ["Sam", "unseen", ""]]);
 });
 
 test("a finished film with a leftover place is seen; no length = just Started", () => {
@@ -38,9 +38,12 @@ test("a copied Jellyfin row never overrides the account's own fresh record", () 
   assert.equal(viewers([u("1", "ana")], [{ name: "ana", source: "jellyfin" }], "1", undefined)[0].state, "unseen");
 });
 
-test("a Plex name no account matches stands on its own, and nobody is called unseen because of it", () => {
+test("a Plex name no account matches: nobody is called unseen, nobody is counted twice, and no count is given", () => {
   const v = viewers([u("1", "sam"), u("2", "bo99")], [plex("Sam Other")], "1", undefined);
-  assert.deepEqual(v.map((x) => [x.name, viewerNote(x)]), [["Sam", ""], ["Sam", "Seen"], ["Bo", ""]]);
-  assert.equal(seenCount(v), "1 person");
+  assert.deepEqual(v.map((x) => [x.name, viewerNote(x)]), [["Sam", ""], ["Bo", ""]]);
+  assert.equal(seenCount(v), null);
+  const robbo = viewers([u("1", "robbo19", { Played: true }), u("2", "bo")], [plex("Robert")], "1", undefined);
+  assert.deepEqual(robbo.map((x) => [x.name, viewerNote(x)]), [["Robbo", "Seen"], ["Bo", ""]]);
+  assert.equal(seenCount(viewers([u("1", "robbo19", { Played: true })], [plex("Robert")], "1", undefined)), "1 person"); // everybody has a mark
   assert.equal(viewers([u("1", "Sam Other"), u("2", "sam")], [plex("sam other")], "9", undefined)[0].id, "1"); // the whole name wins
 });
