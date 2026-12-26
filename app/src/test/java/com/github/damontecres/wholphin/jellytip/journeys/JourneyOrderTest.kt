@@ -9,7 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Journeys Monograph order + strip rules; mirrors web/test/journeyOrder.test.ts (1d90f720), gettable kept in the TV strip. */
+/** The order of a journey's films; mirrors web/test/journeyOrder.test.ts (1d90f720), gettable kept in the TV strip. */
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [30])
 class JourneyOrderTest {
@@ -41,7 +41,10 @@ class JourneyOrderTest {
     private fun tonight(
         steps: List<JvStep>,
         saved: List<String>? = null,
-    ): Int? = JourneyOrder.tonight(JourneyOrder.partition(steps, saved).strip, JourneyPick.choose(steps, saved ?: JourneyOrder.keys(steps), null, emptyList(), kotlin.random.Random(1)))
+    ): Int? {
+        val pick = JourneyPick.choose(steps, saved ?: JourneyOrder.keys(steps), null, emptyList(), kotlin.random.Random(1))
+        return JourneyOrder.partition(steps, saved).strip.indexOfFirst { it.key == pick }.takeIf { it >= 0 }
+    }
 
     private fun titles(l: List<JvEntry>) = l.map { it.step.title }
 
@@ -61,8 +64,6 @@ class JourneyOrderTest {
         assertEquals(listOf(0, 1, 2, 4), p.strip.map { it.orig })
         assertEquals(listOf("Missing Film"), titles(p.notAvailable))
         assertEquals(listOf(3), p.notAvailable.map { it.orig })
-        assertEquals("2 not available", JourneyOrder.notAvailableLine(2))
-        assertNull(JourneyOrder.notAvailableLine(0))
     }
 
     @Test
@@ -120,25 +121,6 @@ class JourneyOrderTest {
     }
 
     @Test
-    fun skippedIsItsOwnMarkBelowSeen() {
-        val steps =
-            listOf(
-                mk("Seen and skipped", JvSource.LIBRARY, 1, seen = true, skipped = true),
-                mk("Passed over", JvSource.LIBRARY, 2, skipped = true),
-                mk("Tonight", JvSource.LIBRARY, 3),
-                mk("Skipped gettable", JvSource.GETTABLE, 4, skipped = true),
-            )
-        val strip = JourneyOrder.partition(steps, null).strip
-        val t = tonight(steps)
-        assertEquals(listOf(JvMark.SKIPPED, JvMark.TONIGHT, JvMark.SKIPPED, JvMark.SEEN), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
-        // Every playable step skipped: one is offered again, and still says it was skipped
-        val both = listOf(mk("A", JvSource.LIBRARY, 1, skipped = true), mk("B", JvSource.LIBRARY, 2, skipped = true))
-        val allSkipped = JourneyOrder.partition(both, null).strip
-        val t2 = tonight(both)
-        assertEquals(listOf(JvMark.SKIPPED, JvMark.SKIPPED), allSkipped.mapIndexed { i, e -> JourneyOrder.mark(e, i, t2) })
-    }
-
-    @Test
     fun seenFilmsGoToTheBack() {
         val steps =
             listOf(
@@ -157,67 +139,6 @@ class JourneyOrderTest {
         // In progress (not seen) stays up front; tonight is the first unseen playable
         val strip = JourneyOrder.partition(steps, null).strip
         assertEquals("Thief", strip[tonight(steps)!!].step.title)
-    }
-
-    @Test
-    fun aMoveAcrossTheSeenLineIsRefused() {
-        val items = JourneyOrder.partition(listOf(mk("A", JvSource.LIBRARY, 1), mk("B", JvSource.LIBRARY, 2), mk("S", JvSource.LIBRARY, 3, seen = true)), null).strip
-        val keys = items.map { it.key }
-        assertTrue(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 0, 1)!!, items))
-        assertFalse(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 1, 1)!!, items))
-        assertFalse(JourneyOrder.seenStayLast(JourneyOrder.move(keys, 2, -1)!!, items))
-    }
-
-    @Test
-    fun getMarkSaysGetOnlyToAnAdmin() {
-        assertEquals("+ Get", JourneyOrder.getMarkLabel(true, null))
-        assertEquals("On its way", JourneyOrder.getMarkLabel(true, JvAsk(JvAskState.QUEUED)))
-        assertEquals("To get", JourneyOrder.getMarkLabel(false, null))
-        assertEquals("To get", JourneyOrder.getMarkLabel(false, JvAsk(JvAskState.QUEUED)))
-        // The Get button: a "+" only while asking would do something new
-        assertEquals("+ Get it", JourneyOrder.getPillLabel(null))
-        assertEquals("Blocked", JourneyOrder.getPillLabel(JvAsk(JvAskState.BLOCKED, "Not enough free disk space")))
-        assertEquals("On its way", JourneyOrder.getPillLabel(JvAsk(JvAskState.QUEUED)))
-        assertEquals("Try again", JourneyOrder.getPillLabel(JvAsk(JvAskState.ERROR)))
-    }
-
-    @Test
-    fun onlyOneMarkPerTile() {
-        val steps = listOf(mk("Seen", JvSource.LIBRARY, 1, seen = true), mk("Thief", JvSource.LIBRARY, 2), mk("Get", JvSource.GETTABLE, 3), mk("Heat", JvSource.IPTV, 4))
-        val strip = JourneyOrder.partition(steps, null).strip
-        val t = tonight(steps)
-        assertEquals(listOf(JvMark.TONIGHT, JvMark.GET, JvMark.NONE, JvMark.SEEN), strip.mapIndexed { i, e -> JourneyOrder.mark(e, i, t) })
-    }
-
-    @Test
-    fun theStripIsPlayedInHisOrder() {
-        val steps = listOf(mk("Thief", JvSource.LIBRARY, 3), mk("Heat", JvSource.LIBRARY, 4))
-        val mine = JourneyOrder.partition(steps, listOf("tmdb:4", "tmdb:3")).strip
-        val j = JvJourney(JvSummary("x", "list", "X", false, "active", 0, 2, 2, null, null, 0, "Thief", null), null, null, steps)
-        assertEquals(listOf("Heat", "Thief"), JourneyOrder.asPlayed(j, mine).steps.map { it.title })
-    }
-
-    @Test
-    fun labels() {
-        assertEquals("CHAPTER 03 OF 06 · TONIGHT'S SELECTION", JourneyOrder.eyebrow(2, 6, 2, false))
-        assertEquals("CHAPTER 01 OF 06 · SEEN", JourneyOrder.eyebrow(0, 6, 2, true))
-        assertEquals("CHAPTER 04 OF 06", JourneyOrder.eyebrow(3, 6, 2, false))
-        assertEquals("CHAPTER 04 OF 06 · SKIPPED", JourneyOrder.eyebrow(3, 6, 2, false, skipped = true))
-        assertEquals("CHAPTER 03 OF 06 · TONIGHT'S SELECTION · SKIPPED", JourneyOrder.eyebrow(2, 6, 2, false, skipped = true))
-        assertEquals("1981 · 2h 02m", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = 122)))
-        assertEquals("1981", JourneyOrder.tileMeta(mk("Thief", JvSource.LIBRARY, 3).copy(year = 1981, runtimeMin = null)))
-        val steps =
-            listOf(
-                mk("Seen", JvSource.LIBRARY, 1, seen = true),
-                mk("Thief", JvSource.LIBRARY, 3),
-                mk("Get", JvSource.GETTABLE, 4),
-                mk("Seen too", JvSource.IPTV, 2, seen = true),
-                mk("Heat", JvSource.IPTV, 5),
-                mk("Gone", JvSource.MISSING, 6),
-            )
-        // Every step counts, as on Home and the Journeys page
-        assertEquals("2 of 6 seen · 2 ready to play", JourneyOrder.counts(steps))
-        assertEquals("0 of 1 seen", JourneyOrder.counts(listOf(mk("Get", JvSource.GETTABLE, 4))))
     }
 
     @Test

@@ -3,9 +3,9 @@ package com.github.damontecres.wholphin.jellytip.journeys
 import org.json.JSONArray
 
 /*
- * Journeys Monograph (System 2030, card D2 "ship with tweaks"): the filmstrip's steps and Ricki's own order. Port of the web's
- * journeyOrder.ts (1d90f720) with one deliberate difference: the TV strip keeps GETTABLE steps (marked "+ Get"); only MISSING ones
- * leave it for the quiet "n not available" line. Pure; tested in JourneyOrderTest.
+ * The films of a journey in the person's own order. Port of the web's journeyOrder.ts (1d90f720) with one deliberate difference:
+ * the TV keeps GETTABLE steps in the order; only MISSING ones are left out of it. Pure; tested in JourneyOrderTest. What the
+ * journey page shows of them: JourneyChoice.kt.
  */
 
 /** One step as the strip holds it: the step, its place in the server's list (asks / Get / signals use it) and a stable key. */
@@ -20,9 +20,6 @@ data class JvParts(
     val strip: List<JvEntry>,
     val notAvailable: List<JvEntry>,
 )
-
-/** A tile's single status mark (Ricki: ONE status per step: Seen / Skipped / Tonight / + Get / none, in that priority). */
-enum class JvMark { TONIGHT, SEEN, SKIPPED, GET, NONE }
 
 object JourneyOrder {
     /** The key a step keeps across refetches: TMDB id, else library id, else IPTV id, else its place and title. */
@@ -88,19 +85,6 @@ object JourneyOrder {
      */
     fun watchedLast(items: List<JvEntry>): List<JvEntry> = items.sortedBy { it.step.seen }
 
-    /** True when [keys] still has every seen step after every unseen one: a move that crosses that line would only snap back, so it is refused. */
-    fun seenStayLast(
-        keys: List<String>,
-        items: List<JvEntry>,
-    ): Boolean {
-        val seen = items.associate { it.key to it.step.seen }
-        var sawSeen = false
-        for (k in keys) {
-            if (seen[k] == true) sawSeen = true else if (sawSeen) return false
-        }
-        return true
-    }
-
     /** The same rule for a plain step list: the indices of [steps], unseen first then seen, each in its own order. */
     fun seenLast(steps: List<JvStep>): List<Int> = steps.indices.sortedBy { steps[it].seen }
 
@@ -115,80 +99,8 @@ object JourneyOrder {
         return JvParts(watchedLast(apply(strip, saved)), gone)
     }
 
-    /** Tonight's tile: where the film the journey offers ([JvJourney.pick]) sits in the strip. */
-    fun tonight(
-        strip: List<JvEntry>,
-        pick: String?,
-    ): Int? = strip.indexOfFirst { it.key == pick }.takeIf { it >= 0 }
-
     /** The server index of the film [j] offers (pages that draw the steps in server order); null = nothing left. */
     fun tonightOrig(j: JvJourney): Int? = keys(j.steps).indexOf(j.pick).takeIf { it >= 0 }
-
-    fun mark(
-        e: JvEntry,
-        pos: Int,
-        tonight: Int?,
-    ): JvMark =
-        when {
-            e.step.seen -> JvMark.SEEN
-            // Also when it is offered again because only skipped films are left: else the skip seems to have done nothing
-            e.step.skipped -> JvMark.SKIPPED
-            pos == tonight -> JvMark.TONIGHT
-            e.step.source == JvSource.GETTABLE -> JvMark.GET
-            else -> JvMark.NONE
-        }
-
-    /** A gettable tile's mark: "+ Get" (or the ask's state) for an admin, who can get it; "To get" (status only) for anyone else. */
-    fun getMarkLabel(
-        isAdmin: Boolean,
-        ask: JvAsk?,
-    ): String = if (!isAdmin) "To get" else ask?.let { JourneysV1.askLabel(it) } ?: "+ Get"
-
-    /** The admin's Get button: "+ Get it" before asking, then the ask's own state ("Asking…", "On its way", "Blocked", "Try again"), no "+". */
-    fun getPillLabel(ask: JvAsk?): String = ask?.let { JourneysV1.askLabel(it) } ?: "+ Get it"
-
-    /** "03": a chapter number. */
-    fun two(n: Int) = n.toString().padStart(2, '0')
-
-    /** "CHAPTER 03 OF 06 · TONIGHT'S SELECTION" (the tail only on tonight's tile; "SEEN" / "SKIPPED" on a watched / skipped one). */
-    fun eyebrow(
-        pos: Int,
-        total: Int,
-        tonight: Int?,
-        seen: Boolean,
-        skipped: Boolean = false,
-    ): String =
-        "CHAPTER ${two(pos + 1)} OF ${two(total)}" +
-            when {
-                pos == tonight -> " · TONIGHT'S SELECTION"
-                seen -> " · SEEN"
-                else -> ""
-            } + if (skipped && !seen) " · SKIPPED" else ""
-
-    /**
-     * "2 of 8 seen · 3 ready to play", counted over every step (also the ones not available), as Home and the Journeys page count:
-     * ready = unseen steps that play now (library / IPTV). The ready part only when there is something.
-     */
-    fun counts(steps: List<JvStep>): String {
-        val ready = steps.count { !it.seen && it.source.playable }
-        return listOfNotNull(JourneysV1.seenLine(steps.count { it.seen }, steps.size), ready.takeIf { it > 0 }?.let { "$it ready to play" }).joinToString(" · ")
-    }
-
-    /** "1981 · 2h 02m" under a tile (either part may be missing). */
-    fun tileMeta(st: JvStep): String =
-        listOfNotNull(
-            st.year?.toString(),
-            st.runtimeMin?.takeIf { it > 0 }?.let { "${it / 60}h ${(it % 60).toString().padStart(2, '0')}m" },
-        ).joinToString(" · ")
-
-    /** "2 not available" (null when none). */
-    fun notAvailableLine(n: Int): String? = if (n <= 0) null else "$n not available"
-
-    /** The journey as the strip plays it: [JourneyV1Content] hands this and the tile's position to play. */
-    fun asPlayed(
-        j: JvJourney,
-        strip: List<JvEntry>,
-    ): JvJourney = j.copy(steps = strip.map { it.step })
 
     // ---------- the offered film wherever it shows (Home slide, ribbon, cards) ----------
 

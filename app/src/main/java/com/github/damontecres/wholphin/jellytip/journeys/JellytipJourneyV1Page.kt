@@ -27,12 +27,15 @@ import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.household.Household
+import com.github.damontecres.wholphin.jellytip.household.JellytipHouseholdService
 import com.github.damontecres.wholphin.jellytip.rememberIsJellytipAdmin
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,23 +43,25 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.BaseItemKind
+import java.time.ZoneId
 import javax.inject.Inject
 
 /*
- * One journey: the System 2030 "Journeys Monograph" (JellytipJourneyMonograph.kt). Play Step N plays the chosen tile (any one; it
- * skips nothing, only Skip does), the film the journey offers this visit is marked, Get it for an admin on a gettable step, Details opens the step's
- * page, ⋯ holds Reorder / Reset order / Remove / Add back / Drop. His order is kept on this device, per person and journey.
- * Back from the player or a details page lands on the same tile.
+ * One journey: pick any unseen film (JellytipJourneyChoicePage.kt draws it, JourneyChoice.kt has its rules). Playing a film skips
+ * nothing, only Skip does. Mark watched moves a film to the watched ones at once and puts it back when the save fails. An admin can
+ * ask for a film that is not here. Journey options at the end hold Reorder / Reset order / Remove / Add back / Drop. His order is
+ * kept on this device, per person and journey. Back from the player or a details page lands on the same film.
  */
 
 data class JvJourneyState(
     val load: JvLoad<JvJourney>? = null,
     val retrying: Boolean = false,
-    val note: String? = null,
     /** "Get it" per step index (Ricki 23-Nov: any gettable step can be asked for, not only the next one). */
     val asks: Map<Int, JvAsk> = emptyMap(),
     /** His order of the strip ([JourneyOrder] keys); null = the journey's own. */
     val order: List<String>? = null,
+    /** Who is watching and who on this TV has seen what; null = not known (yet). */
+    val people: JvPeople? = null,
 )
 
 @HiltViewModel
@@ -66,6 +71,7 @@ class JellytipJourneyV1ViewModel
         private val service: JellytipJourneysV1Service,
         private val api: JellytipApi,
         private val navigationManager: NavigationManager,
+        private val household: JellytipHouseholdService,
     ) : ViewModel() {
         private val _state = MutableStateFlow(JvJourneyState())
         val state: StateFlow<JvJourneyState> = _state
@@ -81,6 +87,9 @@ class JellytipJourneyV1ViewModel
 
         /** Skips on their way (tmdbId): an answer asked for before one of them must not bring the film back. */
         private val skipping = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+
+        /** Marks on their way ([JourneyOrder] key), as [skipping]; once saved, [JourneyMarks] holds them against an older answer. */
+        private val marking = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
         /** Per person (the Jellyfin user id, stable across re-logins) and per journey: the shared store. */
         private fun readOrder(journeyId: String): List<String>? = service.orders.read(journeyId)
@@ -104,8 +113,10 @@ class JellytipJourneyV1ViewModel
                 who = u
                 lastKey = null
                 skipping.clear()
+                marking.clear()
                 _state.value = JvJourneyState(order = readOrder(id))
             }
+            loadPeople(id, u)
             if (job?.isActive == true) return
             job =
                 viewModelScope.launch {
@@ -114,12 +125,39 @@ class JellytipJourneyV1ViewModel
                         val r = service.journey(id)
                         val had = _state.value.load is JvLoad.Ok
                         if (r is JvLoad.Failed && had) return@launch // a page already up keeps its steps
-                        val now = if (r is JvLoad.Ok && skipping.isNotEmpty()) JvLoad.Ok(marked(r.value, skipping.toSet(), true)) else r
+                        val now = if (r is JvLoad.Ok) JvLoad.Ok(withHisOwn(r.value)) else r
                         _state.update { it.copy(load = now, retrying = false) }
                         if (r !is JvLoad.Failed) return@launch
                         delay(JourneysV1.backoffMs(attempt++))
                     }
                 }
+        }
+
+        /** His name for everybody; what the others have seen only for an administrator (else null, and the page says nothing of it). */
+        private fun loadPeople(
+            journeyId: String,
+            user: String,
+        ) {
+            viewModelScope.launch {
+                val me = service.picks.user()?.let { Household.hex(it) } ?: return@launch
+
+                // The page works without either
+                suspend fun <T> orNull(ask: suspend () -> T?): T? =
+                    try {
+                        ask()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+
+                fun show(p: JvPeople) {
+                    if (id == journeyId && who == user) _state.update { it.copy(people = p) }
+                }
+                val name = orNull { household.people().firstOrNull { it.id == me }?.name }
+                if (_state.value.people == null) show(JvPeople(me, name))
+                orNull { household.seen() }?.let { show(JvPeople(me, name, it)) }
+            }
         }
 
         /** Hidden: no retries until it shows again. */
@@ -133,7 +171,7 @@ class JellytipJourneyV1ViewModel
             id?.let { load(it) }
         }
 
-        /** Play step [i] of [j] as the strip orders it ([JourneyOrder.asPlayed]). */
+        /** Play step [i] of [j]. */
         fun play(
             j: JvJourney,
             i: Int,
@@ -163,11 +201,11 @@ class JellytipJourneyV1ViewModel
             val i = index ?: JourneysV1.getIndex(j.steps) ?: return
             if (!JourneysV1.canAsk(_state.value.asks[i])) return
             val asking = JvAsk(JvAskState.ASKING)
-            _state.update { it.copy(note = JourneysV1.askText(asking), asks = it.asks + (i to asking)) }
+            _state.update { it.copy(asks = it.asks + (i to asking)) }
             viewModelScope.launch {
                 val a = JourneysV1.ask(service.get(j.summary.id, JourneysV1.getBody(j.steps, i)))
                 if (id != j.summary.id) return@launch // another journey opened meanwhile
-                _state.update { it.copy(note = JourneysV1.askText(a), asks = it.asks + (i to a)) }
+                _state.update { it.copy(asks = it.asks + (i to a)) }
             }
         }
 
@@ -199,8 +237,60 @@ class JellytipJourneyV1ViewModel
             }
         }
 
+        /** A fresh answer with what he did here and is still on its way laid over it. */
+        private fun withHisOwn(j: JvJourney): JvJourney {
+            val out = if (skipping.isEmpty()) j else skippedIn(j, skipping.toSet(), true)
+            return if (marking.isEmpty()) out else seenIn(out, marking.toSet(), true)
+        }
+
+        /** [j] with the films [keys] seen or not, and the film it offers then (Home and the Journeys page read the same). */
+        private fun seenIn(
+            j: JvJourney,
+            keys: Set<String>,
+            seen: Boolean,
+        ): JvJourney {
+            val all = JourneyOrder.keys(j.steps)
+            return service.reordered(j.copy(steps = j.steps.mapIndexed { i, st -> if (all[i] in keys) st.copy(seen = seen) else st }), readOrder(j.summary.id))
+        }
+
+        /**
+         * Mark step [i] of [j] watched: it moves to the watched films at once. A save that did not go through puts it back and says so.
+         * As with a skip, a Play still waiting to open its film ends. Returns the key of the film offered now.
+         */
+        fun markWatched(
+            j: JvJourney,
+            i: Int,
+        ): String? {
+            val jid = j.summary.id
+            val step = j.steps.getOrNull(i) ?: return null
+            val key = JourneyOrder.keys(j.steps)[i]
+            if (id != jid || !JourneyChoice.canMarkWatched(step) || !marking.add(key)) return null
+            playing?.cancel()
+            val u = who
+            job?.cancel()
+            job = null
+
+            fun show(seen: Boolean) = _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(seenIn(it.value, setOf(key), seen))) } ?: s }
+            show(true)
+            val offered = (_state.value.load as? JvLoad.Ok)?.value?.pick
+            viewModelScope.launch {
+                val ok = service.markWatched(step)
+                if (id != jid || who != u) return@launch // another journey or person meanwhile
+                marking -= key
+                if (!ok) show(false)
+                service.toast(if (ok) JourneyChoice.markedToast(step.title) else JourneysV1.TOAST_NOT_SAVED)
+                // What the server has now, once the last mark is through
+                if (marking.isEmpty()) {
+                    job?.cancel()
+                    job = null
+                    load(jid)
+                }
+            }
+            return offered
+        }
+
         /** [j] with the films [tmdbIds] skipped or not, and the film it offers then. */
-        private fun marked(
+        private fun skippedIn(
             j: JvJourney,
             tmdbIds: Set<Int>,
             skipped: Boolean,
@@ -213,7 +303,7 @@ class JellytipJourneyV1ViewModel
         private fun mark(
             tmdbId: Int,
             skipped: Boolean,
-        ) = _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(marked(it.value, setOf(tmdbId), skipped))) } ?: s }
+        ) = _state.update { s -> (s.load as? JvLoad.Ok)?.let { s.copy(load = JvLoad.Ok(skippedIn(it.value, setOf(tmdbId), skipped))) } ?: s }
 
         /**
          * Skip step [i] of [j]: shown at once, and the journey offers another film. A skip the server didn't take is put back.
@@ -277,10 +367,11 @@ fun JellytipJourneyV1Page(
     val isAdmin by rememberIsJellytipAdmin()
     val actions =
         remember(viewModel) {
-            JvMonoActions(
+            JvFilmActions(
                 play = viewModel::play,
                 get = { j, i -> viewModel.getIt(j, i) },
                 skip = viewModel::skip,
+                markWatched = viewModel::markWatched,
                 action = viewModel::action,
                 details = viewModel::details,
                 saveOrder = viewModel::saveOrder,
@@ -302,15 +393,15 @@ internal fun JourneyV1Content(
     state: JvJourneyState,
     isAdmin: Boolean,
     restoreKey: String?,
-    actions: JvMonoActions,
+    actions: JvFilmActions,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The shots: start with the ⋯ drop confirm showing. */
+    now: () -> Long = System::currentTimeMillis,
+    zone: ZoneId = ZoneId.systemDefault(),
+    /** The shots: start with the drop confirm showing. */
     confirmingDrop: Boolean = false,
-    /** The shots: start with this tile held (move mode). */
+    /** The shots: start with this film held (move mode). */
     movingAtStart: String? = null,
-    /** The shots: start with this step's in-page detail open. */
-    panelAtStart: String? = null,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -338,17 +429,18 @@ internal fun JourneyV1Content(
             }
 
             is JvLoad.Ok ->
-                JourneyMonograph(
+                JourneyChoicePage(
                     j = l.value,
                     order = state.order,
-                    note = state.note,
                     asks = state.asks,
+                    people = state.people,
                     isAdmin = isAdmin,
                     restoreKey = restoreKey,
                     actions = actions,
+                    now = now,
+                    zone = zone,
                     confirmingDropAtStart = confirmingDrop,
                     movingAtStart = movingAtStart,
-                    panelAtStart = panelAtStart,
                 )
         }
     }
