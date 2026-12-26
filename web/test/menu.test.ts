@@ -190,7 +190,11 @@ test("one place decides what lights up", () => {
 
 test("the menu says Search, with one search entry; Cmd or Ctrl+K goes to the box", () => {
   assert.ok(!/\bAsk\b|nav-search/.test(nav));
-  assert.equal(nav.match(/"#\/search"/g), null);
+  // The one other link is the field of a title page, which stands in for the menu's word (card b_4b9ef090a063): never both, never neither
+  assert.equal(nav.match(/"#\/search"/g)?.length, 1);
+  assert.match(nav, /\{noBell && !phone && \(\s*<a href="#\/search" className="nav-field"/);
+  const css = read("styles/system2030.css");
+  assert.match(css, /\.nav-field \{\s*display: none;\s*\}\s*@media \(min-width: 1100px\) \{\s*\.nav\.on-title \.menu-search \{\s*display: none;\s*\}\s*\.nav-field \{\s*display: inline-flex;/);
   assert.match(nav, /e\.metaKey \|\| e\.ctrlKey\) && e\.key\.toLowerCase\(\) === "k"/);
   assert.match(nav, /querySelector<HTMLInputElement>\("\.sr-box input"\)/);
   assert.match(read("screens/Search.tsx"), /className="sr-box"/);

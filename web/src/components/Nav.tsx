@@ -95,8 +95,8 @@ export function Nav({ route }: { route: Route }) {
     return () => m.removeEventListener("change", on);
   }, []);
 
-  // A title page on a phone has no bell: its Inbox is in the avatar menu
-  const noBell = phone && isTitlePage(current);
+  // A title page has no bell: its Inbox is in the avatar menu. On a wide screen Search is a field there (the same page: search and ask)
+  const noBell = isTitlePage(current);
 
   const bar = useRef<HTMLDivElement>(null);
   const barPill = useRef<HTMLSpanElement>(null);
@@ -109,7 +109,7 @@ export function Nav({ route }: { route: Route }) {
   };
 
   return (
-    <nav className={`nav${scrolled ? " solid" : ""}${root ? "" : " has-back"}`}>
+    <nav className={`nav${scrolled ? " solid" : ""}${root ? "" : " has-back"}${noBell && !phone ? " on-title" : ""}`}>
       {!root && (
         <button className="nav-back" onClick={systemBack} aria-label="Back" title="Back">
           <JtIcon name="back" />
@@ -128,7 +128,7 @@ export function Nav({ route }: { route: Route }) {
             title={r.key === "search" ? "Search (⌘K or Ctrl+K)" : undefined}
             data-nav
             onClick={again(r.href)}
-            className={active === r.key ? "active" : ""}
+            className={`${active === r.key ? "active" : ""}${r.key === "search" ? " menu-search" : ""}`.trim()}
             aria-current={active === r.key ? "page" : undefined}
           >
             <JtDipIcon name={r.icon} size={20} on={active === r.key} offAtOnce />
@@ -146,6 +146,12 @@ export function Nav({ route }: { route: Route }) {
         })}
       </div>
       <div className="nav-user">
+        {noBell && !phone && (
+          <a href="#/search" className="nav-field" data-nav title="Search (⌘K or Ctrl+K)">
+            <JtIcon name="ask" size={18} />
+            Search or ask anything
+          </a>
+        )}
         {!noBell && (
           <a href="#/inbox" className={`nav-icon nav-inbox${active === "inbox" ? " active" : ""}`} aria-label={unreadN > 0 ? `Inbox, ${unreadN} unread` : "Inbox"} title="Inbox" data-nav>
             <JtDipIcon name="inbox" on={active === "inbox"} offAtOnce />
