@@ -5,7 +5,7 @@ import { go, isRootRoute, systemBack } from "../lib/router";
 import { useInbox } from "../api/inboxStore";
 import { unreadCount } from "../lib/inbox";
 import { useRecUnread } from "../api/recommend";
-import { menuItems, menuTap, navActive } from "../lib/navModel";
+import { isTitlePage, menuItems, menuTap, navActive } from "../lib/navModel";
 import type { Route } from "../lib/routeParse";
 import { MODAL_SELECTOR } from "../lib/spatialScope";
 import { AvatarMenu } from "./AvatarMenu";
@@ -95,6 +95,9 @@ export function Nav({ route }: { route: Route }) {
     return () => m.removeEventListener("change", on);
   }, []);
 
+  // A title page on a phone has no bell: its Inbox is in the avatar menu
+  const noBell = phone && isTitlePage(current);
+
   const bar = useRef<HTMLDivElement>(null);
   const barPill = useRef<HTMLSpanElement>(null);
   useSlidingPill(bar, barPill, active ?? "", 22);
@@ -143,11 +146,13 @@ export function Nav({ route }: { route: Route }) {
         })}
       </div>
       <div className="nav-user">
-        <a href="#/inbox" className={`nav-icon nav-inbox${active === "inbox" ? " active" : ""}`} aria-label={unreadN > 0 ? `Inbox, ${unreadN} unread` : "Inbox"} title="Inbox" data-nav>
-          <JtDipIcon name="inbox" on={active === "inbox"} offAtOnce />
-          {unreadN > 0 && <span className="nav-badge">{unreadN}</span>}
-        </a>
-        <AvatarMenu active={active === "you" || (active === "homevideos" && phone)} />
+        {!noBell && (
+          <a href="#/inbox" className={`nav-icon nav-inbox${active === "inbox" ? " active" : ""}`} aria-label={unreadN > 0 ? `Inbox, ${unreadN} unread` : "Inbox"} title="Inbox" data-nav>
+            <JtDipIcon name="inbox" on={active === "inbox"} offAtOnce />
+            {unreadN > 0 && <span className="nav-badge">{unreadN}</span>}
+          </a>
+        )}
+        <AvatarMenu active={active === "you" || (active === "homevideos" && phone)} inbox={noBell ? unreadN : null} />
       </div>
       {/* Phone: the same five items along the bottom */}
       <div className="tabbar" role="tablist" ref={bar}>

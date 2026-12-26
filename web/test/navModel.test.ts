@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LIVE_ROUTES, liveDefault, liveTabFor, liveTabHref, liveTabs, navActive } from "../src/lib/navModel.ts";
+import { isTitlePage, LIVE_ROUTES, liveDefault, liveTabFor, liveTabHref, liveTabs, navActive } from "../src/lib/navModel.ts";
 
 const none = { liveTv: false, fantasyLinked: false, hasRecs: false, hasUpcoming: false };
 
@@ -33,4 +33,8 @@ test("every Live sub-route is a root (no Back arrow)", async () => {
   const roots = src.match(/const ROOTS = new Set\(\[([^\]]*)\]/)?.[1] ?? "";
   for (const r of LIVE_ROUTES) assert.ok(roots.includes(`"${r}"`), r);
   assert.equal(liveTabFor("games"), "sport");
+});
+
+test("title pages: a film's or a show's own page from either source, and nothing else", () => {
+  assert.deepEqual(["item", "iptvitem", "title", "home", "inbox", "play"].filter(isTitlePage), ["item", "iptvitem"]);
 });

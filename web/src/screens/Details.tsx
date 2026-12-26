@@ -10,6 +10,7 @@ import {
   getItem,
   localTrailers,
   personImage,
+  runtimeText,
   seasons as getSeasons,
   setFavorite,
   setPlayed,
@@ -64,6 +65,8 @@ import { EpisodePlaceholder } from "../components/EpisodePlaceholder";
 import { GetItSheet } from "../components/GetItSheet";
 import { WaysToWatch, useDownloaded } from "../components/WaysToWatch";
 import { availabilityOf, type IptvCopy, type Way } from "../lib/availability";
+import { EndsAt, FilmPanel, SeenRow, SourceStrip, Starring } from "../components/FilmPanel";
+import { sourceChoices, soundWords, type SourceKey } from "../lib/plainSource";
 import { iptvMovieFor, type MovieIptv } from "../api/movieIptv";
 import { vodPath } from "../lib/iptvVod";
 import { askedSeason, DetailsHero, DetailsLoading, EpisodeList, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry } from "../components/DetailsScaffold";
@@ -133,6 +136,8 @@ export function Details({ id }: { id: string }) {
   const [movieDone, setMovieDone] = useState(false);
   const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
   const [siblings, setSiblings] = useState<Item[]>([]);
+  // Phone film page: where Play plays from, once the person switched it
+  const [fromPick, setFromPick] = useState<SourceKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [subtitleProgress, setSubtitleProgress] = useState<Progress | null>(null);
   const [subtitleActive, setSubtitleActive] = useState(false);
@@ -170,6 +175,7 @@ export function Details({ id }: { id: string }) {
     setIptvDone(false);
     setMovieIptv(null);
     setMovieDone(false);
+    setFromPick(null);
     setGetIt(false);
     setSiblings([]);
     setSeriesEps(null);
@@ -416,6 +422,22 @@ export function Details({ id }: { id: string }) {
   const prev = epIdx > 0 ? siblings[epIdx - 1] : null;
   const next = epIdx >= 0 && epIdx < siblings.length - 1 ? siblings[epIdx + 1] : null;
 
+  // A film on a phone has its own layout (components/FilmPanel); every other page keeps the shared one
+  const film = phone && item.Type === "Movie";
+  const choices = film ? sourceChoices(ways) : [];
+  const from = choices.find((c) => c.key === fromPick) ?? choices[0] ?? null;
+  const viaTv = film && from?.key === "iptv";
+  const imdb = ext?.scores.find((s) => s.source === "imdb")?.value ?? null;
+  const people = cast.map((p) => ({ key: p.Id + (p.Role ?? ""), name: p.Name, role: p.Role, img: personImage(p) }));
+  const onWay = (w: Way) => {
+    if (w.kind === "request") setGetIt(true);
+    else if (w.kind === "iptv" && w.iptvId) {
+      if (item.Type === "Series") go(vodPath(w.iptvId));
+      else playIptvFilm(w.iptvId, item.Name);
+    } else if (item.Type === "Series") primary && playSlot(primary.ep);
+    else go(`/play/${item.Id}`);
+  };
+
   const flash = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(null), 3000);
@@ -468,14 +490,35 @@ export function Details({ id }: { id: string }) {
     : null;
 
   return (
-    <div className="details">
+    <div className={film ? "details film-page" : "details"}>
       <DetailsHero url={pick.url} focal={pick.focal} preview={preview} aside={!phone && <DetailsQuote item={item} phone={false} />}>
-          <TitleLogo item={item} big />
+          {film ? (
+            <div className="film-title">
+              <TitleLogo item={item} big />
+              {imdb != null && (
+                <span className="film-star" role="img" aria-label={`IMDb ${imdb.toFixed(1)}`}>
+                  <i aria-hidden>★</i>
+                  {imdb.toFixed(1)}
+                </span>
+              )}
+            </div>
+          ) : (
+            <TitleLogo item={item} big />
+          )}
           {item.Type === "Episode" && (
             <div className="line strong">
               S{item.ParentIndexNumber} E{item.IndexNumber} · {item.Name}
             </div>
           )}
+          {film ? (
+            <div className="line info">
+              {item.ProductionYear && <span>{item.ProductionYear}</span>}
+              {item.RunTimeTicks ? <span>{runtimeText(item.RunTimeTicks)}</span> : null}
+              {/* The internet TV copy has a saved place of its own, asked for at the press: no end time is promised for it */}
+              {item.RunTimeTicks && !viaTv ? <EndsAt leftMs={(item.RunTimeTicks - resumeTicks) / (TICKS_PER_SECOND / 1000)} /> : null}
+              {!!item.Genres?.length && <span>{item.Genres.slice(0, 2).join(", ")}</span>}
+            </div>
+          ) : (
           <div className="line info">
             <span>{infoLine(item)}</span>
             {item.Type === "Series" && seasonList.length > 0 && <span>{seasonList.length} season{seasonList.length > 1 ? "s" : ""}</span>}
@@ -485,7 +528,8 @@ export function Details({ id }: { id: string }) {
               </span>
             ))}
           </div>
-          {dim && <div className="line dim">{dim}</div>}
+          )}
+          {dim && !film && <div className="line dim">{dim}</div>}
           {pairId && pairItem && item.Type === "Movie" && (
             <div className="line pair-line">
               Double feature with{" "}
@@ -495,7 +539,7 @@ export function Details({ id }: { id: string }) {
             </div>
           )}
           <HeroOverview text={item.Overview} open={overviewOpen} onToggle={() => setOverviewOpen((o) => !o)} />
-          <ScoreLine extras={ext} />
+          {!film && <ScoreLine extras={ext} />}
           {/* System 2030 4-Control ActionCluster: Primary Play + My List + Trailer + More CinemaSheet */}
           <div className="buttons action-cluster">
             {item.Type === "Series" ? (
@@ -513,9 +557,9 @@ export function Details({ id }: { id: string }) {
                 </button>
               )
             ) : (
-              <button className="btn primary" data-nav data-autofocus onClick={(e) => playFrom(e.currentTarget.querySelector(".jt-icon"), `/play/${item.Id}`)}>
+              <button className="btn primary" data-nav data-autofocus onClick={(e) => (viaTv && from ? onWay(from.way) : playFrom(e.currentTarget.querySelector(".jt-icon"), `/play/${item.Id}`))}>
                 <JtIcon name="play" size={18} />
-                {resumeTicks > 0 ? `Resume ${fmtClock(resumeTicks)}` : "Play"}
+                {resumeTicks > 0 && !viaTv ? `Resume ${fmtClock(resumeTicks)}` : "Play"}
               </button>
             )}
             <button
@@ -529,10 +573,12 @@ export function Details({ id }: { id: string }) {
               title={ud?.IsFavorite ? LIST_WORDS.isIn : LIST_WORDS.addTo}
             >
               <JtDipIcon name={ud?.IsFavorite ? "check" : "add"} on={!!ud?.IsFavorite} />
+              {film && <span aria-hidden>{LIST_WORDS.name}</span>}
             </button>
             {trailerId && (
               <button className="btn icon-btn" data-nav onClick={() => setShowTrailer(true)} aria-label="Play trailer" title="Trailer">
                 <JtIcon name="trailer" />
+                {film && <span aria-hidden>Trailer</span>}
               </button>
             )}
             <button
@@ -548,15 +594,16 @@ export function Details({ id }: { id: string }) {
               title="More actions"
             >
               <JtIcon name="more" />
+              {film && <span aria-hidden>More</span>}
             </button>
           </div>
-          {phone && <DetailsQuote item={item} phone />}
+          {phone && !film && <DetailsQuote item={item} phone />}
       </DetailsHero>
 
       <CinemaSheet
         open={actionsOpen}
         title={item.Name}
-        subtitle={infoLine(item)}
+        subtitle={film ? [infoLine(item), item.ProductionLocations?.[0]].filter(Boolean).join("  ·  ") : infoLine(item)}
         onClose={() => setActionsOpen(false)}
       >
         <CinemaSheetGroup label="Viewer actions">
@@ -593,6 +640,21 @@ export function Details({ id }: { id: string }) {
             </div>
           )}
         </CinemaSheetGroup>
+
+        {film && ways.length > 0 && (
+          <CinemaSheetGroup label="Copies and formats">
+            {badges.length > 0 && (
+              <div className="film-badges">
+                {badges.map((b) => (
+                  <span key={b} className="badge">
+                    {b}
+                  </span>
+                ))}
+              </div>
+            )}
+            <WaysToWatch quiet ways={ways} onAct={(w) => { setActionsOpen(false); onWay(w); }} />
+          </CinemaSheetGroup>
+        )}
 
         {(canSubs || canSeasons || getSession()?.isAdmin) && (
           <CinemaSheetGroup label="Library admin">
@@ -663,18 +725,23 @@ export function Details({ id }: { id: string }) {
       )}
 
       <div className="details-below">
-        {(item.Type === "Movie" || item.Type === "Series" || item.Type === "Episode") && ways.length > 0 && (
+        {film && (
+          <FilmPanel>
+            {from && <SourceStrip choices={choices} picked={from} onPick={setFromPick} sound={soundWords(item.MediaSources?.[0])} online={online} onCopies={() => setActionsOpen(true)} />}
+            <SeenRow itemId={item.Id} mine={item.UserData} runtimeTicks={item.RunTimeTicks} />
+            <Starring people={people} director={director} />
+          </FilmPanel>
+        )}
+        {film && (
+          <div className="film-after">
+            <ScoreLine extras={ext} />
+            <DetailsQuote item={item} phone />
+          </div>
+        )}
+        {!film && (item.Type === "Movie" || item.Type === "Series" || item.Type === "Episode") && ways.length > 0 && (
           <WaysToWatch
             ways={ways}
-            onAct={(w) => {
-              if (w.kind === "request") setGetIt(true);
-              else if (w.kind === "iptv" && w.iptvId) {
-                if (item.Type === "Series") go(vodPath(w.iptvId));
-                else playIptvFilm(w.iptvId, item.Name);
-              }
-              else if (item.Type === "Series") primary && playSlot(primary.ep);
-              else go(`/play/${item.Id}`);
-            }}
+            onAct={onWay}
           />
         )}
         {item.Type === "Series" && seasonEntries.length > 0 && (
@@ -703,7 +770,7 @@ export function Details({ id }: { id: string }) {
           />
         )}
         <ReviewsRow item={item} />
-        <PeopleRow people={cast.map((p) => ({ key: p.Id + (p.Role ?? ""), name: p.Name, role: p.Role, img: personImage(p) }))} />
+        {!film && <PeopleRow people={people} />}
         {similarQuery ? (
           <SimilarRow key={`sim-${item.Id}`} query={similarQuery} fallback={loadSimilar ?? (item.SeriesId ? () => similar(item.SeriesId!) : undefined)} />
         ) : (
