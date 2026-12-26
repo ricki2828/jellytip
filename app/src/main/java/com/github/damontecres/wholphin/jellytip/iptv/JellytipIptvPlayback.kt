@@ -206,7 +206,7 @@ class JellytipIptvPlayback
                     object : android.net.ConnectivityManager.NetworkCallback() {
                         override fun onAvailable(network: android.net.Network) {
                             scope.launch {
-                                netOffline = false
+                                _netDown.value = false
                                 if (rec.offline) dispatch(StreamRecovery.Event.Online)
                             }
                         }
@@ -214,7 +214,7 @@ class JellytipIptvPlayback
                         override fun onLost(network: android.net.Network) {
                             scope.launch {
                                 JellytipTrace.player("iptv", "network lost")
-                                netOffline = true
+                                _netDown.value = true
                                 dispatch(StreamRecovery.Event.Offline)
                             }
                         }
@@ -500,8 +500,8 @@ class JellytipIptvPlayback
         private var stableJob: Job? = null
 
         /** The TV has no network (ConnectivityManager); a new viewing starts in that state. */
-        @Volatile
-        private var netOffline = false
+        private val _netDown = MutableStateFlow(false)
+        val netDown: StateFlow<Boolean> = _netDown
 
         /** One failure report per viewing (the first), like the web's OutcomeSession. */
         private var failReported = false
@@ -660,7 +660,7 @@ class JellytipIptvPlayback
             skipTicker?.cancel()
             recTimer?.cancel()
             stableJob?.cancel()
-            rec = StreamRecovery.State(live = target.isLive, offline = netOffline)
+            rec = StreamRecovery.State(live = target.isLive, offline = _netDown.value)
             recTarget = target
             failReported = false
             remuxAsked = false

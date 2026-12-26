@@ -77,7 +77,7 @@ object NextEpisodeLoader {
                 val n = e.indexNumber ?: return@mapNotNull null
                 // Its own resume point (Jellyfin clears it once played): ticks are 100 ns
                 val resume = (e.userData?.playbackPositionTicks ?: 0L).takeIf { e.userData?.played != true }?.div(10_000) ?: 0L
-                NextEpisode.Ep(NextEpisode.Source.LIBRARY, e.id.toString(), s, n, e.name ?: "Episode $n", resume, missing = e.locationType == LocationType.VIRTUAL, played = e.userData?.played == true, length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.ofTicks(e.runTimeTicks))
+                NextEpisode.Ep(NextEpisode.Source.LIBRARY, e.id.toString(), s, n, e.name ?: "Episode $n", resume, missing = e.locationType == LocationType.VIRTUAL, played = e.userData?.played == true, length = com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.ofTicks(e.runTimeTicks), through = e.indexNumberEnd)
             }
 
     /**
@@ -124,19 +124,43 @@ object NextEpisodeLoader {
         userId: UUID?,
         d: IptvVodDetail,
     ): Pair<String?, List<NextEpisode.Ep>> {
+        return libraryAnswer(api, userId, d) ?: (null to emptyList())
+    }
+
+    /** [libraryFor], with null = not known (no TMDB id, timeout or failure). */
+    private suspend fun libraryAnswer(
+        api: ApiClient,
+        userId: UUID?,
+        d: IptvVodDetail,
+    ): Pair<String?, List<NextEpisode.Ep>>? {
         val none: Pair<String?, List<NextEpisode.Ep>> = null to emptyList()
-        val tmdb = d.item.tmdbId ?: return none
+        val tmdb = d.item.tmdbId ?: return null
         return try {
             withTimeoutOrNull(LIBRARY_TIMEOUT_MS) {
                 val (id, name) = librarySeries(api, userId, d.item.title, tmdb) ?: return@withTimeoutOrNull none
                 name to libraryEpisodes(api, userId, id)
-            } ?: none.also { JellytipTrace.log("player", "next episode: library timed out, IPTV only") }
+            } ?: null.also { JellytipTrace.log("player", "next episode: library timed out, IPTV only") }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Timber.w(e, "next episode: library lookup failed")
-            none
+            null
         }
+    }
+
+    /** The library's own file of this IPTV episode (same season and number), or that it has none; null = not known. */
+    internal suspend fun libraryCopy(
+        api: ApiClient,
+        userId: UUID?,
+        d: IptvVodDetail,
+        episodeId: String,
+    ): Answer<UUID?>? {
+        val current = NextEpisode.iptvEpisode(d.seasons, episodeId) ?: return null
+        val library = (libraryAnswer(api, userId, d) ?: return null).second
+        val same = NextEpisode.sameEpisode(current, library)
+        // It is the later part of a file with two episodes: there is a copy, but where it starts in it is not known
+        if (same == null && NextEpisode.insideAnother(current, library)) return null
+        return Answer(same?.let { runCatching { UUID.fromString(it.id) }.getOrNull() })
     }
 
     private fun resumeOf(
