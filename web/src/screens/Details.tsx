@@ -66,7 +66,7 @@ import { GetItSheet } from "../components/GetItSheet";
 import { WaysToWatch, useDownloaded } from "../components/WaysToWatch";
 import { availabilityOf, type IptvCopy, type Way } from "../lib/availability";
 import { EndsAt, FilmPanel, SeenRow, SourceStrip, Starring } from "../components/FilmPanel";
-import { sourceChoices, soundWords, type SourceKey } from "../lib/plainSource";
+import { filePicture, sourceChoices, soundWords, type SourceKey } from "../lib/plainSource";
 import { iptvMovieFor, type MovieIptv } from "../api/movieIptv";
 import { vodPath } from "../lib/iptvVod";
 import { askedSeason, DetailsHero, DetailsLoading, EpisodeList, HeroOverview, PeopleRow, rememberSeason, SeasonChips, TrailerModal, useFrozenPrimary, type EpisodeEntry } from "../components/DetailsScaffold";
@@ -616,7 +616,7 @@ export function Details({ id }: { id: string }) {
           )}
           {item.Type !== "Series" && resumeTicks > 0 && (
             <button className="cs-item" data-nav type="button" onClick={() => { setActionsOpen(false); go(`/play/${item.Id}?start=0`); }}>
-              <span>Play from beginning</span>
+              <span>{viaTv ? "Play from beginning (Own library)" : "Play from beginning"}</span>
               <span className="cs-hint">0:00</span>
             </button>
           )}
@@ -728,7 +728,7 @@ export function Details({ id }: { id: string }) {
       <div className="details-below">
         {film && (
           <FilmPanel>
-            {from && <SourceStrip choices={choices} picked={from} onPick={setFromPick} sound={soundWords(item.MediaSources?.[0])} online={online} onCopies={() => setActionsOpen(true)} />}
+            {from && <SourceStrip choices={choices} picked={from} onPick={setFromPick} picture={filePicture(item)} sound={soundWords(item.MediaSources?.[0])} online={online} onCopies={() => setActionsOpen(true)} />}
             <SeenRow itemId={item.Id} mine={item.UserData} runtimeTicks={item.RunTimeTicks} />
             <Starring people={people} director={director} />
           </FilmPanel>

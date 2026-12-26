@@ -3,9 +3,9 @@
 import { getSession, HttpError, jf, type UserData } from "./jellyfin";
 import { companionCall } from "./companionCall";
 import { createLookupCache } from "../lib/lookupCache";
-import type { HomeUser } from "../lib/household";
+import type { HomeUser, PastWatcher } from "../lib/household";
 
-const cache = createLookupCache<string[]>();
+const cache = createLookupCache<PastWatcher[]>();
 if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => cache.clear());
 
 interface Account {
@@ -37,15 +37,15 @@ export async function homeUsers(itemId: string): Promise<HomeUser[] | null> {
   }
 }
 
-/** Names the companion knows have watched it to the end, Plex included. Empty when it cannot say. */
-export async function watchedElsewhere(itemId: string): Promise<string[]> {
+/** Names the companion knows have watched it to the end, Plex included. Null when it cannot say. */
+export async function watchedElsewhere(itemId: string): Promise<PastWatcher[] | null> {
   const s = getSession();
-  if (!s?.isAdmin) return [];
+  if (!s?.isAdmin) return null;
   const got = await cache.get(s.userId, itemId, async () => {
     const a = await companionCall("GET", `v1/items/${itemId}/audience`, undefined, { timeoutMs: 20_000 });
     if (a.status !== 200) throw new Error(`audience ${a.status}`);
-    const rows = (a.data as { watchedBy?: { name?: unknown; completed?: unknown }[] } | null)?.watchedBy;
-    return (Array.isArray(rows) ? rows : []).flatMap((r) => (r?.completed === true && typeof r.name === "string" ? [r.name] : []));
+    const rows = (a.data as { watchedBy?: { name?: unknown; completed?: unknown; source?: unknown }[] } | null)?.watchedBy;
+    return (Array.isArray(rows) ? rows : []).flatMap((r) => (r?.completed === true && typeof r.name === "string" ? [{ name: r.name, source: typeof r.source === "string" ? r.source : null }] : []));
   });
-  return got ?? [];
+  return got ?? null;
 }

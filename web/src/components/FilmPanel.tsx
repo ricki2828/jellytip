@@ -1,9 +1,9 @@
-// The phone's film page below the buttons (card b_4b9ef090a063, version B): where it plays from in plain words, then who has
+// The phone's film page below the buttons: where it plays from in plain words, then who has
 // seen it. Used by the library film page and the internet TV one.
 import { useEffect, useState, type ReactNode } from "react";
 import { getSession, JF_BASE, qs, type UserData } from "../api/jellyfin";
 import { homeUsers, watchedElsewhere } from "../api/household";
-import { seenCount, viewerNote, viewers, type HomeUser } from "../lib/household";
+import { seenCount, viewerNote, viewers, type HomeUser, type PastWatcher } from "../lib/household";
 import { pictureWords, type SourceChoice, type SourceKey } from "../lib/plainSource";
 import { clock } from "../lib/clock";
 import { FailNote } from "./FailNote";
@@ -20,12 +20,12 @@ export function EndsAt({ leftMs }: { leftMs: number }) {
   return leftMs > 0 ? <span className="film-ends">Ends at {clock(now + leftMs)}</span> : null;
 }
 
-/** The source and its switch. [sound] = what the library file says about its own sound and subtitles. */
-export function SourceStrip({ choices, picked, onPick, sound, online, onCopies }: { choices: readonly SourceChoice[]; picked: SourceChoice; onPick: (k: SourceKey) => void; sound: string | null; online: boolean; onCopies: () => void }) {
+/** The source and its switch. [picture] and [sound] = what the library file that plays says about itself. */
+export function SourceStrip({ choices, picked, onPick, picture, sound, online, onCopies }: { choices: readonly SourceChoice[]; picked: SourceChoice; onPick: (k: SourceKey) => void; picture: string | null; sound: string | null; online: boolean; onCopies: () => void }) {
   const w = picked.way;
   const here = w.kind === "downloaded";
   const ready = online || here;
-  const words = [here ? "Saved on this phone" : null, pictureWords(w.quality), picked.key === "library" ? sound : null].filter(Boolean);
+  const words = [here ? "Saved on this phone" : null, picked.key === "library" ? picture : pictureWords(w.quality), picked.key === "library" ? sound : null].filter(Boolean);
   return (
     <section className="film-source" aria-label="Where it plays from">
       <div className="film-source-top">
@@ -56,7 +56,7 @@ export function SourceStrip({ choices, picked, onPick, sound, online, onCopies }
 /** Everyone's circle. Draws nothing until all records are in, and never for somebody who is not an administrator. */
 export function SeenRow({ itemId, mine, runtimeTicks }: { itemId: string; mine: UserData | undefined; runtimeTicks: number | undefined }) {
   const [users, setUsers] = useState<HomeUser[] | null>(null);
-  const [elsewhere, setElsewhere] = useState<string[] | null>(null);
+  const [elsewhere, setElsewhere] = useState<PastWatcher[] | null>(null);
   useEffect(() => {
     let alive = true;
     setUsers(null);
@@ -89,7 +89,7 @@ export function SeenRow({ itemId, mine, runtimeTicks }: { itemId: string; mine: 
             </span>
             <b>{v.me ? "You" : v.name}</b>
             {/* "Unseen" waits for the older records too, so it is never said and then taken back */}
-            <small>{v.state === "unseen" && !elsewhere ? "\u00a0" : viewerNote(v)}</small>
+            <small>{(v.state !== "unseen" || elsewhere) && viewerNote(v) ? viewerNote(v) : "\u00a0"}</small>
           </li>
         ))}
       </ul>

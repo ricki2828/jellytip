@@ -5,6 +5,7 @@ import { go, isRootRoute, systemBack } from "../lib/router";
 import { useInbox } from "../api/inboxStore";
 import { unreadCount } from "../lib/inbox";
 import { useRecUnread } from "../api/recommend";
+import { useIsPhone } from "../lib/device";
 import { isTitlePage, menuItems, menuTap, navActive } from "../lib/navModel";
 import type { Route } from "../lib/routeParse";
 import { MODAL_SELECTOR } from "../lib/spatialScope";
@@ -95,8 +96,9 @@ export function Nav({ route }: { route: Route }) {
     return () => m.removeEventListener("change", on);
   }, []);
 
+  const phoneLayout = useIsPhone(); // also a phone held sideways, which has the phone's title page
   // A title page on a phone has no bell: its Inbox is in the avatar menu
-  const noBell = phone && isTitlePage(current);
+  const noBell = (phone || phoneLayout) && isTitlePage(current);
 
   const bar = useRef<HTMLDivElement>(null);
   const barPill = useRef<HTMLSpanElement>(null);

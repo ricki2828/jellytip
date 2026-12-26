@@ -330,7 +330,7 @@ export function IptvDetails({ id }: { id: string }) {
           <div className="film-title">
             <HeroLogo url={safeArt(d.logo, 480)} name={d.title} owner={d.id} big />
             {d.rating ? (
-              <span className="film-star">
+              <span className="film-star" role="img" aria-label={`Score ${d.rating.toFixed(1)}`}>
                 <i aria-hidden>★</i>
                 {d.rating.toFixed(1)}
               </span>
@@ -453,7 +453,7 @@ export function IptvDetails({ id }: { id: string }) {
       <div className="details-below">
         {film && (
           <FilmPanel>
-            {tv && <SourceStrip choices={[tv]} picked={{ ...tv, way: own ?? tv.way }} onPick={() => undefined} sound={null} online onCopies={() => setActionsOpen(true)} />}
+            {tv && <SourceStrip choices={[tv]} picked={{ ...tv, way: own ?? tv.way }} onPick={() => undefined} picture={null} sound={null} online onCopies={() => setActionsOpen(true)} />}
             <Starring people={people} director={d.director} />
           </FilmPanel>
         )}
