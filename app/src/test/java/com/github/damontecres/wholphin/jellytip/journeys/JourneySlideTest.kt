@@ -60,7 +60,7 @@ class JourneySlideTest {
         mockkObject(JellytipApi.Companion)
         every { JellytipApi.shared } returns api
         val app = ApplicationProvider.getApplicationContext<Context>()
-        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true))
+        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true), mockk(relaxed = true))
         val drawn = mutableListOf<String?>()
         service.picks.homeShown()
         compose.setContent { drawn += rememberJellytipJourneySlide(service)?.nowTitle }
@@ -102,7 +102,7 @@ class JourneySlideTest {
         mockkObject(JellytipApi.Companion)
         every { JellytipApi.shared } returns api
         val app = ApplicationProvider.getApplicationContext<Context>()
-        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true))
+        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true), mockk(relaxed = true))
         val home =
             object : LifecycleOwner {
                 override val lifecycle = LifecycleRegistry.createUnsafe(this)
@@ -162,7 +162,7 @@ class JourneySlideTest {
         mockkObject(JellytipApi.Companion)
         every { JellytipApi.shared } returns api
         val app = ApplicationProvider.getApplicationContext<Context>()
-        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true))
+        val service = JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), mockk(relaxed = true), mockk(relaxed = true))
         val focused = mutableStateOf(true)
         var slide: JvSummary? = null
         compose.setContent { slide = rememberJellytipJourneySlide(service, held = focused.value) }

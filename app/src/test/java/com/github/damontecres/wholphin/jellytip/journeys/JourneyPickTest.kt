@@ -6,9 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.jellytip.household.Household
+import com.github.damontecres.wholphin.jellytip.household.HouseholdPerson
+import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
+import com.github.damontecres.wholphin.jellytip.household.JellytipHouseholdService
 import com.github.damontecres.wholphin.jellytip.iptv.IptvProgress
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
+import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -265,7 +270,7 @@ class JourneyPickTest {
         assertEquals("2 of 10 seen", JourneysV1.progressLabel(s))
         assertEquals("HARBOURS · 2 OF 10 SEEN", JourneysV1.kicker(s.title, s.done, s.total))
         assertEquals("2 of 10 seen", JellytipStageRules.journeySlot(JellytipStageRules.ActiveJourney(s.id, s.title, s.nowTitle!!, s.done, s.total)).time)
-        assertEquals("2 of 10 seen · 8 ready to play", JourneyOrder.counts(steps))
+        assertEquals("10 films · 8 unseen ready · 2 watched", JourneyChoice.counts(JourneyChoice.groups(steps, null)))
         // The picture is the offered film's too
         assertEquals("x://art" + s.nowKey!!.removePrefix("tmdb:"), s.backdrop)
     }
@@ -294,6 +299,9 @@ class JourneyPickTest {
 
     /** The server refuses what is sent; and the row of each journey ("yours" unless said otherwise). */
     private var refuses = false
+
+    /** No answer to a journey asked for. */
+    private var offline = false
     private val inStart = mutableSetOf<String>()
     private val images =
         mockk<ImageUrlService> {
@@ -338,6 +346,7 @@ class JourneyPickTest {
                     }
                     if (refuses) 500 to "" else 200 to "{}"
                 }
+                offline -> null
                 path == "v1/journeys" ->
                     200 to
                         JSONObject()
@@ -354,6 +363,7 @@ class JourneyPickTest {
         }
         val people = mockk<ServerRepository>(relaxed = true)
         every { people.currentUser } answers { JellyfinUser(id = signedIn, name = null, serverId = UUID(0, 1), accessToken = null) }
+        JourneyMarks.clear()
         val app = ApplicationProvider.getApplicationContext<Context>()
         app.getSharedPreferences(JellytipJourneyOrderStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
         every { nav.navigateToChecked(any(), any()) } answers {
@@ -363,8 +373,31 @@ class JourneyPickTest {
         every { nav.navigateTo(any(), any()) } answers { went += firstArg<Destination>() }
         mockkObject(JellytipApi.Companion)
         every { JellytipApi.shared } returns api
-        return JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), images) to api
+        return JellytipJourneysV1Service(api, app, JellytipJourneyOrderStore(app, people), images, watch) to api
     }
+
+    /** Library films marked watched; [watch] fails while the server [refuses]. */
+    private val markedInLibrary = mutableListOf<UUID>()
+    private val watch =
+        mockk<FavoriteWatchManager> {
+            coEvery { setWatched(any(), any()) } answers {
+                if (refuses) throw IllegalStateException("refused")
+                synchronized(markedInLibrary) { markedInLibrary += firstArg<UUID>() }
+                JourneyMarks.note(JellytipApi.shared!!.currentUserKey(), firstArg<UUID>().toString(), secondArg())
+                mockk(relaxed = true)
+            }
+        }
+    private var household = JvPeople(null, null)
+    private val householdService: JellytipHouseholdService =
+        mockk<JellytipHouseholdService> {
+            coEvery { people() } answers { listOfNotNull(household.id?.let { HouseholdPerson(Household.hex(it), household.name!!) }) }
+            coEvery { seen(any()) } answers { household.seen }
+        }
+
+    private fun pathModel(
+        service: JellytipJourneysV1Service,
+        api: JellytipApi,
+    ) = JellytipJourneyV1ViewModel(service, api, nav, householdService)
 
     private fun played(key: String?) = Destination.Playback(UUID(0, key!!.removePrefix("tmdb:").toLong()), 0L)
 
@@ -379,7 +412,7 @@ class JourneyPickTest {
             hub.load()
             val hero = hub.state.value.hero!!
             val home = service.picks.slide(journey(films(12)).summary)!!
-            val path = JellytipJourneyV1ViewModel(service, api, nav)
+            val path = pathModel(service, api)
             path.load("cur:harbour")
             val onPath = (path.state.value.load as JvLoad.Ok).value
             val shown = home.nowKey
@@ -390,8 +423,9 @@ class JourneyPickTest {
 
             playTonight(home, CoroutineScope(Dispatchers.Unconfined), nav)
             hub.play(hero, JourneyOrder.tonightOrig(hero)!!)
-            val strip = JourneyOrder.partition(onPath.steps, null).strip
-            path.play(JourneyOrder.asPlayed(onPath, strip), JourneyOrder.tonight(strip, onPath.pick)!!)
+            // The page opens with that film large, and its Play plays it
+            assertEquals("large on the path page", shown, JourneyChoice.startKey(onPath, JourneyChoice.groups(onPath.steps, null), null))
+            path.play(onPath, JourneyOrder.tonightOrig(onPath)!!)
             assertEquals("round $round", listOf(played(shown), played(shown), played(shown)), went)
             hub.viewModelScope.cancel()
             path.viewModelScope.cancel()
@@ -460,7 +494,7 @@ class JourneyPickTest {
             server["cur:harbour"] = films(6).map { it.copy(resume = it.n == 4) }
             val (real, api) = service()
             val service = spyk(real)
-            val path = JellytipJourneyV1ViewModel(service, api, nav)
+            val path = pathModel(service, api)
             path.load("cur:harbour")
 
             fun onPath() = (path.state.value.load as JvLoad.Ok).value
@@ -489,7 +523,7 @@ class JourneyPickTest {
         server["cur:harbour"] = films(3).map { it.copy(seen = it.n == 1) }
         val (real, api) = service()
         val service = spyk(real)
-        val path = JellytipJourneyV1ViewModel(service, api, nav)
+        val path = pathModel(service, api)
         path.load("cur:harbour")
 
         fun onPath() = (path.state.value.load as JvLoad.Ok).value
@@ -511,7 +545,7 @@ class JourneyPickTest {
         val service = spyk(real)
         val sending = CompletableDeferred<Boolean>()
         coEvery { service.skip(any(), any()) } coAnswers { sending.await() }
-        val path = JellytipJourneyV1ViewModel(service, api, nav)
+        val path = pathModel(service, api)
         path.load("cur:harbour")
 
         fun onPath() = (path.state.value.load as JvLoad.Ok).value
@@ -530,7 +564,7 @@ class JourneyPickTest {
         server["cur:harbour"] = films(6)
         val (service, api) = service()
         coEvery { api.libraryResumeMsOrNull(any()) } coAnswers { place.await() }
-        return JellytipJourneyV1ViewModel(service, api, nav).also { it.load("cur:harbour") }
+        return pathModel(service, api).also { it.load("cur:harbour") }
     }
 
     private fun JellytipJourneyV1ViewModel.shown() = (state.value.load as JvLoad.Ok).value
@@ -592,6 +626,170 @@ class JourneyPickTest {
         path.viewModelScope.cancel()
     }
 
+    // ---- Mark watched, and who is watching ----
+
+    private fun until(check: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < end && !check()) Thread.sleep(20)
+    }
+
+    @Test
+    fun `Mark watched moves the film at once and an older answer does not bring it back`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(6)
+        val (real, api) = service()
+        val service = spyk(real)
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        val at = JourneyOrder.tonightOrig(path.shown())!!
+        val title = path.shown().steps[at].title
+        path.markWatched(path.shown(), at)
+        assertTrue("at once", path.shown().steps[at].seen)
+        assertNotEquals("Home offers another", "tmdb:${at + 1}", service.picks.slide(journey(films(6)).summary)?.nowKey)
+        verify(timeout = 5_000) { service.toast("Marked $title as watched") }
+        assertEquals(listOf(UUID(0, at + 1L)), synchronized(markedInLibrary) { markedInLibrary.toList() })
+        // The server keeps its library answer for a minute: still unseen there
+        path.pause()
+        path.load("cur:harbour")
+        assertTrue("an old answer", path.shown().steps[at].seen)
+        assertEquals(listOf(at), path.shown().steps.indices.filter { path.shown().steps[it].seen })
+        path.viewModelScope.cancel()
+    }
+
+    /** He leaves the page within the minute the server keeps its old answer: nobody offers the film again. */
+    @Test
+    fun `a marked film stays watched on a page opened again, and taking the mark back shows at once`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(3)
+        val (real, api) = service()
+        val service = spyk(real)
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        val at = JourneyOrder.tonightOrig(path.shown())!!
+        val offered = path.markWatched(path.shown(), at)
+        assertEquals("the film Home has now", service.picks.slide(journey(films(3)).summary)?.nowKey, offered)
+        verify(timeout = 5_000) { service.toast(any()) }
+        path.viewModelScope.cancel()
+        val again = pathModel(service, api)
+        again.load("cur:harbour")
+        assertTrue("opened again", again.shown().steps[at].seen)
+        assertNotEquals("tmdb:${at + 1}", again.shown().pick)
+        // The wrong film: he sets it back on its own page
+        JourneyMarks.note(api.currentUserKey(), UUID(0, at + 1L).toString(), false)
+        again.load("cur:harbour")
+        until { !again.shown().steps[at].seen }
+        assertTrue("taken back", !again.shown().steps[at].seen)
+        again.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `his own mark counts until the server agrees, or the minute is over, and for him only`() {
+        val st = film(7)
+        JourneyMarks.note("anna", st.itemId!!, true)
+        assertTrue(JourneyMarks.over("anna", listOf(st)).single().seen)
+        assertTrue(!JourneyMarks.over("ben", listOf(st)).single().seen)
+        // The server has it: a later "unseen" is a newer word
+        JourneyMarks.over("anna", listOf(st.copy(seen = true)))
+        assertTrue(!JourneyMarks.over("anna", listOf(st)).single().seen)
+        JourneyMarks.note("anna", st.itemId!!, true)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(JourneyMarks.HOLDS_MS))
+        assertTrue(!JourneyMarks.over("anna", listOf(st)).single().seen)
+    }
+
+    @Test
+    fun `a mark that was not saved is put back and said`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(6)
+        val (real, api) = service()
+        val service = spyk(real)
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        refuses = true
+        path.markWatched(path.shown(), 2)
+        verify(timeout = 5_000) { service.toast("Couldn't save that. Try again.") }
+        until { !path.shown().steps[2].seen }
+        assertTrue("back with the unseen ones", !path.shown().steps[2].seen)
+        // And it can be tried again
+        refuses = false
+        path.markWatched(path.shown(), 2)
+        verify(timeout = 5_000) { service.toast("Marked Film 3 as watched") }
+        assertTrue(path.shown().steps[2].seen)
+        path.viewModelScope.cancel()
+    }
+
+    /** No connection: the save fails and so does the question what the server has. The film must not stay among the watched ones. */
+    @Test
+    fun `a mark that was not saved is put back without the server's answer`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(6)
+        val (real, api) = service()
+        val service = spyk(real)
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        refuses = true
+        offline = true
+        path.markWatched(path.shown(), 2)
+        verify(timeout = 5_000) { service.toast("Couldn't save that. Try again.") }
+        until { !path.shown().steps[2].seen }
+        assertTrue("back with the unseen ones", !path.shown().steps[2].seen)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an IPTV film is marked by its own route, a series and a film not here not at all`() {
+        val (service, _) = service()
+        val vod = IptvVodItem(id = "p1:m:7", kind = "movie", tmdbId = 7, title = "Signal Road", year = 2019, quality = emptyList(), poster = null, backdrop = null, overview = "", rating = null, providerName = null, progress = null)
+        val st = film(7, source = JvSource.IPTV, iptv = vod).copy(itemId = null)
+        assertTrue(runBlocking { service.markWatched(st) })
+        assertEquals(listOf("played " + JSONObject().put("id", "p1:m:7").put("played", true)), synchronized(sent) { sent.toList() })
+        refuses = true
+        assertEquals(false, runBlocking { service.markWatched(st) })
+        assertTrue(JourneyChoice.canMarkWatched(st))
+        assertTrue(listOf(st.copy(iptv = vod.copy(kind = "series")), st.copy(seen = true), film(8, source = JvSource.GETTABLE), film(9, source = JvSource.MISSING)).none { JourneyChoice.canMarkWatched(it) })
+    }
+
+    @Test
+    fun `Mark watched while Play still waits for the saved place, the film does not start`() {
+        val place = CompletableDeferred<Long?>()
+        val path = waitingPath(place)
+        path.play(path.shown(), 2)
+        path.markWatched(path.shown(), 2)
+        place.complete(0L)
+        assertEquals(emptyList<Destination>(), went)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the page knows who is watching, and nothing of the others when that can't be read`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(3)
+        val me = Household.hex(anna.toString())
+        household = JvPeople(me, "Bo")
+        val (service, api) = service()
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        assertEquals(JvPeople(me, "Bo", null), path.state.value.people)
+        val seen = HouseholdSeen(listOf(HouseholdPerson(me, "Bo"), HouseholdPerson("e1", "Eli")), mapOf(me to emptySet(), "e1" to emptySet()), mapOf("e1" to setOf(2)))
+        household = JvPeople(me, "Bo", seen)
+        path.load("cur:harbour")
+        assertEquals(seen, path.state.value.people?.seen)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `the journey is there when nothing can be read about the people`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(3)
+        coEvery { householdService.people() } throws IllegalStateException("no database")
+        coEvery { householdService.seen(any()) } throws IllegalStateException("no database")
+        val (service, api) = service()
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        assertEquals(JvPeople(Household.hex(anna.toString()), null, null), path.state.value.people)
+        assertEquals(3, path.shown().steps.size)
+        path.viewModelScope.cancel()
+    }
+
     @Test
     fun `Skip is for a film that could be offered`() {
         val st = film(1)
@@ -641,7 +839,7 @@ class JourneyPickTest {
         val (service, api) = service()
         val hub = JellytipJourneysV1ViewModel(service, api, nav)
         hub.load()
-        val path = JellytipJourneyV1ViewModel(service, api, nav)
+        val path = pathModel(service, api)
         path.load("cur:harbour")
 
         fun onPath() = (path.state.value.load as JvLoad.Ok).value.pick
@@ -674,7 +872,7 @@ class JourneyPickTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         server["cur:harbour"] = films(6)
         val (service, api) = service()
-        val path = JellytipJourneyV1ViewModel(service, api, nav)
+        val path = pathModel(service, api)
         path.load("cur:harbour")
         path.lastKey = "tmdb:2"
         path.saveOrder(listOf("tmdb:6", "tmdb:1"))

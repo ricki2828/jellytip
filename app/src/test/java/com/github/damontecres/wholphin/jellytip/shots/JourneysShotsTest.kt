@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -39,8 +38,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
@@ -49,8 +46,6 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
@@ -68,7 +63,6 @@ import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroBackdrop
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyHeroHeader
 import com.github.damontecres.wholphin.jellytip.journeys.JourneyOrder
-import com.github.damontecres.wholphin.jellytip.journeys.JourneyV1Content
 import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1
 import com.github.damontecres.wholphin.jellytip.journeys.JourneysV1Content
 import com.github.damontecres.wholphin.jellytip.journeys.JvActions
@@ -76,8 +70,6 @@ import com.github.damontecres.wholphin.jellytip.journeys.JvHome
 import com.github.damontecres.wholphin.jellytip.journeys.JvJourney
 import com.github.damontecres.wholphin.jellytip.journeys.JvAsk
 import com.github.damontecres.wholphin.jellytip.journeys.JvAskState
-import com.github.damontecres.wholphin.jellytip.journeys.JvJourneyState
-import com.github.damontecres.wholphin.jellytip.journeys.JvMonoActions
 import com.github.damontecres.wholphin.jellytip.journeys.JvLoad
 import com.github.damontecres.wholphin.jellytip.journeys.JvPageState
 import com.github.damontecres.wholphin.jellytip.journeys.JvSource
@@ -378,17 +370,6 @@ class JourneysShotsTest {
         }) { JourneysV1Content(page(home, heat), noop, isAdmin = true, restoreId = null) }
     }
 
-    @Test
-    fun path() {
-        // The journey page is the System 2030 Monograph now (JourneyMonographShotsTest has its own shots)
-        shot("jv-2-path", measure = {
-            inSafe("jv-2-path", "steps", hasTestTag("jv-steps"))
-            inSafe("jv-2-path", "why", hasTestTag("jv-step-why"))
-            assertEquals(1, count(hasTestTag("jv-mark-tonight")))
-            compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
-        }, content = pathPage(heat))
-    }
-
     private val ghibli by lazy {
         val s = kidsHome.journeys.getValue("cur:ghibli-first")
         fun st(
@@ -493,130 +474,7 @@ class JourneysShotsTest {
         }) { JourneysV1Content(JvPageState(home = JvLoad.Failed(503)), noop, isAdmin = false, restoreId = null) }
     }
 
-    // ---- 23-Nov: Get it on any gettable step; Play starts a journey (no Start / Pause confusion) ----
-
-    private fun pathPage(
-        j: JvJourney,
-        asks: Map<Int, JvAsk> = emptyMap(),
-        confirmingDrop: Boolean = false,
-        isAdmin: Boolean = true,
-    ): @Composable BoxScope.() -> Unit =
-        {
-            JourneyV1Content(
-                state = JvJourneyState(load = JvLoad.Ok(j), asks = asks),
-                isAdmin = isAdmin,
-                restoreKey = null,
-                actions = monoNoop,
-                onRetry = {},
-                confirmingDrop = confirmingDrop,
-            )
-        }
-
-    private fun withStatus(status: String) = heat.copy(summary = heat.summary.copy(status = status))
-
-    private val monoNoop = JvMonoActions(play = { _, _ -> }, get = { _, _ -> }, skip = { _, _ -> null }, action = { _, _ -> }, details = {}, saveOrder = {}, focused = {})
-
-    private fun stepCard(title: String) = hasClickAction() and hasAnyAncestor(hasTestTag("jv-steps")) and hasText(title, substring = true)
-
-    /** OK on [tag] the way the remote does it: focus, then D-pad centre (TV Surfaces ignore touch clicks). */
-    private fun ok(tag: String) {
-        compose.onNode(hasTestTag(tag)).requestFocus()
-        advance(200)
-        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter, 60) }
-        advance(400)
-    }
-
-    /** Opens the ⋯ (journey actions). */
-    private fun openMore() = ok("jv-btn-more")
-
-    @Test
-    fun pathBeforeStartPlayIsTheWayIn() {
-        shot("jv-8-path-before-start", measure = {
-            compose.onNode(hasTestTag("jv-btn-play")).assertIsFocused()
-            assertEquals(1, count(hasText("Play Step 1")))
-            assertEquals("no Start button", 0, count(hasText("Start", substring = false)))
-            assertEquals(0, count(hasTestTag("jv-yours")))
-            inSafe("jv-8-path-before-start", "buttons", hasTestTag("jv-path-buttons"))
-            // The journey's own actions sit behind ⋯: Drop, no Remove before it's yours
-            openMore()
-            assertEquals("no Pause / Remove before it's yours", 0, count(hasTestTag("jv-btn-remove")))
-            assertEquals(1, count(hasText("Drop it…")))
-        }, content = pathPage(withStatus("none")))
-    }
-
-    @Test
-    fun pathAfterStartSaysItsYours() {
-        shot("jv-9-path-after-start", steps = {
-            openMore()
-            compose.onNode(hasTestTag("jv-btn-remove")).requestFocus()
-            advance(300)
-        }, measure = {
-            assertEquals(1, count(hasText("In your journeys")))
-            assertEquals(1, count(hasText("Remove from my journeys")))
-            assertEquals(0, count(hasText("Pause")))
-            inSafe("jv-9-path-after-start", "your journey line", hasTestTag("jv-yours"))
-        }, content = pathPage(withStatus("active")))
-    }
-
-    @Test
-    fun pathRemovedCanBeAddedBack() {
-        shot("jv-9b-path-removed", steps = { openMore() }, measure = {
-            assertEquals(1, count(hasText("Add back to my journeys")))
-            assertEquals(0, count(hasTestTag("jv-yours")))
-        }, content = pathPage(withStatus("paused")))
-    }
-
-    @Test
-    fun dropNeedsAConfirm() {
-        shot("jv-10-drop-confirm", steps = {
-            compose.onNode(hasTestTag("jv-btn-keep")).requestFocus()
-            advance(300)
-        }, measure = {
-            compose.onNode(hasTestTag("jv-btn-keep")).assertIsFocused()
-            assertEquals(1, count(hasText("Yes, drop it")))
-            assertEquals(0, count(hasTestTag("jv-btn-play")))
-        }, content = pathPage(withStatus("active"), confirmingDrop = true))
-    }
-
-    @Test
-    fun anyGettableStepCanBeAskedFor() {
-        shot("jv-11-get-any-blocked", steps = {
-            compose.onNode(hasTestTag("jv-tile-3")).requestFocus()
-            advance(400)
-        }, measure = {
-            // One status on the tile, and the frame's Get button shows the ask's state (no "+" on a blocked ask)
-            assertEquals(2, count(hasText("Blocked")))
-            assertEquals(0, count(hasText("+ Blocked")))
-            assertEquals(1, count(hasText("Not enough free disk space (30 GB floor)")))
-            inSafe("jv-11-get-any-blocked", "get line", hasTestTag("jv-step-get"))
-        }, content = pathPage(withStatus("active"), asks = mapOf(3 to JvAsk(JvAskState.BLOCKED, "Not enough free disk space (30 GB floor)"))))
-    }
-
-    @Test
-    fun aGettableStepNotYetAsked() {
-        shot("jv-11b-get-any-ask", steps = {
-            compose.onNode(hasTestTag("jv-tile-3")).requestFocus()
-            advance(400)
-        }, measure = {
-            assertEquals(1, count(hasText("+ Get it")))
-            assertEquals(1, count(hasText("+ Get")))
-            // The admin's wording (what OK does), not the non-admin's "an admin can get it"
-            assertEquals(1, count(hasText("Not here yet. OK to get it.")))
-            assertEquals(0, count(hasText("Not here yet: an admin can get it")))
-        }, content = pathPage(withStatus("active")))
-    }
-
-    @Test
-    fun aMissingStepSaysWhyAndDoesNothing() {
-        shot("jv-12-missing", steps = {
-            // Ricki: no clutter. A missing step is no tile; one quiet line lists it
-            assertEquals(0, count(stepCard("Collateral")))
-            ok("jv-not-available")
-        }, measure = {
-            assertEquals(1, count(hasText("Collateral (2004)")))
-            assertEquals(1, count(hasText("Not in the library or on TV, and it can't be fetched")))
-        }, content = pathPage(withStatus("active")))
-    }
+    // ---- 23-Nov: Get it on any gettable step (the journey page itself: JourneyChoiceShotsTest) ----
 
     @Test
     fun heroStripGetChipFocused() {
