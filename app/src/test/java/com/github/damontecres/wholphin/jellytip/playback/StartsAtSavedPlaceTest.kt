@@ -1075,6 +1075,7 @@ class StartsAtSavedPlaceTest {
         }
         assertEquals(
             sortedMapOf(
+                "JellytipIptvPlayPage.kt" to 1, // the place reached in the stream that just failed
                 "JellytipIptvVodUi.kt" to 1, // the further place of two, just read
                 "JellytipJourneysV1Page.kt" to 1, // just read
                 "JellytipMyChannelsPage.kt" to 1, // the channel's clock
