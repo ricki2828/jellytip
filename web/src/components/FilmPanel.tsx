@@ -2,8 +2,8 @@
 // seen it. Used by the library film page and the internet TV one.
 import { useEffect, useState, type ReactNode } from "react";
 import { getSession, JF_BASE, qs, type UserData } from "../api/jellyfin";
-import { homeUsers, watchedElsewhere } from "../api/household";
-import { seenCount, viewerNote, viewers, type HomeUser, type PastWatcher } from "../lib/household";
+import { homeUsers, seenElsewhere } from "../api/household";
+import { seenCount, viewerNote, viewers, type HomeUser, type SeenElsewhere } from "../lib/household";
 import { pictureWords, type SourceChoice, type SourceKey } from "../lib/plainSource";
 import { clock } from "../lib/clock";
 import { FailNote } from "./FailNote";
@@ -53,28 +53,33 @@ export function SourceStrip({ choices, picked, onPick, picture, sound, online, o
   );
 }
 
+const NOTHING_YET: SeenElsewhere = new Map();
+
 /** Everyone's circle. Draws nothing until all records are in, and never for somebody who is not an administrator. */
-export function SeenRow({ itemId, mine, runtimeTicks }: { itemId: string; mine: UserData | undefined; runtimeTicks: number | undefined }) {
+export function SeenRow({ itemId, tmdb, mine, runtimeTicks }: { itemId: string; tmdb: number | null; mine: UserData | undefined; runtimeTicks: number | undefined }) {
   const [users, setUsers] = useState<HomeUser[] | null>(null);
-  const [elsewhere, setElsewhere] = useState<PastWatcher[] | null>(null);
+  const [elsewhere, setElsewhere] = useState<SeenElsewhere | null>(null);
   useEffect(() => {
     let alive = true;
     setUsers(null);
     setElsewhere(null);
-    void homeUsers(itemId).then((u) => alive && setUsers(u));
-    void watchedElsewhere(itemId).then((n) => alive && setElsewhere(n));
+    void homeUsers(itemId).then((u) => {
+      if (!alive) return;
+      setUsers(u);
+      if (u && u.length > 1) void seenElsewhere(u.map((x) => x.id)).then((n) => alive && setElsewhere(n));
+    });
     return () => {
       alive = false;
     };
   }, [itemId]);
   if (!users || users.length < 2) return null;
   const me = getSession()?.userId ?? "";
-  const list = viewers(users.map((u) => (u.id === me && mine ? { ...u, data: mine } : u)), elsewhere ?? [], me, runtimeTicks);
+  const list = viewers(users.map((u) => (u.id === me && mine ? { ...u, data: mine } : u)), elsewhere ?? NOTHING_YET, me, { itemId, tmdb, runtimeTicks });
   return (
     <section className="film-part film-seen" aria-label="Who has seen it">
       <div className="film-part-head">
         <h2>Who has seen it</h2>
-        {elsewhere && <span>{seenCount(list)}</span>}
+        {seenCount(list) && <span>{seenCount(list)}</span>}
       </div>
       <ul>
         {list.map((v) => (
@@ -88,8 +93,8 @@ export function SeenRow({ itemId, mine, runtimeTicks }: { itemId: string; mine: 
               )}
             </span>
             <b>{v.me ? "You" : v.name}</b>
-            {/* "Unseen" waits for the older records too, so it is never said and then taken back */}
-            <small>{(v.state !== "unseen" || elsewhere) && viewerNote(v) ? viewerNote(v) : "\u00a0"}</small>
+            {/* Empty until the companion has answered too, so "Unseen" is never said and then taken back */}
+            <small>{viewerNote(v) || "\u00a0"}</small>
           </li>
         ))}
       </ul>
