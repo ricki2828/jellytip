@@ -76,6 +76,19 @@
     animation: none;
   }
 }
+/* For screen readers only */
+.end-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The subtitle delay is also in Audio & subtitles; its line would push the buttons out of view */
+.player.ep-end .player-row .delay {
+  display: none;
+}
 .end-card img {
   width: 100%;
   aspect-ratio: 7 / 2;
@@ -129,7 +142,7 @@
     display: none;
   }
 }
-@media (max-height: 640px) {
+@media (max-height: 720px) {
   .end-card {
     margin-top: 0;
     padding: 10px 12px;

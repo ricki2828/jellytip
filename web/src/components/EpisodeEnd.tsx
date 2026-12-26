@@ -22,8 +22,8 @@ export function EpisodeEnd({
   next: Item | null;
   nextTv: Extract<NextTarget, { kind: "iptv" }> | null;
   counting: boolean;
-  /** A menu or dialog is open: the countdown waits. */
-  held: boolean;
+  /** Asked at every reading: a menu, a finger on the seek bar, a change of sound... The countdown waits. */
+  held: () => boolean;
   credits: boolean;
   onNext: () => void;
   onStay: () => void;
@@ -41,7 +41,7 @@ export function EpisodeEnd({
     setLeft(count.left);
     const read = () => {
       if (gone) return;
-      count = tickCount(count, v.currentTime, heldRef.current || document.hidden || v.paused || v.seeking);
+      count = tickCount(count, v.currentTime, heldRef.current() || document.hidden || v.paused || v.seeking);
       setLeft(count.left);
       if (count.left > 0) return;
       gone = true;
@@ -74,17 +74,20 @@ export function EpisodeEnd({
   const label = `${credits ? "Skip credits · " : "Play "}${episode != null ? `E${episode}` : "next"}`;
   return (
     <section className="end-card" aria-label="Up next" onClick={(e) => e.stopPropagation()}>
+      <p className="end-say" role="status">
+        {`Up next: ${label.replace(/^.*(?=E\d)/, "")} ${nextTv ? nextTv.name : next?.Name ?? ""}.${counting ? " It starts in a few seconds." : ""}`}
+      </p>
       {art && broken !== art && <img src={art} alt="" onError={() => setBroken(art)} />}
       <p className="end-where">Up next{at && ` · ${at}`}</p>
       <h2>{nextTv ? nextTv.name : next?.Name}</h2>
       <p className="end-meta">{[nextTv ? nextTv.length : next && episodeLength(next), seconds > 0 ? `Ends at ${clock(Date.now() + seconds * 1000)}` : null, nextTv ? "Internet TV" : null].filter(Boolean).join(" · ")}</p>
       {overview && <p className="end-story">{overview}</p>}
       <div className="end-actions">
-        <button type="button" className="btn primary" data-nav onClick={onNext} aria-label={label}>
+        <button type="button" className="btn primary" data-nav onClick={onNext}>
           <JtIcon name="next" size={20} />
           <span>
             {label}
-            {left != null && ` (${Math.ceil(left)}s)`}
+            <span aria-hidden>{left != null && ` (${Math.ceil(left)}s)`}</span>
           </span>
         </button>
         <button type="button" className="btn" data-nav onClick={onStay}>

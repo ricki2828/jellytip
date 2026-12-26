@@ -37,11 +37,11 @@ export function useIsPhone(): boolean {
   return useSyncExternalStore(subscribe, isPhone, getServerSnapshot);
 }
 
-const uprightMq = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(orientation: portrait)") : null;
+const uprightMq = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(orientation: portrait) and (pointer: coarse)") : null;
 const subscribeUpright = (listener: () => void) => {
   uprightMq?.addEventListener("change", listener);
   return () => uprightMq?.removeEventListener("change", listener);
 };
 
-/** The window is taller than wide. */
+/** A touch screen held upright: a narrow window on a computer is not one. */
 export const useUpright = (): boolean => useSyncExternalStore(subscribeUpright, () => !!uprightMq?.matches, getServerSnapshot);

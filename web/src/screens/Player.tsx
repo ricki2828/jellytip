@@ -145,6 +145,10 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const [waitingNext, setWaitingNext] = useState(false);
   /** The Up next card is on screen: a late split answer must not change what it names under a hand on the remote (see applyNext). */
   const cardLockRef = useRef(false);
+  /** The split lookup has answered (or failed): `next` is the real next one, and may start by itself. */
+  const [nextSure, setNextSure] = useState(false);
+  const dragging = useRef(false);
+  const endCardRef = useRef(false);
   /** In the closing credits (lib/episodeEnd), and "Stay on credits" pressed, for the title [id]. */
   const [credits, setCredits] = useState(false);
   const [stayed, setStayed] = useState<string | null>(null);
@@ -348,6 +352,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     setWaitingNext(false);
     setNearEnd(false);
     setCredits(false);
+    setNextSure(false);
     finishedRef.current = false;
     setCanReplay(false);
     // Today's lookup (the next library episode) first; a split show then replaces it with the merged answer (lib/playerNext)
@@ -356,8 +361,10 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       const i = all.findIndex((e) => e.Id === it.Id);
       const todayItem = i >= 0 ? all[i + 1] ?? null : null;
       if (alive) setNext(todayItem);
-      void splitNextFor(it, todayItem).then((r) => {
-        if (!alive || !r || cardLockRef.current) return; // no answer: today's stays; the card is up: it keeps naming what it named
+      void splitNextFor(it, todayItem).catch(() => null).then((r) => {
+        if (!alive) return;
+        setNextSure(true);
+        if (!r || cardLockRef.current) return; // no answer: today's stays; the card is up: it keeps naming what it named
         setNext(r.lib ?? null);
         setNextTv(r.iptv ?? null);
       });
@@ -523,7 +530,8 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     setControls(true);
     if (hideTimer.current) clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => {
-      if (menuRef.current || videoRef.current?.paused) return;
+      // Hiding takes the focus off the bar, which would end a drag held still for three seconds
+      if (menuRef.current || videoRef.current?.paused || dragging.current || endCardRef.current) return;
       setControls(false);
       const ae = document.activeElement as HTMLElement | null;
       if (ae && ae.closest(".player-top, .player-bottom, .player-track-trigger")) ae.blur();
@@ -764,7 +772,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           togglePlay();
           break;
         case "Enter":
-          if ((document.activeElement as HTMLElement)?.tagName === "BUTTON" && controls) handled = false;
+          if ((document.activeElement as HTMLElement)?.tagName === "BUTTON" && (controls || endCardRef.current)) handled = false;
           else togglePlay();
           break;
         case "ArrowLeft":
@@ -913,12 +921,16 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const upright = useUpright();
   const end: EndState = { upright: phone && upright, chained: !!channel || !!thenId, hasNext: !!next || !!nextTv, credits, marked: !!endCredits(skips, duration), nearEnd, waiting: waitingNext, stayed: stayed === id };
   const endCard = showEndCard(end) && !error;
+  // startedRef: false while the sound or the stream is being changed. Safari's own full screen shows nothing but the picture
+  const endHeld = () => menuRef.current || !!findSubs || pendingSeek != null || dragging.current || !startedRef.current || !!(videoRef.current as (HTMLVideoElement & { webkitDisplayingFullscreen?: boolean }) | null)?.webkitDisplayingFullscreen;
   const leaveEnd = () => {
     finishedRef.current = true;
     watch.end(true);
     playNext();
   };
-  cardLockRef.current = endCard || ((!!next || !!nextTv) && (nearEnd || waitingNext));
+  endCardRef.current = endCard;
+  // Not for the end card: it counts only from a sure answer, so the right episode may still replace the first guess
+  cardLockRef.current = !endCard && ((!!next || !!nextTv) && (nearEnd || waitingNext));
   const title = item ? (item.Type === "Episode" ? `${item.SeriesName} · S${item.ParentIndexNumber} E${item.IndexNumber} · ${item.Name}` : item.Name) : "";
 
   return (
@@ -1073,9 +1085,12 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       )}
 
       {skips.length > 0 && (
-        <SkipPartButton segs={skips} videoRef={videoRef} duration={duration} hasNext={!!next || !!nextTv} onNext={playNext} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} blocked={menu || !!findSubs || (endCard && credits)} />
+        <SkipPartButton segs={skips} videoRef={videoRef} duration={duration} hasNext={!!next || !!nextTv} onNext={playNext} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} blocked={menu || !!findSubs || ((endCard || stayed === id) && credits)} />
       )}
-      {endCard && <EpisodeEnd videoRef={videoRef} next={nextTv ? null : next} nextTv={nextTv} counting={countsDown(end, !nextTv)} held={menu || !!findSubs} credits={credits} onNext={leaveEnd} onStay={() => setStayed(id)} />}
+      {endCard && <EpisodeEnd videoRef={videoRef} next={nextTv ? null : next} nextTv={nextTv} counting={nextSure && countsDown(end, !nextTv)} held={endHeld} credits={credits} onNext={leaveEnd} onStay={() => {
+            setStayed(id);
+            boxRef.current?.querySelector<HTMLElement>(".player-row .btn")?.focus({ preventScroll: true }); // its own button is gone
+          }} />}
       {!endCard && (next || nextTv) && (nearEnd || (waitingNext && !!nextTv)) && (
         <button className="btn primary next-up" data-nav onClick={playNext}>
           {nextTv ? withLength(`Next episode · E${nextTv.episode} ${nextTv.name}`, nextTv.length) : next ? (thenId ? withLength(`Up next · ${next.Name}`, episodeLength(next)) : withLength(`Next episode · E${next.IndexNumber} ${next.Name}`, episodeLength(next))) : null}
@@ -1083,7 +1098,10 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       )}
 
       <div className="player-bottom" onClick={(e) => e.stopPropagation()}>
-        <TimeBarScrubber videoRef={videoRef} max={duration || 0} fmt={clock} onActivity={poke} thumbs={thumbs} chapters={marks} pending={pendingSeek} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} />
+        <TimeBarScrubber videoRef={videoRef} max={duration || 0} fmt={clock} onActivity={poke} thumbs={thumbs} chapters={marks} pending={pendingSeek} onHold={(h) => {
+          dragging.current = h;
+          if (!h) poke();
+        }} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} />
         <div className="player-row">
           <button className="btn ghost" data-nav onClick={togglePlay} aria-label={paused ? "Play" : "Pause"} title={paused ? "Play" : "Pause"}>
             <JtDipIcon name={paused ? "play" : "pause"} on={false} />
