@@ -36,10 +36,10 @@ class IntentService
                 if (ch.isNullOrBlank()) return IntentResult.NoOp
                 // The app was closed: sign in first, as a launcher card does. Can't (auto sign-in off, a PIN, no server) = a normal
                 // start, which asks. An empty intent: this card never chooses the person
-                if (serverRepository.current.value == null && prepare(Intent()) != null) return IntentResult.NoOp
+                if (serverRepository.current.value == null && prepare(intent) != null) return IntentResult.NoOp
                 // Kids mode: a sport takeover never opens a live channel for a kid, nor before the profile's rules are known
                 val adult = com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult
-                return if (adult) IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match))) else IntentResult.NoOp
+                return if (adult || !com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match))) else IntentResult.NoOp
             }
             // Jellytip: an item card without a profile stamp is from before the kids / profile checks: normal app start, never the item
             if (intent.getStringExtra(INTENT_ITEM_TYPE) != null && intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) == null) return IntentResult.NoOp
