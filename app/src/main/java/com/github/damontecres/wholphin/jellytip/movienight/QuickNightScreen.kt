@@ -83,6 +83,9 @@ private class Held {
     /** Play, not the button beside it. */
     var play = false
 
+    /** The person whose chip has the focus. */
+    var person: String? = null
+
     /** The place whose focus may just have been lost; -1 = none. */
     var repair = -1
 
@@ -149,6 +152,15 @@ internal fun QuickNightScreen(
     val buttons = List(QuickNight.SLOTS) { q.film(it) != null || (empty && (!none || it == q.anchor)) }
     // Somebody who had left the cards by then keeps their focus: nothing is noted
     remember(q.slots, buttons) { held.note() }
+    // A chip goes when its profile turns out to be a kid's: the focus stays in the strip, on the signed-in person
+    val mine = remember { FocusRequester() }
+    val chips = QuickNight.chips(q)
+    val gone = remember(chips) { held.person?.takeIf { p -> chips.none { it.id == p } } }
+    LaunchedEffect(chips) {
+        if (gone == null) return@LaunchedEffect
+        withFrameNanos { }
+        if (!hasFocus) (if (chips.any { it.id == q.me }) mine else side[q.anchor]).tryRequestFocus()
+    }
     LaunchedEffect(q.slots, buttons) {
         val i = held.repair
         if (i < 0) return@LaunchedEffect
@@ -178,9 +190,23 @@ internal fun QuickNightScreen(
             Row(Modifier.weight(1f).padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Line("Watching", Soft, modifier = Modifier.padding(end = 10.dp))
                 Track(Modifier.weight(1f, fill = false)) {
-                    QuickNight.chips(q).forEach { p ->
+                    chips.forEach { p ->
                         key(p.id) {
-                            Chip(p.name, on = p.id in q.chosen, many = true, enabled = QuickNight.canChoose(q, p.id)) { onToggle(p.id) }
+                            Chip(
+                                p.name,
+                                on = p.id in q.chosen,
+                                many = true,
+                                enabled = QuickNight.canChoose(q, p.id),
+                                modifier =
+                                    (if (p.id == q.me) Modifier.focusRequester(mine) else Modifier)
+                                        .onFocusChanged {
+                                            if (it.isFocused) {
+                                                held.person = p.id
+                                            } else if (held.person == p.id) {
+                                                held.person = null
+                                            }
+                                        }.testTag("quick-person-${p.name}"),
+                            ) { onToggle(p.id) }
                         }
                     }
                 }
@@ -285,6 +311,7 @@ private fun Chip(
     on: Boolean,
     many: Boolean,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(7.dp)
@@ -310,7 +337,7 @@ private fun Chip(
                 border = if (on) Border(BorderStroke(1.dp, Edge), shape = shape) else Border.None,
                 focusedBorder = Border(BorderStroke(1.5.dp, JellytipFocus.Cream), shape = shape),
             ),
-        modifier = Modifier.height(30.dp).semantics { selected = on },
+        modifier = modifier.height(30.dp).semantics { selected = on },
     ) {
         val ink = LocalContentColor.current
         Row(

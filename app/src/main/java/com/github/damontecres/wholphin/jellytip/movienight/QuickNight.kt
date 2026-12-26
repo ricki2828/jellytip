@@ -77,7 +77,8 @@ data class QuickState(
     val choices: List<Long> = emptyList(),
     /** Epoch ms; null = any time. */
     val finishBy: Long? = null,
-    val finishTouched: Boolean = false,
+    /** The time stands: a person chose it, or it was worked out for the first films shown. */
+    val finishSet: Boolean = false,
     val passed: Set<String> = emptySet(),
     /** Started from this page: not offered again in this visit, whoever is ticked, also after "Start again". */
     val played: Set<String> = emptySet(),
@@ -161,7 +162,7 @@ object QuickNight {
         now: Long,
     ): QuickState {
         val over = q.finishBy != null && q.finishBy <= now
-        val n = q.copy(now = now, finishBy = if (over) null else q.finishBy, finishTouched = q.finishTouched || over)
+        val n = q.copy(now = now, finishBy = if (over) null else q.finishBy, finishSet = q.finishSet || over)
         val c = if (n.finishBy == null) n.copy(choices = finishChoices(now, q.zone)) else n
         return if (over) refill(c) else c
     }
@@ -282,9 +283,10 @@ object QuickNight {
         val c = q.copy(chosen = chosen, dropped = q.dropped + gone.filter { q.profiles[it] != QuickProfile.LIMITED }.mapNotNull { name(q, it) })
         val others = chosen.filter { it != c.me }
         val p = c.copy(pool = c.films.filter { f -> f.ids.none { it in c.played } && unseen(c, f, others) })
-        if (p.load != QuickLoad.READY || p.finishTouched) return refill(p)
+        // Once, for the first films: after that only a person or the clock changes the time, not a tick or a late answer
+        if (p.load != QuickLoad.READY || p.finishSet) return refill(p)
         val by = p.choices.lastOrNull()?.takeIf { t -> p.pool.count { fits(it, p.now, t) } >= ENOUGH }
-        return refill(p.copy(finishBy = by, choices = if (by == null) finishChoices(p.now, p.zone) else p.choices))
+        return refill(p.copy(finishBy = by, finishSet = p.pool.isNotEmpty(), choices = if (by == null) finishChoices(p.now, p.zone) else p.choices))
     }
 
     /** Films that still qualify keep their place; the place acted on last is filled first, then the others. */
@@ -320,7 +322,7 @@ object QuickNight {
     ): QuickState {
         // A time that went by while another one was chosen: nothing can end by then, new times are offered instead
         val t = by?.takeIf { it > q.now }
-        return refill(q.copy(finishBy = t, finishTouched = true, choices = if (t == null) finishChoices(q.now, q.zone) else q.choices))
+        return refill(q.copy(finishBy = t, finishSet = true, choices = if (t == null) finishChoices(q.now, q.zone) else q.choices))
     }
 
     /** Not this one now. Only for this visit: nothing is sent or kept. */
