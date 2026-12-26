@@ -199,6 +199,7 @@ fun JellytipLiveTvPlayerPage(
             playback.detach(playerOwner)
         }
     }
+    LiveScreenRateEffect(playerOwner, playback.player)
     // App hidden = JellytipIptvPlayback's activity callback stops the stream; no nav-entry ON_STOP stop here (it also
     // fires on Back, while the guide is meant to keep this channel playing)
     LifecycleEventEffect(Lifecycle.Event.ON_START) { playback.play(current, "app shown (full screen)") }
