@@ -486,6 +486,35 @@ class JourneyChoiceShotsTest {
         }
     }
 
+    /** A wide picture that can't be loaded: the large film shows its poster, not an empty tile. */
+    @Test
+    fun aFilmWithoutAWidePictureShowsItsPoster() {
+        val drawn = mutableListOf<String>()
+        val handler =
+            object : AsyncImagePreviewHandler {
+                override suspend fun handle(
+                    imageLoader: coil3.ImageLoader,
+                    request: coil3.request.ImageRequest,
+                ): coil3.compose.AsyncImagePainter.State {
+                    drawn += request.data.toString()
+                    return coil3.compose.AsyncImagePainter.State.Error(null, coil3.request.ErrorResult(null, request, IllegalStateException("no picture")))
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            Tv {
+                CompositionLocalProvider(LocalAsyncImagePreviewHandler provides handler) {
+                    JourneyV1Content(state = JvJourneyState(load = JvLoad.Ok(journey())), isAdmin = true, restoreKey = null, actions = actions, onRetry = {})
+                }
+            }
+        }
+        advance(700)
+        advance(300)
+        assertTrue("$drawn", "x://wide2" in drawn && "x://poster2" in drawn)
+        // And a small tile whose poster fails tries the wide one
+        assertTrue("$drawn", "x://poster4" in drawn && "x://wide4" in drawn)
+    }
+
     @Test
     fun aSeriesOfFilmsSaysWhereToStart() =
         page("journey-b-series", journey(kind = "franchise", pick = "tmdb:106")) {

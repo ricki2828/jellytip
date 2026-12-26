@@ -713,6 +713,20 @@ class JourneyPickTest {
     }
 
     @Test
+    fun `the journey is there when nothing can be read about the people`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(3)
+        coEvery { householdService.people() } throws IllegalStateException("no database")
+        coEvery { householdService.seen(any()) } throws IllegalStateException("no database")
+        val (service, api) = service()
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        assertEquals(JvPeople(Household.hex(anna.toString()), null, null), path.state.value.people)
+        assertEquals(3, path.shown().steps.size)
+        path.viewModelScope.cancel()
+    }
+
+    @Test
     fun `Skip is for a film that could be offered`() {
         val st = film(1)
         assertTrue(JourneysV1.canSkip(st))

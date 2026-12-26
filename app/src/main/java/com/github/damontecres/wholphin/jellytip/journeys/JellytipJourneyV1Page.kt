@@ -141,20 +141,23 @@ class JellytipJourneyV1ViewModel
         ) {
             viewModelScope.launch {
                 val me = service.picks.user()?.let { Household.hex(it) } ?: return@launch
-                val name =
+
+                // The page works without either
+                suspend fun <T> orNull(ask: suspend () -> T?): T? =
                     try {
-                        household.people().firstOrNull { it.id == me }?.name
+                        ask()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        null // the page works without a name
+                        null
                     }
 
                 fun show(p: JvPeople) {
                     if (id == journeyId && who == user) _state.update { it.copy(people = p) }
                 }
+                val name = orNull { household.people().firstOrNull { it.id == me }?.name }
                 if (_state.value.people == null) show(JvPeople(me, name))
-                household.seen()?.let { show(JvPeople(me, name, it)) }
+                orNull { household.seen() }?.let { show(JvPeople(me, name, it)) }
             }
         }
 
