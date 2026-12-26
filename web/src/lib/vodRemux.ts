@@ -18,8 +18,10 @@ export interface RefusedFile {
   remux: boolean;
   /** Repackaging was asked for once already on this title. */
   asked: boolean;
-  /** The picture had started. */
+  /** This title's file has shown a picture here, now or before a reopen. */
   played: boolean;
+  /** The answer's file type: an MP4 is already what repackaging would give. */
+  mime: string | null | undefined;
   /** What the stream link answers now, and the element's MediaError code. */
   status: number;
   mediaError: number | null | undefined;
@@ -28,10 +30,11 @@ export interface RefusedFile {
 /**
  * Ask the server once to repackage the file (`remux=1`, as the TV app does)? Only when the browser refused the file itself: the link
  * works and the error is 4, "source not supported" (26-Dec: an MKV with plain H.264 + AAC, refused five times in a row). The picture
- * is copied, so this can't help a picture format the browser can't decode.
+ * is copied, so this can't help a picture format the browser can't decode. The link's own check (HEAD) says 200 without asking the
+ * provider, so a reopen the provider turned down also reads as error 4: a file that has played, or an MP4, is left to recovery.
  */
 export const wantsRepackage = (f: RefusedFile): boolean =>
-  f.title && !f.remux && !f.asked && !f.played && f.status >= 200 && f.status < 300 && f.mediaError === 4;
+  f.title && !f.remux && !f.asked && !f.played && !!f.mime && !/mp4/i.test(f.mime) && f.status >= 200 && f.status < 300 && f.mediaError === 4;
 
 /** Element time → position in the title. */
 export const toTimeline = (elementTime: number, offset: number): number => Math.max(0, elementTime) + offset;

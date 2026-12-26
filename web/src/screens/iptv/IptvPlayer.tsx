@@ -182,6 +182,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const heldPos = useRef<HeldPos | null>(null);
   // The browser refused this title's file: every open from here on asks for the server's repackaged stream
   const repackage = useRef(false);
+  // This title's file has shown a picture here: a later error 4 is a failed reopen, not a refused file
+  const playedOnce = useRef(false);
   const isLive = !!target.channel && target.start == null;
   const [meta, setMeta] = useState<RecMeta | null>(null);
   const [controls, setControls] = useState(true);
@@ -454,7 +456,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       // The browser refused a film's or episode's file: ask once for the server's repackaged stream. Recovery does the reopening, so the
       // refused stream is released first (one connection). Nothing played yet: the start point is still the one asked for
       if (what === "fatal" && !stopsAutoRetry(loginNow()) && recRef.current.phase !== "blocked" && recRef.current.phase !== "ended"
-        && wantsRepackage({ title: !!(target.vod || target.episode), remux: !!remuxRef.current, asked: repackage.current, played: firstFrame.current, status, mediaError: v?.error?.code })) {
+        && wantsRepackage({ title: !!(target.vod || target.episode), remux: !!remuxRef.current, asked: repackage.current, played: playedOnce.current || firstFrame.current, mime: answerRef.current?.mime, status, mediaError: v?.error?.code })) {
         repackage.current = true;
         debugEvent("iptv-player", "asking for the repackaged stream", { mime: answerRef.current?.mime ?? null }, "info");
         dispatchRef.current({ t: "fault", now: Date.now(), pos: Math.max(curPos(), seekTo.current), canHls: false });
@@ -511,6 +513,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       answerRef.current = a;
       failingUrl.current = null;
       attemptStarted.current = Date.now();
+      if (firstFrame.current) playedOnce.current = true;
       firstFrame.current = false;
       lastTime.current = 0;
       rebufferStarted.current = null;
@@ -697,6 +700,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     lastMove.current = Date.now();
     renewed.current = false;
     repackage.current = false;
+    playedOnce.current = false;
+    firstFrame.current = false;
     autoTracks.current = { done: false, manual: false };
     manualPick.current = {};
     reapply.current = { audio: false, subtitle: false };

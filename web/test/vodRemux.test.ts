@@ -131,13 +131,14 @@ test("both reports of the player send a converted film's place without a length"
 });
 
 test("a refused film or episode file asks for the repackaged stream once", () => {
-  const refused = { title: true, remux: false, asked: false, played: false, status: 200, mediaError: 4 };
+  const refused = { title: true, remux: false, asked: false, played: false, mime: "video/x-matroska", status: 200, mediaError: 4 };
   assert.equal(wantsRepackage(refused), true);
   assert.equal(wantsRepackage({ ...refused, status: 206 }), true);
   assert.equal(wantsRepackage({ ...refused, title: false }), false); // live, catch-up, a recording
   assert.equal(wantsRepackage({ ...refused, remux: true }), false); // that was the repackaged one
   assert.equal(wantsRepackage({ ...refused, asked: true }), false);
   assert.equal(wantsRepackage({ ...refused, played: true }), false); // it can play the file: something else went wrong
+  for (const mime of ["video/mp4", "", null, undefined]) assert.equal(wantsRepackage({ ...refused, mime }), false, `type ${mime}`);
   for (const status of [0, 403, 404, 409, 410, 502]) assert.equal(wantsRepackage({ ...refused, status }), false, `status ${status}`);
   for (const mediaError of [null, undefined, 1, 2, 3]) assert.equal(wantsRepackage({ ...refused, mediaError }), false, `error ${mediaError}`);
 });
