@@ -49,7 +49,15 @@ class LiveScreenRateTest {
     fun otherRatesKeepTheScreensOwnChoice() {
         rate.enter("a")
         for (fps in listOf(59.94f, 60f, 29.97f, 30f, 23.976f, 24f)) rate.measured("a", fps)
-        assertTrue(asked.toString(), asked.all { it == 0 })
+        assertEquals(List(6) { 0 }, asked)
+    }
+
+    @Test
+    fun aRateNoChannelHasChangesNothing() {
+        rate.enter("a")
+        rate.measured("a", 50f)
+        for (fps in listOf(16.7f, 33.3f, 12.5f, 40f)) rate.measured("a", fps)
+        assertEquals(listOf(uhd50.modeId), asked)
     }
 
     @Test
@@ -88,11 +96,17 @@ class LiveScreenRateTest {
     }
 
     @Test
-    fun aScreenAlreadyAtFiftyOrWithoutFiftyIsLeftAlone() {
+    fun aScreenAtFiftyKeepsItsMode() {
+        // It may be going back to 60 at this moment (the page before just left), so it is asked for
         rate.enter("a")
         now = uhd50
         rate.measured("a", 50f)
-        now = uhd60
+        assertEquals(listOf(uhd50.modeId), asked)
+    }
+
+    @Test
+    fun aScreenWithoutFiftyAtItsResolutionIsLeftAlone() {
+        rate.enter("a")
         modes = listOf(uhd60, hd60, hd50)
         rate.measured("a", 50f)
         assertEquals(emptyList<Int>(), asked)
@@ -115,9 +129,34 @@ class LiveScreenRateTest {
     }
 
     @Test
+    fun oneBadSecondIsNotANewRate() {
+        val m = FrameRateMeter()
+        m.feed(20_000, 200)
+        val bad = m.feed(60_000, 61, from = 199 * 20_000L)
+        val good = m.feed(20_000, 200, from = 199 * 20_000L + 60 * 60_000L)
+        assertEquals(emptyList<Float>(), bad + good)
+    }
+
+    @Test
+    fun theSameMomentTwiceIsOneFrame() {
+        val m = FrameRateMeter()
+        val got = (0L until 200).flatMap { listOf(it * 40_000, it * 40_000) }.mapNotNull { m.add(it) }
+        assertEquals(1, got.size)
+        assertEquals(25f, got[0], 0.01f)
+    }
+
+    @Test
+    fun aZapStartsTheMeasuringAgain() {
+        val m = FrameRateMeter()
+        m.feed(20_000, 45)
+        val got = m.feed(16_683, 2 * FrameRateMeter.WINDOW + 1, from = 90_000_000)
+        assertEquals(1, got.size)
+    }
+
+    @Test
     fun aZapIsMeasuredAgain() {
         val m = FrameRateMeter()
-        m.feed(20_000, 100)
+        m.feed(20_000, 200)
         val got = m.feed(16_683, 200, from = 90_000_000)
         assertEquals(1, got.size)
         assertEquals(59.94f, got[0], 0.05f)

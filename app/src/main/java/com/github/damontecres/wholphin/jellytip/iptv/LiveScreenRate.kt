@@ -17,33 +17,39 @@ import kotlin.math.abs
 
 /**
  * Frames per second, measured from the times of the frames themselves: a live transport stream mostly does not say its rate.
- * Keeps measuring, and answers only when the rate is new (a zap from a 50 to a 60 frames channel uses the same player).
+ * Keeps measuring, and answers only when the rate is new (a zap from a 50 to a 60 frames channel uses the same player) and two
+ * measurements in a row agree: each change blanks the screen for a moment, so one bad second must not cause one.
  */
 class FrameRateMeter {
     private val gaps = ArrayDeque<Long>()
     private var last: Long? = null
+    private var before: Float? = null
     private var told: Float? = null
 
     fun add(timeUs: Long): Float? {
         val gap = last?.let { timeUs - it }
+        if (gap == 0L) return null // the same moment twice (two fields of one picture)
         last = timeUs
         if (gap == null) return null
         // A jump (a zap, a reconnect): start again. A dropped frame or two is only a longer gap, and the median ignores it
         if (gap !in MIN_GAP_US..MAX_GAP_US) {
             gaps.clear()
+            before = null
             return null
         }
         gaps.addLast(gap)
         if (gaps.size < WINDOW) return null
         val fps = 1_000_000f / gaps.sorted()[WINDOW / 2]
         gaps.clear()
-        if (told?.let { abs(it - fps) < SAME } == true) return null
+        val agrees = before?.let { abs(it - fps) < SAME } == true
+        before = fps
+        if (!agrees || told?.let { abs(it - fps) < SAME } == true) return null
         told = fps
         return fps
     }
 
     companion object {
-        /** 1.2 s of a 50 frames channel. */
+        /** Gaps in one measurement: 1.2 s of a 50 frames channel. */
         const val WINDOW = 60
         private const val MIN_GAP_US = 5_000L
         private const val MAX_GAP_US = 200_000L
@@ -54,7 +60,7 @@ class FrameRateMeter {
 /**
  * The TV's screen rate while a live channel is full screen. A 50 frames channel on a 59.94 Hz screen shows one frame in five
  * twice: about ten small jerks a second (26-Dec). So the screen goes to 50 Hz for 50 (and 25) frames channels, at the
- * resolution it has, and back when the channel is another rate or the page goes. All other rates keep the screen as it is.
+ * resolution it has, and back when the channel has another usual rate or the page goes. A rate no channel has is a struggling picture: nothing changes.
  */
 class LiveScreenRate(
     /** The mode the screen is in, and all it can do. */
@@ -74,12 +80,15 @@ class LiveScreenRate(
     ) {
         if (owner != by) return
         if (!isFifty(fps)) {
-            ask(0)
+            if (OTHERS.any { abs(fps - it) < 0.5f }) ask(0)
             return
         }
         val (now, all) = screen() ?: return
-        if (isFiftyHz(now)) return
-        all.firstOrNull { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight && isFiftyHz(it) }?.let { ask(it.modeId) }
+        // Asked for even when the screen is at 50 Hz: it may be on its way back from the page before
+        val fifty =
+            now.takeIf { isFiftyHz(it) }
+                ?: all.firstOrNull { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight && isFiftyHz(it) }
+        fifty?.let { ask(it.modeId) }
     }
 
     /** The page went. A page that took over (another game swapped in) keeps the rate. */
@@ -94,6 +103,8 @@ class LiveScreenRate(
     private fun isFiftyHz(m: DisplayMode) = abs(m.refreshRate - 50f) < 0.1f
 
     companion object {
+        private val OTHERS = listOf(24f, 30f, 60f)
+
         val ofTheTv =
             LiveScreenRate(
                 screen = {
