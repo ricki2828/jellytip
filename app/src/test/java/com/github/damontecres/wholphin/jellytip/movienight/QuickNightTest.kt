@@ -111,6 +111,29 @@ class QuickNightTest {
     }
 
     @Test
+    fun `the time the page started with is not changed by choosing people or by a late answer`() {
+        // Four films end by 10:30 pm, the long one does not; Bo has seen two of the four
+        val films = five.take(4) + film(5, 200)
+        val saw = answer(ana to emptyList(), bo to listOf(1, 2), cy to emptyList(), dee to emptyList())
+        val q = page(films, saw)
+        assertEquals(at(22, 30), q.finishBy)
+        val two = QuickNight.toggle(q, bo.id)
+        assertEquals(at(22, 30), two.finishBy)
+        assertEquals(setOf("Film 3", "Film 4"), two.shown.map { it.name }.toSet())
+        assertEquals(QuickAction.ANY_TIME, QuickNight.action(two))
+        // A late answer that leaves two films in time
+        val open = QuickNight.withFilms(QuickNight.withPeople(QuickNight.open(ana.id, at(20, 0), zone), everybody), films)
+        assertEquals(at(22, 30), open.finishBy)
+        assertEquals(at(22, 30), QuickNight.withSeen(open, answer(ana to listOf(1, 2)), grownUps).finishBy)
+        // Any time at the start stays too
+        val few = page(listOf(film(1), film(2), film(3, 200), film(4, mine = true)))
+        assertNull(few.finishBy)
+        assertNull(QuickNight.toggle(QuickNight.toggle(few, bo.id), ana.id).finishBy)
+        // Without any film yet there was no start
+        assertEquals(at(22, 30), QuickNight.withFilms(page(emptyList()), five).finishBy)
+    }
+
+    @Test
     fun `the clock moves the end times and leaves the cards alone`() {
         val q = page(five)
         val later = QuickNight.tick(q, at(20, 55))

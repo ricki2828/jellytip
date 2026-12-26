@@ -286,6 +286,25 @@ class QuickNightShotsTest {
         compose.onNodeWithTag("menu").assertIsFocused()
     }
 
+    /** Bo's profile turns out to be a kid's while the focus is on its chip. */
+    private fun boIsAKid(start: QuickState) {
+        show(start)
+        compose.onNodeWithTag("quick-person-Bo").requestFocus()
+        settle()
+        compose.onNodeWithTag("quick-person-Bo").assertIsFocused()
+        val seen = HouseholdSeen(people, people.associate { it.id to emptySet() }, emptyMap())
+        compose.runOnIdle { q = QuickNight.withSeen(q, seen, people.associate { it.id to QuickProfile.FULL } + (people[1].id to QuickProfile.KID)) }
+        settle()
+        compose.onNodeWithTag("quick-person-Bo").assertDoesNotExist()
+        compose.onNodeWithTag("quick-person-Ana").assertIsFocused()
+    }
+
+    @Test
+    fun aKidsGreyChipTakenAwayHandsTheFocusToTheSignedInPerson() = boIsAKid(page(library, checked = false))
+
+    @Test
+    fun aKidsChipThatCouldBeChosenDoesTheSame() = boIsAKid(page(library))
+
     /** OK on the button that has just become Pass, 100 ms after the film came. */
     private fun quickSecondOk() {
         compose.waitForIdle()
