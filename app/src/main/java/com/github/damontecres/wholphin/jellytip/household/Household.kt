@@ -52,6 +52,67 @@ data class HouseholdSeen(
     ): Boolean = ids.isNotEmpty() && ids.all { saw(it, itemId, tmdbId) == false }
 }
 
+/** One kind of reason the server gives for a Movie night pick. */
+enum class HouseholdWhyKind(
+    val wire: String,
+) {
+    GENRE("genre"),
+    PERSON("person"),
+    LIST("list"),
+    ;
+
+    companion object {
+        fun of(s: String?): HouseholdWhyKind? = entries.firstOrNull { it.wire == s }
+    }
+}
+
+data class HouseholdWhy(
+    val kind: HouseholdWhyKind,
+    val name: String,
+    /** Person ids (dashless lower-case hex) this reason is true for. */
+    val forUsers: Set<String>,
+)
+
+data class HouseholdPick(
+    /** Library film id (dashless lower-case hex). */
+    val id: String,
+    val tmdb: Int?,
+    /** 0 to 1. */
+    val score: Float,
+    val fit: Map<String, Float> = emptyMap(),
+    val why: List<HouseholdWhy> = emptyList(),
+)
+
+data class HouseholdPicks(
+    /** The exact set of people (dashless lower-case hex) this answer is for. */
+    val users: Set<String>,
+    /** Chosen people with too little history (or unreadable): they did not take part in the ranking. */
+    val unknown: Set<String>,
+    /** Best first, as ranked by the server. */
+    val films: List<HouseholdPick>,
+) {
+    private val byId: Map<String, HouseholdPick> by lazy {
+        val m = HashMap<String, HouseholdPick>()
+        for (p in films) if (p.id !in m) m[p.id] = p
+        m
+    }
+
+    private val byTmdb: Map<Int, HouseholdPick> by lazy {
+        val m = HashMap<Int, HouseholdPick>()
+        for (p in films) {
+            val t = p.tmdb?.takeIf { it > 0 } ?: continue
+            if (t !in m) m[t] = p
+        }
+        m
+    }
+
+    /** Look up a pick by any of a film's library ids, or by its TMDB id. */
+    fun forFilm(
+        ids: Collection<String>,
+        tmdb: Int?,
+    ): HouseholdPick? = ids.firstNotNullOfOrNull { byId[it] } ?: tmdb?.takeIf { it > 0 }?.let { byTmdb[it] }
+}
+
 object Household {
     fun hex(id: String): String = id.replace("-", "").lowercase()
 
@@ -73,6 +134,66 @@ object Household {
             tmdb[id] = p.optJSONArray("tmdb")?.numbers().orEmpty()
         }
         return HouseholdSeen(asked, items, tmdb)
+    }
+
+    /** The picks answer for [asked] (GET /v1/household/picks); null when it is not a valid answer for that exact set. */
+    fun parsePicks(
+        json: String?,
+        asked: Collection<String>,
+    ): HouseholdPicks? {
+        val o = runCatching { JSONObject(json ?: "") }.getOrNull() ?: return null
+        val want = asked.map { hex(it) }.filter { it.isNotEmpty() }.toSet()
+        if (want.isEmpty()) return null
+        val rawUsers = o.optJSONArray("users") ?: return null
+        val users = rawUsers.strings().map { hex(it) }.filter { it.isNotEmpty() }.toSet()
+        if (users != want) return null
+        val rawFilms = o.optJSONArray("films") ?: return null
+        val unknown =
+            o
+                .optJSONArray("unknown")
+                ?.strings()
+                ?.map { hex(it) }
+                ?.filter { it in want }
+                ?.toSet()
+                .orEmpty()
+        val films = ArrayList<HouseholdPick>()
+        for (i in 0 until rawFilms.length()) {
+            val f = rawFilms.optJSONObject(i) ?: continue
+            val id = (f.opt("id") as? String)?.let { hex(it) }?.takeIf { it.isNotEmpty() } ?: continue
+            val score = (f.opt("score") as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: continue
+            val tmdb = (f.opt("tmdb") as? Number)?.toInt()
+            val fit = HashMap<String, Float>()
+            f.optJSONObject("fit")?.let { fo ->
+                val keys = fo.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = (fo.opt(k) as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: continue
+                    val uid = hex(k)
+                    if (uid in want) fit[uid] = v
+                }
+            }
+            val why = ArrayList<HouseholdWhy>()
+            f.optJSONArray("why")?.let { wa ->
+                for (j in 0 until wa.length()) {
+                    val w = wa.optJSONObject(j) ?: continue
+                    val kind = HouseholdWhyKind.of(w.opt("kind") as? String) ?: continue
+                    val name = (w.opt("name") as? String)?.trim().orEmpty()
+                    if (kind != HouseholdWhyKind.LIST && name.isEmpty()) continue
+                    val forUsers =
+                        w
+                            .optJSONArray("for")
+                            ?.strings()
+                            ?.map { hex(it) }
+                            ?.filter { it in want }
+                            ?.toSet()
+                            .orEmpty()
+                    if (forUsers.isEmpty()) continue
+                    why += HouseholdWhy(kind, name, forUsers)
+                }
+            }
+            films += HouseholdPick(id, tmdb, score, fit, why)
+        }
+        return HouseholdPicks(want, unknown, films)
     }
 
     /** "Ana saw it", "Ana and Cy saw it", "Ana and 2 others saw it"; null when nobody did. */

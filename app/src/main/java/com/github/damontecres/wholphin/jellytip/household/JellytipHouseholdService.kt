@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,6 +36,14 @@ class JellytipHouseholdService
         @Volatile
         private var kept: Kept? = null
         private val lock = Mutex()
+
+        private class KeptPicks(
+            val who: String,
+            val atMs: Long,
+            val picks: HouseholdPicks,
+        )
+
+        private val keptPicks = ConcurrentHashMap<Set<String>, KeptPicks>()
 
         /** The signed-in person first, then the TV's other profiles by name. */
         suspend fun people(): List<HouseholdPerson> {
@@ -68,6 +77,35 @@ class JellytipHouseholdService
                 kept = Kept(who, ids, nowMs, seen)
                 seen
             }
+        }
+
+        /** Ranked picks for the exact set of people ([ids]), kept [KEEP_MS] per set; null on any failure or non-administrator. */
+        suspend fun picks(
+            ids: Collection<String>,
+            nowMs: Long = System.currentTimeMillis(),
+        ): HouseholdPicks? {
+            if (!JellytipAdmin.isAdmin) return null
+            val who = serverRepository.currentUser?.id?.toString() ?: return null
+            val key = ids.map { Household.hex(it) }.filter { it.isNotEmpty() }.toSet()
+            if (key.isEmpty() || key.size > MAX_PEOPLE) return null
+            keptPicks[key]
+                ?.takeIf { it.who == who && nowMs - it.atMs in 0 until KEEP_MS }
+                ?.let { return it.picks }
+            val query = key.sorted().joinToString(",")
+            val r =
+                try {
+                    api.userCall("v1/household/picks?users=$query", timeoutMs = TIMEOUT_MS)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "household: picks not read")
+                    null
+                }
+            val parsed = r?.takeIf { it.first == 200 }?.let { Household.parsePicks(it.second, key) }
+            // Another person signed in while it was out: their screen must not get this answer
+            if (serverRepository.currentUser?.id?.toString() != who) return null
+            if (parsed != null) keptPicks[key] = KeptPicks(who, nowMs, parsed)
+            return parsed
         }
 
         companion object {

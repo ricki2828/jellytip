@@ -1,13 +1,26 @@
 package com.github.damontecres.wholphin.jellytip.household
 
+import com.github.damontecres.wholphin.data.JellyfinServerDao
+import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.jellytip.JellytipAdmin
+import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.test.user
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -53,6 +66,11 @@ class HouseholdTest {
         listOf(null, "", "[]", """{"error":"admin only"}""").forEach { assertNull(Household.parse(it, listOf(ana))) }
     }
 
+    @After
+    fun tearDown() {
+        JellytipAdmin.set(false)
+    }
+
     @Test
     fun `the words`() {
         assertEquals("Ana saw it · Unseen for Bo", Household.line(listOf("Ana"), "Bo", false))
@@ -61,4 +79,94 @@ class HouseholdTest {
         assertEquals("Unseen for Bo", Household.line(emptyList(), "Bo", false))
         assertNull(Household.line(emptyList(), " ", false))
     }
+
+    @Test
+    fun `parsePicks reads scores, unknown people, why reasons and matches by library or tmdb id`() {
+        val json =
+            """{"users":["${ana.id}","${bo.id}","${cy.id}"],"unknown":["${cy.id}"],"films":[""" +
+                """{"id":"$film","tmdb":101,"score":0.87,"fit":{"${ana.id}":0.9,"${bo.id}":0.8},""" +
+                """"why":[{"kind":"genre","name":"Crime","for":["${ana.id}","${bo.id}"]},""" +
+                """{"kind":"person","name":"Maren Sol","for":["${ana.id}"]},""" +
+                """{"kind":"list","name":"","for":["${bo.id}"]}]},""" +
+                """{"id":"${"2".repeat(32)}","tmdb":null,"score":0.5,"fit":{},"why":[]}]}"""
+        val picks = Household.parsePicks(json, listOf(bo.id, ana.id, cy.id))
+        assertNotNull(picks)
+        assertEquals(setOf(ana.id, bo.id, cy.id), picks!!.users)
+        assertEquals(setOf(cy.id), picks.unknown)
+        assertEquals(2, picks.films.size)
+        val first = picks.forFilm(listOf(film), null)!!
+        assertEquals(0.87f, first.score, 0.0001f)
+        assertEquals(3, first.why.size)
+        assertEquals(HouseholdWhyKind.GENRE, first.why[0].kind)
+        assertEquals("Crime", first.why[0].name)
+        assertEquals(setOf(ana.id, bo.id), first.why[0].forUsers)
+        assertEquals(HouseholdWhyKind.PERSON, first.why[1].kind)
+        assertEquals(HouseholdWhyKind.LIST, first.why[2].kind)
+        assertEquals(first, picks.forFilm(listOf("9".repeat(32)), 101))
+        assertNull(picks.forFilm(listOf("9".repeat(32)), 999))
+    }
+
+    @Test
+    fun `parsePicks rejects wrong users, missing films or error bodies and allows empty films`() {
+        val empty = Household.parsePicks("""{"users":["${ana.id}"],"unknown":["${ana.id}"],"films":[]}""", listOf(ana.id))
+        assertNotNull(empty)
+        assertTrue(empty!!.films.isEmpty())
+        assertEquals(setOf(ana.id), empty.unknown)
+        assertNull(Household.parsePicks("""{"users":["${ana.id}"],"unknown":[],"films":[]}""", listOf(ana.id, bo.id)))
+        assertNull(Household.parsePicks("""{"users":["${ana.id}"]}""", listOf(ana.id)))
+        listOf(null, "", "[]", """{"error":"admin only"}""").forEach { assertNull(Household.parsePicks(it, listOf(ana.id))) }
+    }
+
+    @Test
+    fun `service picks caches 5 minutes per set, refuses non-admin, returns null on failure and drops on user switch`() =
+        runTest {
+            val api = mockk<JellytipApi>()
+            val repo = mockk<ServerRepository>(relaxed = true)
+            val dao = mockk<JellyfinServerDao>(relaxed = true)
+            val service = JellytipHouseholdService(api, repo, dao)
+            val u1 = user(serverId = UUID(1, 1), userId = UUID(2, 1))
+            val u2 = user(serverId = UUID(1, 1), userId = UUID(2, 2))
+            every { repo.currentUser } returns u1
+            val bodyBoth = """{"users":["${ana.id}","${bo.id}"],"unknown":[],"films":[{"id":"$film","tmdb":101,"score":0.8,"fit":{},"why":[]}]}"""
+            val bodyAna = """{"users":["${ana.id}"],"unknown":[],"films":[]}"""
+            coEvery { api.userCall("v1/household/picks?users=${ana.id},${bo.id}", any(), any(), any(), any()) } returns (200 to bodyBoth)
+            coEvery { api.userCall("v1/household/picks?users=${ana.id}", any(), any(), any(), any()) } returns (200 to bodyAna)
+
+            // Non-administrator: refused without calling the server
+            JellytipAdmin.set(false)
+            assertNull(service.picks(listOf(ana.id, bo.id), nowMs = 1_000L))
+            coVerify(exactly = 0) { api.userCall(any(), any(), any(), any(), any()) }
+
+            // Administrator: fetched once, cached for 5 minutes regardless of id order, separate per set
+            JellytipAdmin.set(true)
+            val p1 = service.picks(listOf(bo.id, ana.id), nowMs = 1_000L)
+            assertNotNull(p1)
+            val p2 = service.picks(listOf(ana.id, bo.id), nowMs = 1_000L + JellytipHouseholdService.KEEP_MS - 1L)
+            assertEquals(p1, p2)
+            coVerify(exactly = 1) { api.userCall("v1/household/picks?users=${ana.id},${bo.id}", any(), any(), any(), any()) }
+            assertNotNull(service.picks(listOf(ana.id), nowMs = 2_000L))
+            // Expired after 5 minutes: fetched again
+            assertNotNull(service.picks(listOf(ana.id, bo.id), nowMs = 1_000L + JellytipHouseholdService.KEEP_MS))
+            coVerify(exactly = 2) { api.userCall("v1/household/picks?users=${ana.id},${bo.id}", any(), any(), any(), any()) }
+
+            // Failure returns null and is not cached
+            coEvery { api.userCall("v1/household/picks?users=${cy.id}", any(), any(), any(), any()) } returns (503 to """{"error":"no data"}""")
+            assertNull(service.picks(listOf(cy.id), nowMs = 10_000L))
+            coEvery { api.userCall("v1/household/picks?users=${cy.id}", any(), any(), any(), any()) } throws IllegalStateException("offline")
+            assertNull(service.picks(listOf(cy.id), nowMs = 11_000L))
+
+            // Another person signs in while the call is out: answer is dropped and not cached
+            var active = u1
+            every { repo.currentUser } answers { active }
+            val bodyBo = """{"users":["${bo.id}"],"unknown":[],"films":[]}"""
+            coEvery { api.userCall("v1/household/picks?users=${bo.id}", any(), any(), any(), any()) } coAnswers {
+                active = u2
+                200 to bodyBo
+            }
+            assertNull(service.picks(listOf(bo.id), nowMs = 20_000L))
+            // New user still fetches cleanly (previous user's answer was not cached)
+            coEvery { api.userCall("v1/household/picks?users=${bo.id}", any(), any(), any(), any()) } returns (200 to bodyBo)
+            assertNotNull(service.picks(listOf(bo.id), nowMs = 21_000L))
+            coVerify(exactly = 2) { api.userCall("v1/household/picks?users=${bo.id}", any(), any(), any(), any()) }
+        }
 }

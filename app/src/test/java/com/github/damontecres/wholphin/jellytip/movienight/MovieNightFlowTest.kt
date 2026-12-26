@@ -7,7 +7,11 @@ import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.household.Household
 import com.github.damontecres.wholphin.jellytip.household.HouseholdPerson
+import com.github.damontecres.wholphin.jellytip.household.HouseholdPick
+import com.github.damontecres.wholphin.jellytip.household.HouseholdPicks
 import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
+import com.github.damontecres.wholphin.jellytip.household.HouseholdWhy
+import com.github.damontecres.wholphin.jellytip.household.HouseholdWhyKind
 import com.github.damontecres.wholphin.jellytip.household.JellytipHouseholdService
 import com.github.damontecres.wholphin.jellytip.movienight.JellytipMovieNightViewModel.Phase
 import com.github.damontecres.wholphin.jellytip.rows.JellytipRowsAnswer
@@ -47,6 +51,7 @@ import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -100,6 +105,7 @@ class MovieNightFlowTest {
         coEvery { companion.userCall(any(), any(), any(), any(), any()) } returns null
         coEvery { household.people() } returns people
         coEvery { household.seen(any()) } returns null
+        coEvery { household.picks(any(), any()) } returns null
         coEvery { rows.load(any()) } returns
             JellytipRowsAnswer(listOf(JellytipServerRow("for-you", "library", "foryou", "For you", "standard", "movie", films.map { it.id }, null)), emptySet())
         mockkObject(GetItemsRequestHandler)
@@ -498,5 +504,251 @@ class MovieNightFlowTest {
         vm.quickToggle(cyHex)
         assertEquals(setOf(meHex), vm.q().chosen)
         assertEquals("Bo and Cy can't open every film", QuickNight.note(vm.q()))
+    }
+
+    private fun filmHex(n: Int) = Household.hex(UUID(3, n.toLong()).toString())
+
+    private fun distinctMovies(count: Int = 9): List<BaseItemDto> {
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror", "Action", "Western", "Fantasy")
+        return (1..count).map { i ->
+            movie(id = UUID(3, i.toLong()), name = "Invented Film $i").copy(
+                genres = listOf(genres[(i - 1) % genres.size]),
+                runTimeTicks = 100L * 60_000L * 10_000L,
+            )
+        }
+    }
+
+    private fun picksOf(
+        users: Set<String>,
+        vararg ranked: Pair<Int, Float>,
+        why: List<HouseholdWhy> = emptyList(),
+    ) = HouseholdPicks(
+        users = users,
+        unknown = emptySet(),
+        films = ranked.map { (n, s) -> HouseholdPick(filmHex(n), null, s, emptyMap(), why) },
+    )
+
+    @Test
+    fun `first opening asks for picks of the first set and falls back after 4 seconds`() {
+        JellytipAdmin.set(true)
+        val lib = distinctMovies(9)
+        serve { lib }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 9 to 0.99f, 8 to 0.90f, 7 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } coAnswers {
+            delay(1_000)
+            pAna
+        }
+        val vm = page()
+        assertEquals(QuickLoad.LOADING, vm.q().load)
+        seconds(1)
+        assertEquals(QuickLoad.READY, vm.q().load)
+        assertEquals(setOf(filmHex(9), filmHex(8), filmHex(7)), vm.q().shown.map { it.id }.toSet())
+
+        // Slow first opening (> 4 s): uses today's order at 4 s and late answer does not move cards
+        coEvery { household.picks(setOf(meHex), any()) } coAnswers {
+            delay(6_000)
+            pAna
+        }
+        val slow = page()
+        assertEquals(QuickLoad.LOADING, slow.q().load)
+        seconds(3)
+        assertEquals(QuickLoad.LOADING, slow.q().load)
+        seconds(1)
+        assertEquals(QuickLoad.READY, slow.q().load)
+        assertNull(slow.q().picks)
+        val shownAtTimeout = slow.q().slots
+        seconds(3)
+        assertEquals(shownAtTimeout, slow.q().slots)
+        assertNull(slow.q().picks)
+    }
+
+    @Test
+    fun `picks for Ana, Bo and both give different cards with loading state`() {
+        JellytipAdmin.set(true)
+        serve { distinctMovies(9) }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        val pBoth = picksOf(setOf(meHex, boHex), 4 to 0.99f, 5 to 0.90f, 6 to 0.80f)
+        val pBo = picksOf(setOf(boHex), 7 to 0.99f, 8 to 0.90f, 9 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(1_000)
+            pBoth
+        }
+        coEvery { household.picks(setOf(boHex), any()) } coAnswers {
+            delay(1_000)
+            pBo
+        }
+
+        val vm = page()
+        assertEquals(setOf(filmHex(1), filmHex(2), filmHex(3)), vm.q().shown.map { it.id }.toSet())
+
+        vm.quickToggle(boHex)
+        run()
+        assertTrue(vm.q().picking)
+        assertEquals("Finding films for Ana and Bo", QuickNight.pickingText(vm.q()))
+        assertTrue(vm.q().shown.isEmpty())
+        seconds(1)
+        assertFalse(vm.q().picking)
+        assertEquals(setOf(filmHex(4), filmHex(5), filmHex(6)), vm.q().shown.map { it.id }.toSet())
+
+        vm.quickToggle(meHex)
+        run()
+        assertTrue(vm.q().picking)
+        assertEquals("Finding films for Bo", QuickNight.pickingText(vm.q()))
+        seconds(1)
+        assertFalse(vm.q().picking)
+        assertEquals(setOf(filmHex(7), filmHex(8), filmHex(9)), vm.q().shown.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `a late picks answer after 4 seconds does not move cards and is kept for the next change`() {
+        JellytipAdmin.set(true)
+        serve { distinctMovies(9) }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        val pBoth = picksOf(setOf(meHex, boHex), 9 to 0.99f, 8 to 0.90f, 7 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(6_000)
+            pBoth
+        }
+
+        val vm = page()
+        vm.quickToggle(boHex)
+        run()
+        assertTrue(vm.q().picking)
+        seconds(4)
+        assertFalse(vm.q().picking)
+        assertNull(vm.q().picks)
+        val fallback = vm.q().slots
+        assertEquals(3, vm.q().shown.size)
+
+        // Late answer arrives at 6 s: does not move shown cards
+        seconds(3)
+        assertEquals(fallback, vm.q().slots)
+        assertNull(vm.q().picks)
+
+        // Next change back to Ana and Bo uses the kept answer immediately without waiting
+        vm.quickToggle(boHex)
+        run()
+        assertEquals(pAna, vm.q().picks)
+        vm.quickToggle(boHex)
+        run()
+        assertFalse(vm.q().picking)
+        assertEquals(pBoth, vm.q().picks)
+        assertEquals(setOf(filmHex(9), filmHex(8), filmHex(7)), vm.q().shown.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `fast ticking uses only the answer for the set chosen now`() {
+        JellytipAdmin.set(true)
+        serve { distinctMovies(9) }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        val pBoth = picksOf(setOf(meHex, boHex), 4 to 0.99f, 5 to 0.90f, 6 to 0.80f)
+        val pThree = picksOf(setOf(meHex, boHex, cyHex), 7 to 0.99f, 8 to 0.90f, 9 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(2_000)
+            pBoth
+        }
+        coEvery { household.picks(setOf(meHex, boHex, cyHex), any()) } coAnswers {
+            delay(1_000)
+            pThree
+        }
+
+        val vm = page()
+        vm.quickToggle(boHex)
+        vm.quickToggle(cyHex)
+        run()
+        assertTrue(vm.q().picking)
+        seconds(1)
+        assertFalse(vm.q().picking)
+        assertEquals(pThree, vm.q().picks)
+        assertEquals(setOf(filmHex(7), filmHex(8), filmHex(9)), vm.q().shown.map { it.id }.toSet())
+
+        // Earlier {Ana, Bo} call finishes later: must not overwrite {Ana, Bo, Cy}
+        seconds(2)
+        assertEquals(pThree, vm.q().picks)
+        assertEquals(setOf(filmHex(7), filmHex(8), filmHex(9)), vm.q().shown.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `failed picks falls back to today's order with no why line`() {
+        JellytipAdmin.set(true)
+        serve { distinctMovies(9) }
+        everybodyChecked()
+        coEvery { household.picks(setOf(meHex), any()) } returns picksOf(setOf(meHex), 9 to 0.99f, 8 to 0.90f, 7 to 0.80f, why = listOf(HouseholdWhy(HouseholdWhyKind.GENRE, "Crime", setOf(meHex))))
+        coEvery { household.picks(setOf(meHex, boHex), any()) } throws IllegalStateException("server down")
+
+        val vm = page()
+        assertEquals("For Ana: Crime", QuickNight.why(vm.q().shown[0], vm.q()))
+        vm.quickToggle(boHex)
+        run()
+        assertFalse(vm.q().picking)
+        assertNull(vm.q().picks)
+        assertEquals(3, vm.q().shown.size)
+        assertTrue(vm.q().shown.all { QuickNight.why(it, vm.q()) == null })
+    }
+
+    @Test
+    fun `passed and played films stay out and chosen finish time stays across picks changes`() {
+        JellytipAdmin.set(true)
+        serve { distinctMovies(9) }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        val pBoth = picksOf(setOf(meHex, boHex), 1 to 0.99f, 2 to 0.95f, 3 to 0.90f, 4 to 0.85f, 5 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        coEvery { household.picks(setOf(meHex, boHex), any()) } returns pBoth
+
+        val vm = page()
+        vm.quickFinish(null)
+        val playedFilm = vm.q().shown[0]
+        val passedFilm = vm.q().shown[1]
+        vm.quickPass(1)
+        vm.quickPlay(playedFilm)
+        vm.back()
+        vm.quickToggle(boHex)
+        run()
+        assertNull(vm.q().finishBy)
+        assertFalse(playedFilm.id in vm.q().slots)
+        assertFalse(passedFilm.id in vm.q().slots)
+        assertTrue(vm.q().pool.none { it.id == playedFilm.id })
+        assertNotEquals(pAna, vm.q().picks)
+    }
+
+    @Test
+    fun `vote shortlist uses shown cards then next fitting films in chosen order, and Home rows only when fewer than five`() {
+        JellytipAdmin.set(true)
+        val lib = distinctMovies(7)
+        serve { lib }
+        everybodyChecked()
+        val pBoth = picksOf(setOf(meHex, boHex), 7 to 0.99f, 6 to 0.90f, 5 to 0.80f, 4 to 0.70f, 3 to 0.60f, 2 to 0.50f, 1 to 0.40f)
+        coEvery { household.picks(setOf(meHex, boHex), any()) } returns pBoth
+
+        val vm = page()
+        vm.quickToggle(boHex)
+        run()
+        vm.voteOnPhones()
+        run()
+        val pick = (vm.phase() as Phase.Pick).films.map { it.id }
+        assertEquals(listOf(filmHex(7), filmHex(6), filmHex(5), filmHex(4), filmHex(3)), pick)
+        coVerify(exactly = 0) { rows.load(any()) }
+
+        // Fewer than 5 fitting films (pass 3 out of 7, leaving 4): falls back to Home rows with same exclusions
+        vm.showQuick(reload = false)
+        vm.quickPass(0)
+        vm.quickPass(0)
+        vm.quickPass(0)
+        val passed = vm.q().passed
+        assertEquals(3, passed.size)
+        vm.voteOnPhones()
+        run()
+        val fallbackPick = (vm.phase() as Phase.Pick).films.map { it.id }
+        assertEquals(4, fallbackPick.size)
+        assertTrue(fallbackPick.none { it in passed })
+        coVerify(exactly = 1) { rows.load("home") }
     }
 }
