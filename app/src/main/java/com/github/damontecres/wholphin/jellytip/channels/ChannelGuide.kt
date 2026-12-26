@@ -96,7 +96,7 @@ object ChannelGuide {
             if (saved.runMs > 0) "${length(saved.runMs - saved.posMs)} left" else null,
         ).joinToString(" · ")
 
-    /** "Resume · 1h 12m left", "Seen", "Unseen"; null = not known (internet TV titles, or not read yet). */
+    /** "Resume · 1h 12m left", "Seen"; null = nothing to say. Never "Unseen": the mark does not know of internet TV views. */
     fun mark(
         item: ChanItem,
         mark: ChannelMark?,
@@ -106,7 +106,7 @@ object ChannelGuide {
         return when {
             mark.resumeMs >= 60_000L -> listOfNotNull("Resume", if (run > mark.resumeMs) "${length(run - mark.resumeMs)} left" else null).joinToString(" · ")
             mark.played -> "Seen"
-            else -> "Unseen"
+            else -> null
         }
     }
 

@@ -170,8 +170,8 @@ class ChannelPlacesTest {
         assertEquals("Next 2 episodes · Until 11:02 pm", ChannelGuide.comingUp(slots, ChanType.EPISODE, utc))
         assertEquals("Resume · 1h 12m left", ChannelGuide.mark(north, ChannelMark(false, 42 * min)))
         assertEquals("Seen", ChannelGuide.mark(north, ChannelMark(true, 0)))
-        assertEquals("Unseen", ChannelGuide.mark(north, ChannelMark(false, 0)))
-        // Not known is never "Unseen"
+        // He may have watched it on internet TV: "Unseen" is never said
+        assertNull(ChannelGuide.mark(north, ChannelMark(false, 0)))
         assertNull(ChannelGuide.mark(north, null))
     }
 }
