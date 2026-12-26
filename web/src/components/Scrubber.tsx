@@ -56,8 +56,8 @@ export function Scrubber({
     onSeek(v);
   };
   const end = () => {
+    if (down.current) onHold?.(false);
     down.current = false;
-    onHold?.(false);
     if (drag != null) commit(drag);
   };
   const cap = max > 0 ? max : 0;
@@ -105,7 +105,8 @@ export function Scrubber({
         max={cap}
         step={1}
         value={shown}
-        onPointerDown={() => {
+        onPointerDown={(e) => {
+          if (e.button !== 0) return; // a context menu may keep the release
           down.current = true;
           onHold?.(true);
         }}

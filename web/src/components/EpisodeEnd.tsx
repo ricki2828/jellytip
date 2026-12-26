@@ -71,11 +71,17 @@ export function EpisodeEnd({
   const art = next?.ImageTags?.Primary ? imageUrl(next.Id, "Primary", { tag: next.ImageTags.Primary, maxWidth: 720 }) : null;
   const [broken, setBroken] = useState<string | null>(null);
   const overview = known ?? (story && story.id === nextId ? story.text : null);
+  // Filled just after it appears: a line that arrives already filled is not read out by every screen reader
+  const [said, setSaid] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSaid(true), 100);
+    return () => clearTimeout(t);
+  }, []);
   const label = `${credits ? "Skip credits · " : "Play "}${episode != null ? `E${episode}` : "next"}`;
   return (
     <section className="end-card" aria-label="Up next" onClick={(e) => e.stopPropagation()}>
       <p className="end-say" role="status">
-        {`Up next: ${label.replace(/^.*(?=E\d)/, "")} ${nextTv ? nextTv.name : next?.Name ?? ""}.${counting ? " It starts in a few seconds." : ""}`}
+        {said && `Up next: ${at} ${nextTv ? nextTv.name : next?.Name ?? ""}.${counting ? " It starts in a few seconds." : ""}`}
       </p>
       {art && broken !== art && <img src={art} alt="" onError={() => setBroken(art)} />}
       <p className="end-where">Up next{at && ` · ${at}`}</p>

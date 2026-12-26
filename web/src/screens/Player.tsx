@@ -929,6 +929,12 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     playNext();
   };
   endCardRef.current = endCard;
+  // The card kept the controls from hiding: when it goes, their three seconds start
+  const hadEndCard = useRef(false);
+  useEffect(() => {
+    if (hadEndCard.current && !endCard) poke();
+    hadEndCard.current = endCard;
+  }, [endCard, poke]);
   // Not for the end card: it counts only from a sure answer, so the right episode may still replace the first guess
   cardLockRef.current = !endCard && ((!!next || !!nextTv) && (nearEnd || waitingNext));
   const title = item ? (item.Type === "Episode" ? `${item.SeriesName} · S${item.ParentIndexNumber} E${item.IndexNumber} · ${item.Name}` : item.Name) : "";
