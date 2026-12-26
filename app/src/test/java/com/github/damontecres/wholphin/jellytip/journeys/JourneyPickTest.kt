@@ -299,6 +299,9 @@ class JourneyPickTest {
 
     /** The server refuses what is sent; and the row of each journey ("yours" unless said otherwise). */
     private var refuses = false
+
+    /** No answer to a journey asked for. */
+    private var offline = false
     private val inStart = mutableSetOf<String>()
     private val images =
         mockk<ImageUrlService> {
@@ -343,6 +346,7 @@ class JourneyPickTest {
                     }
                     if (refuses) 500 to "" else 200 to "{}"
                 }
+                offline -> null
                 path == "v1/journeys" ->
                     200 to
                         JSONObject()
@@ -668,6 +672,24 @@ class JourneyPickTest {
         path.markWatched(path.shown(), 2)
         verify(timeout = 5_000) { service.toast("Marked Film 3 as watched") }
         assertTrue(path.shown().steps[2].seen)
+        path.viewModelScope.cancel()
+    }
+
+    /** No connection: the save fails and so does the question what the server has. The film must not stay among the watched ones. */
+    @Test
+    fun `a mark that was not saved is put back without the server's answer`() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server["cur:harbour"] = films(6)
+        val (real, api) = service()
+        val service = spyk(real)
+        val path = pathModel(service, api)
+        path.load("cur:harbour")
+        refuses = true
+        offline = true
+        path.markWatched(path.shown(), 2)
+        verify(timeout = 5_000) { service.toast("Couldn't save that. Try again.") }
+        until { !path.shown().steps[2].seen }
+        assertTrue("back with the unseen ones", !path.shown().steps[2].seen)
         path.viewModelScope.cancel()
     }
 

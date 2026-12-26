@@ -447,6 +447,14 @@ class JourneyChoiceShotsTest {
         }
 
     @Test
+    fun okOnAMissingFilmAsksOnlyForAnAdmin() =
+        page("journey-b-missing-other-ok", isAdmin = false, restore = "tmdb:103") {
+            isFocused("jv-missing-2")
+            ok()
+            assertEquals(emptyList<String>(), asked)
+        }
+
+    @Test
     fun askedFilms() {
         val more = noir + film(7, "Salt Meridian", 2001, 99, 7.1, JvSource.GETTABLE) + film(8, "The Lantern Coast", null, null, null, JvSource.MISSING)
         page("journey-b-asked", journey(more), asks = mapOf(2 to JvAsk(JvAskState.BLOCKED, "Not enough free disk space (30 GB floor)"), 6 to JvAsk(JvAskState.QUEUED))) {
