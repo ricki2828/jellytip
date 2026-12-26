@@ -22,9 +22,9 @@ export function useVideoTime(videoRef: RefObject<HTMLVideoElement | null>, whole
   return time;
 }
 
-export function TimeBarScrubber({ videoRef, max, fmt, onActivity, onSeek, offset = 0, chapters, thumbs, pending }: { offset?: number; videoRef: RefObject<HTMLVideoElement | null>; max: number; fmt: (s: number) => string; onActivity?: () => void; onSeek: (to: number) => void; chapters?: ChapterMark[]; thumbs?: ScrubThumbs | null; pending?: number | null }) {
+export function TimeBarScrubber({ videoRef, max, fmt, onActivity, onSeek, offset = 0, chapters, thumbs, pending, onHold }: { onHold?: (held: boolean) => void; offset?: number; videoRef: RefObject<HTMLVideoElement | null>; max: number; fmt: (s: number) => string; onActivity?: () => void; onSeek: (to: number) => void; chapters?: ChapterMark[]; thumbs?: ScrubThumbs | null; pending?: number | null }) {
   const time = useVideoTime(videoRef, false, offset);
-  return <Scrubber time={time} max={max} fmt={fmt} onActivity={onActivity} onSeek={onSeek} chapters={chapters} thumbs={thumbs} pending={pending} />;
+  return <Scrubber time={time} max={max} fmt={fmt} onActivity={onActivity} onSeek={onSeek} chapters={chapters} thumbs={thumbs} pending={pending} onHold={onHold} />;
 }
 
 export function TimeBarClock({ videoRef, fmt, length, seekable, growing, offset = 0 }: { offset?: number; videoRef: RefObject<HTMLVideoElement | null>; fmt: (s: number) => string; length: number; seekable: boolean; growing: boolean }) {

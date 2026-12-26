@@ -1,0 +1,173 @@
+/* An upright phone at the end of an episode: the picture moves up, the controls and the next episode sit under it.
+   Only .player.ep-end is touched; the video element stays the same one, so playback goes on. */
+.player.ep-end {
+  --end-top: calc(104px + env(safe-area-inset-top, 0px));
+  --end-mid: calc(var(--end-top) + 28.1vw);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg-void, #08080a);
+  cursor: default;
+}
+.player.ep-end > .player-video {
+  order: 1;
+  flex: none;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+.player.ep-end > .player-top,
+.player.ep-end > .player-bottom {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+  background: none;
+}
+.player.ep-end > .player-top {
+  box-sizing: border-box;
+  flex: none;
+  align-content: flex-start;
+  align-items: flex-start;
+  height: var(--end-top);
+}
+.player.ep-end > .player-track-trigger {
+  opacity: 1;
+  pointer-events: auto;
+}
+.player.ep-end > .player-bottom {
+  order: 2;
+  flex: none;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.player.ep-end .player-row .btn {
+  padding: 10px 8px;
+}
+.player.ep-end > .subs {
+  top: calc(var(--end-top) + 56.25vw - 4em);
+  bottom: auto;
+}
+.player.ep-end > .spinner,
+.player.ep-end > .tap-play,
+.player.ep-end > .pause-flash,
+.player.ep-end > .seek-flash {
+  top: var(--end-mid);
+}
+.end-card {
+  order: 3;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px var(--pad) calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 14px;
+  border: 1px solid var(--border-elevated, #34343a);
+  border-radius: 20px;
+  background: var(--surface-1, #111114);
+  animation: end-card-in 0.25s ease-out;
+}
+@keyframes end-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .end-card {
+    animation: none;
+  }
+}
+/* For screen readers only */
+.end-say {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The subtitle delay is also in Audio & subtitles; its line would push the buttons out of view */
+.player.ep-end .player-row .delay {
+  display: none;
+}
+.end-card img {
+  width: 100%;
+  aspect-ratio: 7 / 2;
+  object-fit: cover;
+  border-radius: 12px;
+  margin-bottom: 4px;
+}
+.end-card p,
+.end-card h2 {
+  margin: 0;
+}
+.end-card h2 {
+  font-size: 1.1875rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.end-where,
+.end-meta {
+  color: var(--ink-secondary, #b5b5bd);
+  font-size: 0.875rem;
+}
+.end-story {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.end-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.end-card .btn {
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+/* Both buttons stay in view without scrolling: a shorter phone gives up the picture, then the story, then a line */
+@media (max-height: 860px) {
+  .end-card img {
+    aspect-ratio: 9 / 2;
+  }
+}
+@media (max-height: 800px) {
+  .end-card img {
+    display: none;
+  }
+}
+@media (max-height: 720px) {
+  .end-card {
+    margin-top: 0;
+    padding: 10px 12px;
+    gap: 3px;
+  }
+  .end-story,
+  .end-meta {
+    display: none;
+  }
+  .end-card h2 {
+    font-size: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .end-actions {
+    flex-direction: row;
+  }
+  .end-card .btn {
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+  .end-card .btn .jt-icon {
+    display: none;
+  }
+}

@@ -22,6 +22,7 @@ export function Scrubber({
   thumbs,
   chapters,
   pending,
+  onHold,
 }: {
   time: number;
   max: number;
@@ -32,6 +33,8 @@ export function Scrubber({
   chapters?: ChapterMark[];
   /** A keyboard/remote seek waiting to be committed: previewed like a hover. */
   pending?: number | null;
+  /** A finger or the mouse is on the bar (true), and off it again. */
+  onHold?: (held: boolean) => void;
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -53,6 +56,7 @@ export function Scrubber({
     onSeek(v);
   };
   const end = () => {
+    if (down.current) onHold?.(false);
     down.current = false;
     if (drag != null) commit(drag);
   };
@@ -101,7 +105,11 @@ export function Scrubber({
         max={cap}
         step={1}
         value={shown}
-        onPointerDown={() => (down.current = true)}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return; // a context menu may keep the release
+          down.current = true;
+          onHold?.(true);
+        }}
         onPointerMove={(e) => e.pointerType === "mouse" && !down.current && setHover(fromPointer(e))}
         onPointerLeave={() => setHover(null)}
         onChange={(e) => {
