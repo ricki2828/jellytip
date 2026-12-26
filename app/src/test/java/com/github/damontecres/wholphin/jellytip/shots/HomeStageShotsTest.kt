@@ -39,13 +39,16 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
@@ -64,6 +67,8 @@ import com.github.damontecres.wholphin.jellytip.stage.homeStagePlace
 import com.github.damontecres.wholphin.ui.components.TimeDisplay
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -241,6 +246,31 @@ class HomeStageShotsTest {
         shot("play")
         press(listOf(Key.DirectionCenter))
         assertEquals(listOf("play"), pressed)
+    }
+
+    /** Who is watching and when each title ends are what the panel is for: never cut. */
+    @Test
+    fun theNameAndTheEndTimesAreWhole() {
+        show()
+        press(listOf(Key.DirectionUp, Key.DirectionRight, Key.DirectionDown))
+        val seen = mutableSetOf<String>()
+
+        fun look() {
+            for (n in compose.onAllNodes(hasText("Ends at", substring = true) or hasText("Watching as", substring = true), useUnmergedTree = true).fetchSemanticsNodes()) {
+                val out = mutableListOf<TextLayoutResult>()
+                n.config[SemanticsActions.GetTextLayoutResult].action?.invoke(out)
+                val text = out.single().layoutInput.text.text
+                assertFalse("$text is cut", out.single().isLineEllipsized(0))
+                seen += text
+            }
+        }
+        look()
+        repeat(5) {
+            press(listOf(Key.DirectionDown))
+            look()
+        }
+        assertTrue("Watching as Bo" in seen)
+        assertEquals(6, seen.count { " left · Ends at " in it })
     }
 
     /** Every button is reached and does its own thing; nothing behind the screen is ever found on the way. */

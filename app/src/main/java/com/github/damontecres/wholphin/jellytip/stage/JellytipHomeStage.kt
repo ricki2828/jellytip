@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,7 +98,7 @@ private object HomeStageSizes {
     val ButtonH = 40.dp
     val EntryH = 84.dp
     val EntryGap = 8.dp
-    val PictureW = 104.dp
+    val PictureW = 86.dp
 }
 
 /**
@@ -225,8 +224,8 @@ internal fun JellytipHomeStage(
                     .padding(horizontal = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                JellytipWatchingAs(model.person, Modifier.weight(1f, fill = false))
-                Spacer(Modifier.weight(1f).height(32.dp))
+                // The name has all the room the button leaves
+                Box(Modifier.weight(1f).height(32.dp), contentAlignment = Alignment.CenterStart) { JellytipWatchingAs(model.person) }
                 if (model.canSwitch) {
                     StageButton(
                         text = "Switch",
