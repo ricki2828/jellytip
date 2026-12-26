@@ -97,11 +97,12 @@ fun JellytipLoginNotice(modifier: Modifier = Modifier) {
         val day = JellytipLoginHealth.localDay(nowMs, java.util.TimeZone.getDefault().getOffset(nowMs))
         val ledger = JellytipLoginHealth.Ledger(prefs.all.mapNotNull { (k, v) -> (v as? Long)?.let { k to it } }.toMap().toMutableMap())
         if (!ledger.shouldShow(me, h.state, day)) return@LaunchedEffect
-        ledger.mark(me, h.state, day)
-        prefs.edit().apply { ledger.staleKeys(day).forEach { remove(it) }; putLong("$me|${h.state.name}", day) }.apply()
         shownLine = JellytipLoginHealth.homeLine(h)
         delay(NOTICE_MS)
         shownLine = null
+        // Only once it was there its whole time: Home's full screen takes it away, and it comes back with the rows
+        ledger.mark(me, h.state, day)
+        prefs.edit().apply { ledger.staleKeys(day).forEach { remove(it) }; putLong("$me|${h.state.name}", day) }.apply()
     }
     Box(modifier) {
         AnimatedVisibility(visible = shownLine != null, enter = fadeIn(), exit = fadeOut()) {
