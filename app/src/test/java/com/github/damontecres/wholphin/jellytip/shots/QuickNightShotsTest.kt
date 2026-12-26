@@ -16,6 +16,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -23,10 +24,12 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -154,6 +157,15 @@ class QuickNightShotsTest {
         compose.waitForIdle()
     }
 
+    /** OK on the remote, on the control that has the focus. */
+    private fun press(
+        tag: String,
+        k: Key = Key.DirectionCenter,
+    ) {
+        compose.onNodeWithTag(tag).performKeyInput { pressKey(k) }
+        settle()
+    }
+
     private fun shot(name: String) = compose.onRoot().captureRoboImage("build/outputs/roborazzi/quicknight-$name.png")
 
     @Test
@@ -169,13 +181,32 @@ class QuickNightShotsTest {
         show(page(library))
         val before = q.slots
         compose.onNodeWithTag("quick-1-side").requestFocus()
-        compose.onNodeWithTag("quick-1-side").performClick()
+        press("quick-1-side")
         settle()
         assertNotEquals(before[1], q.slots[1])
         assertEquals(before[0], q.slots[0])
         assertEquals(before[2], q.slots[2])
         compose.onNodeWithTag("quick-1-side").assertIsFocused()
         shot("passed")
+    }
+
+    @Test
+    fun theArrowsReachEveryPart() {
+        show(page(library))
+        press("quick-0-play", Key.DirectionRight)
+        compose.onNodeWithTag("quick-0-side").assertIsFocused()
+        press("quick-0-side", Key.DirectionRight)
+        compose.onNodeWithTag("quick-1-play").assertIsFocused()
+        press("quick-1-play", Key.DirectionDown)
+        compose.onNodeWithTag("quick-vote").assertIsFocused()
+        press("quick-vote", Key.DirectionUp)
+        compose.onNodeWithTag("quick-0-play").assertIsFocused()
+        press("quick-0-play", Key.DirectionUp)
+        compose.onNode(hasClickAction() and isFocused()).assertTextContains("Ana")
+        compose.onNodeWithTag("quick-2-side").requestFocus()
+        settle()
+        press("quick-2-side", Key.DirectionUp)
+        compose.onNode(hasClickAction() and isFocused()).assertTextContains("Any time")
     }
 
     @Test
@@ -197,14 +228,14 @@ class QuickNightShotsTest {
         show(page(three))
         for (i in listOf(0, 2, 1)) {
             compose.onNodeWithTag("quick-$i-side").requestFocus()
-            compose.onNodeWithTag("quick-$i-side").performClick()
+            press("quick-$i-side")
             settle()
             compose.onNodeWithTag("quick-$i-side").assertIsFocused()
             if (i == 0) shot("one-passed")
         }
         assertEquals(0, q.shown.size)
         shot("none-left")
-        compose.onNodeWithTag("quick-1-side").performClick()
+        press("quick-1-side")
         settle()
         assertEquals(3, q.shown.size)
         compose.onNodeWithTag("quick-1-side").assertIsFocused()
@@ -242,9 +273,10 @@ class QuickNightShotsTest {
         val many = people + listOf("Fay", "Gil", "Hana", "Ivo", "June").mapIndexed { i, n -> HouseholdPerson((5 + i).toString().repeat(32), n) }
         show(page(library, who = many))
         compose.onNode(hasClickAction() and hasText("June")).requestFocus()
-        compose.onNode(hasClickAction() and hasText("June")).performClick()
+        compose.onNode(hasClickAction() and hasText("June")).performKeyInput { pressKey(Key.DirectionCenter) }
         settle()
         compose.onNode(hasClickAction() and hasText("June")).assertIsFocused()
+        assertEquals(setOf(many[0].id, many[9].id), q.chosen)
         shot("many-people")
     }
 }

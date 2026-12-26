@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -333,12 +334,12 @@ private fun Place(
                 verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             ) {
                 Text(title, color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, textAlign = TextAlign.Center)
-                Text(text, color = Soft, fontFamily = JellytipFontFamily, fontSize = 13.sp, textAlign = TextAlign.Center)
+                Text(text, color = Soft, fontFamily = JellytipFontFamily, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
             }
         }
         val action = if (film == null) QuickNight.action(q) else null
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         ) {
             if (film != null) {
@@ -350,6 +351,7 @@ private fun Place(
                         .focusRequester(play)
                         .onFocusChanged { if (it.isFocused) onPlayFocus(true) }
                         .testTag("$tag-play"),
+                    wide = true,
                 ) { onPlay(film) }
             }
             val label = if (film != null) "Pass" else action?.let { QuickNight.actionLabel(q, it) }
@@ -375,15 +377,15 @@ private fun Film(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.weight(1f).fillMaxWidth().background(Picked)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.55f).background(Picked)) {
             val url = remember(f.id) { art(f) }
             // Keyed by film: the last film's picture never stands above another title
             key(f.id) { AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.74f to Color.Transparent, 1f to CardRest.copy(alpha = 0.9f))))
         }
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Line(f.name, JellytipPalette.Vanilla, Modifier.weight(1f).padding(end = 8.dp), size = 18, weight = FontWeight.Bold)
+                Line(f.name, JellytipPalette.Vanilla, Modifier.weight(1f).padding(end = 8.dp), size = 19, weight = FontWeight.Bold)
                 QuickNight.rating(f.rating)?.let {
                     JtIcon(JtIcons.Star, tint = Gold, size = 12.dp, on = true, accent = Gold)
                     Line(it, JellytipPalette.Vanilla, Modifier.padding(start = 4.dp), weight = FontWeight.SemiBold)
@@ -416,7 +418,9 @@ private fun Act(
     label: String,
     icon: JtIconData?,
     modifier: Modifier = Modifier,
-    height: Int = 34,
+    height: Int = 36,
+    /** The place it gets is wider than its word: the word sits in the middle. */
+    wide: Boolean = false,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(9.dp)
@@ -434,7 +438,7 @@ private fun Act(
     ) {
         val ink = LocalContentColor.current
         Row(
-            Modifier.fillMaxHeight().padding(horizontal = 12.dp),
+            (if (wide) Modifier.fillMaxWidth() else Modifier).fillMaxHeight().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
