@@ -146,8 +146,8 @@ object HomeStageRules {
 
     /**
      * "Ana saw it · Seen by Bo" for a library film. Without an answer ([seen] null: an older server, not an administrator) or for
-     * a series there is no line. Internet TV views are not in that data, and a library film may have been watched there: that
-     * something was not seen is never said.
+     * a series there is no line. A view the server can't match to the film is not in that data: that something was not seen is
+     * never said.
      */
     fun seenLine(
         seen: HouseholdSeen?,
