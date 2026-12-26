@@ -33,13 +33,18 @@ export type SeenElsewhere = ReadonlyMap<string, SeenFilms>;
 
 export const plainId = (id: string): string => id.replace(/-/g, "").toLowerCase();
 
-/** The companion's answer, kept only where it has the shape we know. */
+/** The companion's answer, kept only where it has the shape we know; accounts listed in "failed" are left out. */
 export function readSeen(data: unknown): SeenElsewhere {
-  const people = (data as { people?: unknown } | null)?.people;
+  const raw = data as { people?: unknown; failed?: unknown } | null;
+  const people = raw?.people;
+  const bad = raw?.failed;
+  const failed = new Set((Array.isArray(bad) ? bad : []).filter((x) => typeof x === "string").map(plainId));
   const out = new Map<string, SeenFilms>();
   for (const p of (Array.isArray(people) ? people : []) as ({ id?: unknown; items?: unknown; tmdb?: unknown } | null)[]) {
     if (typeof p?.id !== "string" || !Array.isArray(p.items) || !Array.isArray(p.tmdb)) continue;
-    out.set(plainId(p.id), { items: new Set(p.items.filter((x) => typeof x === "string").map(plainId)), tmdb: new Set(p.tmdb.filter((x) => typeof x === "number")) });
+    const id = plainId(p.id);
+    if (failed.has(id)) continue;
+    out.set(id, { items: new Set(p.items.filter((x) => typeof x === "string").map(plainId)), tmdb: new Set(p.tmdb.filter((x) => typeof x === "number")) });
   }
   return out;
 }

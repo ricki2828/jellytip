@@ -48,6 +48,8 @@ test("a mark just taken off: the older list neither brings Seen back nor allows 
 test("a film without a TMDB id: only a library view can be known", () => {
   const v = viewers([u("1", "ana", { Played: true }), u("2", "bo")], none("1", "2"), "1", film(undefined, null));
   assert.deepEqual(notes(v), [["Ana", "Seen"], ["Bo", ""]]);
+  assert.equal(seenCount(v), null);
+  assert.equal(seenCount(viewers([u("1", "ana", { Played: true })], none("1"), "1", film(undefined, null))), "1 person");
 });
 
 test("a finished film with a leftover place is seen; no length = just Started", () => {
@@ -58,4 +60,17 @@ test("a finished film with a leftover place is seen; no length = just Started", 
 test("an answer in another shape is nothing known", () => {
   for (const x of [null, "x", {}, { people: "x" }, { people: [null, {}, { id: "1" }, { id: "1", items: "x", tmdb: [] }] }]) assert.equal(readSeen(x).size, 0);
   assert.deepEqual([...readSeen({ people: [{ id: "AB-1", items: ["C-D"], tmdb: [7, "8"] }] })].map(([id, f]) => [id, [...f.items], [...f.tmdb]]), [["ab1", ["cd"], [7]]]);
+});
+
+test("an account listed in failed is left out even if also in people", () => {
+  const r = readSeen({
+    people: [
+      { id: "1", items: [], tmdb: [7] },
+      { id: "AB-2", items: [], tmdb: [7] },
+      { id: "cd3", items: [], tmdb: [7] },
+      { id: "4", items: [], tmdb: [7] },
+    ],
+    failed: ["1", "ab2", "CD-3", null, 5],
+  });
+  assert.deepEqual([...r.keys()], ["4"]);
 });
