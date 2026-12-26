@@ -25,7 +25,7 @@ export function SourceStrip({ choices, picked, onPick, picture, sound, online, o
   const w = picked.way;
   const here = w.kind === "downloaded";
   const ready = online || here;
-  const words = [here ? "Saved on this phone" : null, picked.key === "library" ? picture : pictureWords(w.quality), picked.key === "library" ? sound : null].filter(Boolean);
+  const words = [here ? "Saved on this phone" : null, here ? null : picked.key === "library" ? picture : pictureWords(w.quality), picked.key === "library" ? sound : null].filter(Boolean);
   return (
     <section className="film-source" aria-label="Where it plays from">
       <div className="film-source-top">

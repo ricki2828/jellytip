@@ -1,6 +1,6 @@
 // Which accounts have seen a title (pure; tested in test/household.test.ts). An account may live elsewhere: the page never says "at home". Two sources: each account's own record in Jellyfin, and the
-// companion's list, which also knows what was watched on Plex before. The second only ever adds "seen", under the name it has when
-// no account matches.
+// companion's list, which also knows what was watched on Plex before. The second only ever adds "seen". A name no
+// account matches is not shown: it may be one of these accounts under another name, so it only makes the unseen ones unsure.
 import type { UserData } from "../api/jellyfin.ts";
 
 export interface HomeUser {
@@ -60,14 +60,15 @@ export function viewers(users: readonly HomeUser[], past: readonly PastWatcher[]
     const left = state === "part" && runtimeTicks && runtimeTicks > pos ? Math.max(1, Math.round((runtimeTicks - pos) / TICKS_PER_MIN)) : null;
     return { id: u.id, name: names[i], me: u.id === meId, state, leftMin: left, imageTag: u.imageTag ?? null, ...(state === "unseen" && strangers.length ? { unsure: true } : {}) };
   });
-  for (const p of strangers) out.push({ id: `past:${p.name}`, name: firstName(p.name), me: false, state: "seen", leftMin: null, imageTag: null });
   const rank = { seen: 0, part: 1, unseen: 2 };
   return out.sort((a, b) => Number(b.me) - Number(a.me) || rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
 }
 
 const mins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
 export const viewerNote = (v: Viewer): string => (v.state === "seen" ? "Seen" : v.state === "part" ? (v.leftMin ? `${mins(v.leftMin)} left` : "Started") : v.unsure ? "" : "Unseen");
-export const seenCount = (v: readonly Viewer[]): string => {
+/** Null = cannot be said: somebody has seen it and it may be one of the accounts without a mark. */
+export const seenCount = (v: readonly Viewer[]): string | null => {
+  if (v.some((x) => x.unsure)) return null;
   const n = v.filter((x) => x.state === "seen").length;
   return n === 0 ? "Nobody yet" : n === 1 ? "1 person" : `${n} people`;
 };
