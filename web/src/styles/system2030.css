@@ -224,6 +224,15 @@ body::before {
   .nav.on-title .menu-search {
     display: none;
   }
+  /* Several Home Movies links: the menu scrolls, the field and the account button stay */
+  .nav.on-title .nav-links {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nav.on-title .nav-user {
+    flex: none;
+  }
   .nav-field {
     display: inline-flex;
     align-items: center;
