@@ -47,6 +47,7 @@ import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.household.Household
 import com.github.damontecres.wholphin.jellytip.household.JellytipWatchingAs
 import com.github.damontecres.wholphin.jellytip.kit.JtIcon
 import com.github.damontecres.wholphin.jellytip.kit.JtIconData
