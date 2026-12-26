@@ -36,6 +36,15 @@ class HouseholdTest {
     private val seen = answer("""{"id":"${ana.id}","items":["$film"],"tmdb":[101]},{"id":"${bo.id}","items":[],"tmdb":[]}""")
 
     @Test
+    fun anEmailAddressIsNotShownAsAName() {
+        assertEquals("Ana", Household.shownName("ana.lee@example.org"))
+        assertEquals("Bo", Household.shownName("bo@example.org"))
+        assertEquals("Cy 2", Household.shownName(" Cy 2 "))
+        assertEquals("cy.k", Household.shownName("cy.k"))
+        assertEquals("@", Household.shownName("@"))
+    }
+
+    @Test
     fun `a film is seen by its library id or by its TMDB id`() {
         assertEquals(true, seen.saw(ana.id, dashed, null))
         assertEquals(true, seen.saw(ana.id, null, 101))

@@ -50,7 +50,7 @@ class JellytipHouseholdService
             val me = serverRepository.currentUser ?: return emptyList()
             val all = withContext(WholphinDispatchers.IO) { serverDao.getServer(me.serverId)?.users.orEmpty() }
             return (listOf(me) + all.filter { it.id != me.id }.sortedBy { it.name.orEmpty().lowercase() })
-                .mapNotNull { u -> u.name?.takeIf { it.isNotBlank() }?.let { HouseholdPerson(Household.hex(u.id.toString()), it) } }
+                .mapNotNull { u -> u.name?.takeIf { it.isNotBlank() }?.let { HouseholdPerson(Household.hex(u.id.toString()), Household.shownName(it)) } }
                 .take(MAX_PEOPLE)
         }
 

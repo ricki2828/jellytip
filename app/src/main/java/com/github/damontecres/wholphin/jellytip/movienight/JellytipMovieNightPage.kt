@@ -321,6 +321,8 @@ class JellytipMovieNightViewModel
                             else -> withF
                         }
                     }
+                    // Somebody was ticked while the films were loading: that answer was for the people before
+                    _quick.value?.chosen?.takeIf { it != chosen }?.let { askPicks(it) }
                     if (early == null) {
                         val late = others.await()
                         val before = _quick.value?.chosen

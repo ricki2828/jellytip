@@ -116,6 +116,14 @@ data class HouseholdPicks(
 object Household {
     fun hex(id: String): String = id.replace("-", "").lowercase()
 
+    /** What a screen calls a person: the account's name, and for an e-mail address only its first part ("ana.lee@…" is "Ana"). */
+    fun shownName(account: String): String {
+        val name = account.trim()
+        if ('@' !in name) return name
+        val first = name.substringBefore('@').split('.', '_', '-', '+').firstOrNull { it.isNotBlank() } ?: return name
+        return first.replaceFirstChar { it.uppercase() }
+    }
+
     /** The answer for [asked]; null when it is not one (an older server, an error body). */
     fun parse(
         json: String?,

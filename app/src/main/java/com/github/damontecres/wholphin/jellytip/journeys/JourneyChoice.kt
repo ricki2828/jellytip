@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.journeys
 
+import com.github.damontecres.wholphin.jellytip.household.Household
 import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import java.time.ZoneId
@@ -166,7 +167,7 @@ object JourneyChoice {
             else -> "${names[0]} and ${names.size - 1} others watched"
         }
 
-    fun unseenFor(people: JvPeople?): String = people?.name?.trim()?.takeIf { it.isNotEmpty() }?.let { "Unseen for $it" } ?: "Unseen"
+    fun unseenFor(people: JvPeople?): String = people?.name?.let { Household.shownName(it) }?.takeIf { it.isNotEmpty() }?.let { "Unseen for $it" } ?: "Unseen"
 
     /** The others on this TV who have seen it; null = nobody, or not known. */
     fun others(

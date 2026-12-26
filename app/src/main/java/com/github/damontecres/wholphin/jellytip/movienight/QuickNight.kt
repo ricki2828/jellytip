@@ -122,6 +122,9 @@ object QuickNight {
     /** The day's nudge added to a server pick's score (0..1): at most 0.05. */
     const val PICK_NUDGE = 0.05f
 
+    /** From here a film is a "strong match" for a person: above four in five of the films they could be offered. */
+    const val STRONG_FIT = 0.8f
+
     /** A film without a rating is ranked as if it had this one (it is never shown). */
     const val NO_RATING = 5.5f
 
@@ -634,7 +637,6 @@ object QuickNight {
     ): String? {
         val picks = q.picks?.takeIf { it.users == q.chosen } ?: return null
         val pick = picks.forFilm(f.ids, f.tmdb) ?: return null
-        if (pick.why.isEmpty()) return null
         val known = q.people.filter { it.id in q.chosen && it.id !in picks.unknown }
         if (known.isEmpty()) return null
         val knownIds = known.map { it.id }.toSet()
@@ -683,6 +685,18 @@ object QuickNight {
                         ?.let { "${p.name}: ${it.name}" }
                 }
             }
+        // Not a reason for each of them, but the film is high for all: the fit in the answer says so. Somebody's list says more
+        val listed = pick.why.any { it.kind == HouseholdWhyKind.LIST && it.forUsers.any { id -> id in knownIds } }
+        if (parts.size < known.size && !listed && known.all { (pick.fit[it.id] ?: 0f) >= STRONG_FIT }) {
+            val whom =
+                when {
+                    known.size != q.chosen.size -> join(known.map { it.name })
+                    known.size == 2 -> "you both"
+                    known.size == 3 -> "all three"
+                    else -> "everyone"
+                }
+            return "Strong match for $whom"
+        }
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 

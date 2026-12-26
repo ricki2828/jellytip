@@ -618,6 +618,35 @@ class QuickNightTest {
         assertEquals("On Ana's list · Bo: Comedy", QuickNight.why(films[3], q2))
         assertEquals("On both lists", QuickNight.why(films[4], q2))
 
+        // A reason for one only, or none: high for both is said, from the fit; not when one of them is lower
+        fun fit(
+            n: Int,
+            a: Float,
+            b: Float,
+            vararg w: HouseholdWhy,
+        ) = pick(n, 0.9f, *w).copy(fit = mapOf(ana.id to a, bo.id to b))
+        val crime = why(HouseholdWhyKind.GENRE, "Crime", ana)
+        val strong =
+            QuickNight.withPicks(
+                two,
+                HouseholdPicks(
+                    setOf(ana.id, bo.id),
+                    emptySet(),
+                    listOf(
+                        fit(1, 0.95f, 0.8f, crime),
+                        fit(2, 0.95f, 0.79f, crime),
+                        fit(3, 0.9f, 0.9f),
+                        fit(4, 0.9f, 0.9f, crime, why(HouseholdWhyKind.GENRE, "Comedy", bo)),
+                        fit(5, 0.9f, 0.9f, why(HouseholdWhyKind.LIST, "", ana)),
+                    ),
+                ),
+            )
+        assertEquals("Strong match for you both", QuickNight.why(films[0], strong))
+        assertEquals("Ana: Crime", QuickNight.why(films[1], strong))
+        assertEquals("Strong match for you both", QuickNight.why(films[2], strong))
+        assertEquals("Ana: Crime · Bo: Comedy", QuickNight.why(films[3], strong))
+        assertEquals("On Ana's list", QuickNight.why(films[4], strong))
+
         // Three and four people
         val three = QuickNight.toggle(two, cy.id)
         val q3 = QuickNight.withPicks(three, HouseholdPicks(setOf(ana.id, bo.id, cy.id), emptySet(), listOf(pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo, cy)))))
