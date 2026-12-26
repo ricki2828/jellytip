@@ -345,7 +345,7 @@ class JourneyChoiceShotsTest {
             assertEquals(1, count(hasText("Pick any unseen film", substring = true)))
             // None of the old page's numbers and marks
             for (gone in listOf("CHAPTER", "Chapter", "Step", "TONIGHT'S", "Skipped")) assertEquals(gone, 0, count(hasText(gone, substring = true)))
-            for (tag in listOf("jv-header", "jv-counts", "jv-steps", "jv-btn-play", "jv-btn-skip", "jv-watched-0", "jv-missing-2", "jv-btn-options")) inSafe("normal", tag, hasTestTag(tag))
+            for (tag in listOf("jv-header", "jv-counts", "jv-film-1", "jv-film-5", "jv-btn-play", "jv-btn-skip", "jv-watched-0", "jv-missing-2", "jv-btn-options")) inSafe("normal", tag, hasTestTag(tag))
             // The app's clock measured 840..912 dp on the TV
             assertTrue("the chip runs under the clock", bounds(hasTestTag("watching-as")).right.value <= 836f)
             assertEquals("one line of buttons", bounds(hasTestTag("jv-btn-play")).top.value, bounds(hasTestTag("jv-btn-skip")).top.value, 1f)
@@ -455,6 +455,7 @@ class JourneyChoiceShotsTest {
             isFocused("jv-missing-2")
             assertEquals(1, count(hasText("Blocked")))
             assertEquals(1, count(hasText("Not enough free disk space (30 GB floor)")))
+            compose.onRoot().captureRoboImage(out("journey-b-asked-blocked"))
             press(Key.DirectionRight)
             assertEquals(1, count(hasText("On its way")))
             press(Key.DirectionRight)
@@ -516,11 +517,25 @@ class JourneyChoiceShotsTest {
             assertEquals(listOf("Signal Road"), opened)
         }
 
+    /** How many pixels of the text colour a picture has in the place of [tag] (2 px per dp). */
+    private fun brightPixels(
+        name: String,
+        tag: String,
+    ): Int {
+        val picture = android.graphics.BitmapFactory.decodeFile(out(name))
+        val b = bounds(hasTestTag(tag))
+        val ys = (b.top.value * 2).toInt() until (b.bottom.value * 2).toInt()
+        return ((b.left.value * 2).toInt() until (b.right.value * 2).toInt()).sumOf { x -> ys.count { y -> android.graphics.Color.luminance(picture.getPixel(x, y)) > 0.6f } }
+    }
+
     @Test
     fun backLandsOnTheSameFilm() =
         page("journey-b-back", restore = "tmdb:106") {
             isFocused("jv-film-5")
             title("Glass Ferry")
+            // Its buttons are to be seen while the film itself has the focus (they were behind it)
+            compose.onRoot().captureRoboImage(out("journey-b-back-buttons"))
+            assertTrue("no button text", brightPixels("journey-b-back-buttons", "jv-btn-details") > 100)
         }
 
     @Test

@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
@@ -724,7 +725,8 @@ private fun ReadyRow(
                         val toFilm = Modifier.focusProperties { up = book.requester(Spot.film(e.key)) }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 14.dp).testTag("jv-buttons"),
+                            // Above the tile: a TV Surface raises itself while it has the focus, and would cover them
+                            modifier = Modifier.zIndex(1f).align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 14.dp).testTag("jv-buttons"),
                         ) {
                             ChoiceButton(JourneyChoice.playLabel(e.step), Modifier.weight(1f, fill = false).then(book.spot(Spot.PLAY)).then(toFilm).testTag("jv-btn-play"), JtIcons.Play) { onPlay(e) }
                             ChoiceButton("Film details", book.spot(Spot.DETAILS).then(toFilm).testTag("jv-btn-details"), JtIcons.Info) { onOpen(e) }
@@ -959,8 +961,8 @@ private fun FilmCard(
         colors = stillColors(ChoiceTokens.Panel, ChoiceTokens.Panel2),
         modifier = modifier.height(ChoiceTokens.CARD_H).then(book.spot(Spot.film(e.key))),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxSize().padding(horizontal = 9.dp)) {
-            Box(Modifier.size(width = 52.dp, height = 38.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF222229))) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+            Box(Modifier.size(width = 50.dp, height = 38.dp).clip(RoundedCornerShape(5.dp)).background(Color(0xFF222229))) {
                 FilmPicture(remember(st) { listOfNotNull(st.backdrop, st.iptv?.backdrop, st.poster, st.iptv?.poster) }, Modifier.fillMaxSize())
             }
             content()
@@ -995,7 +997,7 @@ private fun MissingText(
     isAdmin: Boolean,
 ) {
     val canAsk = JourneysV1.stepAction(st, isAdmin) == JvStepAction.GET
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
             Line(st.title, color = ChoiceTokens.Ivory, weight = FontWeight.Bold)
             if (canAsk && ask != null) {
@@ -1010,7 +1012,7 @@ private fun MissingText(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.height(25.dp).background(Color.White.copy(alpha = 0.09f), shape).border(1.dp, ChoiceTokens.Hairline, shape).padding(horizontal = 10.dp).testTag("jv-request"),
+                modifier = Modifier.height(25.dp).background(Color.White.copy(alpha = 0.09f), shape).border(1.dp, ChoiceTokens.Hairline, shape).padding(horizontal = 8.dp).testTag("jv-request"),
             ) {
                 if (ask == null) JtIcon(JtIcons.Add, tint = ChoiceTokens.Ivory, size = 11.dp)
                 Line(JourneyChoice.requestLabel(ask), color = ChoiceTokens.Ivory, weight = FontWeight.SemiBold)
@@ -1104,7 +1106,7 @@ private fun ChoiceButton(
         border = ClickableSurfaceDefaults.border(border = Border(BorderStroke(1.dp, ChoiceTokens.Hairline), shape = shape)),
         modifier = modifier.height(ChoiceTokens.BUTTON_H),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.align(Alignment.Center).padding(horizontal = 11.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.align(Alignment.Center).padding(horizontal = 9.dp)) {
             icon?.let { JtIcon(it, size = 12.dp) }
             Text(label, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
