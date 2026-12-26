@@ -225,16 +225,15 @@ object QuickNight {
     fun names(q: QuickState): List<String> = q.people.filter { it.id in q.chosen }.map { it.name }
 
     /**
-     * Nobody chosen has seen it. A film the signed-in person played or started is out also while they are not watching: it
-     * plays under their profile, with their saved place.
+     * Nobody chosen has seen it. The signed-in person's own marks count while they are chosen, also when the household answer
+     * lacks them. Once they are not watching, a film only they saw or started counts again: the number is about who is ticked.
      */
     private fun unseen(
         q: QuickState,
         f: QuickFilm,
         others: List<String>,
     ): Boolean {
-        if (f.mine) return false
-        if (q.me in q.chosen && q.seen?.saw(q.me, f.id, f.tmdb) == true) return false
+        if (q.me in q.chosen && (f.mine || q.seen?.saw(q.me, f.id, f.tmdb) == true)) return false
         return others.isEmpty() || q.seen?.unseenByAll(others, f.id, f.tmdb) == true
     }
 

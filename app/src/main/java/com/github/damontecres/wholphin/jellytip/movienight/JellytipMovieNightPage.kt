@@ -360,7 +360,9 @@ class JellytipMovieNightViewModel
             started = f.id
             JellytipTrailerControl.stop()
             JellytipTrace.log("movienight", "play quick ${f.id}")
-            navigationManager.navigateTo(Destination.Playback(f.uuid, 0L, placeOf = BaseItemKind.MOVIE), "movie night quick")
+            // Offered although the signed-in person started it: they are not watching. From the start, not from their place
+            val place = if (f.mine) null else BaseItemKind.MOVIE
+            navigationManager.navigateTo(Destination.Playback(f.uuid, 0L, placeOf = place), "movie night quick")
         }
 
         fun quickArt(f: QuickFilm): String? =

@@ -38,6 +38,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.operations.UserApi
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.api.UserPolicy
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.junit.After
@@ -199,6 +200,34 @@ class MovieNightFlowTest {
         run()
         assertEquals(3, vm.q().shown.size)
         assertFalse(f.id in vm.q().slots)
+    }
+
+    @Test
+    fun `a film the signed-in person left halfway starts at the beginning for somebody else`() {
+        val half =
+            UserItemDataDto(playbackPositionTicks = 36_000_000_000L, playCount = 0, isFavorite = false, played = false, key = "", itemId = films[0].id)
+        coEvery { GetItemsRequestHandler.execute(any(), any()) } returns successQueryResult(listOf(films[0].copy(userData = half)))
+        coEvery { household.seen(any()) } returns HouseholdSeen(people, people.associate { it.id to emptySet() }, emptyMap())
+        coEvery { userApi.getUsers(any(), any()) } returns
+            successResponse(
+                listOf(
+                    userDto(boId).copy(
+                        policy =
+                            mockk<UserPolicy> {
+                                every { maxParentalRating } returns null
+                                every { blockedTags } returns null
+                                every { blockUnratedItems } returns null
+                            },
+                    ),
+                ),
+            )
+        val vm = page()
+        assertEquals(0, vm.q().shown.size)
+        vm.quickToggle(boHex)
+        vm.quickToggle(meHex)
+        val f = vm.q().shown.single()
+        vm.quickPlay(f)
+        verify { nav.navigateTo(Destination.Playback(f.uuid, 0L, placeOf = null), any()) }
     }
 
     @Test

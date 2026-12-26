@@ -147,12 +147,18 @@ class QuickNightTest {
     }
 
     @Test
-    fun `a film the signed-in person played or started stays out, also while they are not watching`() {
+    fun `a film only the signed-in person saw or started counts again when they are not watching`() {
         val q = page(listOf(film(1, mine = true), film(2), film(3), film(4)))
         assertFalse(q.pool.any { it.name == "Film 1" })
         val without = QuickNight.toggle(QuickNight.toggle(q, bo.id), ana.id)
         assertEquals(setOf(bo.id), without.chosen)
-        assertEquals(setOf("Film 2", "Film 3", "Film 4"), without.pool.map { it.name }.toSet())
+        assertEquals(setOf("Film 1", "Film 2", "Film 3", "Film 4"), without.pool.map { it.name }.toSet())
+        assertTrue(QuickNight.counts(without), QuickNight.counts(without).startsWith("4 films Bo has not seen"))
+        // Ticked again, their marks count again
+        assertFalse(QuickNight.toggle(without, ana.id).pool.any { it.name == "Film 1" })
+        // The household knows it too (watched elsewhere), and the other person's own marks still count
+        val both = page(listOf(film(1), film(2), film(3)), answer(ana to listOf(1), bo to listOf(2)))
+        assertEquals(setOf("Film 1", "Film 3"), QuickNight.toggle(QuickNight.toggle(both, bo.id), ana.id).pool.map { it.name }.toSet())
     }
 
     @Test
