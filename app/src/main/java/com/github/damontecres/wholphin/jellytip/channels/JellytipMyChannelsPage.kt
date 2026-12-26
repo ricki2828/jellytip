@@ -453,6 +453,7 @@ private fun ComingUp(
             Words(ChannelGuide.comingUp(next, r.def.type, zone), 13, Soft)
         }
         next.forEach { s ->
+            val mark = ChannelGuide.mark(s.item, marks[s.item.id])
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Words(ChannelGuide.span(s, zone), 13, JellytipPalette.Vanilla.copy(alpha = 0.85f), modifier = Modifier.width(142.dp))
                 Box(Modifier.width(44.dp).height(25.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF26262B))) {
@@ -460,11 +461,15 @@ private fun ComingUp(
                 }
                 Row(Modifier.weight(1f).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(Channels.itemTitle(s.item), 14, JellytipPalette.Vanilla, FontWeight.SemiBold, Modifier.weight(1f, fill = false))
-                    Words("  ${ChannelGuide.facts(s.item)}", 13, Soft)
+                    // Beside "Resume · 1h 12m left" the length says nothing more, and the title needs the room
+                    Words("  " + ChannelGuide.facts(s.item).let { if (mark?.startsWith("Resume") == true) it.substringBefore(" · ") else it }, 13, Soft)
                 }
-                ChannelGuide.mark(s.item, marks[s.item.id])?.let { Words(it, 13, if (it.startsWith("Resume")) Gold else Soft) }
+                mark?.let { Words(it, 13, if (it.startsWith("Resume")) Gold else Soft) }
             }
         }
+        // Fewer than a full list stays at the top
+        val room = ChannelGuide.SLOTS - 1 - next.size
+        if (room > 0) Spacer(Modifier.weight(room.toFloat()))
     }
 }
 
