@@ -15,6 +15,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -67,7 +68,7 @@ class JellytipChannelsService
 
         /** The person's own mark of library titles ([ids] dashless hex): resume place and watched. Internet TV titles have none here. */
         suspend fun marks(ids: List<String>): Map<String, ChannelMark> {
-            val uuids = ids.filter { !Channels.isIptvId(it) }.mapNotNull { hexUuid(it) }
+            val uuids = ids.filter { !Channels.isIptvId(it) }.mapNotNull { it.toUUIDOrNull() }
             if (uuids.isEmpty()) return emptyMap()
             return query(GetItemsRequest(userId = serverRepository.currentUser?.id, ids = uuids, enableUserData = true, enableImages = false))
                 .mapNotNull { i ->
