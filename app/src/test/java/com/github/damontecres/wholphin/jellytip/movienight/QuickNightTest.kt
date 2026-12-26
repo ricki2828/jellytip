@@ -124,6 +124,16 @@ class QuickNightTest {
         assertEquals(q.slots, over.slots)
     }
 
+    @Test
+    fun `a finish time that has gone by gives new times instead of an empty page`() {
+        val q = QuickNight.tick(page(five), at(22, 10))
+        assertEquals(at(22, 30), q.finishBy)
+        val r = QuickNight.finish(q, at(22, 0))
+        assertNull(r.finishBy)
+        assertEquals(listOf(at(0, 0, 26), at(0, 30, 26)), r.choices)
+        assertEquals(3, r.shown.size)
+    }
+
     // ---- who ----
 
     @Test
@@ -137,12 +147,12 @@ class QuickNightTest {
     }
 
     @Test
-    fun `the signed-in person's own marks count, and only while they watch too`() {
+    fun `a film the signed-in person played or started stays out, also while they are not watching`() {
         val q = page(listOf(film(1, mine = true), film(2), film(3), film(4)))
         assertFalse(q.pool.any { it.name == "Film 1" })
         val without = QuickNight.toggle(QuickNight.toggle(q, bo.id), ana.id)
         assertEquals(setOf(bo.id), without.chosen)
-        assertTrue(without.pool.any { it.name == "Film 1" })
+        assertEquals(setOf("Film 2", "Film 3", "Film 4"), without.pool.map { it.name }.toSet())
     }
 
     @Test

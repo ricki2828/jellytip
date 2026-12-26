@@ -224,13 +224,17 @@ object QuickNight {
     /** The chosen names in the order of the chips. */
     fun names(q: QuickState): List<String> = q.people.filter { it.id in q.chosen }.map { it.name }
 
-    /** Nobody chosen has seen it. The signed-in person's own marks count even when the household answer lacks them. */
+    /**
+     * Nobody chosen has seen it. A film the signed-in person played or started is out also while they are not watching: it
+     * plays under their profile, and starting it from the beginning would lose their place.
+     */
     private fun unseen(
         q: QuickState,
         f: QuickFilm,
         others: List<String>,
     ): Boolean {
-        if (q.me in q.chosen && (f.mine || q.seen?.saw(q.me, f.id, f.tmdb) == true)) return false
+        if (f.mine) return false
+        if (q.me in q.chosen && q.seen?.saw(q.me, f.id, f.tmdb) == true) return false
         return others.isEmpty() || q.seen?.unseenByAll(others, f.id, f.tmdb) == true
     }
 
@@ -278,8 +282,11 @@ object QuickNight {
     fun finish(
         q: QuickState,
         by: Long?,
-    ): QuickState =
-        refill(q.copy(finishBy = by, finishTouched = true, choices = if (by == null) finishChoices(q.now, q.zone) else q.choices))
+    ): QuickState {
+        // A time that went by while another one was chosen: nothing can end by then, new times are offered instead
+        val t = by?.takeIf { it > q.now }
+        return refill(q.copy(finishBy = t, finishTouched = true, choices = if (t == null) finishChoices(q.now, q.zone) else q.choices))
+    }
 
     /** Not this one now. Only for this visit: nothing is sent or kept. */
     fun pass(
