@@ -57,7 +57,7 @@ import { RecordingDelete } from "../../components/RecordingDelete";
 import { play, recordingById, saveProgress, streamUrl, type Connection, type PlayAnswer } from "../../api/iptv";
 import { FailNote } from "../../components/FailNote";
 import { clampSeek, clockText, recordingLength, type RecMeta } from "../../lib/recPlay";
-import { heldAfterTick, keepHold, planSeek, progressFor, rangesOf, remuxOffset, reportPoint, resumeFrom, toTimeline, type HeldPos } from "../../lib/vodRemux";
+import { heldAfterTick, keepHold, planSeek, progressFor, rangesOf, remuxOffset, reportPoint, resumeFrom, toTimeline, mediaErrorText, wantsRepackage, type HeldPos } from "../../lib/vodRemux";
 import { engineFor, failureText, fallbackFormat, linkFailure, nativeLink, playbackFailureText, answerText, refusedText, playQuery, livePath, liveExtrasQuery, shouldShowLiveExtras, targetPath, type LiveExtras, type Engine, type PlayTarget } from "../../lib/iptvPlay";
 import { NativePlayer, nativeIptvPlayer, type NativePlayerResult } from "../../lib/native";
 import { fullTimeNotice, NATIVE_STABLE_MS, nativeRetryDelayMs } from "../../lib/nativePhone";
@@ -180,6 +180,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   remuxRef.current = remux;
   // The title position when the stream was released (recovery, terminal failure): the clock reads 0 / the offset until the next one plays
   const heldPos = useRef<HeldPos | null>(null);
+  // The browser refused this title's file: every open from here on asks for the server's repackaged stream
+  const repackage = useRef(false);
   const isLive = !!target.channel && target.start == null;
   const [meta, setMeta] = useState<RecMeta | null>(null);
   const [controls, setControls] = useState(true);
@@ -432,6 +434,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         status,
         errorClass: what,
         mediaErrorCode: v?.error?.code ?? null,
+        mediaError: mediaErrorText(v?.error?.message),
         readyState: v?.readyState,
         networkState: v?.networkState,
         size: v ? `${v.videoWidth}x${v.videoHeight}` : null,
@@ -446,6 +449,15 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         debugEvent("iptv-player", "falling back to HLS", {}, "info");
         teardown();
         void start();
+        return;
+      }
+      // The browser refused a film's or episode's file: ask once for the server's repackaged stream. Recovery does the reopening, so the
+      // refused stream is released first (one connection). Nothing played yet: the start point is still the one asked for
+      if (what === "fatal" && !stopsAutoRetry(loginNow()) && recRef.current.phase !== "blocked" && recRef.current.phase !== "ended"
+        && wantsRepackage({ title: !!(target.vod || target.episode), remux: !!remuxRef.current, asked: repackage.current, played: firstFrame.current, status, mediaError: v?.error?.code })) {
+        repackage.current = true;
+        debugEvent("iptv-player", "asking for the repackaged stream", { mime: answerRef.current?.mime ?? null }, "info");
+        dispatchRef.current({ t: "fault", now: Date.now(), pos: Math.max(curPos(), seekTo.current), canHls: false });
         return;
       }
       // A real stream fault, after the HLS fallback had its go (not an expired link, not "all connections busy"). A device that cannot decode a
@@ -482,7 +494,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     },
     // start is defined below and stable for the target
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [teardown, finishBuffer, isLive, outcome],
+    [teardown, finishBuffer, isLive, outcome, target],
   );
 
   const attach = useCallback(
@@ -580,7 +592,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     }
     // Every reopen (Try again, Retry now, recovery) resumes from the held position, not from 0 / the first start's seek
     if (!isLive) { const at = resumeFrom(heldPos.current, seekTo.current); if (at > 0) seekTo.current = at; }
-    const a = await play(playQuery(target, iptvDevice(), fmtRef.current, false, target.vod || target.episode ? seekTo.current : 0));
+    const a = await play(playQuery(target, iptvDevice(), fmtRef.current, false, target.vod || target.episode ? seekTo.current : 0, repackage.current));
     if (!alive.current || g !== gen.current) return false;
     if (a.status === 200 && a.data?.url) {
       // A remuxed title began at startAt (the resume point or the seek that reloaded it): nothing left to seek to
@@ -684,6 +696,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     playingSince.current = null;
     lastMove.current = Date.now();
     renewed.current = false;
+    repackage.current = false;
     autoTracks.current = { done: false, manual: false };
     manualPick.current = {};
     reapply.current = { audio: false, subtitle: false };
