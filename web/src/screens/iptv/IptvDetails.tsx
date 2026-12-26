@@ -23,7 +23,9 @@ import { detailBadges } from "../../lib/techBadges";
 import { SimilarRow } from "../../components/SimilarRow";
 import { CARD_W } from "../../components/Card";
 import { WaysToWatch } from "../../components/WaysToWatch";
-import { availabilityOf, type IptvCopy } from "../../lib/availability";
+import { EndsAt, FilmPanel, SourceStrip, Starring } from "../../components/FilmPanel";
+import { sourceChoices } from "../../lib/plainSource";
+import { availabilityOf, type IptvCopy, type Way } from "../../lib/availability";
 import { vodPath } from "../../lib/iptvVod";
 import { flashNote, IptvTasteButtons } from "../../components/TasteButtons";
 import { RecommendSubjectButton } from "../../components/RecommendSheet";
@@ -259,6 +261,16 @@ export function IptvDetails({ id }: { id: string }) {
         ...(d.copies ?? []).filter((c) => c.id !== d.id).map((c) => ({ id: c.id, providerName: c.providerTitle, quality: c.quality })),
       ];
   const ways = availabilityOf(null, { iptv: copies, iptvChecked: true, iptvRanked: ranked });
+  const film = phone && !series; // a film on a phone: the same layout as a library film (components/FilmPanel)
+  const tv = sourceChoices(ways)[0] ?? null;
+  const own = ways.find((w) => w.iptvId === d.id); // this page's copy: the one Play opens
+  const onWay = (w: Way) => {
+    if (!w.iptvId) return;
+    rememberPick(pickKey(d), w.iptvId);
+    if (w.iptvId !== d.id) go(vodPath(w.iptvId));
+    else if (series) playPrimary();
+    else playFilm(resume);
+  };
   const people: Person[] = d.castList?.length
     ? d.castList.map((p, i) => ({ key: `${p.name}${i}`, name: p.name, role: p.character, img: safeArt(p.profile, 192) }))
     : (d.cast ?? "")
@@ -312,9 +324,29 @@ export function IptvDetails({ id }: { id: string }) {
   });
 
   return (
-    <div className="details iptv-details">
+    <div className={`details iptv-details${film ? " film-page" : ""}`}>
       <DetailsHero url={tmdbSized(safeArt(d.backdrop ?? d.poster, 960), phone ? "w1280" : "original")} focal={null} preview={preview}>
-        <HeroLogo url={safeArt(d.logo, 480)} name={d.title} owner={d.id} big />
+        {film ? (
+          <div className="film-title">
+            <HeroLogo url={safeArt(d.logo, 480)} name={d.title} owner={d.id} big />
+            {d.rating ? (
+              <span className="film-star" role="img" aria-label={`Score ${d.rating.toFixed(1)}`}>
+                <i aria-hidden>★</i>
+                {d.rating.toFixed(1)}
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <HeroLogo url={safeArt(d.logo, 480)} name={d.title} owner={d.id} big />
+        )}
+        {film ? (
+          <div className="line info">
+            {d.year && <span>{d.year}</span>}
+            {d.runtime ? <span>{vodMins(d.runtime)}</span> : null}
+            {d.runtime ? <EndsAt leftMs={(d.runtime - resume) * 1000} /> : null}
+            {d.genre && <span>{d.genre}</span>}
+          </div>
+        ) : (
         <div className="line info">
           {facts && <span>{facts}</span>}
           {series && seasonCount > 0 && (
@@ -333,9 +365,10 @@ export function IptvDetails({ id }: { id: string }) {
             </span>
           )}
         </div>
-        {d.director && <div className="line dim">Directed by {d.director}</div>}
+        )}
+        {d.director && !film && <div className="line dim">Directed by {d.director}</div>}
         <HeroOverview text={d.overview} open={overviewOpen} onToggle={() => setOverviewOpen((o) => !o)} />
-        {d.rating ? (
+        {d.rating && !film ? (
           <div className="scores">
             <span className="score">★ {d.rating.toFixed(1)}</span>
           </div>
@@ -358,6 +391,7 @@ export function IptvDetails({ id }: { id: string }) {
           {fav !== null && (
             <button className={`btn icon-btn${fav ? " is-active" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav} aria-label={fav ? "In Favorites" : "Add to Favorites"} title={fav ? "In Favorites" : "Add to Favorites"}>
               <svg viewBox="0 0 24 24" aria-hidden><path d={fav ? "M5 12.5 9.5 17 19 7.5" : "M12 5v14M5 12h14"} /></svg>
+              {film && <span aria-hidden>Favorites</span>}
             </button>
           )}
           {trailer && (
@@ -366,6 +400,7 @@ export function IptvDetails({ id }: { id: string }) {
                 <rect x="3" y="5" width="18" height="14" rx="2.5" />
                 <path d="m10 9.5 5 2.5-5 2.5Z" fill="currentColor" stroke="none" />
               </svg>
+              {film && <span aria-hidden>Trailer</span>}
             </button>
           )}
           <button className="btn icon-btn" data-nav aria-haspopup="dialog" aria-expanded={actionsOpen} onClick={() => setActionsOpen(true)} aria-label="More actions" title="More actions">
@@ -374,6 +409,7 @@ export function IptvDetails({ id }: { id: string }) {
               <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
               <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
             </svg>
+            {film && <span aria-hidden>More</span>}
           </button>
         </div>
       </DetailsHero>
@@ -397,20 +433,35 @@ export function IptvDetails({ id }: { id: string }) {
             <IptvTasteButtons subject={taste} />
           </div>
         </CinemaSheetGroup>
+        {film && ways.length > 0 && (
+          <CinemaSheetGroup label="Copies and formats">
+            {(formats.length > 0 || d.langUnknown) && (
+              <div className="film-badges">
+                {formats.map((b) => (
+                  <span key={b} className="badge">
+                    {b}
+                  </span>
+                ))}
+                {d.langUnknown && <span className="badge lang-unknown">Language unknown</span>}
+              </div>
+            )}
+            <WaysToWatch quiet ways={ways} currentIptvId={d.id} onAct={(w) => { setActionsOpen(false); onWay(w); }} />
+          </CinemaSheetGroup>
+        )}
       </CinemaSheet>
 
       <div className="details-below">
-        {ways.length > 0 && (
+        {film && (
+          <FilmPanel>
+            {tv && <SourceStrip choices={[tv]} picked={{ ...tv, way: own ?? tv.way }} onPick={() => undefined} picture={null} sound={null} online onCopies={() => setActionsOpen(true)} />}
+            <Starring people={people} director={d.director} />
+          </FilmPanel>
+        )}
+        {!film && ways.length > 0 && (
           <WaysToWatch
             ways={ways}
             currentIptvId={d.id}
-            onAct={(w) => {
-              if (!w.iptvId) return;
-              rememberPick(pickKey(d), w.iptvId);
-              if (w.iptvId !== d.id) go(vodPath(w.iptvId));
-              else if (series) playPrimary();
-              else playFilm(resume);
-            }}
+            onAct={onWay}
           />
         )}
         {noEpisodes && (
@@ -436,7 +487,7 @@ export function IptvDetails({ id }: { id: string }) {
             <EpisodeList phone={phone} entries={season == null ? null : epEntries} />
           </section>
         )}
-        <PeopleRow people={people} />
+        {!film && <PeopleRow people={people} />}
         <SimilarRow key={`sim-${d.id}`} query={{ kind: d.kind, tmdb: d.tmdbId, iptvId: d.id }} />
       </div>
       {trailerUrl && (

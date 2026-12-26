@@ -1,0 +1,287 @@
+/* The phone's film page, version B: one calm page, no boxes. Everything is under .film-page, which only a film on a phone has. */
+/* On a very narrow phone the score goes under a long title instead of squeezing it */
+.film-page .film-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.film-page .film-title > .title-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.film-star {
+  flex: none;
+  color: var(--ink-primary);
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.film-star i {
+  margin-right: 5px;
+  color: var(--accent-gold);
+  font-style: normal;
+}
+.film-page .line.info {
+  gap: 2px 0;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+/* The dot goes after a part: a line that breaks never starts with one */
+.film-page .line.info > span:not(:last-child)::after {
+  content: "·";
+  margin: 0 6px;
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+.film-ends {
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+.film-page .overview {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+.film-page .details-text .buttons.action-cluster {
+  flex-wrap: wrap;
+  align-items: stretch;
+  margin-top: 10px;
+}
+/* With large text or a very narrow phone Play takes the line and the others share the next one */
+.film-page .details-text .buttons.action-cluster .btn.primary {
+  flex: 100 1 8.4rem;
+  min-height: 54px;
+  padding: 0 8px;
+  font-size: 1rem;
+}
+.film-page .details-text .buttons.action-cluster .btn.icon-btn {
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 3px;
+  width: auto;
+  min-width: 3.9rem;
+  padding: 0 4px;
+  height: auto;
+  min-height: 54px;
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+.film-panel {
+  border-top: 1px solid var(--border-elevated);
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: linear-gradient(var(--surface-1) calc(100% - 48px), transparent);
+  padding: 4px max(var(--gutter), env(safe-area-inset-left, 0px)) 14px;
+}
+.film-source,
+.film-part {
+  padding: 16px 0;
+}
+.film-part {
+  border-top: 1px solid var(--border-hairline);
+}
+.film-panel > :first-child {
+  border-top: 0;
+}
+.film-source-top,
+.film-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.film-source-top {
+  min-height: 44px;
+}
+.film-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-positive);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.film-ready::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.film-ready.off {
+  color: var(--accent-warning);
+}
+.film-from {
+  font-weight: 600;
+}
+.film-switch {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--bg-void);
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
+}
+.film-switch button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.film-switch button[aria-pressed="true"] {
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border-elevated);
+  color: var(--ink-primary);
+}
+.film-switch button:focus-visible,
+.film-copies:focus-visible {
+  outline: 2px solid var(--focus-fill);
+  outline-offset: 2px;
+}
+.film-source-words {
+  margin: 8px 0 0;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+.film-copies {
+  min-height: 44px;
+  margin-bottom: -12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-decoration-color: var(--ink-muted);
+  text-underline-offset: 4px;
+}
+.film-part-head h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.film-part-head span {
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+.film-part ul {
+  display: flex;
+  gap: 6px;
+  margin: 14px calc(-1 * var(--gutter)) 0;
+  padding: 2px var(--gutter);
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+.film-part ul::-webkit-scrollbar {
+  display: none;
+}
+.film-part li {
+  flex: 1 0 4.25rem;
+  max-width: 6.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.film-cast li {
+  flex-basis: 6.2rem;
+  max-width: 7.75rem;
+}
+.film-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1.5px var(--border-elevated);
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+.film-cast .film-face {
+  width: 60px;
+  height: 60px;
+  font-size: 1.2rem;
+}
+.film-face img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 20%;
+}
+.film-face i {
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--accent-positive);
+  box-shadow: 0 0 0 2px var(--surface-1);
+  color: var(--bg-void);
+}
+.film-seen .seen .film-face {
+  box-shadow: 0 0 0 1.5px var(--accent-positive);
+}
+.film-seen .me .film-face {
+  box-shadow: 0 0 0 2px var(--accent-jelly);
+  color: var(--ink-primary);
+}
+.film-part li b {
+  max-width: 100%;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.film-part li small {
+  max-width: 100%;
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.film-seen .seen small {
+  color: var(--accent-positive);
+}
+.film-seen .part small {
+  color: var(--accent-gold);
+}
+.film-page .film-after {
+  padding: 14px var(--gutter) 18px;
+}
+.film-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0 10px;
+}
+.cs-list .ways-list {
+  margin: 0;
+}
+/* The avatar menu's Inbox line, on pages without the bell */
+.avatar-btn.has-news {
+  overflow: visible;
+}
+.avatar-btn.has-news::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-jelly);
+  box-shadow: 0 0 0 2px var(--bg-void);
+}
