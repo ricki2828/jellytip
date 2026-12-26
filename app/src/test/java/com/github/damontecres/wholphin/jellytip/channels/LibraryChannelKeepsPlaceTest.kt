@@ -410,4 +410,24 @@ class LibraryChannelKeepsPlaceTest {
         assertNull(PlaybackItemState(id, PlayMethod.TRANSCODE, playSessionId = "").transcodeSession())
         assertNull(PlaybackItemState(id, PlayMethod.TRANSCODE).transcodeSession())
     }
+
+    // ---- the channel's own place (this TV only) ----
+
+    @Test
+    fun `leaving a film on a channel keeps the channel's place, its end clears it, and nothing is reported`() =
+        runTest(dispatcher) {
+            val vm = open(tuned(listOf(film)))
+            tracker().onIsPlayingChanged(true)
+            testScheduler.advanceUntilIdle()
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(2))
+            leave(vm)
+            val kept = JellytipChannelPlaces.of("", "cinema")!!
+            assertEquals(hex(film) to 600_000L, kept.itemId to kept.posMs)
+            assertEquals(film.name, kept.item?.name)
+            val again = open(tuned(listOf(film)))
+            watch()
+            assertEquals(null, JellytipChannelPlaces.of("", "cinema"))
+            leave(again)
+            assertEquals(emptyList<String>(), sent)
+        }
 }

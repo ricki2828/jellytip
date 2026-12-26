@@ -35,6 +35,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.Chapter
 import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
+import com.github.damontecres.wholphin.jellytip.channels.ChannelGuide
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.TrackIndex
 import com.github.damontecres.wholphin.mpv.MpvPlayer
@@ -1143,6 +1144,7 @@ class PlaybackViewModel
                                 getState = { playbackItemState },
                                 onChannel = onChannel,
                                 hold = saveHold,
+                                channelItem = if (onChannel && this@PlaybackViewModel::currentItem.isInitialized) (currentItem as? PlaylistItem.Media)?.item?.let { ChannelGuide.itemOf(it) } else null,
                             )
                         player.addListener(activityListener)
                         this@PlaybackViewModel.activityListener = activityListener

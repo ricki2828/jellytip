@@ -474,9 +474,9 @@ fun DestinationContent(
             com.github.damontecres.wholphin.jellytip.movienight.JellytipMovieNightPage(modifier = modifier)
         }
 
-        Destination.JellytipMyChannels -> {
+        is Destination.JellytipMyChannels -> {
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
-            com.github.damontecres.wholphin.jellytip.channels.JellytipMyChannelsPage(modifier = modifier)
+            com.github.damontecres.wholphin.jellytip.channels.JellytipMyChannelsPage(modifier = modifier, channelId = destination.channelId)
         }
 
         // One box (Ricki 23-Nov): no separate Ask or Chat page. An old Ask / Chat entry (a saved back stack) shows the one box, which is

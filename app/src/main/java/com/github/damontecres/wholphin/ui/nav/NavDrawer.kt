@@ -169,7 +169,7 @@ class NavDrawerViewModel
 
                 NavDrawerItem.MyChannels -> {
                     setIndex(index)
-                    navigationManager.navigateToFromDrawer(Destination.JellytipMyChannels)
+                    navigationManager.navigateToFromDrawer(Destination.JellytipMyChannels())
                 }
                 // ---- end t5n ----
 

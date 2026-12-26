@@ -167,7 +167,7 @@ object JellytipRooms {
             Destination.JellytipRecordings -> own(NavDrawerItem.Recordings)
             Destination.JellytipUpcomingSport -> own(NavDrawerItem.UpcomingSport)
             Destination.JellytipMovieNight -> own(NavDrawerItem.MovieNight)
-            Destination.JellytipMyChannels -> own(NavDrawerItem.MyChannels)
+            is Destination.JellytipMyChannels -> own(NavDrawerItem.MyChannels)
             Destination.JellytipCollections -> tab(Tab.COLLECTIONS)
             Destination.Favorites -> tab(Tab.FAVORITES)
             // One collection, as on the web; "My list: See all" is one too, of films or of shows
