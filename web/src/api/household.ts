@@ -2,11 +2,7 @@
 // anybody else gets nothing and the page leaves the row out. Accounts that cannot open the title are left out too.
 import { getSession, HttpError, jf, qs, TICKS_PER_SECOND, type Item, type UserData } from "./jellyfin";
 import { companionCall } from "./companionCall";
-import { createLookupCache } from "../lib/lookupCache";
-import type { HomeUser, PastWatcher } from "../lib/household";
-
-const cache = createLookupCache<PastWatcher[]>();
-if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => cache.clear());
+import { plainId, readSeen, type HomeUser, type SeenElsewhere, type SeenFilms } from "../lib/household";
 
 interface Account {
   Id: string;
@@ -37,17 +33,25 @@ export async function homeUsers(itemId: string): Promise<HomeUser[] | null> {
   }
 }
 
-/** Names the companion knows have watched it to the end, Plex included. Null when it cannot say. */
-export async function watchedElsewhere(itemId: string): Promise<PastWatcher[] | null> {
-  const s = getSession();
-  if (!s?.isAdmin) return null;
-  const got = await cache.get(s.userId, itemId, async () => {
-    const a = await companionCall("GET", `v1/items/${itemId}/audience`, undefined, { timeoutMs: 20_000 });
-    if (a.status !== 200) throw new Error(`audience ${a.status}`);
-    const rows = (a.data as { watchedBy?: { name?: unknown; completed?: unknown; source?: unknown }[] } | null)?.watchedBy;
-    return (Array.isArray(rows) ? rows : []).flatMap((r) => (r?.completed === true && typeof r.name === "string" ? [{ name: r.name, source: typeof r.source === "string" ? r.source : null }] : []));
-  });
-  return got ?? null;
+/** The companion answers for this many accounts at once. */
+const ASK = 12;
+
+/** What each account has seen anywhere, internet TV, Letterboxd and Plex included. An account that could not be read is not in it. */
+export async function seenElsewhere(userIds: readonly string[]): Promise<SeenElsewhere> {
+  const out = new Map<string, SeenFilms>();
+  if (!getSession()?.isAdmin) return out;
+  const parts = Array.from({ length: Math.ceil(userIds.length / ASK) }, (_, i) => userIds.slice(i * ASK, (i + 1) * ASK));
+  await Promise.all(
+    parts.map(async (ids) => {
+      try {
+        const a = await companionCall("GET", `v1/household/seen${qs({ users: ids.map(plainId).join(",") })}`, undefined, { timeoutMs: 20_000 });
+        if (a.status === 200) for (const [id, films] of readSeen(a.data)) out.set(id, films);
+      } catch {
+        // not known
+      }
+    }),
+  );
+  return out;
 }
 
 export interface ShowUser {
