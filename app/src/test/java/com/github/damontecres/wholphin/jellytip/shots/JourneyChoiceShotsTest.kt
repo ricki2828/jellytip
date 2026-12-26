@@ -523,13 +523,18 @@ class JourneyChoiceShotsTest {
         assertTrue("$drawn", "x://poster4" in drawn && "x://wide4" in drawn)
     }
 
+    /** The large film is the offered one, as on Home; the line above says the series starts with another. */
     @Test
     fun aSeriesOfFilmsSaysWhereToStart() =
         page("journey-b-series", journey(kind = "franchise", pick = "tmdb:106")) {
             assertEquals(1, count(hasText("These films follow each other: start with Copper Dusk")))
             assertEquals(0, count(hasText("Pick any unseen film", substring = true)))
-            title("Copper Dusk")
+            title("Glass Ferry")
+            isFocused("jv-btn-play")
+            inSafe("series", "note", hasTestTag("jv-order-note"))
             inSafe("series", "options", hasTestTag("jv-btn-options"))
+            ok()
+            assertEquals(listOf("Glass Ferry"), played)
         }
 
     // ---- what the keys do ----

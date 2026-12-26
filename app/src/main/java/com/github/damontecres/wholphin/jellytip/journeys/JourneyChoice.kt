@@ -200,8 +200,9 @@ object JourneyChoice {
     // ---------- which film is large, and where the focus goes ----------
 
     /**
-     * The large film when the page opens: the one he came back from, else the next of a series of films, else the one the journey
-     * offers this visit (as Home), else the first. null = none is ready.
+     * The large film when the page opens: the one he came back from, else the one the journey offers this visit, also in a series of
+     * films: Home and this page always show the same one, and Play starts it ([orderNote] says where a series starts). Else the
+     * first. null = none is ready.
      */
     fun startKey(
         j: JvJourney,
@@ -209,8 +210,7 @@ object JourneyChoice {
         restore: String?,
     ): String? {
         val here = g.ready.map { it.key }
-        val next = nextOfSeries(j)?.let { st -> g.ready.firstOrNull { it.step === st }?.key }
-        return listOf(restore, next, j.pick).firstOrNull { it != null && it in here } ?: here.firstOrNull()
+        return listOf(restore, j.pick).firstOrNull { it != null && it in here } ?: here.firstOrNull()
     }
 
     /** The one after [key] in [list] that is [ok], else the nearest before it. */

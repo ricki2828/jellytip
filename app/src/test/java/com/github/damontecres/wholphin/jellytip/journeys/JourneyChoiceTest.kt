@@ -107,7 +107,7 @@ class JourneyChoiceTest {
         assertEquals("tmdb:4", JourneyChoice.startKey(journey(noir, pick = "tmdb:4"), g, null))
         assertEquals("came back from a watched one: the offered one is large", "tmdb:4", JourneyChoice.startKey(journey(noir, pick = "tmdb:4"), g, "tmdb:1"))
         assertEquals("tmdb:2", JourneyChoice.startKey(journey(noir), g, null))
-        assertEquals("a series opens on its next film", "tmdb:2", JourneyChoice.startKey(journey(noir, "franchise", pick = "tmdb:6"), g, null))
+        assertEquals("a series too: the film Home shows", "tmdb:6", JourneyChoice.startKey(journey(noir, "franchise", pick = "tmdb:6"), g, null))
         assertNull(JourneyChoice.startKey(journey(emptyList()), groups(emptyList()), null))
     }
 
