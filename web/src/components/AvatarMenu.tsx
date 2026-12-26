@@ -7,8 +7,9 @@ import { useHomeMovieEntries } from "../api/homeVideos";
 import { useRecapAvailable } from "../api/recap";
 import "./HomeMoviesNav.css";
 
-/** The avatar button and its menu: Settings, Taste, Live TV setup, Downloads (app), Admin tools, Sign out. */
-export function AvatarMenu({ active }: { active: boolean }) {
+/** The avatar button and its menu: Settings, Taste, Live TV setup, Downloads (app), Admin tools, Sign out.
+ * [inbox] = unread messages, on a page whose top bar has no bell: the Inbox is then the first line here. */
+export function AvatarMenu({ active, inbox = null }: { active: boolean; inbox?: number | null }) {
   const s = getSession();
   const [open, setOpen] = useState(false);
   const [photo, setPhoto] = useState(false);
@@ -67,17 +68,22 @@ export function AvatarMenu({ active }: { active: boolean }) {
     <div className="avatar-wrap" ref={box} onKeyDown={onKey} onBlur={(e) => open && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node) && setOpen(false)}>
       <button
         ref={btn}
-        className={`avatar-btn${active ? " active" : ""}`}
+        className={`avatar-btn${active ? " active" : ""}${inbox ? " has-news" : ""}`}
         data-nav
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Account menu, ${s?.userName ?? ""}`}
+        aria-label={`Account menu, ${s?.userName ?? ""}${inbox ? `, ${inbox} unread in the Inbox` : ""}`}
         onClick={() => setOpen((o) => !o)}
       >
         {photoUrl ? <img className="avatar-img" src={photoUrl} alt="" /> : initial}
       </button>
       {open && (
         <div className="avatar-menu" role="menu" aria-label="Account" onClick={(e) => (e.target as HTMLElement).closest("a, button") && setOpen(false)}>
+          {inbox !== null && (
+            <a role="menuitem" href="#/inbox" data-nav>
+              Inbox{inbox > 0 && <span className="nav-badge">{inbox}</span>}
+            </a>
+          )}
           {homeMovies.map((e) => (
             <a key={e.id} className="hm-phone" role="menuitem" href={`#/homevideos/${e.id}`} data-nav>{e.label}</a>
           ))}

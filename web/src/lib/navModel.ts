@@ -70,6 +70,9 @@ export function navActive(p: Place): NavItem | null {
   }
 }
 
+/** A film's or a show's own page, from the library or from internet TV. */
+export const isTitlePage = (route: string): boolean => route === "item" || route === "iptvitem";
+
 /** A tap on a menu item: on its own first page it goes back to the top, from anywhere else (its other pages too) it opens that page. */
 export const menuTap = (current: string, href: string): "top" | "open" => (current === href ? "top" : "open");
 
