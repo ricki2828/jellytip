@@ -786,7 +786,7 @@ export function Details({ id }: { id: string }) {
       <div className="details-below">
         {film && (
           <FilmPanel>
-            {from && <SourceStrip choices={choices} picked={from} onPick={setFromPick} picture={filePicture(item)} sound={soundWords(item.MediaSources?.[0])} online={online} onCopies={() => setActionsOpen(true)} />}
+            {from && <SourceStrip choices={choices} picked={from} onPick={setFromPick} picture={downloaded ? null : filePicture(item)} sound={soundWords(item.MediaSources?.[0])} online={online} onCopies={() => setActionsOpen(true)} />}
             <SeenRow itemId={item.Id} tmdb={tmdb > 0 ? tmdb : null} mine={item.UserData} runtimeTicks={item.RunTimeTicks} />
             <Starring people={people} director={director} />
           </FilmPanel>
