@@ -1054,7 +1054,12 @@ class JellytipIptvPlayback
             // same hold, for as long, and it runs out the same way when nothing is sent any more.
             if (target.onChannel) {
                 com.github.damontecres.wholphin.jellytip.channels.JellytipChannelPlaces
-                    .note(item, (positionSecs * 1000).toLong(), (durationSecs * 1000).toLong())
+                    .note(
+                        item,
+                        (positionSecs * 1000).toLong(),
+                        (durationSecs * 1000).toLong(),
+                        com.github.damontecres.wholphin.jellytip.channels.ChanItem(id = item, name = target.label, seriesId = target.seriesId),
+                    )
                 scope.launch { service.keepAlive(item) }
                 return
             }

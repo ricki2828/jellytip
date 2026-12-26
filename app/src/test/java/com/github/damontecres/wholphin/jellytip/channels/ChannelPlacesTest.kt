@@ -23,7 +23,7 @@ class ChannelPlacesTest {
         assertNull(book.of("bo", "c1"))
         clock = 61_000
         assertTrue(book.note("ferry", 22 * min, run))
-        assertEquals(ChannelPlace("ferry", 22 * min), book.of("bo", "c1"))
+        assertEquals(ChannelPlace("ferry", 22 * min, run), book.of("bo", "c1"))
         assertNull(book.of("ana", "c1"))
         assertNull(book.of("bo", "c2"))
     }
@@ -55,7 +55,7 @@ class ChannelPlacesTest {
         clock = 5 * min
         book.note("ferry", 22 * min, run)
         book.tune("bo", "c2", "dusk")
-        clock = 10 * min
+        clock = 5 * min + 5_000
         assertFalse(book.note("ferry", 23 * min, run))
         assertNull(book.of("bo", "c2"))
         assertEquals(22 * min, book.of("bo", "c1")?.posMs)
@@ -70,6 +70,48 @@ class ChannelPlacesTest {
         assertTrue(book.note("dusk", 4 * min, run))
         assertEquals("dusk", book.of("bo", "c1")?.itemId)
     }
+
+    /** Live on dusk for half a minute, back, Resume ferry; after ferry the channel goes on to dusk, now for real. */
+    @Test
+    fun `the title tuned before counts again when the channel comes to it`() {
+        book.tune("bo", "c1", "dusk")
+        clock = 30_000
+        book.tune("bo", "c1", "ferry")
+        clock = 31_000
+        assertFalse(book.note("dusk", 1 * min, run)) // its player's last word
+        clock = 60 * min
+        book.note("ferry", 100 * min, run)
+        clock = 61 * min
+        assertFalse(book.note("dusk", 1 * min, run))
+        clock = 61 * min + 5_000
+        assertFalse(book.note("ferry", run - 1_000, run)) // and ferry's last word does not take the channel back
+        clock = 70 * min
+        assertTrue(book.note("dusk", 10 * min, run))
+        assertEquals("dusk", book.of("bo", "c1")?.itemId)
+    }
+
+    /** A show goes on to its own next episode, which the channel's sample may not have. */
+    @Test
+    fun `the place keeps what its title was`() {
+        val ep = ChanItem("e6", "High | Water", "Episode", seriesName = "Corner Shop", season = 2, episode = 6, seriesId = "s1", year = 2004, runTimeTicks = 25 * min * 10_000)
+        book.tune("bo", "c1", "e5")
+        clock = 5 * min
+        book.note("e6", 1 * min, 25 * min, ep)
+        clock = 9 * min
+        assertTrue(book.note("e6", 5 * min, 25 * min, ep))
+        assertEquals(ChannelPlace("e6", 5 * min, 25 * min, ep), book.of("bo", "c1"))
+        val s = ChannelGuide.saved(book.of("bo", "c1"), listOf(ferry))!!
+        assertEquals("Corner Shop · 5m in · 20m left", ChannelGuide.savedLine(s, ferry))
+        assertEquals("e6", ChannelGuide.resumeTarget(s, slots).id)
+        // An internet TV episode opens with its series
+        val tv = ChannelGuide.saved(ChannelPlace("p:e:9", 5 * min, 25 * min, ChanItem("p:e:9", "Corner Shop S2 E9", seriesId = "p:s:1")), emptyList())!!
+        assertEquals("p:s:1", ChannelGuide.resumeTarget(tv, slots).seriesId)
+        assertEquals("Corner Shop S2 E9", ChannelGuide.resumeTarget(tv, slots).title)
+    }
+
+    /** The file is longer than the list says: a place in the extra part still counts. */
+    @Test
+    fun `the player's own length wins`() = assertEquals(110 * min, ChannelGuide.saved(ChannelPlace("ferry", 110 * min, 120 * min), listOf(ferry))?.posMs)
 
     @Test
     fun `an internet TV id and an unknown length are fine`() {

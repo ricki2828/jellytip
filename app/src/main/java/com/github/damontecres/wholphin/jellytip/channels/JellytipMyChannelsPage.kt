@@ -154,7 +154,12 @@ class JellytipMyChannelsViewModel
             open(row, t, "fromStart=$fromStart")
         }
 
-        /** The channel's saved place; null when there is none or its title is not on the channel any more. */
+        /** Home's row: a channel with a saved place opens the guide on it, where he chooses; the others join live. */
+        fun okOnHome(row: ChannelRow) {
+            if (saved(row) != null) navigationManager.navigateTo(Destination.JellytipMyChannels(row.def.id)) else tune(row, fromStart = false)
+        }
+
+        /** The channel's saved place; null when there is none. */
         fun saved(row: ChannelRow): SavedPlace? = ChannelGuide.saved(JellytipChannelPlaces.of(service.userId(), row.def.id), _state.value.pools[row.def.id].orEmpty())
 
         fun resume(row: ChannelRow) {
@@ -230,6 +235,8 @@ internal fun hm(ms: Long) = JellytipClock.ofMs(ms)
 @Composable
 fun JellytipMyChannelsPage(
     modifier: Modifier = Modifier,
+    /** The channel to open on (from Home). */
+    channelId: String? = null,
     viewModel: JellytipMyChannelsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
@@ -250,7 +257,7 @@ fun JellytipMyChannelsPage(
         saved = saved,
         marks = marks,
         me = viewModel.me,
-        lastId = viewModel.lastId,
+        lastId = viewModel.lastId ?: channelId,
         note =
             when {
                 state.loading && rows.isEmpty() -> "Tuning your channels…"

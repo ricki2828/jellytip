@@ -42,6 +42,8 @@ class TrackActivityPlaybackListener internal constructor(
     private val player: Player,
     private val onChannel: Boolean = false,
     private val hold: JellytipSaveHold? = null,
+    /** What My Channels is showing; null = not a title of the channel (an intro before the film): its place is not kept. */
+    private val channelItem: com.github.damontecres.wholphin.jellytip.channels.ChanItem? = null,
     private val getState: () -> PlaybackItemState?,
 ) : Player.Listener {
     private val coroutineScope = CoroutineScope(WholphinDispatchers.Main)
@@ -159,9 +161,9 @@ class TrackActivityPlaybackListener internal constructor(
         positionMs: Long,
         durationMs: Long,
     ) {
-        val id = getState.invoke()?.itemId?.toString()?.replace("-", "") ?: return
+        val item = channelItem ?: return
         com.github.damontecres.wholphin.jellytip.channels.JellytipChannelPlaces
-            .note(id, positionMs, durationMs)
+            .note(item.id, positionMs, durationMs, item)
     }
 
     private fun saveActivity(position: Long) {

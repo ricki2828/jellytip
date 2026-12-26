@@ -7,13 +7,19 @@ import kotlinx.coroutines.flow.StateFlow
 
 /*
  * Where a person was on each of My Channels (design "channels", 26-Dec). A channel play never writes the person's own place in
- * a title, so this is a second, separate place: one per person and channel, on this TV only.
+ * a title, so this is a second, separate place: one per person and channel, on this TV only. An external player reports none.
  */
 
-/** [itemId] is the schedule's id (dashless hex, or an IPTV id). */
+/**
+ * [itemId] is the schedule's id (dashless hex, or an IPTV id). [item] is the title as its player knew it: a channel plays more
+ * than its own sample (a show goes on to its own next episode), and the place must still be shown and resumed then.
+ */
 data class ChannelPlace(
     val itemId: String,
     val posMs: Long,
+    /** The length the player measured, ms; 0 = not known. */
+    val runMs: Long = 0,
+    val item: ChanItem? = null,
 )
 
 /** The rules, without Android (tested). One title per channel: the last one watched there. */
@@ -56,12 +62,14 @@ class ChannelPlaceBook(
         itemId: String,
         posMs: Long,
         runMs: Long,
+        item: ChanItem? = null,
     ): Boolean {
         var t = tuned ?: return false
         if (itemId != t.item) {
-            if (itemId == t.late) return false
+            // Only just after the change: the channel can go on to that very title later
+            if (itemId == t.late && clock() - t.atMs < MIN_WATCH_MS) return false
             // The channel went on to its next title by itself
-            t = Tuned(t.user, t.channel, itemId, clock(), t.late)
+            t = Tuned(t.user, t.channel, itemId, clock(), late = t.item)
             tuned = t
         }
         val key = key(t.user, t.channel)
@@ -71,7 +79,7 @@ class ChannelPlaceBook(
             return true
         }
         if (clock() - t.atMs < MIN_WATCH_MS || posMs < MIN_WATCH_MS) return false
-        write(key, "$posMs|$itemId")
+        write(key, text(ChannelPlace(itemId, posMs, runMs.coerceAtLeast(0), item)))
         return true
     }
 
@@ -83,12 +91,39 @@ class ChannelPlaceBook(
 
     private fun parse(s: String?): ChannelPlace? {
         val pos = s?.substringBefore('|', "")?.toLongOrNull()?.takeIf { it > 0 } ?: return null
-        return s.substringAfter('|').takeIf { it.isNotEmpty() }?.let { ChannelPlace(it, pos) }
+        val f = s.substringAfter('|').split(SEP)
+        val id = f[0].takeIf { it.isNotEmpty() } ?: return null
+
+        fun at(i: Int): String? = f.getOrNull(i)?.takeIf { it.isNotEmpty() }
+        val run = at(1)?.toLongOrNull() ?: 0L
+        val item =
+            at(2)?.let { name ->
+                ChanItem(
+                    id = id,
+                    name = name,
+                    type = at(3),
+                    seriesName = at(4),
+                    seriesId = at(5),
+                    season = at(6)?.toIntOrNull(),
+                    episode = at(7)?.toIntOrNull(),
+                    year = at(8)?.toIntOrNull(),
+                    runTimeTicks = run * TICKS_PER_MS,
+                )
+            }
+        return ChannelPlace(id, pos, run, item)
+    }
+
+    private fun text(p: ChannelPlace): String {
+        val i = p.item
+        val fields = listOf(p.itemId, p.runMs, i?.name, i?.type, i?.seriesName, i?.seriesId, i?.season, i?.episode, i?.year)
+        return "${p.posMs}|" + fields.joinToString(SEP) { it?.toString().orEmpty().replace(SEP, " ") }
     }
 
     companion object {
         const val MIN_WATCH_MS = 60_000L
         const val END_MS = 5 * 60_000L
+        private const val SEP = "\u001F"
+        private const val TICKS_PER_MS = 10_000L
     }
 }
 
@@ -130,8 +165,9 @@ object JellytipChannelPlaces {
         itemId: String,
         posMs: Long,
         runMs: Long,
+        item: ChanItem? = null,
     ) {
-        if (book.note(itemId, posMs, runMs)) _version.value++
+        if (book.note(itemId, posMs, runMs, item)) _version.value++
     }
 
     fun of(

@@ -44,7 +44,8 @@ import kotlinx.coroutines.delay
 /*
  * Home's "My Channels" row (Ricki 23-Nov, via t3x: directly under Continue watching). The same channels, numbers and order
  * as the My Channels page (one view model, so both agree), as landscape tiles: what's on now with the time left, and
- * what's next. OK joins mid-programme, hold OK starts the programme from the beginning (the page's rules).
+ * what's next. OK joins mid-programme, or opens the page on a channel with a saved place, so that is not lost by accident; hold
+ * OK starts the programme from the beginning (the page's rules).
  */
 
 /** Home's My Channels presence: true once the channels loaded and at least one is viable. Starts the load. */
@@ -78,6 +79,8 @@ fun JellytipMyChannelsRow(
         }
     }
     val rows = remember(state.defs, state.pools, now) { viewModel.rows(now) }
+    val places by JellytipChannelPlaces.version.collectAsState()
+    val saved = remember(rows, places) { rows.filter { viewModel.saved(it) != null }.map { it.def.id }.toSet() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ItemRowTitle("My Channels")
         LazyRow(
@@ -90,9 +93,10 @@ fun JellytipMyChannelsRow(
                     r,
                     now,
                     art = viewModel.art(r.sched.slots.firstOrNull()?.item),
-                    onClick = { viewModel.tune(r, fromStart = false) },
+                    onClick = { viewModel.okOnHome(r) },
                     onLongClick = { viewModel.tune(r, fromStart = true) },
                     modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
+                    savedPlace = r.def.id in saved,
                 )
             }
         }
@@ -107,6 +111,7 @@ internal fun MyChannelCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    savedPlace: Boolean = false,
 ) {
     val slot = r.sched.slots.firstOrNull()
     val shape = RoundedCornerShape(10.dp)
@@ -137,8 +142,9 @@ internal fun MyChannelCard(
                     fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.padding(start = 8.dp).weight(1f),
                 )
+                if (savedPlace) Text("Saved place", fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Color(0xFFFFC145), maxLines = 1, modifier = Modifier.padding(start = 8.dp))
             }
             Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
                 Text(

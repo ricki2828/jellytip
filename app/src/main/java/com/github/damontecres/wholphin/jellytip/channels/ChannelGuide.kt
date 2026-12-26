@@ -1,7 +1,9 @@
 package com.github.damontecres.wholphin.jellytip.channels
 
+import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
+import org.jellyfin.sdk.model.api.BaseItemKind
 import java.time.ZoneId
 
 /** The person's own mark of a library title, from Jellyfin. */
@@ -10,12 +12,14 @@ data class ChannelMark(
     val resumeMs: Long,
 )
 
-/** A channel's saved place with the title it is in, as long as the channel still has that title. */
+/** A channel's saved place with the title it is in. */
 data class SavedPlace(
     val item: ChanItem,
     val posMs: Long,
+    /** The length the player measured; 0 = the schedule's own. */
+    val playedMs: Long = 0,
 ) {
-    val runMs: Long get() = Channels.seconds(item) * 1000
+    val runMs: Long get() = if (playedMs > 0) playedMs else Channels.seconds(item) * 1000
 
     /** 0..1 on the title's own bar. */
     val fraction: Float get() = if (runMs > 0) (posMs.toFloat() / runMs).coerceIn(0f, 1f) else 0f
@@ -26,14 +30,27 @@ object ChannelGuide {
     /** The current title and the three after it. */
     const val SLOTS = 4
 
-    /** The place when its title is still one of the channel's; a title that left the library or the provider can't be resumed. */
+    /** A library title as a channel keeps it. */
+    fun itemOf(b: BaseItem): ChanItem =
+        ChanItem(
+            id = b.id.toString().replace("-", ""),
+            name = b.data.name.orEmpty(),
+            type = if (b.type == BaseItemKind.EPISODE) "Episode" else "Movie",
+            seriesName = b.data.seriesName,
+            season = b.data.parentIndexNumber.takeIf { b.type == BaseItemKind.EPISODE },
+            episode = b.data.indexNumber.takeIf { b.type == BaseItemKind.EPISODE },
+            year = b.data.productionYear,
+            runTimeTicks = b.data.runTimeTicks,
+        )
+
+    /** The place in the channel's own title, or in the title as its player knew it; null when nothing says what it was. */
     fun saved(
         place: ChannelPlace?,
         pool: List<ChanItem>,
     ): SavedPlace? {
         place ?: return null
-        val item = pool.firstOrNull { it.id == place.itemId } ?: return null
-        val s = SavedPlace(item, place.posMs)
+        val item = pool.firstOrNull { it.id == place.itemId } ?: place.item ?: return null
+        val s = SavedPlace(item, place.posMs, place.runMs)
         return s.takeIf { it.runMs <= 0 || it.posMs < it.runMs }
     }
 

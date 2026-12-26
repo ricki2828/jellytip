@@ -164,7 +164,7 @@ class MyChannelsRowShotsTest {
                                             ItemRowTitle("My Channels")
                                             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                                                 items(channels, key = { it.def.id }) { r ->
-                                                    MyChannelCard(r, now, art = "https://x/w1280.jpg", onClick = {}, onLongClick = {})
+                                                    MyChannelCard(r, now, art = "https://x/w1280.jpg", onClick = {}, onLongClick = {}, savedPlace = r.number == 101)
                                                 }
                                             }
                                         }

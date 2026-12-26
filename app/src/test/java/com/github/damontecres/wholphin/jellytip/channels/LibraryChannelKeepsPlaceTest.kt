@@ -421,7 +421,9 @@ class LibraryChannelKeepsPlaceTest {
             testScheduler.advanceUntilIdle()
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(2))
             leave(vm)
-            assertEquals(ChannelPlace(hex(film), 600_000L), JellytipChannelPlaces.of("", "cinema"))
+            val kept = JellytipChannelPlaces.of("", "cinema")!!
+            assertEquals(hex(film) to 600_000L, kept.itemId to kept.posMs)
+            assertEquals(film.name, kept.item?.name)
             val again = open(tuned(listOf(film)))
             watch()
             assertEquals(null, JellytipChannelPlaces.of("", "cinema"))

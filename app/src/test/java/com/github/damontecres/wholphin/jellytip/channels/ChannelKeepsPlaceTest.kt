@@ -230,7 +230,9 @@ class ChannelKeepsPlaceTest {
             tuned(item, fromStart = true)
             org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(2))
             playback(target, 1_320_000L).save(target)
-            assertEquals(ChannelPlace(item.id, 1_320_000L), JellytipChannelPlaces.of("", "cinema"))
+            val kept = JellytipChannelPlaces.of("", "cinema")!!
+            assertEquals(item.id to 1_320_000L, kept.itemId to kept.posMs)
+            assertEquals(target.label to target.seriesId, kept.item?.name to kept.item?.seriesId)
             assertSent(held(item.id))
         }
     }
