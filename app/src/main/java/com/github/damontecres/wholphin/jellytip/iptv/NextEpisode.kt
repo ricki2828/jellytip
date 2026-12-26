@@ -23,6 +23,8 @@ object NextEpisode {
         val played: Boolean = false,
         /** "42 min"; null = not known. */
         val length: String? = null,
+        /** The last episode in the same file ("E5-E6" = 6); null = only its own. */
+        val through: Int? = null,
     ) {
         /** "S2 E2" */
         val code: String get() = "S$season E$episode"
@@ -76,6 +78,12 @@ object NextEpisode {
         current: Ep,
         library: List<Ep>,
     ): Ep? = library.firstOrNull { !it.missing && it.season == current.season && it.episode == current.episode }
+
+    /** [current] is a later part of a library file that holds more than one episode. */
+    fun insideAnother(
+        current: Ep,
+        library: List<Ep>,
+    ): Boolean = library.any { !it.missing && it.season == current.season && current.episode > it.episode && current.episode <= (it.through ?: it.episode) }
 
     /** The IPTV episode [episodeId] as an [Ep], from the IPTV series' seasons; null when it isn't there. */
     fun iptvEpisode(

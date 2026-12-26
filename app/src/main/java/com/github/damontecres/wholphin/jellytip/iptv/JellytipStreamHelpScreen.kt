@@ -83,6 +83,9 @@ internal fun JellytipStreamHelpScreen(
     onPlayOwn: (HelpCopy, Long?) -> Unit,
     onRetry: () -> Unit,
     onHome: () -> Unit,
+    /** The next episode's code ("S2 E6") when there is one. */
+    next: String? = null,
+    onNext: () -> Unit = {},
     onTitle: (HelpTitle) -> Unit,
     modifier: Modifier = Modifier,
     clock: () -> Long = System::currentTimeMillis,
@@ -166,7 +169,7 @@ internal fun JellytipStreamHelpScreen(
                         val more = StreamHelp.copyLine(own, startMs, now, zone)
                         if (more.isNotEmpty()) Line(" · $more", 14, Soft)
                     }
-                } else if (!offline) {
+                } else if (!offline && (found.looking || found.ownKnown)) {
                     Line(if (found.looking) "Checking your library…" else "Your library has no copy of this.", 14, Soft)
                 }
                 Spacer(Modifier.weight(1f))
@@ -174,6 +177,8 @@ internal fun JellytipStreamHelpScreen(
                     val retry = failed.canRetry
                     if (own != null) Choice("Play from your library", JtIcons.Play, Modifier.focusRequester(first)) { onPlayOwn(own, startMs) }
                     if (retry) Choice("Try internet TV again", JtIcons.Refresh, if (own == null) Modifier.focusRequester(first) else Modifier, onRetry)
+                    // With a library copy the player goes on to the next one by itself
+                    if (own == null && next != null) Choice("Next: $next", JtIcons.Next, onClick = onNext)
                     Choice("Back to Home", JtIcons.Back, if (own == null && !retry) Modifier.focusRequester(first) else Modifier, onHome)
                 }
             }
@@ -190,7 +195,7 @@ internal fun JellytipStreamHelpScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
                 titles.forEach { t ->
                     val others = found.seen?.others(myId, t.id.toString(), t.tmdbId).orEmpty()
-                    TitleCard(t, StreamHelp.timeLine(t, now, zone), StreamHelp.factLine(t, me, others), Modifier.width(278.dp)) { onTitle(t) }
+                    TitleCard(t, StreamHelp.timeLine(t, now, zone), StreamHelp.factLine(t, me, others, watched = myId?.let { found.seen?.saw(Household.hex(it), t.id.toString(), t.tmdbId) } == true), Modifier.width(278.dp)) { onTitle(t) }
                 }
             }
         }

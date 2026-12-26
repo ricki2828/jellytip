@@ -1,5 +1,9 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +13,7 @@ import java.time.ZoneId
 import java.util.UUID
 
 /** The failed-stream screen's rules. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class StreamHelpTest {
     private val utc = ZoneId.of("UTC")
 
@@ -64,14 +69,16 @@ class StreamHelpTest {
 
     @Test
     fun `the library copy goes on where the stream stopped`() {
-        assertEquals(42 * min, StreamHelp.startAt(42 * min, 10 * min, copy(place = 5 * min)))
+        assertEquals(42 * min, StreamHelp.startAt(42 * min, 10 * min, true, copy(place = 5 * min)))
         // Never opened: where it was asked to start
-        assertEquals(10 * min, StreamHelp.startAt(0, 10 * min, copy()))
+        assertEquals(10 * min, StreamHelp.startAt(0, 10 * min, false, copy()))
         // Nothing reached: the library's own place
-        assertNull(StreamHelp.startAt(20_000, 0, copy(place = 5 * min)))
+        // "Start from beginning" of something resumed at 40 min, failed after 20 s: not back to the 40 min that was asked for
+        assertNull(StreamHelp.startAt(20_000, 40 * min, true, copy(place = 5 * min)))
+        assertNull(StreamHelp.startAt(20_000, 0, true, copy(place = 5 * min)))
         // Past the end of a shorter copy
-        assertNull(StreamHelp.startAt(130 * min, 0, copy()))
-        assertEquals(130 * min, StreamHelp.startAt(130 * min, 0, copy(run = null)))
+        assertNull(StreamHelp.startAt(130 * min, 0, true, copy()))
+        assertEquals(130 * min, StreamHelp.startAt(130 * min, 0, true, copy(run = null)))
     }
 
     @Test
@@ -90,6 +97,7 @@ class StreamHelpTest {
         assertEquals("", StreamHelp.timeLine(film(null), now, utc))
         assertEquals("Series", StreamHelp.timeLine(film(50 * min, film = false), now, utc))
         assertEquals("Mystery, Noir · Unseen for Bo", StreamHelp.factLine(film(132 * min), "Bo", emptyList()))
+        assertEquals("Mystery, Noir · Seen by Bo", StreamHelp.factLine(film(132 * min), "Bo", emptyList(), watched = true))
         assertEquals("Mystery, Noir · Ana saw it · Unseen for Bo", StreamHelp.factLine(film(132 * min), "Bo", listOf("Ana")))
         assertEquals("Resume from 42m · Mystery, Noir", StreamHelp.factLine(film(114 * min, 42 * min), "Bo", listOf("Ana")))
         assertEquals("Mystery, Noir", StreamHelp.factLine(film(null, film = false), "Bo", emptyList()))
@@ -115,5 +123,58 @@ class StreamHelpTest {
         val current = NextEpisode.Ep(NextEpisode.Source.IPTV, "i", 2, 5, "Low Tide")
         assertEquals("2-5", NextEpisode.sameEpisode(current, listOf(ep(1, 5), ep(2, 4), ep(2, 5)))?.id)
         assertNull(NextEpisode.sameEpisode(current, listOf(ep(2, 4), ep(2, 5, missing = true))))
+    }
+
+    /** The network was down at the first question: the next time it is asked again, and an answer is never asked twice. */
+    @Test
+    fun `a question that failed is asked again, an answered one is not`() =
+        runTest {
+            var asked = 0
+            val gate = CompletableDeferred<Unit>()
+            val q =
+                UntilAnswered(this) {
+                    asked++
+                    if (asked == 1) gate.await()
+                    asked > 2
+                }
+            q.ask()
+            runCurrent()
+            q.ask() // while the first is still out: once more when that one fails
+            q.ask()
+            assertEquals(1, asked)
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(2, asked)
+            q.ask()
+            runCurrent()
+            assertEquals(3, asked)
+            q.ask()
+            runCurrent()
+            assertEquals(3, asked)
+        }
+
+    @Test
+    fun `the screen stays when the player is stopped, and goes when something opens`() {
+        val t = IptvTarget("1", "Signal Road", vodId = "1")
+        val failed = IptvPlayState.Failed(t, "x")
+        assertEquals(failed, StreamHelp.standing(null, failed, t))
+        assertEquals(failed, StreamHelp.standing(failed, IptvPlayState.Idle, t))
+        assertNull(StreamHelp.standing(null, IptvPlayState.Idle, t))
+        assertNull(StreamHelp.standing(failed, IptvPlayState.Opening(t), t))
+        assertNull(StreamHelp.standing(failed, IptvPlayState.Idle, t.copy(vodId = "2")))
+    }
+
+    @Test
+    fun `an episode inside a double file is not called missing`() {
+        fun ep(
+            e: Int,
+            through: Int?,
+            missing: Boolean = false,
+        ) = NextEpisode.Ep(NextEpisode.Source.LIBRARY, "$e", 2, e, "x", missing = missing, through = through)
+        val current = NextEpisode.Ep(NextEpisode.Source.IPTV, "i", 2, 6, "Low Tide")
+        assertTrue(NextEpisode.insideAnother(current, listOf(ep(5, 6))))
+        assertFalse(NextEpisode.insideAnother(current, listOf(ep(5, null))))
+        assertFalse(NextEpisode.insideAnother(current, listOf(ep(5, 6, missing = true))))
+        assertFalse(NextEpisode.insideAnother(current.copy(season = 1), listOf(ep(5, 6))))
     }
 }

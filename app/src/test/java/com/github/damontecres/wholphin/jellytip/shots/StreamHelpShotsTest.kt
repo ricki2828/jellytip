@@ -101,6 +101,7 @@ class StreamHelpShotsTest {
         played: Boolean = false,
         offline: Boolean = false,
         artUrl: String? = "https://x/a.jpg",
+        next: String? = null,
     ) {
         val failed = IptvPlayState.Failed(target, message, canRetry = canRetry, cause = cause)
         compose.setContent {
@@ -125,6 +126,8 @@ class StreamHelpShotsTest {
                             onPlayOwn = { _, _ -> pressed += "own" },
                             onRetry = { pressed += "retry" },
                             onHome = { pressed += "home" },
+                            next = next,
+                            onNext = { pressed += "next" },
                             onTitle = { pressed += it.title },
                             clock = { 20 * 60 * min },
                             zone = ZoneId.of("UTC"),
@@ -165,9 +168,10 @@ class StreamHelpShotsTest {
 
     @Test
     fun withoutACopy() {
-        found = JellytipStreamHelpModel.State(target, looking = false, titles = titles)
+        found = JellytipStreamHelpModel.State(target, looking = false, ownKnown = true, titles = titles)
         show(cause = FailCause.BLOCKED, message = "All connections are in use right now.", played = true)
         focused("Try internet TV again")
+        compose.onNode(hasText("Your library has no copy of this.")).assertExists()
         shot("no-copy")
         press(Key.DirectionDown)
         shot("no-copy-film-focused")
@@ -206,7 +210,25 @@ class StreamHelpShotsTest {
             artUrl = null,
         )
         focused("Back to Home")
+        // The library could not be asked: nothing is said about it
+        compose.onNode(hasText("Your library has no copy", substring = true)).assertDoesNotExist()
         shot("home-only-long-title")
+    }
+
+    /** Only without a library copy: that one goes on to the next episode by itself. */
+    @Test
+    fun theNextEpisodeStaysReachable() {
+        found = JellytipStreamHelpModel.State(target, looking = false, ownKnown = true)
+        show(name = "Harbour Watch S2 E5", next = "S2 E6")
+        focused("Try internet TV again")
+        shot("next-episode")
+        press(Key.DirectionRight)
+        focused("Next: S2 E6")
+        press(Key.DirectionCenter)
+        assertEquals(listOf("next"), pressed)
+        found = found.copy(own = own)
+        settle()
+        compose.onNode(hasText("Next: S2 E6")).assertDoesNotExist()
     }
 
     @Test

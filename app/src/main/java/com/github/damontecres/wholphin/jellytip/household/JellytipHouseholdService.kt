@@ -5,9 +5,11 @@ import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,7 +49,15 @@ class JellytipHouseholdService
             if (!JellytipAdmin.isAdmin) return null
             val who = serverRepository.currentUser?.id?.toString() ?: return null
             return lock.withLock {
-                val people = people()
+                val people =
+                    try {
+                        people()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.w(e, "household: people not read")
+                        emptyList()
+                    }
                 if (people.isEmpty()) return@withLock null
                 val ids = people.map { it.id }
                 kept?.takeIf { it.who == who && it.ids == ids && nowMs - it.atMs in 0 until (if (it.seen == null) RETRY_MS else KEEP_MS) }?.let { return@withLock it.seen }

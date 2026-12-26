@@ -3,6 +3,9 @@ package com.github.damontecres.wholphin.jellytip.iptv
 import com.github.damontecres.wholphin.jellytip.JellytipClock
 import com.github.damontecres.wholphin.jellytip.household.Household
 import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
@@ -43,6 +46,43 @@ data class StreamHelpText(
     val why: String,
 )
 
+/** What a question was answered with; without an [Answer] it is not known (timeout, error, no id to ask with). */
+class Answer<out T>(
+    val value: T,
+)
+
+/**
+ * One question that is asked until it is really answered: one that failed (the network was down) is asked again on the next
+ * [ask], one at a time. [question] returns whether it was answered.
+ */
+class UntilAnswered(
+    private val scope: CoroutineScope,
+    private val question: suspend () -> Boolean,
+) {
+    private var job: Job? = null
+    private var again = false
+    private var answered = false
+
+    fun ask() {
+        if (answered) return
+        if (job?.isActive == true) {
+            again = true
+            return
+        }
+        job =
+            scope.launch {
+                do {
+                    again = false
+                    answered = question()
+                } while (!answered && again)
+            }
+    }
+
+    fun cancel() {
+        job?.cancel()
+    }
+}
+
 object StreamHelp {
     const val MAX_TITLES = 3
     private const val MIN_PLACE_MS = 60_000L
@@ -55,6 +95,21 @@ object StreamHelp {
         state: IptvPlayState,
         target: IptvTarget,
     ): Boolean = covers(target) && state is IptvPlayState.Failed && state.target == target
+
+    /**
+     * The failure to show. It stays while the player is idle: the screensaver or the Home key stops the player, and whoever
+     * comes back finds the same screen, not a black page.
+     */
+    fun standing(
+        last: IptvPlayState.Failed?,
+        state: IptvPlayState,
+        target: IptvTarget,
+    ): IptvPlayState.Failed? =
+        when {
+            shows(state, target) -> state as IptvPlayState.Failed
+            state is IptvPlayState.Idle -> last?.takeIf { it.target == target }
+            else -> null
+        }
 
     /** "Signal Road"; an episode as "Harbour Watch S2 E5". */
     fun nameOf(
@@ -95,15 +150,16 @@ object StreamHelp {
     }
 
     /**
-     * Where the library copy starts. The place reached in the failed stream when there is one, so nobody starts over; else
-     * null = the library's own saved place.
+     * Where the library copy starts. The place reached in the failed stream when there is one, so nobody starts over; the place
+     * asked for when it never played; else null = the library's own saved place.
      */
     fun startAt(
         reachedMs: Long,
         askedMs: Long,
+        played: Boolean,
         copy: HelpCopy,
     ): Long? {
-        val at = if (reachedMs >= MIN_PLACE_MS) reachedMs else askedMs
+        val at = if (played) reachedMs else askedMs
         if (at < MIN_PLACE_MS) return null
         // Past the end of a shorter copy: its own place is the better guess
         val len = copy.runtimeMs
@@ -150,10 +206,12 @@ object StreamHelp {
         t: HelpTitle,
         me: String?,
         others: List<String>,
+        /** Seen elsewhere (Plex): the library itself says "not played". */
+        watched: Boolean = false,
     ): String {
         val genres = t.genres.take(2).joinToString(", ").takeIf { it.isNotEmpty() }
         if (t.placeMs >= MIN_PLACE_MS) return listOfNotNull("Resume from ${JellytipStageRules.runtime(minutes(t.placeMs))}", genres).joinToString(" · ")
-        return listOfNotNull(genres, if (t.film) Household.line(others, me, watched = false) else null).joinToString(" · ")
+        return listOfNotNull(genres, if (t.film) Household.line(others, me, watched) else null).joinToString(" · ")
     }
 
     /** "All finish by 10:30 pm" (the next half hour); null unless every one of them is a film with a known length. */
