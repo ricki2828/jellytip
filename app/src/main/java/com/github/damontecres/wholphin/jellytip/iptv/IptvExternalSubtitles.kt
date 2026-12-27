@@ -34,7 +34,7 @@ const val IPTV_SUB_OFFSET_MIN_MS = -120_000L
 const val IPTV_SUB_OFFSET_MAX_MS = 120_000L
 const val IPTV_SUB_TIMEOUT_MESSAGE = "Subtitles took too long to load. Try again."
 
-/** Eligible IPTV film or series episode for `/v1/iptv/subs/*`. */
+/** Eligible IPTV film or series episode for `/v1/iptv/subs/…`. */
 data class IptvSubTarget(
     val item: String,
     val series: String? = null,
@@ -57,7 +57,7 @@ data class IptvSubGetResult(
     val url: String,
 )
 
-/** Classified error from `/v1/iptv/subs/*`. */
+/** Classified error from `/v1/iptv/subs/…`. */
 data class IptvSubErrorInfo(
     /** True when the server lacks the routes (404 without code:"not_found", or 501) or answers code:"unconfigured". */
     val unavailable: Boolean,
@@ -111,7 +111,7 @@ enum class IptvSubLayer {
         }
 }
 
-/** Session-wide memory that `/v1/iptv/subs/*` is unavailable on this server (cleared on user switch). */
+/** Session-wide memory that `/v1/iptv/subs/…` is unavailable on this server (cleared on user switch). */
 object IptvSubAvailability {
     @Volatile
     var unavailable: Boolean = false
@@ -237,7 +237,7 @@ object IptvSubRules {
     }
 }
 
-/** Parsers and error classifier for `/v1/iptv/subs/*` and `/v1/iptv/play`'s `subtitle` object. */
+/** Parsers and error classifier for `/v1/iptv/subs/…` and `/v1/iptv/play`'s `subtitle` object. */
 object IptvSubParse {
     private val SUB_ID_RE = Regex("^[0-9a-f]{16}$")
 
@@ -313,7 +313,7 @@ object IptvSubParse {
     }
 
     /**
-     * Classify a non-200 answer from `/v1/iptv/subs/*` (exact parity with `web-iptvSubtitles.ts.txt`):
+     * Classify a non-200 answer from `/v1/iptv/subs/…` (exact parity with `web-iptvSubtitles.ts.txt`):
      * - `code == "unconfigured"` -> unavailable + server sentence (or plain fallback)
      * - `status == 404` without `code == "not_found"`, or `status == 501` -> unavailable + plain sentence
      * - `code == "timeout"` -> retryable timeout message

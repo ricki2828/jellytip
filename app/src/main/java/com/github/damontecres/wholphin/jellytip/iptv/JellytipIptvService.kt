@@ -591,7 +591,7 @@ class JellytipIptvService
         /** Scope that outlives the player screen so flush-on-leave subtitle state saves complete. */
         val subPersistScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        /** Transport for `/v1/iptv/subs/*` (films and series episodes only). */
+        /** Transport for `/v1/iptv/subs/…` (films and series episodes only). */
         fun subtitleTransport(): IptvSubTransport =
             object : IptvSubTransport {
                 override suspend fun search(path: String): IptvSubHttp =
