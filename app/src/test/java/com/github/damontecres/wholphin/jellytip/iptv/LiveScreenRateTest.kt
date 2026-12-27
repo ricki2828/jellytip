@@ -7,6 +7,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** A 50 frames live channel gets a 50 Hz screen, and the screen goes back afterwards. */
 class LiveScreenRateTest {
@@ -305,6 +309,68 @@ class LiveScreenRateTest {
         assertEquals(LiveScreenRate.Kind.FIFTY, second.get("ch-2"))
         assertEquals(LiveScreenRate.Kind.FIFTY, second.get("ch-1"))
         assertEquals(LiveScreenRate.Kind.FIFTY, second.get("ch-3"))
+    }
+
+    @Test
+    fun brokenDiskTextGivesEmptyMemoryAndNextWriteIsGood() {
+        var saved: String? = "not-a-rate\n99\tch-bad\n\tmissing-tag\n50\t   \n"
+        val mem = ChannelRateMemory(readBacking = { saved }, writeBacking = { saved = it })
+        mem.loadFromBacking()
+        assertTrue(mem.loaded)
+        assertEquals(0, mem.size)
+        assertNull(mem.get("ch-bad"))
+        assertEquals(emptyList<Pair<String, LiveScreenRate.Kind>>(), ChannelRateMemory.decode(saved))
+
+        mem.put("ch-clean", LiveScreenRate.Kind.FIFTY)
+        assertEquals(1, mem.size)
+        assertEquals(LiveScreenRate.Kind.FIFTY, mem.get("ch-clean"))
+        assertEquals("50\tch-clean", saved)
+
+        val reloaded = ChannelRateMemory(readBacking = { saved })
+        reloaded.loadFromBacking()
+        assertEquals(1, reloaded.size)
+        assertEquals(LiveScreenRate.Kind.FIFTY, reloaded.get("ch-clean"))
+    }
+
+    @Test
+    fun diskWritesStayInOrderWhenLoadAndPutRace() {
+        val saved = AtomicReference<String?>(null)
+        val firstWrite = AtomicBoolean(true)
+        val writerStarted = CountDownLatch(1)
+        val writerDone = CountDownLatch(1)
+        var racingThread: Thread? = null
+        lateinit var mem: ChannelRateMemory
+        mem =
+            ChannelRateMemory(
+                readBacking = { "o\tch-disk" },
+                writeBacking = { encoded ->
+                    if (firstWrite.compareAndSet(true, false)) {
+                        racingThread =
+                            Thread {
+                                writerStarted.countDown()
+                                mem.put("ch-2", LiveScreenRate.Kind.FIFTY)
+                                writerDone.countDown()
+                            }.apply { start() }
+                        assertTrue(writerStarted.await(2, TimeUnit.SECONDS))
+                        writerDone.await(150, TimeUnit.MILLISECONDS)
+                    }
+                    saved.set(encoded)
+                },
+            )
+        mem.put("ch-1", LiveScreenRate.Kind.FIFTY)
+        mem.loadFromBacking()
+        racingThread?.join(2_000)
+        assertTrue(writerDone.await(2, TimeUnit.SECONDS))
+
+        val onDisk = ChannelRateMemory.decode(saved.get()).toMap()
+        assertEquals(
+            mapOf(
+                "ch-disk" to LiveScreenRate.Kind.OTHER,
+                "ch-1" to LiveScreenRate.Kind.FIFTY,
+                "ch-2" to LiveScreenRate.Kind.FIFTY,
+            ),
+            onDisk,
+        )
     }
 
     @Test

@@ -263,11 +263,14 @@ class JellytipIptvPlayback
          * the flag after a long idle would start the screensaver at once); pause, stop, normal end and final errors do.
          */
         private fun updateKeepScreenOn(p: Player?) {
+            val s = _state.value
+            val terminal = s is IptvPlayState.Failed || s is IptvPlayState.Full || s is IptvPlayState.Idle
             val reconnecting =
-                recTarget != null &&
+                !terminal &&
+                    recTarget != null &&
                     !rec.offline &&
                     (rec.phase == StreamRecovery.Phase.RECONNECTING || rec.phase == StreamRecovery.Phase.SWITCHED)
-            val active = p?.takeIf { loadedTarget != null }
+            val active = p?.takeIf { !terminal && loadedTarget != null }
             val keep =
                 reconnecting ||
                     (active != null && active.playWhenReady && (active.playbackState == Player.STATE_READY || active.playbackState == Player.STATE_BUFFERING))
@@ -392,6 +395,7 @@ class JellytipIptvPlayback
                             JellytipTrace.player("iptv", "container unsupported ${t.channelId} even after asking for the remux")
                             reportFail(t, "decode")
                             _note.value = null
+                            clearRecovery()
                             stopPlayer()
                             setState(IptvPlayState.Failed(t, "This file's format can't be played on the TV.", reported = true), "container unsupported")
                         }
@@ -402,7 +406,9 @@ class JellytipIptvPlayback
                         (link == IptvRules.LinkFailure.RENEW || link == IptvRules.LinkFailure.FULL) && !renewed -> {
                             // Re-call /play once: a fresh link (renew), or the 409 answer naming who holds the connection
                             renewed = true
-                            launchOpen(t, "renew after ${http?.responseCode}", rec.format, recovering = rec.conn == StreamRecovery.Conn.OPENING)
+                            val recovering = recTarget == t && (rec.phase == StreamRecovery.Phase.RECONNECTING || rec.phase == StreamRecovery.Phase.SWITCHED)
+                            stopPlayer()
+                            launchOpen(t, "renew after ${http?.responseCode}", rec.format, recovering = recovering)
                         }
                         link == IptvRules.LinkFailure.FULL -> dispatch(StreamRecovery.Event.Busy)
                         link == IptvRules.LinkFailure.RENEW -> dispatch(StreamRecovery.Event.Fatal(StreamRecovery.Denied.LINK))
@@ -666,6 +672,14 @@ class JellytipIptvPlayback
                 }
         }
 
+        /** An end screen: nothing runs any more and no stream is held. The target stays, or [retry] would have nothing to open. */
+        private fun clearRecovery() {
+            recTimer?.cancel()
+            watchJob?.cancel()
+            stableJob?.cancel()
+            recTarget?.let { rec = StreamRecovery.State(live = it.isLive, offline = _netDown.value, conn = StreamRecovery.Conn.CLOSED) }
+        }
+
         private fun resetRecovery(target: IptvTarget) {
             unseekableReported = false
             loadedContainer = null
@@ -734,6 +748,7 @@ class JellytipIptvPlayback
             for (fx in r.effects) {
                 when (fx) {
                     StreamRecovery.Effect.Release -> {
+                        ownerPolicy.bump()
                         job?.cancel()
                         okJob?.cancel()
                         stableJob?.cancel()
@@ -786,7 +801,7 @@ class JellytipIptvPlayback
             if (released) dispatch(StreamRecovery.Event.Released)
         }
 
-        /** A live stream that reached STATE_ENDED while playing goes through stream recovery (never waits 15 s). */
+        /** A live stream that reached STATE_ENDED while opening or playing goes through stream recovery (never waits 15 s). */
         private fun handleLiveEnded(
             t: IptvTarget,
             p: Player,
@@ -795,12 +810,13 @@ class JellytipIptvPlayback
             val s = _state.value
             if (!StreamRecovery.shouldRecoverLiveEnded(
                     isLive = t.isLive,
-                    isPlayingState = s is IptvPlayState.Playing && s.target == t,
+                    isActiveState = (s is IptvPlayState.Opening || s is IptvPlayState.Playing) && s.target == t,
                     holdsTarget = loadedTarget == t,
                     isRecoveryTarget = recTarget == t,
                     playWhenReady = p.playWhenReady,
                     ended = playbackState == Player.STATE_ENDED,
                     phase = rec.phase,
+                    conn = rec.conn,
                     sleepHeld = JellytipSleepTimer.streamsHeld,
                     hasOwner = !ownerPolicy.isEmpty,
                 )
@@ -944,7 +960,7 @@ class JellytipIptvPlayback
                                         }
                                     }.build()
                             val p = ensurePlayer(profile)
-                            loadedTarget = target
+                            loadedTarget = null
                             loadedContainer = IptvStreamFail.containerOf(r.answer.url)
                             isRemux = r.answer.remux
                             remuxStartMs = if (r.answer.remux) r.answer.startAt * 1000 else 0L
@@ -957,24 +973,26 @@ class JellytipIptvPlayback
                                 startMs > 0 && !r.answer.remux -> p.setMediaItem(item, startMs)
                                 else -> p.setMediaItem(item)
                             }
+                            loadedTarget = target
                             p.playWhenReady = true
+                            if (recovering && recTarget == target && rec.conn == StreamRecovery.Conn.OPENING) dispatch(StreamRecovery.Event.Opened)
                             p.prepare()
-                            if (recovering && recTarget?.channelId == target.channelId) dispatch(StreamRecovery.Event.Opened)
                         }
 
                         is IptvPlayResult.Full ->
-                            if (recovering && recTarget?.channelId == target.channelId) {
+                            if (recovering && recTarget == target) {
                                 dispatch(StreamRecovery.Event.Busy)
                             } else {
-                            stopPlayer()
-                            JellytipTrace.player("iptv", "full ${target.channelId}: ${r.message}")
-                            _note.value = null
-                            setState(IptvPlayState.Full(target, r.message, r.holders), "409")
+                                clearRecovery()
+                                stopPlayer()
+                                JellytipTrace.player("iptv", "full ${target.channelId}: ${r.message}")
+                                _note.value = null
+                                setState(IptvPlayState.Full(target, r.message, r.holders), "409")
                             }
                         is IptvPlayResult.Failed -> {
                             val refusal = StreamRecovery.permanentReason(r.status, r.code)
                             when {
-                                recTarget?.channelId != target.channelId -> fail(target, r.message, IptvStreamFail.reasonForCode(r.code), cause = FailCause.of(refusal))
+                                recTarget != target -> fail(target, r.message, IptvStreamFail.reasonForCode(r.code), cause = FailCause.of(refusal))
                                 refusal != null -> {
                                     reportFail(target, IptvStreamFail.reasonForCode(r.code))
                                     dispatch(StreamRecovery.Event.Fatal(refusal))
@@ -1002,6 +1020,7 @@ class JellytipIptvPlayback
             // Player errors are only the target's own when the player holds its stream (else: the previous channel's)
             val reported = reason != null && (!fromPlayer || loadedTarget == target)
             if (reported) IptvStreamFail.report(target, ok = false, reason = reason, traits = streamTraits(target))
+            clearRecovery()
             stopPlayer()
             JellytipTrace.player("iptv", "failed ${target.channelId}: $message")
             setState(IptvPlayState.Failed(target, message, reported = reported, cause = cause), "failed")
@@ -1048,6 +1067,7 @@ class JellytipIptvPlayback
                     }
                     delay(SLOT_FREE_WAIT_MS)
                     renewed = false
+                    resetRecovery(target)
                     // Still full = the pop-up comes back with whoever holds it now
                     launchOpen(target, "after stopping recording $recordingId")
                 }

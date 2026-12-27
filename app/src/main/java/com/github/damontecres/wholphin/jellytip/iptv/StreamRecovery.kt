@@ -336,29 +336,31 @@ object StreamRecovery {
     ): Boolean = !paused && nowMs - lastMoveMs >= thresholdMs && nowMs > quietUntilMs
 
     /**
-     * A live stream that reaches STATE_ENDED while it was playing and is meant to play is a fault (the provider closed
+     * A live stream that reaches STATE_ENDED while opening or playing and meant to play is a fault (the provider closed
      * the connection; a live channel never ends). Films, episodes, recordings, catch-up / "from kick-off" windows, a
-     * paused player, another target's stream, an ENDED during a channel change or active recovery, a sleep stop, and
-     * leaving Live TV are left alone.
+     * paused player, another target's stream, an ENDED during a channel change, renew, skip, release, backoff or in-flight
+     * /play (conn != HELD or target not held), a sleep stop, and leaving Live TV are left alone.
      */
     fun shouldRecoverLiveEnded(
         isLive: Boolean,
-        isPlayingState: Boolean,
+        isActiveState: Boolean,
         holdsTarget: Boolean,
         isRecoveryTarget: Boolean,
         playWhenReady: Boolean,
         ended: Boolean,
         phase: Phase,
+        conn: Conn,
         sleepHeld: Boolean,
         hasOwner: Boolean,
     ): Boolean =
         isLive &&
-            isPlayingState &&
+            isActiveState &&
             holdsTarget &&
             isRecoveryTarget &&
             playWhenReady &&
             ended &&
-            (phase == Phase.PLAYING || phase == Phase.STALLED) &&
+            (phase == Phase.PLAYING || phase == Phase.STALLED || phase == Phase.RECONNECTING || phase == Phase.SWITCHED) &&
+            conn == Conn.HELD &&
             !sleepHeld &&
             hasOwner
 }

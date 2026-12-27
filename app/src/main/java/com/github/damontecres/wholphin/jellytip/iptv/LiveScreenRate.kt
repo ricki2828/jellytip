@@ -98,13 +98,17 @@ class ChannelRateMemory(
         kind: LiveScreenRate.Kind,
     ) {
         if (channelId.isBlank() || '\n' in channelId || '\r' in channelId) return
-        val encoded =
-            synchronized(lock) {
-                entries[channelId] = kind
-                trimLocked()
-                if (loaded) encodeLocked().takeIf { it != lastWritten }?.also { lastWritten = it } else null
+        synchronized(lock) {
+            entries[channelId] = kind
+            trimLocked()
+            if (loaded) {
+                val encoded = encodeLocked()
+                if (encoded != lastWritten) {
+                    writeBacking?.invoke(encoded)
+                    lastWritten = encoded
+                }
             }
-        if (encoded != null) writeBacking?.invoke(encoded)
+        }
     }
 
     /** Loads from [readBacking] off the main thread; any entries already recorded in RAM win over disk. */
@@ -113,26 +117,23 @@ class ChannelRateMemory(
         if (loaded) return
         val raw = runCatching { loader() }.getOrNull()
         val fromDisk = decode(raw)
-        val toWrite =
-            synchronized(lock) {
-                if (loaded) return
-                val inSession = ArrayList<Pair<String, LiveScreenRate.Kind>>(entries.size)
-                entries.forEach { (k, v) -> inSession += k to v }
-                entries.clear()
-                fromDisk.forEach { (k, v) -> entries[k] = v }
-                inSession.forEach { (k, v) -> entries[k] = v }
-                trimLocked()
-                loaded = true
-                val encoded = encodeLocked()
-                if (inSession.isNotEmpty() && encoded != raw) {
-                    lastWritten = encoded
-                    encoded
-                } else {
-                    lastWritten = raw ?: encoded
-                    null
-                }
+        synchronized(lock) {
+            if (loaded) return
+            val inSession = ArrayList<Pair<String, LiveScreenRate.Kind>>(entries.size)
+            entries.forEach { (k, v) -> inSession += k to v }
+            entries.clear()
+            fromDisk.forEach { (k, v) -> entries[k] = v }
+            inSession.forEach { (k, v) -> entries[k] = v }
+            trimLocked()
+            loaded = true
+            val encoded = encodeLocked()
+            if (inSession.isNotEmpty() && encoded != raw) {
+                writeBacking?.invoke(encoded)
+                lastWritten = encoded
+            } else {
+                lastWritten = raw ?: encoded
             }
-        if (toWrite != null) writeBacking?.invoke(toWrite)
+        }
     }
 
     private fun trimLocked() {

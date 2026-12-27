@@ -154,28 +154,32 @@ class StreamRecoveryTest {
     fun liveEndedDecisionRecoversOnlyLivePlayingStreams() {
         fun decide(
             isLive: Boolean = true,
-            isPlayingState: Boolean = true,
+            isActiveState: Boolean = true,
             holdsTarget: Boolean = true,
             isRecoveryTarget: Boolean = true,
             playWhenReady: Boolean = true,
             ended: Boolean = true,
             phase: Phase = Phase.PLAYING,
+            conn: Conn = Conn.HELD,
             sleepHeld: Boolean = false,
             hasOwner: Boolean = true,
         ) = StreamRecovery.shouldRecoverLiveEnded(
             isLive = isLive,
-            isPlayingState = isPlayingState,
+            isActiveState = isActiveState,
             holdsTarget = holdsTarget,
             isRecoveryTarget = isRecoveryTarget,
             playWhenReady = playWhenReady,
             ended = ended,
             phase = phase,
+            conn = conn,
             sleepHeld = sleepHeld,
             hasOwner = hasOwner,
         )
 
         assertTrue(decide())
         assertTrue(decide(phase = Phase.STALLED))
+        assertTrue(decide(phase = Phase.RECONNECTING, conn = Conn.HELD))
+        assertTrue(decide(phase = Phase.SWITCHED, conn = Conn.HELD))
 
         // Films, episodes, recordings, catch-up and "from kick-off" windows are not live and may end normally
         assertTrue(IptvTarget("p1:ch:7", "Harbour News").isLive)
@@ -185,14 +189,16 @@ class StreamRecoveryTest {
         assertFalse(decide(isLive = IptvTarget("p1:ch:7", "Morning Show", start = 1_000L, stop = 4_600L).isLive))
         assertFalse(decide(isLive = IptvTarget("p1:ch:7", "Kick-off Match", start = 1_700_000_000L, stop = 1_700_007_200L).isLive))
 
-        // Paused, another target's stream, channel change, active recovery, sleep timer, leaving
+        // Paused, another target's stream, channel change, release/backoff/in-flight open, terminal phases, sleep timer, leaving
         assertFalse(decide(playWhenReady = false))
         assertFalse(decide(holdsTarget = false))
-        assertFalse(decide(isPlayingState = false))
+        assertFalse(decide(isActiveState = false))
         assertFalse(decide(isRecoveryTarget = false))
         assertFalse(decide(ended = false))
-        assertFalse(decide(phase = Phase.RECONNECTING))
-        assertFalse(decide(phase = Phase.SWITCHED))
+        assertFalse(decide(phase = Phase.RECONNECTING, conn = Conn.RELEASING))
+        assertFalse(decide(phase = Phase.RECONNECTING, conn = Conn.CLOSED))
+        assertFalse(decide(phase = Phase.RECONNECTING, conn = Conn.OPENING))
+        assertFalse(decide(phase = Phase.SWITCHED, conn = Conn.OPENING))
         assertFalse(decide(phase = Phase.FAILED))
         assertFalse(decide(phase = Phase.DENIED))
         assertFalse(decide(phase = Phase.BLOCKED))
