@@ -182,6 +182,28 @@ class HouseholdTest {
     }
 
     @Test
+    fun `parsePicks reads failed separately from unknown and treats missing failed as empty`() {
+        val extra = "d".repeat(32)
+        val withFailed =
+            Household.parsePicks(
+                """{"users":["${ana.id}","${bo.id}","${cy.id}"],"unknown":["${bo.id}"],"failed":["${cy.id}","$extra"],"films":[]}""",
+                listOf(ana.id, bo.id, cy.id),
+            )
+        assertNotNull(withFailed)
+        assertEquals(setOf(bo.id), withFailed!!.unknown)
+        assertEquals(setOf(cy.id), withFailed.failed)
+
+        val withoutFailed =
+            Household.parsePicks(
+                """{"users":["${ana.id}","${bo.id}"],"unknown":["${bo.id}"],"films":[]}""",
+                listOf(ana.id, bo.id),
+            )
+        assertNotNull(withoutFailed)
+        assertEquals(setOf(bo.id), withoutFailed!!.unknown)
+        assertTrue(withoutFailed.failed.isEmpty())
+    }
+
+    @Test
     fun `service picks caches 5 minutes per set, refuses non-admin, returns null on failure and drops on user switch`() =
         runTest {
             val api = mockk<JellytipApi>()

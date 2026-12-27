@@ -992,4 +992,219 @@ class MovieNightFlowTest {
         assertFalse(vm.q().picking)
         coVerify(exactly = 1) { household.picks(setOf(meHex, boHex, cyHex), any()) }
     }
+
+    @Test
+    fun `any change while getting the vote shortlist cancels it and leaves the page usable`() {
+        val lib =
+            (1..6).map { i ->
+                movie(id = UUID(3, i.toLong()), name = "Invented Film $i").copy(
+                    runTimeTicks = (if (i <= 3) 100L else 200L) * 60_000L * 10_000L,
+                )
+            }
+        serve { lib }
+        coEvery { household.seen(any()) } returns
+            HouseholdSeen(people, mapOf(meHex to emptySet(), boHex to setOf(filmHex(4)), cyHex to emptySet()), emptyMap())
+        profiles(me.id to policy(), boId to policy(), cyId to policy())
+        coEvery { rows.load("home") } coAnswers {
+            delay(2_000)
+            JellytipRowsAnswer(listOf(JellytipServerRow("for-you", "library", "foryou", "For you", "standard", "movie", lib.map { it.id }, null)), emptySet())
+        }
+
+        val vm = page()
+        assertEquals(3, QuickNight.fitting(vm.q()))
+
+        // Tick Bo while vote shortlist is fetching: cancels fetch, clears busy, stays on Quick
+        vm.voteOnPhones()
+        run()
+        assertTrue(vm.state.value.busy)
+        vm.quickToggle(boHex)
+        run()
+        assertFalse(vm.state.value.busy)
+        seconds(3)
+        assertEquals(Phase.Quick, vm.phase())
+        vm.voteOnPhones()
+        run()
+        seconds(2)
+        assertFalse(filmHex(4) in (vm.phase() as Phase.Pick).films.map { it.id })
+
+        // Pass a shown film while fetching: cancels fetch and leaves passed film out when pressed again
+        vm.showQuick(reload = false)
+        val passedId = vm.q().shown[0].id
+        vm.voteOnPhones()
+        run()
+        assertTrue(vm.state.value.busy)
+        vm.quickPass(0)
+        run()
+        assertFalse(vm.state.value.busy)
+        seconds(3)
+        assertEquals(Phase.Quick, vm.phase())
+        vm.voteOnPhones()
+        run()
+        seconds(2)
+        assertFalse(passedId in (vm.phase() as Phase.Pick).films.map { it.id })
+
+        // Change finish time while fetching: cancels fetch and page stays usable
+        vm.showQuick(reload = false)
+        vm.voteOnPhones()
+        run()
+        assertTrue(vm.state.value.busy)
+        vm.quickFinish(null)
+        run()
+        assertFalse(vm.state.value.busy)
+        seconds(3)
+        assertEquals(Phase.Quick, vm.phase())
+        vm.voteOnPhones()
+        run()
+        seconds(2)
+        assertTrue(vm.phase() is Phase.Pick)
+
+        // Play while fetching: cancels fetch and opens playback
+        vm.showQuick(reload = false)
+        vm.quickFinish(vm.q().choices.last())
+        run()
+        vm.voteOnPhones()
+        run()
+        assertTrue(vm.state.value.busy)
+        vm.quickPlay(vm.q().shown[0])
+        run()
+        assertFalse(vm.state.value.busy)
+        seconds(3)
+        assertEquals(Phase.Quick, vm.phase())
+        assertEquals(1, played().size)
+    }
+
+    @Test
+    fun `loadQuick skips waiting for a discarded picks call and avoids duplicate fetches after a tick`() {
+        JellytipAdmin.set(true)
+        val lib = distinctMovies(9)
+        serve { lib }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        val pBoth = picksOf(setOf(meHex, boHex), 4 to 0.99f, 5 to 0.90f, 6 to 0.80f)
+
+        // (c) Tick during household.people() on READY revisit sends only one picks request
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        val vmC = page()
+        coEvery { household.people() } coAnswers {
+            delay(1_000)
+            people
+        }
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(2_000)
+            pBoth
+        }
+        vmC.showQuick(reload = true)
+        run()
+        vmC.quickToggle(boHex)
+        run()
+        seconds(2)
+        assertFalse(vmC.q().picking)
+        assertEquals(pBoth, vmC.q().picks)
+        coVerify(exactly = 1) { household.picks(setOf(meHex, boHex), any()) }
+
+        // (a) Revisit while picking for {Ana, Bo}, then untick Bo during films load: does not wait 4 s for discarded picks
+        coEvery { household.people() } returns people
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(6_000)
+            pBoth
+        }
+        val vmA = page()
+        vmA.quickToggle(boHex)
+        run()
+        assertTrue(vmA.q().picking)
+        coEvery { GetItemsRequestHandler.execute(any(), any()) } coAnswers {
+            delay(1_000)
+            successQueryResult(lib)
+        }
+        vmA.showQuick(reload = true)
+        run()
+        assertEquals(QuickLoad.LOADING, vmA.q().load)
+        vmA.quickToggle(boHex)
+        run()
+        seconds(1)
+        assertEquals(QuickLoad.READY, vmA.q().load)
+        assertEquals(pAna, vmA.q().picks)
+        assertFalse(vmA.q().picking)
+
+        // (b) READY revisit with expired/uncached picks for {Ana}, tick Bo during films load: refreshed films apply without 4 s wait
+        serve { lib }
+        coEvery { household.picks(setOf(meHex), any()) } returns null
+        val vmB = page()
+        val played1 =
+            UserItemDataDto(playbackPositionTicks = 0L, playCount = 1, isFavorite = false, played = true, key = "", itemId = lib[0].id)
+        coEvery { GetItemsRequestHandler.execute(any(), any()) } coAnswers {
+            delay(1_000)
+            successQueryResult(listOf(lib[0].copy(userData = played1)) + lib.drop(1))
+        }
+        coEvery { household.picks(setOf(meHex), any()) } coAnswers {
+            delay(6_000)
+            pAna
+        }
+        coEvery { household.picks(setOf(meHex, boHex), any()) } returns pBoth
+        vmB.showQuick(reload = true)
+        run()
+        vmB.quickToggle(boHex)
+        run()
+        seconds(1)
+        assertTrue(vmB.q().pool.none { it.id == filmHex(1) })
+        assertEquals(pBoth, vmB.q().picks)
+    }
+
+    @Test
+    fun `Home-row shortlist fill keeps only one copy of a multi-copy film`() {
+        val hdId = UUID(3, 10)
+        val uhdId = UUID(3, 11)
+        val otherId = UUID(3, 12)
+        val lib =
+            (1..3).map { i ->
+                movie(id = UUID(3, i.toLong()), name = "Invented Film $i").copy(
+                    runTimeTicks = 100L * 60_000L * 10_000L,
+                    providerIds = mapOf("Tmdb" to "${1000 + i}"),
+                )
+            } +
+                listOf(
+                    movie(id = hdId, name = "Twin Film HD").copy(runTimeTicks = 200L * 60_000L * 10_000L, providerIds = mapOf("Tmdb" to "777")),
+                    movie(id = uhdId, name = "Twin Film 4K").copy(runTimeTicks = 200L * 60_000L * 10_000L, providerIds = mapOf("Tmdb" to "777")),
+                    movie(id = otherId, name = "Other Long Film").copy(runTimeTicks = 200L * 60_000L * 10_000L, providerIds = mapOf("Tmdb" to "1012")),
+                )
+        serve { lib }
+        everybodyChecked()
+        coEvery { rows.load("home") } returns
+            JellytipRowsAnswer(
+                listOf(JellytipServerRow("for-you", "library", "foryou", "For you", "standard", "movie", listOf(hdId, uhdId, otherId), null)),
+                emptySet(),
+            )
+
+        val vm = page()
+        vm.voteOnPhones()
+        run()
+        val pick = (vm.phase() as Phase.Pick).films.map { it.id }
+        assertEquals(5, pick.size)
+        assertTrue(Household.hex(hdId.toString()) in pick)
+        assertFalse(Household.hex(uhdId.toString()) in pick)
+        assertTrue(Household.hex(otherId.toString()) in pick)
+    }
+
+    @Test
+    fun `loadQuick clears quick state when signed out and drops cached picks when admin rights are revoked`() {
+        JellytipAdmin.set(true)
+        serve { distinctMovies(9) }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 9 to 0.99f, 8 to 0.90f, 7 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+
+        val vm = page()
+        assertEquals(pAna, vm.q().picks)
+
+        JellytipAdmin.set(false)
+        vm.showQuick(reload = true)
+        run()
+        assertNull(vm.q().picks)
+
+        every { repository.currentUser } returns null
+        vm.showQuick(reload = true)
+        run()
+        assertNull(vm.quick.value)
+    }
 }

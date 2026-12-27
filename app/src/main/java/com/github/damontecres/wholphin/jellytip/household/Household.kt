@@ -86,10 +86,12 @@ data class HouseholdPick(
 data class HouseholdPicks(
     /** The exact set of people (dashless lower-case hex) this answer is for. */
     val users: Set<String>,
-    /** Chosen people with too little history (or unreadable): they did not take part in the ranking. */
+    /** Chosen people with too little history: they did not take part in the ranking. */
     val unknown: Set<String>,
     /** Best first, as ranked by the server. */
     val films: List<HouseholdPick>,
+    /** Chosen people the server could not read (seen list, Jellyfin data or profile): they did not take part in the ranking. */
+    val failed: Set<String> = emptySet(),
 ) {
     private val byId: Map<String, HouseholdPick> by lazy {
         val m = HashMap<String, HouseholdPick>()
@@ -211,6 +213,14 @@ object Household {
                 ?.filter { it in want }
                 ?.toSet()
                 .orEmpty()
+        val failed =
+            o
+                .optJSONArray("failed")
+                ?.strings()
+                ?.map { hex(it) }
+                ?.filter { it in want }
+                ?.toSet()
+                .orEmpty()
         val films = ArrayList<HouseholdPick>()
         for (i in 0 until rawFilms.length()) {
             val f = rawFilms.optJSONObject(i) ?: continue
@@ -248,7 +258,7 @@ object Household {
             }
             films += HouseholdPick(id, tmdb, score, fit, why)
         }
-        return HouseholdPicks(want, unknown, films)
+        return HouseholdPicks(want, unknown, films, failed)
     }
 
     /** "Ana saw it", "Ana and Cy saw it", "Ana and 2 others saw it"; null when nobody did. */

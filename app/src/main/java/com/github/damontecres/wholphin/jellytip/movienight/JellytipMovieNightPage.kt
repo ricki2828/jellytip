@@ -252,7 +252,7 @@ class JellytipMovieNightViewModel
             chosen: Set<String>,
             now: Long = System.currentTimeMillis(),
         ): HouseholdPicks? {
-            if (me != picksWho) return null
+            if (!JellytipAdmin.isAdmin || me != picksWho) return null
             return picksCache[chosen]?.takeIf { now - it.first in 0 until JellytipHouseholdService.KEEP_MS }?.second
         }
 
@@ -289,12 +289,17 @@ class JellytipMovieNightViewModel
 
         private fun loadQuick() {
             quickJob?.cancel()
+            voteJob?.cancel()
+            voteJob = null
+            if (_state.value.phase == Phase.Quick && _state.value.busy) _state.value = _state.value.copy(busy = false)
             ++picksSeq
             picksJob?.cancel()
             picksAskedFor = null
             val user = serverRepository.currentUser
             if (user == null) {
-                if (_quick.value?.picking == true) changeQuick { QuickNight.withPicks(it, null) }
+                _quick.value = null
+                picksCache.clear()
+                picksWho = null
                 return
             }
             val me = Household.hex(user.id.toString())
@@ -312,7 +317,7 @@ class JellytipMovieNightViewModel
                     changeQuick { QuickNight.withPeople(it, people) }
                     val chosen = _quick.value?.chosen ?: setOf(me)
                     val cached = cachedPicks(me, chosen)
-                    val wantPicks = cached == null && JellytipAdmin.isAdmin
+                    val wantPicks = picksAskedFor == null && cached == null && JellytipAdmin.isAdmin
                     val films = async { orNull("films") { quickFilms(user.id) } }
                     val others = async { askOthers() }
                     val picksCall = if (wantPicks) fetchPicks(me, chosen) else null
@@ -322,10 +327,26 @@ class JellytipMovieNightViewModel
                         return@launch
                     }
                     val earlyOthers = async { withTimeoutOrNull(SEEN_WAIT_MS) { others.await() } }
-                    val earlyPicks = picksCall?.let { call -> async { withTimeoutOrNull(PICKS_WAIT_MS) { call.await() } } }
+                    val needPicks = { picksAskedFor == null && _quick.value?.chosen == chosen }
+                    val earlyPicks =
+                        if (picksCall != null && needPicks()) {
+                            async { withTimeoutOrNull(PICKS_WAIT_MS) { picksCall.await() } }
+                        } else {
+                            null
+                        }
                     val early = earlyOthers.await()
-                    val firstPicks = cached ?: earlyPicks?.await()
-                    val timedOut = wantPicks && firstPicks == null && picksCall?.isCompleted == false
+                    val firstPicks =
+                        when {
+                            !needPicks() -> {
+                                earlyPicks?.cancel()
+                                null
+                            }
+                            cached != null -> cached
+                            earlyPicks != null -> earlyPicks.await()
+                            picksCall != null -> withTimeoutOrNull(PICKS_WAIT_MS) { picksCall.await() }
+                            else -> null
+                        }
+                    val timedOut = wantPicks && needPicks() && firstPicks == null && picksCall?.isCompleted == false
                     val picksFor = if (picksAskedFor == null) chosen else null
                     changeQuick { q ->
                         QuickNight.loaded(
@@ -509,8 +530,15 @@ class JellytipMovieNightViewModel
 
         /** A press on the quick version: a message about the last night has been read by then. */
         private fun pressQuick(f: (QuickState) -> QuickState) {
-            _state.value = _state.value.copy(notice = null)
-            changeQuick(f)
+            val before = _quick.value
+            val after = before?.let(f)
+            val changed = after != before
+            if (changed) {
+                voteJob?.cancel()
+                voteJob = null
+            }
+            _state.value = _state.value.copy(busy = if (changed) false else _state.value.busy, notice = null)
+            _quick.value = after
         }
 
         fun quickToggle(id: String) {
@@ -574,8 +602,8 @@ class JellytipMovieNightViewModel
             val q = _quick.value
             if (q == null || q.load == QuickLoad.LOADING || q.picking) return
             val first = QuickNight.shortlist(q, MovieNight.TV_SHORTLIST).map { quickMnFilm(it) }
-            fromStart = q.me !in q.chosen
             if (first.size >= MovieNight.TV_SHORTLIST) {
+                fromStart = q.me !in q.chosen
                 _state.value =
                     _state.value.copy(
                         busy = false,
@@ -595,6 +623,13 @@ class JellytipMovieNightViewModel
             voteJob =
                 viewModelScope.launch {
                     val rest = orNull("shortlist") { shortlist(not, notTmdb, q) }.orEmpty()
+                    if (!isActive || _state.value.phase != Phase.Quick) return@launch
+                    val cur = _quick.value
+                    if (cur == null || cur.picking || cur.chosen != q.chosen || cur.passed != q.passed || cur.played != q.played || cur.finishBy != q.finishBy || cur.seen != q.seen) {
+                        _state.value = _state.value.copy(busy = false)
+                        return@launch
+                    }
+                    fromStart = cur.me !in cur.chosen
                     val films = (first + rest).take(MovieNight.TV_SHORTLIST)
                     _state.value =
                         _state.value.copy(
@@ -621,17 +656,24 @@ class JellytipMovieNightViewModel
             val ids = LinkedHashSet<UUID>()
             for (r in recRows.take(6)) ids += r.itemIds.take(8)
             if (ids.isEmpty()) return emptyList()
+            val seenIds = HashSet(not)
+            val seenTmdb = HashSet(notTmdb)
             return load(ids.toList())
                 .filter { item ->
                     if (item.type != BaseItemKind.MOVIE) return@filter false
                     val id = MovieNight.itemId(item.id.toString()) ?: return@filter false
-                    if (id in not) return@filter false
+                    if (id in seenIds) return@filter false
                     val tmdb = tmdbId(item.data)
-                    if (tmdb != null && tmdb in notTmdb) return@filter false
+                    if (tmdb != null && tmdb > 0 && tmdb in seenTmdb) return@filter false
                     val known = q.films.firstOrNull { id in it.ids || (tmdb != null && tmdb > 0 && it.tmdb == tmdb) }
                     val allIds = known?.ids ?: listOf(id)
+                    val filmTmdb = tmdb?.takeIf { it > 0 } ?: known?.tmdb?.takeIf { it > 0 }
+                    if (allIds.any { it in seenIds } || (filmTmdb != null && filmTmdb in seenTmdb)) return@filter false
                     val mine = item.played || item.resumeMs > 0L || (known?.mine == true)
-                    QuickNight.unseen(q, allIds, tmdb, mine)
+                    if (!QuickNight.unseen(q, allIds, filmTmdb, mine)) return@filter false
+                    seenIds += allIds
+                    if (filmTmdb != null) seenTmdb += filmTmdb
+                    true
                 }.mapNotNull { film(it) }
                 .take(MovieNight.TV_SHORTLIST)
         }

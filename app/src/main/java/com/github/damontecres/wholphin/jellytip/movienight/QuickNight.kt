@@ -623,16 +623,19 @@ object QuickNight {
         val others = chips(q).filter { it.id != q.me }
         if (others.isNotEmpty() && !q.asked) return "Checking the others…"
         val (limited, unread) = others.filterNot { canChoose(q, it.id) }.partition { q.profiles[it.id] == QuickProfile.LIMITED }
-        // An answer that lacks the signed-in person: they are named too
+        // An answer that lacks the signed-in person, or a picks answer that could not read someone: named once
         val me = q.people.filter { it.id == q.me && it.id in q.chosen && q.seen?.known(it.id) == false }
+        val picks = q.picks?.takeIf { it.users == q.chosen }
+        val failedIds =
+            (me.map { it.id } + unread.map { it.id } + picks?.failed?.filter { it in q.chosen }.orEmpty()).toSet()
+        val failed = q.people.filter { it.id in failedIds }
         val unknown =
-            q.picks
-                ?.takeIf { it.users == q.chosen }
-                ?.let { pk -> q.people.filter { it.id in q.chosen && it.id in pk.unknown && q.seen?.known(it.id) != false }.map { it.name } }
+            picks
+                ?.let { pk -> q.people.filter { it.id in q.chosen && it.id in pk.unknown && it.id !in failedIds && q.seen?.known(it.id) != false }.map { it.name } }
                 .orEmpty()
         val why =
             listOfNotNull(
-                (me + unread).takeIf { it.isNotEmpty() }?.let { p -> "Could not check ${join(p.map { it.name })}" },
+                failed.takeIf { it.isNotEmpty() }?.let { p -> "Could not check ${join(p.map { it.name })}" },
                 limited.takeIf { it.isNotEmpty() }?.let { p -> "${join(p.map { it.name })} can't open every film" },
                 unknown.takeIf { it.isNotEmpty() }?.let { p -> "Not enough history for ${join(p)} yet" },
             )
@@ -691,7 +694,7 @@ object QuickNight {
     ): String? {
         val picks = q.picks?.takeIf { it.users == q.chosen } ?: return null
         val pick = picks.forFilm(f.ids, f.tmdb) ?: return null
-        val known = q.people.filter { it.id in q.chosen && it.id !in picks.unknown }
+        val known = q.people.filter { it.id in q.chosen && it.id !in picks.unknown && it.id !in picks.failed }
         if (known.isEmpty()) return null
         val knownIds = known.map { it.id }.toSet()
         if (known.size == 1) {
@@ -727,7 +730,12 @@ object QuickNight {
             return "$head: ${common.joinToString(", ")}"
         }
         if (known.all { p -> pick.why.any { it.kind == HouseholdWhyKind.LIST && p.id in it.forUsers } }) {
-            return if (known.size == 2 && q.chosen.size == 2) "On both lists" else "On ${join(known.map { possessive(it.name) })} lists"
+            return when {
+                known.size == 2 && q.chosen.size == 2 -> "On both lists"
+                known.size == q.chosen.size -> "On everyone's list"
+                known.size == 2 -> "On ${possessive(known[0].name)} and ${possessive(known[1].name)} lists"
+                else -> "On ${possessive(known[0].name)} and ${known.size - 1} others' lists"
+            }
         }
         val parts =
             known.mapNotNull { p ->
