@@ -303,6 +303,44 @@ class LiveEndedRecoveryTest {
     }
 
     @Test
+    fun anEndBeforeThePageIsThereIsSeenWhenItComes() {
+        val h = harness(live, playState = IptvPlayState.Opening(live))
+        h.playback.detach("full#1")
+        h.state = Player.STATE_ENDED
+        h.playback.playerListener().onPlaybackStateChanged(Player.STATE_ENDED)
+        assertNull(h.playback.note.value)
+
+        h.playback.attach("full#2")
+        assertEquals("Reconnecting… (1 of 4)", h.playback.note.value)
+    }
+
+    @Test
+    fun aChannelChangeDoesNotLetTheScreenGoInBetween() {
+        val h = harness(live)
+        h.playback.updateKeepScreenOn(h.exo)
+        // The real player answers a new item with a state event at once
+        every { h.exo.setMediaItem(any()) } answers {
+            h.state = Player.STATE_BUFFERING
+            h.playback.updateKeepScreenOn(h.exo)
+        }
+        h.playback.play(otherLive, "zap")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(h.playback.holds(otherLive))
+        assertEquals(listOf(true), h.screenCalls)
+    }
+
+    @Test
+    fun aRenewedLinkGoesOnWhereTheFilmWas() {
+        val film = IptvTarget("p1:m:1", "Night Harbour", vodId = "p1:m:1")
+        val h = harness(film)
+        // As the real player: stopped and emptied it has no position
+        every { h.exo.currentPosition } answers { if (h.state == Player.STATE_IDLE) 0L else 1_200_000L }
+        h.playback.playerListener().onPlayerError(httpError(410))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1_200_000L, h.playback.get("openStartMs"))
+    }
+
+    @Test
     fun liveStreamEndedWhileOpeningAtRecoveryReopenAdvancesToFailureScreen() {
         val h = harness(live, playState = IptvPlayState.Idle, loaded = null, recTarget = null)
         h.playback.play(live, "tune")

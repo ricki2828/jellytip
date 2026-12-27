@@ -263,6 +263,7 @@ class JellytipIptvPlayback
          * the flag after a long idle would start the screensaver at once); pause, stop, normal end and final errors do.
          */
         private fun updateKeepScreenOn(p: Player?) {
+            if (swappingMedia) return
             val s = _state.value
             val terminal = s is IptvPlayState.Failed || s is IptvPlayState.Full || s is IptvPlayState.Idle
             val reconnecting =
@@ -279,6 +280,9 @@ class JellytipIptvPlayback
             JellytipTrace.player("iptv", "keep screen on: $keep")
             screensaverService.keepScreenOn(keep)
         }
+
+        /** The next stream is being put in the player: its events in between say nothing about the screen. */
+        private var swappingMedia = false
 
         private val listener =
             object : Player.Listener {
@@ -407,8 +411,10 @@ class JellytipIptvPlayback
                             // Re-call /play once: a fresh link (renew), or the 409 answer naming who holds the connection
                             renewed = true
                             val recovering = recTarget == t && (rec.phase == StreamRecovery.Phase.RECONNECTING || rec.phase == StreamRecovery.Phase.SWITCHED)
+                            // A film goes on where it was: once stopped the player has no position any more
+                            val seek = if (t.isLive) null else positionMs().takeIf { it > 5_000L } ?: rec.resumeAt?.times(1000) ?: openStartMs
                             stopPlayer()
-                            launchOpen(t, "renew after ${http?.responseCode}", rec.format, recovering = recovering)
+                            launchOpen(t, "renew after ${http?.responseCode}", rec.format, recovering = recovering, seekMs = seek)
                         }
                         link == IptvRules.LinkFailure.FULL -> dispatch(StreamRecovery.Event.Busy)
                         link == IptvRules.LinkFailure.RENEW -> dispatch(StreamRecovery.Event.Fatal(StreamRecovery.Denied.LINK))
@@ -960,6 +966,7 @@ class JellytipIptvPlayback
                                         }
                                     }.build()
                             val p = ensurePlayer(profile)
+                            swappingMedia = true
                             loadedTarget = null
                             loadedContainer = IptvStreamFail.containerOf(r.answer.url)
                             isRemux = r.answer.remux
@@ -976,7 +983,9 @@ class JellytipIptvPlayback
                             loadedTarget = target
                             p.playWhenReady = true
                             if (recovering && recTarget == target && rec.conn == StreamRecovery.Conn.OPENING) dispatch(StreamRecovery.Event.Opened)
+                            swappingMedia = false
                             p.prepare()
+                            updateKeepScreenOn(p)
                         }
 
                         is IptvPlayResult.Full ->
@@ -998,7 +1007,8 @@ class JellytipIptvPlayback
                                     dispatch(StreamRecovery.Event.Fatal(refusal))
                                 }
                                 // Network / server / provider hiccup: retry with backoff (the old screen said "Failed")
-                                else -> dispatch(StreamRecovery.Event.Fault(posSec(), canHls(target)))
+                                // (a stopped player has no position: then where this open was to start)
+                                else -> dispatch(StreamRecovery.Event.Fault(posSec().takeIf { it > 5 } ?: (openStartMs / 1000), canHls(target)))
                             }
                         }
                     }
@@ -1190,6 +1200,8 @@ class JellytipIptvPlayback
             if (releaseJob?.isActive == true) JellytipTrace.player("iptv", "release cancelled by $owner")
             releaseJob?.cancel()
             JellytipTrace.player("iptv", "attach $owner owners=$owners ${describe(_state.value)}")
+            // It may have ended while no screen was there to see it (opened from Home, or between guide and full screen)
+            player?.let { p -> _state.value.target?.let { handleLiveEnded(it, p) } }
         }
 
         /**
