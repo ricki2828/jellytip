@@ -18,7 +18,7 @@ test("alternate switching keeps unselected candidates and appends the channel le
   ]);
 });
 
-import { GRACE_MS, BUSY_RETRY_MS, HIDDEN_STOP_MS, permanentReason, beginExclusive, claimEngine, backoffMs, initialRecovery, isRetryable, recoveryCopy, step, type RecoveryEvent, type RecoveryEffect, type RecoveryState } from "../src/lib/streamRecovery.ts";
+import { GRACE_MS, BUSY_RETRY_MS, HIDDEN_STOP_MS, endedAction, permanentReason, beginExclusive, claimEngine, backoffMs, initialRecovery, isRetryable, recoveryCopy, step, type RecoveryEvent, type RecoveryEffect, type RecoveryState } from "../src/lib/streamRecovery.ts";
 
 /** Run events; "released" is answered automatically after each release effect, like the player does. */
 function run(s: RecoveryState, events: RecoveryEvent[]) {
@@ -432,4 +432,55 @@ test("hidden under 60 s when recovery starts keeps going", () => {
   const r = run(initialRecovery(true), [{ t: "hidden", now: 0 }, { t: "fault", pos: 0, canHls: false, now: 30_000 }]);
   assert.equal(r.s.hiddenStop, false);
   assert.equal(opens(r.fx).length, 1);
+});
+
+test("ended event meaning: only plain live recovers; kick-off, personal channel, VOD, catch-up and recordings stay as is", () => {
+  // plain live channel
+  assert.equal(endedAction({ live: true, kickoff: false, personalChannel: false, growing: false }), "recover");
+  // from kick-off catch-up
+  assert.equal(endedAction({ live: false, kickoff: true, personalChannel: false, growing: false }), "kickoff");
+  // personal channel
+  assert.equal(endedAction({ live: false, kickoff: false, personalChannel: true, growing: false }), "next");
+  // film, episode, plain catch-up, finished recording
+  assert.equal(endedAction({ live: false, kickoff: false, personalChannel: false, growing: false }), "done");
+  // growing recording (even if mistaken for live)
+  assert.equal(endedAction({ live: false, kickoff: false, personalChannel: false, growing: true }), "done");
+  assert.equal(endedAction({ live: true, kickoff: false, personalChannel: false, growing: true }), "done");
+});
+
+test("repeated clean ends on a live stream reach failed, opening only after a release", () => {
+  for (const recovered of [false, true]) {
+    let s = initialRecovery(true);
+    let held = true;
+    const delays: number[] = [];
+    const formats: string[] = [];
+    for (let guard = 0; guard < 20 && s.phase !== "failed"; guard++) {
+      assert.equal(endedAction({ live: true, kickoff: false, personalChannel: false, growing: false }), "recover");
+      const queue: RecoveryEvent[] = [{ t: "fault", pos: 0, canHls: s.format === "ts" }];
+      while (queue.length) {
+        const r = step(s, queue.shift()!);
+        s = r.state;
+        for (const f of r.effects) {
+          if (f.do === "release") { held = false; queue.unshift({ t: "released" }); }
+          if (f.do === "open") {
+            assert.equal(held, false, "open before release");
+            held = true;
+            delays.push(f.delayMs);
+            formats.push(f.format);
+            queue.push({ t: "opened" });
+            if (recovered) queue.push({ t: "recovered" });
+          }
+        }
+      }
+    }
+    assert.equal(s.phase, "failed");
+    assert.equal(s.conn, "closed");
+    assert.equal(held, false);
+    assert.deepEqual(delays, [1000, 2000, 4000, 8000, GRACE_MS, 2000]);
+    assert.deepEqual(formats, ["ts", "ts", "ts", "ts", "m3u8", "m3u8"]);
+    // another clean end after failure opens nothing
+    const after = run(s, [{ t: "fault", pos: 0, canHls: false }]);
+    assert.equal(after.s.phase, "failed");
+    assert.equal(opens(after.fx).length, 0);
+  }
 });
