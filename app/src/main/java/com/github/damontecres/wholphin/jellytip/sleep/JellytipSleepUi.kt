@@ -75,8 +75,10 @@ object JellytipSleepKeys {
 fun JellytipSleepHost(
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    paused: Boolean = false,
 ) {
     val stop by rememberUpdatedState(onStop)
+    val isPaused by rememberUpdatedState(paused)
     val s by JellytipSleepTimer.state.collectAsState()
     DisposableEffect(Unit) {
         JellytipSleepTimer.attach()
@@ -87,6 +89,7 @@ fun JellytipSleepHost(
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000)
+            if (isPaused) continue
             now = System.currentTimeMillis()
             val m = JellytipSleepTimer.state.value.mode
             if (JellytipSleepTimer.tick(m, now) is JellytipSleepTimer.Tick.Stop) {
@@ -96,7 +99,7 @@ fun JellytipSleepHost(
             }
         }
     }
-    val tick = JellytipSleepTimer.tick(s.mode, now)
+    val tick = if (paused) null else JellytipSleepTimer.tick(s.mode, now)
     Box(modifier.fillMaxSize()) {
         (tick as? JellytipSleepTimer.Tick.Notice)?.let { n ->
             Text(

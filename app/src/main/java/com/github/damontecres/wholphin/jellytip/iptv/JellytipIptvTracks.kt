@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -28,9 +29,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
@@ -38,6 +41,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.tv.material3.ListItem
+import androidx.tv.material3.ListItemDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
@@ -105,6 +109,66 @@ object IptvTracks {
                 Option(type, gi, ti, label(f.label, f.language, f.channelCount, n), g.isTrackSelected(ti), g.mediaTrackGroup)
             }
         }
+    }
+
+    data class SavedAudio(
+        val label: String,
+        val language: String?,
+        val channels: Int,
+        val index: Int,
+    )
+
+    fun captureSelectedAudio(tracks: Tracks): SavedAudio? {
+        var idx = 0
+        for (g in tracks.groups) {
+            if (g.type != C.TRACK_TYPE_AUDIO) continue
+            for (ti in 0 until g.length) {
+                if (!g.isTrackSupported(ti)) continue
+                val f = g.getTrackFormat(ti)
+                val lbl = label(f.label, f.language, f.channelCount, idx + 1)
+                if (g.isTrackSelected(ti)) {
+                    return SavedAudio(
+                        label = lbl,
+                        language = f.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED },
+                        channels = f.channelCount,
+                        index = idx,
+                    )
+                }
+                idx++
+            }
+        }
+        return null
+    }
+
+    fun matchSavedAudio(
+        tracks: Tracks,
+        saved: SavedAudio,
+    ): Option? {
+        data class Cand(
+            val opt: Option,
+            val lang: String?,
+            val ch: Int,
+            val index: Int,
+        )
+        val cands = ArrayList<Cand>()
+        var idx = 0
+        for ((gi, g) in tracks.groups.withIndex()) {
+            if (g.type != C.TRACK_TYPE_AUDIO) continue
+            for (ti in 0 until g.length) {
+                if (!g.isTrackSupported(ti)) continue
+                val f = g.getTrackFormat(ti)
+                val lbl = label(f.label, f.language, f.channelCount, idx + 1)
+                val opt = Option(C.TRACK_TYPE_AUDIO, gi, ti, lbl, g.isTrackSelected(ti), g.mediaTrackGroup)
+                val lang = f.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+                cands.add(Cand(opt, lang, f.channelCount, idx))
+                idx++
+            }
+        }
+        if (cands.isEmpty()) return null
+        return cands.firstOrNull { it.opt.label == saved.label && it.lang == saved.language && it.ch == saved.channels }?.opt
+            ?: saved.language?.let { l -> cands.firstOrNull { it.lang == l && it.ch == saved.channels }?.opt }
+            ?: cands.firstOrNull { it.opt.label == saved.label }?.opt
+            ?: cands.getOrNull(saved.index)?.opt
     }
 
     fun pick(
@@ -177,6 +241,7 @@ object IptvTrackColumns {
     const val KEY_GET = "sub:get"
     const val KEY_MORE = "sub:more"
     const val KEY_TIMING = "sub:timing"
+    const val KEY_AUTO_MATCH = "sub:automatch"
 
     enum class Action {
         TRACK,
@@ -185,6 +250,7 @@ object IptvTrackColumns {
         GET_SUBTITLES,
         MORE_SUBTITLES,
         TIMING,
+        AUTO_MATCH,
         NOTE,
     }
 
@@ -196,6 +262,7 @@ object IptvTrackColumns {
         val offsetMs: Long = 0L,
         val busy: Boolean = false,
         val unavailable: Boolean = false,
+        val syncUnavailable: Boolean = false,
     )
 
     data class Entry(
@@ -298,6 +365,17 @@ object IptvTrackColumns {
                         action = Action.TIMING,
                     ),
                 )
+                if (!external.syncUnavailable) {
+                    rows.add(
+                        Entry(
+                            label = AUTO_MATCH_ROW_TITLE,
+                            selected = false,
+                            key = KEY_AUTO_MATCH,
+                            supporting = AUTO_MATCH_ROW_HINT,
+                            action = Action.AUTO_MATCH,
+                        ),
+                    )
+                }
             }
         }
         return rows
@@ -325,6 +403,7 @@ data class IptvTrackMenuActions(
     val onGetSubtitles: () -> Unit = {},
     val onMoreSubtitles: () -> Unit = {},
     val onTiming: () -> Unit = {},
+    val onAutoMatch: () -> Unit = {},
 )
 
 /** The menu: Audio | Subtitles side by side (Left / Right between them), ✓ marks what plays now, Off tops Subtitles. */
@@ -349,7 +428,10 @@ fun IptvTrackMenu(
     }
     val audio = remember(tracks) { IptvTrackColumns.audio(IptvTracks.options(tracks, C.TRACK_TYPE_AUDIO)) }
     val subs = remember(tracks, external) { IptvTrackColumns.subtitles(IptvTracks.options(tracks, C.TRACK_TYPE_TEXT), external) }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         IptvTrackMenuBody(
             audio = audio,
             subs = subs,
@@ -390,6 +472,10 @@ fun IptvTrackMenu(
 
                     IptvTrackColumns.Action.TIMING -> {
                         actions.onTiming()
+                    }
+
+                    IptvTrackColumns.Action.AUTO_MATCH -> {
+                        actions.onAutoMatch()
                     }
 
                     IptvTrackColumns.Action.NOTE -> {}
@@ -494,7 +580,12 @@ private fun TrackColumn(
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
         )
-        LazyColumn(Modifier.heightIn(max = 360.dp), state = listState) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp, start = 4.dp, end = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.heightIn(max = 384.dp).testTag("iptv-track-col-$title"),
+        ) {
             itemsIndexed(entries, key = { _, e -> e.key }) { _, e ->
                 val requester = requesters.getOrPut(e.key) { FocusRequester() }
                 ListItem(
@@ -504,6 +595,7 @@ private fun TrackColumn(
                         JellytipNavGate.markOk()
                         onPick(e)
                     },
+                    scale = ListItemDefaults.scale(focusedScale = 1f),
                     headlineContent = { Text(e.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent =
                         if (e.supporting != null) {

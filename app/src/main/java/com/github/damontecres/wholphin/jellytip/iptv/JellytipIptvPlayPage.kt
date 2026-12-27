@@ -104,7 +104,14 @@ fun JellytipIptvPlayPage(
             JellytipTrace.player("iptv", "seekable ${target.channelId}: exo=${p?.isCurrentMediaItemSeekable} remux=${playback.isRemux} dur=${playback.durationMs() / 1000} s")
         }
     }
-    LaunchedEffect(pendingSeek != null) {
+    // Auto-match state (single-owner state machine in IptvSubSync.kt; page only shows it and stops background loops)
+    val playbackAutoMatch by playback.autoMatchActive.collectAsState()
+    LaunchedEffect(pendingSeek != null, playbackAutoMatch) {
+        if (playbackAutoMatch) {
+            pendingSeek = null
+            seekHeld = false
+            return@LaunchedEffect
+        }
         while (pendingSeek != null) {
             delay(100)
             val s = pendingSeek ?: break
@@ -155,7 +162,8 @@ fun JellytipIptvPlayPage(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     // "Play both": the second film's saved place is read while this one ends
-    LaunchedEffect(target) {
+    LaunchedEffect(target, playbackAutoMatch) {
+        if (playbackAutoMatch) return@LaunchedEffect
         val vodId = target.vodId ?: return@LaunchedEffect
         com.github.damontecres.wholphin.jellytip.specials.JellytipDoubleBill.keepPlaceReady(
             second = {
@@ -220,6 +228,30 @@ fun JellytipIptvPlayPage(
     var overlayTick by remember { mutableIntStateOf(0) }
     var moreOpen by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
+    val autoMatch =
+        rememberIptvAutoMatchHolder(
+            target = target,
+            fallbackPositionMs = { reachedMs.takeIf { it > 0L } ?: target.resumeMs },
+            playback = playback,
+            subSession = subSession,
+            service = viewModel.service,
+            onBeforeStart = {
+                overlay = false
+                controlsVisible = false
+                subLayer = IptvSubLayer.NONE
+                moreOpen = false
+                pendingSeek = null
+                seekHeld = false
+            },
+            onReopened = {
+                watch.seeked()
+                overlay = true
+                overlayTick++
+            },
+        )
+    val autoMatchSnap by autoMatch.controller.state.collectAsState()
+    val autoMatchNote by autoMatch.note.collectAsState()
+    val autoMatchActive = autoMatchSnap.active || playbackAutoMatch
     // The OK that opened the overlay: its key-up must not also press the Play/Pause button it focused
     var swallowOkUp by remember { mutableStateOf(false) }
     // The Up next card's OK went down (it plays on the key-up)
@@ -232,7 +264,7 @@ fun JellytipIptvPlayPage(
         // Put back only while still this page's (a newer page, e.g. a copy swap, has set its own by then)
         onDispose {
             if (p != null && before != null && IptvTracks.appliedBy == owner) {
-                p.trackSelectionParameters = before
+                runCatching { p.trackSelectionParameters = before }
                 IptvTracks.appliedBy = null
             }
         }
@@ -269,6 +301,7 @@ fun JellytipIptvPlayPage(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         subSession.flushNudge()
+        if (autoMatchActive) autoMatch.abandon(keepMounted = true)
         // Only this page's own stream: a page leaving behind a newer one (copy swap) must not stop it
         if (playback.state.value.target == target) {
             playback.saveProgress(target)
@@ -282,8 +315,8 @@ fun JellytipIptvPlayPage(
         controlsVisible = false
     }
     // The overlay hides itself after 5 s without a key (never while one of its menus is open)
-    LaunchedEffect(overlay, overlayTick, subLayer, moreOpen, recMenu) {
-        if (overlay && subLayer == IptvSubLayer.NONE && !moreOpen && !recMenu) {
+    LaunchedEffect(overlay, overlayTick, subLayer, moreOpen, recMenu, autoMatchActive) {
+        if (overlay && subLayer == IptvSubLayer.NONE && !moreOpen && !recMenu && !autoMatchActive) {
             delay(IptvPlayControls.HIDE_MS)
             overlay = false
         }
@@ -298,6 +331,7 @@ fun JellytipIptvPlayPage(
             scrubFocused = false
             swallowOkUp = false
         },
+        autoMatchActive = autoMatchActive,
     )
     // A failed stream: hide the overlay so OK is "try again" again (the status card says so)
     LaunchedEffect(playState is IptvPlayState.Failed) {
@@ -361,8 +395,8 @@ fun JellytipIptvPlayPage(
     }
     // Looked up while it still reconnects, so the screen is complete when it gives up
     val struggling by playback.note.collectAsState()
-    LaunchedEffect(target, detailAnswered, failed != null, struggling != null, netDown) {
-        if (!detailAnswered || !StreamHelp.covers(target) || (failed == null && struggling == null)) return@LaunchedEffect
+    LaunchedEffect(target, detailAnswered, failed != null, struggling != null, netDown, autoMatchActive) {
+        if (autoMatchActive || !detailAnswered || !StreamHelp.covers(target) || (failed == null && struggling == null)) return@LaunchedEffect
         if (detail == null && failed != null && !netDown) {
             // Not read at the start: once more, the copy and the similar titles are found with it
             detail =
@@ -425,7 +459,8 @@ fun JellytipIptvPlayPage(
     // The next episode's saved place, read in this one's last minute; asked for on the press before that
     val nextPlace = remember(target) { com.github.damontecres.wholphin.jellytip.playback.JellytipReadyPlace() }
     var opening by remember(target) { mutableStateOf<String?>(null) }
-    LaunchedEffect(target) {
+    LaunchedEffect(target, autoMatchActive) {
+        if (autoMatchActive) return@LaunchedEffect
         com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace.keepReady(
             ready = nextPlace,
             next = {
@@ -503,7 +538,7 @@ fun JellytipIptvPlayPage(
             }
         }
     }
-    val ownsStream = playState.target == target && playback.holds(target)
+    val ownsStream = !autoMatchActive && playState.target == target && playback.holds(target)
     // Sleep timer: "end of this episode" (or the kids count's last one) means no up-next card and no auto-advance
     val sleepState by com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.state.collectAsState()
     val sleepNoNext = com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer.suppressAutoNext(sleepState.mode)
@@ -526,8 +561,8 @@ fun JellytipIptvPlayPage(
     // Chapters + Intro / Recap / Credits skips from the file's named chapters (parity §5): the server reads them from the first
     // bytes it relays, so it is asked again while it says "not probed yet"
     var chapters by remember(target) { mutableStateOf<IptvChapters?>(null) }
-    LaunchedEffect(target) {
-        if (target.vodId == null && target.episodeId == null) return@LaunchedEffect
+    LaunchedEffect(target, autoMatchActive) {
+        if (autoMatchActive || (target.vodId == null && target.episodeId == null)) return@LaunchedEffect
         var waited = 0L
         for (d in IptvChapterSkip.POLL_DELAYS_MS) {
             delay(d - waited)
@@ -590,10 +625,10 @@ fun JellytipIptvPlayPage(
     // ending: IPTV has no credit markers). Unknown runtime: the card first shows at ENDED with the library's countdown.
     var cardSeen by remember(target) { mutableStateOf(false) }
     LaunchedEffect(cardShown, ended) { if (cardShown && !ended) cardSeen = true }
-    val atEnd = cardShown && ended
-    LaunchedEffect(atEnd, upNextPrefs) {
+    val atEnd = cardShown && ended && !autoMatchActive
+    LaunchedEffect(atEnd, upNextPrefs, autoMatchActive) {
         countdown = null
-        if (!atEnd) return@LaunchedEffect
+        if (!atEnd || autoMatchActive) return@LaunchedEffect
         val prefs = upNextPrefs ?: return@LaunchedEffect
         var left = UpNextTiming.endCountdown(prefs.first, prefs.second, cardSeen) ?: return@LaunchedEffect
         countdown = left
@@ -611,10 +646,12 @@ fun JellytipIptvPlayPage(
         opening = null
         countdown = null
     }
-    LaunchedEffect(target) {
+    LaunchedEffect(target, autoMatchActive) {
+        if (autoMatchActive) return@LaunchedEffect
         var sinceSave = 0L
         while (true) {
             delay(500)
+            if (playback.isAutoMatchActive) continue
             playback.player?.let {
                 // A server remux begins at its start offset: the item's position, not the stream's
                 position = playback.positionMs()
@@ -683,6 +720,8 @@ fun JellytipIptvPlayPage(
                     seekHeld = false
                     return@onPreviewKeyEvent pendingSeek != null
                 }
+                // While the auto-match calm panel is up, keys belong to its Cancel button and BackHandler
+                if (autoMatchActive) return@onPreviewKeyEvent false
                 // The failed-stream screen's own buttons have the keys
                 if (failed != null) return@onPreviewKeyEvent false
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -806,7 +845,7 @@ fun JellytipIptvPlayPage(
                 is IptvPlayState.Failed -> if (s.canRetry) "${s.message}\nOK: try again" else s.message
                 else -> null
             }
-        status?.takeIf { failed == null }?.let {
+        status?.takeIf { failed == null && !autoMatchActive }?.let {
             Text(
                 text = it,
                 color = JellytipPalette.Vanilla,
@@ -831,8 +870,10 @@ fun JellytipIptvPlayPage(
             onReturnFocusKey = { subReturnKey = it },
             onLayerChange = { subLayer = it },
             onCloseToPlayer = { overlayTick++ },
+            syncUnavailable = autoMatchSnap.unavailable,
+            onAutoMatch = { extSub.track?.subId?.let { autoMatch.start(it) } },
         )
-        if (failed == null && subLayer != IptvSubLayer.TIMING && (overlay || controlsVisible)) {
+        if (failed == null && !autoMatchActive && subLayer != IptvSubLayer.TIMING && (overlay || controlsVisible)) {
             val tp2 = playback.player
             val block = remember(target, detail) { IptvTitleBlock.of(target.label, detail, target.episodeId) }
             block.logo?.let { logo ->
@@ -933,7 +974,17 @@ fun JellytipIptvPlayPage(
                 },
             )
         }
-        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(onStop = sleepStop)
+        com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost(onStop = sleepStop, paused = autoMatchActive)
+        IptvAutoMatchOverlay(
+            snap = autoMatchSnap,
+            note = autoMatchNote,
+            onClearNote = { autoMatch.clearNote() },
+            onCancel = { autoMatch.cancel() },
+            onLeavePage = {
+                autoMatch.abandon(keepMounted = false)
+                viewModel.navigationManager.goBack()
+            },
+        )
         com.github.damontecres.wholphin.jellytip.playback
             .JellytipOpeningNotice(opening, Modifier.align(Alignment.TopCenter))
         val up = upNext

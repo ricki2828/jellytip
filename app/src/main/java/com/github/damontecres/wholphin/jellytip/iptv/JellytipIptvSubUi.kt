@@ -2,27 +2,48 @@ package com.github.damontecres.wholphin.jellytip.iptv
 
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -30,17 +51,24 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.components.BasicDialog
 import com.github.damontecres.wholphin.ui.playback.DownloadSubtitlesContent
 import com.github.damontecres.wholphin.ui.playback.SubtitleDelay
 import com.github.damontecres.wholphin.ui.playback.SubtitleSearchStatus
+import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.RemoteSubtitleInfo
 import kotlin.time.Duration.Companion.milliseconds
@@ -92,7 +120,7 @@ internal fun createIptvSubSession(
     )
 }
 
-/** Restores overlay or page focus when the overlay toggles or after a subtitle dialog closes. */
+/** Restores overlay or page focus when the overlay toggles or after a subtitle dialog or auto-match panel closes. */
 @Composable
 internal fun IptvOverlayFocusEffect(
     overlay: Boolean,
@@ -101,9 +129,10 @@ internal fun IptvOverlayFocusEffect(
     playFocus: FocusRequester,
     pageFocus: FocusRequester,
     onOverlayHidden: () -> Unit,
+    autoMatchActive: Boolean = false,
 ) {
-    LaunchedEffect(overlay, subLayer) {
-        if (subLayer != IptvSubLayer.NONE) return@LaunchedEffect
+    LaunchedEffect(overlay, subLayer, autoMatchActive) {
+        if (subLayer != IptvSubLayer.NONE || autoMatchActive) return@LaunchedEffect
         if (overlay) {
             withFrameNanos { }
             playFocus.tryRequestFocus()
@@ -231,11 +260,13 @@ internal fun IptvSubtitleDialogs(
     onReturnFocusKey: (String?) -> Unit,
     onLayerChange: (IptvSubLayer) -> Unit,
     onCloseToPlayer: () -> Unit,
+    syncUnavailable: Boolean = false,
+    onAutoMatch: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val supported = remember(target) { IptvSubRules.targetOf(target) != null }
     val externalState =
-        remember(supported, extSnap) {
+        remember(supported, extSnap, syncUnavailable) {
             IptvTrackColumns.ExternalState(
                 supported = supported,
                 trackLabel = extSnap.track?.let { IptvSubRules.trackLabel(it.label, it.language) },
@@ -243,6 +274,7 @@ internal fun IptvSubtitleDialogs(
                 offsetMs = extSnap.offsetMs,
                 busy = extSnap.busy,
                 unavailable = extSnap.unavailable,
+                syncUnavailable = syncUnavailable,
             )
         }
 
@@ -277,6 +309,11 @@ internal fun IptvSubtitleDialogs(
                             onTiming = {
                                 onReturnFocusKey(IptvTrackColumns.KEY_TIMING)
                                 onLayerChange(IptvSubLayer.TIMING)
+                            },
+                            onAutoMatch = {
+                                onReturnFocusKey(null)
+                                onLayerChange(IptvSubLayer.NONE)
+                                onAutoMatch()
                             },
                         ),
                     initialSubtitleFocusKey = returnFocusKey,
@@ -407,6 +444,327 @@ internal fun IptvSubtitleListBody(
                 Modifier
                     .widthIn(max = 640.dp)
                     .heightIn(max = 400.dp),
+        )
+    }
+}
+
+private const val AUTO_MATCH_NOTE_MS = 5_000L
+
+/**
+ * Per-page bridge between [IptvSubSyncController], [JellytipIptvPlayback], and [IptvSubSession].
+ * Keeps [JellytipIptvPlayPage] small: the page only delegates start/cancel/abandon and renders [IptvAutoMatchOverlay].
+ */
+internal class IptvAutoMatchHolder(
+    private val currentTarget: () -> IptvTarget,
+    private val fallbackPositionMs: () -> Long,
+    private val playback: JellytipIptvPlayback,
+    private val subSession: IptvSubSession,
+    private val service: JellytipIptvService,
+    private val onBeforeStart: () -> Unit,
+    private val onReopened: () -> Unit,
+) {
+    @Volatile
+    private var mounted = true
+
+    @Volatile
+    private var savedPlayback: IptvSavedPlayback? = null
+
+    private val _note = MutableStateFlow<String?>(null)
+    val note: StateFlow<String?> = _note
+
+    val controller: IptvSubSyncController =
+        IptvSubSyncController(
+            transport = service.subSyncTransport(),
+            adapter =
+                object : IptvSubSyncAdapter {
+                    override suspend fun closeStream() {
+                        val t = currentTarget()
+                        savedPlayback =
+                            playback.suspendForAutoMatch(
+                                target = t,
+                                fallbackPositionMs = fallbackPositionMs(),
+                                onAbandon = { abandon() },
+                            )
+                    }
+
+                    override suspend fun reopenStream(outcome: AutoMatchOutcome) {
+                        val saved = savedPlayback
+                        savedPlayback = null
+                        if (!mounted || saved == null) {
+                            playback.clearAutoMatchState()
+                            return
+                        }
+                        playback.reopenAfterAutoMatch(currentTarget(), saved)
+                        onReopened()
+                    }
+
+                    override fun applyOffset(offsetMs: Long) {
+                        if (mounted) subSession.applyMatchedOffset(offsetMs)
+                    }
+
+                    override fun onNote(message: String) {
+                        if (mounted) _note.value = message
+                    }
+
+                    override fun onUnavailable() {
+                        IptvSubSyncAvailability.markUnavailable()
+                    }
+                },
+            scope = service.subSyncScope,
+            gate = playback.subSyncGate,
+            initialUnavailable = IptvSubSyncAvailability.unavailable,
+        )
+
+    fun start(subId: String) {
+        val t = currentTarget()
+        val subTarget = IptvSubRules.targetOf(t) ?: return
+        if (controller.state.value.active || controller.state.value.unavailable) return
+        val pos = playback.positionMs().takeIf { it > 0L } ?: fallbackPositionMs().coerceAtLeast(0L)
+        val directNow = playback.isDirect
+        _note.value = null
+        onBeforeStart()
+        controller.start(
+            AutoMatchRequest(
+                target = subTarget,
+                subId = subId,
+                positionMs = pos,
+                direct = directNow,
+            ),
+        )
+    }
+
+    fun cancel() {
+        controller.cancel()
+    }
+
+    fun abandon(keepMounted: Boolean = false) {
+        if (!keepMounted) mounted = false
+        savedPlayback = null
+        controller.abandon()
+        playback.clearAutoMatchState()
+    }
+
+    fun clearNote() {
+        _note.value = null
+    }
+}
+
+@Composable
+internal fun rememberIptvAutoMatchHolder(
+    target: IptvTarget,
+    fallbackPositionMs: () -> Long,
+    playback: JellytipIptvPlayback,
+    subSession: IptvSubSession,
+    service: JellytipIptvService,
+    onBeforeStart: () -> Unit,
+    onReopened: () -> Unit,
+): IptvAutoMatchHolder {
+    val latestTarget by rememberUpdatedState(target)
+    val latestFallback by rememberUpdatedState(fallbackPositionMs)
+    val latestBefore by rememberUpdatedState(onBeforeStart)
+    val latestReopened by rememberUpdatedState(onReopened)
+    val holder =
+        remember(target) {
+            IptvAutoMatchHolder(
+                currentTarget = { latestTarget },
+                fallbackPositionMs = { latestFallback() },
+                playback = playback,
+                subSession = subSession,
+                service = service,
+                onBeforeStart = { latestBefore() },
+                onReopened = { latestReopened() },
+            )
+        }
+    DisposableEffect(holder) {
+        onDispose { holder.abandon(keepMounted = false) }
+    }
+    return holder
+}
+
+/**
+ * Calm overlay for IPTV subtitle auto-match + non-overlapping top-center result note.
+ * First Back cancels; second Back while cancelling/settling leaves the page cleanly.
+ */
+@Composable
+internal fun IptvAutoMatchOverlay(
+    snap: AutoMatchSnapshot,
+    note: String?,
+    onClearNote: () -> Unit,
+    onCancel: () -> Unit,
+    onLeavePage: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LaunchedEffect(note) {
+        if (note != null) {
+            delay(AUTO_MATCH_NOTE_MS)
+            onClearNote()
+        }
+    }
+    if (snap.active) {
+        BackHandler(enabled = true) {
+            if (snap.canCancel) {
+                onCancel()
+            } else {
+                onLeavePage()
+            }
+        }
+    }
+    Box(modifier = modifier.fillMaxSize()) {
+        if (!snap.active && !note.isNullOrBlank()) {
+            IptvAutoMatchNote(
+                text = note,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 32.dp),
+            )
+        }
+        if (snap.active) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .testTag("iptv-automatch-scrim"),
+            ) {
+                IptvAutoMatchPanel(
+                    snap = snap,
+                    onCancel = onCancel,
+                )
+            }
+        }
+    }
+}
+
+/** Calm matching card: title, progress bar, ETA text, and focused Cancel button (reused in Roborazzi picture tests). */
+@Composable
+internal fun IptvAutoMatchPanel(
+    snap: AutoMatchSnapshot,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    autoFocusCancel: Boolean = true,
+) {
+    val cancelFocus = remember { FocusRequester() }
+    val cancelSource = remember { MutableInteractionSource() }
+    val cancelFocused by cancelSource.collectIsFocusedAsState()
+    val paper = Color(0xFFF2F2F0)
+    val ink = Color(0xFF0A0A0A)
+
+    LaunchedEffect(autoFocusCancel) {
+        if (autoFocusCancel) {
+            withFrameNanos { }
+            cancelFocus.tryRequestFocus()
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier =
+            modifier
+                .width(480.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF151515))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 32.dp, vertical = 28.dp)
+                .testTag("iptv-automatch-panel"),
+    ) {
+        Text(
+            text = AUTO_MATCH_PANEL_TITLE,
+            color = JellytipPalette.Vanilla,
+            fontFamily = JellytipFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 20.sp,
+        )
+        val frac = snap.progress.coerceIn(0.04f, 1f)
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.16f)),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(frac)
+                        .background(JellytipPalette.Jelly),
+            )
+        }
+        Text(
+            text = snap.etaText,
+            color = JellytipPalette.Vanilla.copy(alpha = 0.75f),
+            fontFamily = JellytipFontFamily,
+            fontSize = 15.sp,
+            modifier = Modifier.testTag("iptv-automatch-eta"),
+        )
+        if (snap.cancelling) {
+            Text(
+                text = "Press Back again to leave",
+                color = JellytipPalette.Vanilla.copy(alpha = 0.52f),
+                fontFamily = JellytipFontFamily,
+                fontSize = 13.sp,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Surface(
+            onClick = { if (snap.canCancel) onCancel() },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
+            colors =
+                ClickableSurfaceDefaults.colors(
+                    containerColor = Color.White.copy(alpha = 0.14f),
+                    focusedContainerColor = paper,
+                    contentColor = paper,
+                    focusedContentColor = ink,
+                    pressedContainerColor = paper,
+                    pressedContentColor = ink,
+                ),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+            interactionSource = cancelSource,
+            modifier =
+                Modifier
+                    .height(44.dp)
+                    .focusRequester(cancelFocus)
+                    .testTag("iptv-automatch-cancel"),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxHeight().padding(horizontal = 24.dp),
+            ) {
+                Text(
+                    text = if (snap.cancelling) "Cancelling…" else "Cancel",
+                    color = if (cancelFocused) ink else paper,
+                    fontFamily = JellytipFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 15.sp,
+                )
+            }
+        }
+    }
+}
+
+/** Top-center completion note pill: never overlaps bottom subtitles or the bottom seek bar. */
+@Composable
+internal fun IptvAutoMatchNote(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xE6151515))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .testTag("iptv-automatch-note"),
+    ) {
+        Text(
+            text = text,
+            color = JellytipPalette.Vanilla,
+            fontFamily = JellytipFontFamily,
+            fontSize = 16.sp,
         )
     }
 }

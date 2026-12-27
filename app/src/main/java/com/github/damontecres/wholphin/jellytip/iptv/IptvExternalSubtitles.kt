@@ -736,6 +736,20 @@ class IptvSubSession(
             }
     }
 
+    /** Apply and immediately save a matched timing offset (saved like a hand-made timing shift). */
+    fun applyMatchedOffset(newOffsetMs: Long) {
+        val myTarget = target ?: return
+        val tr = track ?: return
+        if (!active) return
+        clearNudge()
+        val clamped = IptvSubRules.clampOffsetMs(newOffsetMs)
+        offsetMs = clamped
+        emit()
+        if (!unavailable) {
+            persistState(IptvSubRules.stateBody(myTarget, tr.subId, tr.language, tr.label, clamped))
+        }
+    }
+
     /** Flush any pending debounced timing save immediately, at most once. */
     fun flushNudge() {
         val p = pendingNudge
@@ -763,12 +777,16 @@ suspend fun preferredIptvSubtitleLanguage(
     serverRepository: ServerRepository,
 ): String {
     val prefs =
-        runCatching {
+        try {
             UserPreferences(
                 appPreferences = appPreferences.data.first(),
                 userPreferences = serverRepository.currentUserFlow.first()?.appPreferences,
             )
-        }.getOrNull()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     val raw =
         if (prefs != null) {
             getPreferredLanguage(

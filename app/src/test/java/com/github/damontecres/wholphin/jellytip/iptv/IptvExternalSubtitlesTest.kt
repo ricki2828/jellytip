@@ -1,10 +1,21 @@
+@file:OptIn(markerClass = [UnstableApi::class])
+
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import androidx.datastore.core.DataStore
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.preferences.AppPreferences
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -15,7 +26,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -24,6 +37,12 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.model.api.RemoteSubtitleInfo
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -224,7 +243,7 @@ class IptvExternalSubtitlesTest {
 
         val embedded = listOf(opt(C.TRACK_TYPE_TEXT, 2, "Spanish", false))
 
-        // Film with found subtitle active + +0.5 s offset -> Off, stream's own, found one (✓), Get, More…, Timing
+        // Film with found subtitle active + +0.5 s offset -> Off, stream's own, found one (✓), Get, More…, Timing, Auto-match
         val withFound =
             IptvTrackColumns.subtitles(
                 embedded,
@@ -236,11 +255,12 @@ class IptvExternalSubtitlesTest {
                 ),
             )
         assertEquals(
-            listOf("Off", "Spanish", "Harbour.Mist.2024.WEB-DL", "Get subtitles", "More subtitles…", "Subtitle timing"),
+            listOf("Off", "Spanish", "Harbour.Mist.2024.WEB-DL", "Get subtitles", "More subtitles…", "Subtitle timing", AUTO_MATCH_ROW_TITLE),
             withFound.map { it.label },
         )
-        assertEquals(listOf(false, false, true, false, false, false), withFound.map { it.selected })
-        assertEquals("+0.5 s", withFound.last().supporting)
+        assertEquals(listOf(false, false, true, false, false, false, false), withFound.map { it.selected })
+        assertEquals("+0.5 s", withFound.first { it.key == IptvTrackColumns.KEY_TIMING }.supporting)
+        assertEquals(AUTO_MATCH_ROW_HINT, withFound.last().supporting)
         assertEquals(2, IptvTrackColumns.focusIndex(withFound))
 
         // Film with found subtitle loaded but Off selected -> Timing is omitted
@@ -926,6 +946,7 @@ class IptvExternalSubtitlesTest {
     fun serviceSubtitleTransportSerializesConcurrentSavesAcrossSessions() =
         runBlocking {
             val firstStarted = CompletableDeferred<Unit>()
+            val secondEntering = CompletableDeferred<Unit>()
             val releaseFirst = CompletableDeferred<Unit>()
             val inFlight = AtomicInteger(0)
             val maxInFlight = AtomicInteger(0)
@@ -934,8 +955,8 @@ class IptvExternalSubtitlesTest {
             val api =
                 mockk<JellytipApi>(relaxed = true) {
                     every { currentUserKey() } returns "token-A"
-                    coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
-                        val body = secondArg<String?>().orEmpty()
+                    coEvery { userCallForUser(any(), any(), any(), any(), any(), any()) } coAnswers {
+                        val body = thirdArg<String?>().orEmpty()
                         val cur = inFlight.incrementAndGet()
                         maxInFlight.updateAndGet { prev -> maxOf(prev, cur) }
                         try {
@@ -957,7 +978,17 @@ class IptvExternalSubtitlesTest {
 
             val j1 = service.subPersistScope.launch { t1.saveState("""{"item":"f","subId":"$subIdA","label":"first","offsetMs":100}""") }
             withTimeout(5_000L) { firstStarted.await() }
-            val j2 = service.subPersistScope.launch { t2.saveState("""{"item":"f","subId":null,"label":"second","offsetMs":0}""") }
+            val j2 =
+                service.subPersistScope.launch {
+                    secondEntering.complete(Unit)
+                    t2.saveState("""{"item":"f","subId":null,"label":"second","offsetMs":0}""")
+                }
+            // Confirm j2 has actually entered saveState and is contending on subSaveMutex while j1 is still suspended
+            withTimeout(5_000L) { secondEntering.await() }
+            delay(80L)
+            assertEquals("second save must stay blocked behind subSaveMutex while first is in flight", 1, inFlight.get())
+            assertEquals(1, maxInFlight.get())
+            assertTrue("second save must not complete before first", completed.isEmpty())
 
             releaseFirst.complete(Unit)
             withTimeout(5_000L) {
@@ -990,6 +1021,22 @@ class IptvExternalSubtitlesTest {
                     coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
                         val path = firstArg<String>()
                         val body = secondArg<String?>().orEmpty()
+                        when (path) {
+                            "v1/iptv/subs/get" -> {
+                                getStarted.complete(Unit)
+                                holdGet.await()
+                                200 to """{"subId":"$subIdA","language":"eng","label":"Harbour.Mist","url":"v1/iptv/subs/file/$subIdA"}"""
+                            }
+
+                            else -> {
+                                sent += token to body
+                                200 to "{}"
+                            }
+                        }
+                    }
+                    coEvery { userCallForUser(any(), any(), any(), any(), any(), any()) } coAnswers {
+                        val path = secondArg<String>()
+                        val body = thirdArg<String?>().orEmpty()
                         when {
                             path == "v1/iptv/subs/state" && body.contains("100") -> {
                                 startedFirst.complete(Unit)
@@ -1001,12 +1048,6 @@ class IptvExternalSubtitlesTest {
                                 }
                                 sent += token to body
                                 200 to "{}"
-                            }
-
-                            path == "v1/iptv/subs/get" -> {
-                                getStarted.complete(Unit)
-                                holdGet.await()
-                                200 to """{"subId":"$subIdA","language":"eng","label":"Harbour.Mist","url":"v1/iptv/subs/file/$subIdA"}"""
                             }
 
                             else -> {
@@ -1219,4 +1260,236 @@ class IptvExternalSubtitlesTest {
             verify(exactly = 1) { exo.trackSelectionParameters = any() }
             assertEquals(listOf("Searching for subtitles…", "Subtitles: Lantern.S01E02"), ep2Notes)
         }
+
+    // ---------- 15. tv-review2.md P3 fixes & auto-match service/playback wiring ----------
+
+    @Test
+    fun jellytipApiUserCallForUserAbortsWhenTokenChangesDuringDataStoreRead() =
+        runBlocking {
+            var liveToken = "token-user-A"
+            val httpCalls = AtomicInteger(0)
+            val seenAuth = Collections.synchronizedList(mutableListOf<String>())
+            val client =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        httpCalls.incrementAndGet()
+                        chain.request().header("Authorization")?.let { seenAuth += it }
+                        Response
+                            .Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body("{}".toResponseBody("application/json".toMediaType()))
+                            .build()
+                    }.build()
+            val apiClient =
+                mockk<ApiClient>(relaxed = true) {
+                    every { accessToken } answers { liveToken }
+                }
+            var flipDuringRead = true
+            val prefsStore =
+                mockk<DataStore<AppPreferences>> {
+                    every { data } answers {
+                        flow {
+                            if (flipDuringRead) liveToken = "token-user-B"
+                            emit(AppPreferences.getDefaultInstance())
+                        }
+                    }
+                }
+            val jellytipApi = JellytipApi(client, prefsStore, apiClient, mockk<ServerRepository>(relaxed = true))
+            val keyA = jellytipApi.currentUserKey()
+
+            // Token flips while preferences.data.first() runs -> request MUST abort before Authorization/HTTP
+            val dropped = jellytipApi.userCallForUser(keyA, "v1/iptv/subs/state", """{"item":"f"}""")
+            assertNull("save must abort when token changed during DataStore read", dropped)
+            assertEquals(0, httpCalls.get())
+
+            // When token matches expectedUserKey, request goes through with that exact token
+            flipDuringRead = false
+            liveToken = "token-user-A"
+            val ok = jellytipApi.userCallForUser(keyA, "v1/iptv/subs/state", """{"item":"f"}""")
+            assertEquals(200, ok?.first)
+            assertEquals(1, httpCalls.get())
+            assertEquals(listOf("MediaBrowser Token=\"token-user-A\""), seenAuth)
+        }
+
+    @Test
+    fun preferredIptvSubtitleLanguageRethrowsCancellationException() =
+        runTest {
+            val gate = CompletableDeferred<AppPreferences>()
+            val prefsStore =
+                mockk<DataStore<AppPreferences>> {
+                    every { data } returns flow { emit(gate.await()) }
+                }
+            val serverRepo = mockk<ServerRepository>(relaxed = true)
+            var caughtCancellation = false
+            val job =
+                launch {
+                    try {
+                        preferredIptvSubtitleLanguage(prefsStore, serverRepo)
+                    } catch (e: CancellationException) {
+                        caughtCancellation = true
+                        throw e
+                    }
+                }
+            runCurrent()
+            job.cancel()
+            job.join()
+            assertTrue("CancellationException must propagate, not fall back to default", caughtCancellation)
+        }
+
+    @Test
+    fun serviceSubSyncTransportUsesExactDirectStopIdAndCancelsWithCapturedTokenOnProfileSwitch() =
+        runBlocking {
+            var liveToken = "token-A"
+            val ownerCalls = Collections.synchronizedList(mutableListOf<Triple<String, String, String?>>())
+            val capturedCalls = Collections.synchronizedList(mutableListOf<Triple<String, String, String?>>())
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    every { currentUserKey() } answers { liveToken.hashCode().toString() }
+                    every { currentAccessToken() } answers { liveToken }
+                    coEvery { userCallForUser(any(), any(), any(), any(), any(), any()) } coAnswers {
+                        ownerCalls += Triple(firstArg(), secondArg(), thirdArg())
+                        200 to """{"ok":true}"""
+                    }
+                    coEvery { userCallWithToken(any(), any(), any(), any(), any(), any()) } coAnswers {
+                        capturedCalls += Triple(firstArg(), secondArg(), thirdArg())
+                        200 to """{"jobId":"def5577bf025","state":"cancelled","ok":false,"canReopen":true,"reopenAfterMs":0}"""
+                    }
+                }
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            service.switchUser("user-A")
+            IptvSubSyncAvailability.markUnavailable()
+            var switchedNotified = 0
+            service.onUserSwitched = { switchedNotified++ }
+            val transport = service.subSyncTransport()
+
+            // Direct stop carries exact {"id": "<item>"}
+            transport.directStop("p1a2b3c4:m:401")
+            assertEquals("v1/iptv/direct/stop", ownerCalls.last().second)
+            assertEquals("""{"id":"p1a2b3c4:m:401"}""", ownerCalls.last().third)
+
+            // Start posts to v1/iptv/subs/sync
+            transport.start("""{"item":"p1a2b3c4:m:401","subId":"$subIdA","positionMs":90000}""")
+            assertEquals("v1/iptv/subs/sync", ownerCalls.last().second)
+
+            // Profile switch resets availability, notifies hook, blocks new start(), and cancels job with token-A
+            liveToken = "token-B"
+            service.switchUser("user-B")
+            assertFalse("switchUser must reset auto-match availability", IptvSubSyncAvailability.unavailable)
+            assertEquals(1, switchedNotified)
+
+            var startCancelled = false
+            try {
+                transport.start("""{"item":"p1a2b3c4:m:401","subId":"$subIdA","positionMs":90000}""")
+            } catch (_: CancellationException) {
+                startCancelled = true
+            }
+            assertTrue("start must abort after profile switch", startCancelled)
+
+            val cancelRes = transport.cancel("def5577bf025")
+            assertEquals(200, cancelRes.status)
+            assertEquals("token-A", capturedCalls.last().first)
+            assertEquals("v1/iptv/subs/sync/def5577bf025/cancel", capturedCalls.last().second)
+            assertEquals("{}", capturedCalls.last().third)
+        }
+
+    @Test
+    fun playbackSuspendForAutoMatchReleasesExoPlayerSavesPositionAndBlocksProgressToZero() =
+        runBlocking {
+            val savedBodies = Collections.synchronizedList(mutableListOf<String>())
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
+                        val path = firstArg<String>()
+                        val body = secondArg<String?>().orEmpty()
+                        if (path == "v1/iptv/progress") savedBodies += body
+                        200 to "{}"
+                    }
+                }
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            val playback = JellytipIptvPlayback(service, ApplicationProvider.getApplicationContext(), mockk(relaxed = true))
+            val exo =
+                mockk<ExoPlayer>(relaxed = true) {
+                    every { currentPosition } returns 125_000L
+                    every { duration } returns 5_400_000L
+                    every { playWhenReady } returns false
+                    every { playbackParameters } returns PlaybackParameters(1.25f, 1f)
+                    every { currentTracks } returns Tracks.EMPTY
+                }
+            @Suppress("UNCHECKED_CAST")
+            val stateFlow = playback.getField("_state") as MutableStateFlow<IptvPlayState>
+            @Suppress("UNCHECKED_CAST")
+            val playerState = playback.getField("player\$delegate") as androidx.compose.runtime.MutableState<ExoPlayer?>
+            playerState.value = exo
+            playback.setField("loadedTarget", film)
+            playback.setField("isDirect", true)
+            stateFlow.value = IptvPlayState.Playing(film)
+
+            val saved = playback.suspendForAutoMatch(film, fallbackPositionMs = 0L, onAbandon = {})
+
+            assertEquals(125_000L, saved.positionMs)
+            assertFalse("paused state must be captured", saved.playWhenReady)
+            assertEquals(1.25f, saved.playbackSpeed, 0.001f)
+            assertTrue("direct flag must be captured", saved.direct)
+            assertTrue(playback.isAutoMatchActive)
+            assertNull("player must be released and cleared before sync", playback.player)
+            verify(exactly = 1) { exo.stop() }
+            verify(exactly = 1) { exo.clearMediaItems() }
+            verify(exactly = 1) { exo.release() }
+
+            // Waiting briefly for scope.launch saveProgress on Main/IO
+            delay(50L)
+            assertEquals(1, savedBodies.size)
+            val savedJson = JSONObject(savedBodies.first())
+            assertEquals(125.0, savedJson.getDouble("position"), 0.5)
+            assertEquals(5400.0, savedJson.getDouble("duration"), 0.5)
+
+            // Calling saveProgress during auto-match must never overwrite with 0
+            playback.saveProgress(film)
+            delay(50L)
+            assertEquals(1, savedBodies.size)
+        }
+
+    @Test
+    fun iptvTracksCapturesAndRestoresNonDefaultAudioTrack() {
+        val enFormat = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setLanguage("en").setChannelCount(6).build()
+        val frFormat = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setLanguage("fr").setChannelCount(2).build()
+        val enGroup =
+            Tracks.Group(
+                TrackGroup("aud-en", enFormat),
+                false,
+                intArrayOf(C.FORMAT_HANDLED),
+                booleanArrayOf(false),
+            )
+        val frGroup =
+            Tracks.Group(
+                TrackGroup("aud-fr", frFormat),
+                false,
+                intArrayOf(C.FORMAT_HANDLED),
+                booleanArrayOf(true),
+            )
+        val tracks = Tracks(listOf(enGroup, frGroup))
+
+        val captured = IptvTracks.captureSelectedAudio(tracks)
+        assertNotNull(captured)
+        assertEquals("French", captured!!.label)
+        assertEquals("fr", captured.language)
+        assertEquals(1, captured.index)
+
+        // Fresh Tracks after reopen (different TrackGroup ids, French unselected by default) -> matches French
+        val reopenedTracks =
+            Tracks(
+                listOf(
+                    Tracks.Group(TrackGroup("new-en", enFormat), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)),
+                    Tracks.Group(TrackGroup("new-fr", frFormat), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(false)),
+                ),
+            )
+        val matched = IptvTracks.matchSavedAudio(reopenedTracks, captured)
+        assertNotNull(matched)
+        assertEquals("French", matched!!.label)
+        assertEquals(1, matched.groupIndex)
+    }
 }

@@ -17,8 +17,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -26,6 +29,11 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
+import com.github.damontecres.wholphin.jellytip.iptv.AUTO_MATCH_ROW_TITLE
+import com.github.damontecres.wholphin.jellytip.iptv.AutoMatchPhase
+import com.github.damontecres.wholphin.jellytip.iptv.AutoMatchServerState
+import com.github.damontecres.wholphin.jellytip.iptv.AutoMatchSnapshot
+import com.github.damontecres.wholphin.jellytip.iptv.IptvAutoMatchPanel
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSubtitleListBody
 import com.github.damontecres.wholphin.jellytip.iptv.IptvTrackColumns
 import com.github.damontecres.wholphin.jellytip.iptv.IptvTrackMenuBody
@@ -241,5 +249,124 @@ class IptvSubtitlesShotsTest {
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/iptv-subs-more-list.png")
+    }
+
+    @Test
+    fun menuWithAutoMatchRowFocused() {
+        val subs =
+            IptvTrackColumns.subtitles(
+                embeddedSubs,
+                IptvTrackColumns.ExternalState(
+                    supported = true,
+                    trackLabel = "Harbour.Mist.2024.WEB-DL",
+                    active = true,
+                    offsetMs = 500L,
+                ),
+            )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Backdrop {
+                    IptvTrackMenuBody(
+                        audio = audioTracks,
+                        subs = subs,
+                        initialSubtitleFocusKey = IptvTrackColumns.KEY_EXTERNAL,
+                        onPickAudio = {},
+                        onPickSubtitle = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+
+        // Walk Down to Auto-match timing right under Subtitle timing
+        val downLabels =
+            List(4) {
+                compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+                compose.waitForIdle()
+                focusedLabel()
+            }
+        assertEquals(listOf("Get subtitles", "More subtitles…", "Subtitle timing", AUTO_MATCH_ROW_TITLE), downLabels)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/iptv-subs-menu-automatch-row.png")
+    }
+
+    @Test
+    fun autoMatchCalmPanel() {
+        val snap =
+            AutoMatchSnapshot(
+                phase = AutoMatchPhase.MATCHING,
+                jobId = "def5577bf025",
+                serverState = AutoMatchServerState.RUNNING,
+                progress = 0.45f,
+                etaSec = 16,
+            )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Backdrop {
+                    IptvAutoMatchPanel(
+                        snap = snap,
+                        onCancel = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("iptv-automatch-cancel").assertIsFocused()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/iptv-subs-automatch-panel.png")
+    }
+
+    @Test
+    fun longSubtitleListLastRowFocusedAt1080p() {
+        val manyEmbedded =
+            listOf(
+                IptvTracks.Option(C.TRACK_TYPE_TEXT, 2, 0, "English", selected = false),
+                IptvTracks.Option(C.TRACK_TYPE_TEXT, 3, 0, "Spanish", selected = false),
+                IptvTracks.Option(C.TRACK_TYPE_TEXT, 4, 0, "French", selected = false),
+                IptvTracks.Option(C.TRACK_TYPE_TEXT, 5, 0, "German", selected = false),
+                IptvTracks.Option(C.TRACK_TYPE_TEXT, 6, 0, "Italian", selected = false),
+                IptvTracks.Option(C.TRACK_TYPE_TEXT, 7, 0, "Portuguese", selected = false),
+            )
+        val subs =
+            IptvTrackColumns.subtitles(
+                manyEmbedded,
+                IptvTrackColumns.ExternalState(
+                    supported = true,
+                    trackLabel = "Harbour.Mist.2024.WEB-DL",
+                    active = true,
+                    offsetMs = 1_200L,
+                ),
+            )
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Backdrop {
+                    IptvTrackMenuBody(
+                        audio = audioTracks,
+                        subs = subs,
+                        initialSubtitleFocusKey = IptvTrackColumns.KEY_OFF,
+                        onPickAudio = {},
+                        onPickSubtitle = {},
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+
+        repeat(subs.size - 1) {
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
+            compose.waitForIdle()
+        }
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+        assertEquals(AUTO_MATCH_ROW_TITLE, focusedLabel())
+        val focusedBounds = compose.onNode(isFocused()).getUnclippedBoundsInRoot()
+        val listBounds = compose.onNodeWithTag("iptv-track-col-Subtitles").getUnclippedBoundsInRoot()
+        assertTrue("last row must not be clipped at bottom", focusedBounds.bottom <= listBounds.bottom)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/iptv-subs-menu-long-list.png")
     }
 }
