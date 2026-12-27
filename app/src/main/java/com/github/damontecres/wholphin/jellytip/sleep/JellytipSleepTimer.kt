@@ -205,6 +205,12 @@ object JellytipSleepTimer {
         now: Long,
     ): Mode = if (m is Mode.Minutes) m.copy(deadlineMs = now + m.minutes * 60_000L) else m
 
+    /** Push a minutes deadline forward by [deltaMs] (e.g. while paused for subtitle auto-match). */
+    fun shift(
+        m: Mode,
+        deltaMs: Long,
+    ): Mode = if (m is Mode.Minutes && deltaMs > 0L) m.copy(deadlineMs = m.deadlineMs + deltaMs) else m
+
     /** True while the next episode must not start by itself (no up-next countdown, no auto-play). */
     fun suppressAutoNext(m: Mode): Boolean = m == Mode.EndOfItem || (m is Mode.Episodes && m.left <= 0)
 
@@ -342,6 +348,13 @@ object JellytipSleepTimer {
 
     fun extendNow(now: Long = System.currentTimeMillis()) {
         _state.value = _state.value.copy(mode = extend(_state.value.mode, now))
+    }
+
+    /** Push an armed minutes timer forward after a paused interval (such as auto-match timing). */
+    @Synchronized
+    fun shiftBy(deltaMs: Long) {
+        if (deltaMs <= 0L) return
+        _state.value = _state.value.copy(mode = shift(_state.value.mode, deltaMs))
     }
 
     /** Library / IPTV player: the item ended. True = stop (go back) now. */

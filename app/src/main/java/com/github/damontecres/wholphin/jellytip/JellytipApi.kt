@@ -658,6 +658,9 @@ class JellytipApi
         /** Cache key part for per-person answers: the signed-in Jellyfin user (by token), "" when signed out. */
         fun currentUserKey(): String = api.accessToken?.hashCode()?.toString() ?: ""
 
+        /** Current Jellyfin session token (used only to cancel an abandoned auto-match job on profile switch). */
+        fun currentAccessToken(): String? = api.accessToken?.takeIf { it.isNotBlank() }
+
         /** The companion base URL (no trailing slash); stream links and image paths from IPTV answers are relative to it. */
         suspend fun companionBase(): String = JellytipPreferences.apiBase(preferences.data.first().jellytipApiUrl)
 
@@ -674,11 +677,56 @@ class JellytipApi
             method: String? = null,
             headers: Map<String, String> = emptyMap(),
         ): Pair<Int, String>? =
+            userCallInternal(path, body, timeoutMs, method, headers, expectedUserKey = null, explicitToken = null)
+
+        /** Same as [userCall], but aborts right before building Authorization if the active user changed. */
+        suspend fun userCallForUser(
+            expectedUserKey: String,
+            path: String,
+            body: String? = null,
+            timeoutMs: Long = 10_000L,
+            method: String? = null,
+            headers: Map<String, String> = emptyMap(),
+        ): Pair<Int, String>? =
+            userCallInternal(path, body, timeoutMs, method, headers, expectedUserKey = expectedUserKey, explicitToken = null)
+
+        /** Same as [userCall], authenticating with an already-captured user token (profile-switch cancel only). */
+        suspend fun userCallWithToken(
+            token: String,
+            path: String,
+            body: String? = null,
+            timeoutMs: Long = 10_000L,
+            method: String? = null,
+            headers: Map<String, String> = emptyMap(),
+        ): Pair<Int, String>? =
+            userCallInternal(path, body, timeoutMs, method, headers, expectedUserKey = null, explicitToken = token)
+
+        private suspend fun userCallInternal(
+            path: String,
+            body: String?,
+            timeoutMs: Long,
+            method: String?,
+            headers: Map<String, String>,
+            expectedUserKey: String?,
+            explicitToken: String?,
+        ): Pair<Int, String>? =
             withContext(WholphinDispatchers.IO) {
                 try {
+                    if (expectedUserKey != null && currentUserKey() != expectedUserKey) {
+                        return@withContext null
+                    }
                     val prefs = preferences.data.first()
                     val base = JellytipPreferences.apiBase(prefs.jellytipApiUrl)
-                    val token = api.accessToken?.takeIf { it.isNotBlank() } ?: return@withContext 401 to """{"code":"signed_out"}"""
+                    val token =
+                        if (explicitToken != null) {
+                            explicitToken.takeIf { it.isNotBlank() } ?: return@withContext 401 to """{"code":"signed_out"}"""
+                        } else {
+                            val live = api.accessToken?.takeIf { it.isNotBlank() } ?: return@withContext 401 to """{"code":"signed_out"}"""
+                            if (expectedUserKey != null && live.hashCode().toString() != expectedUserKey) {
+                                return@withContext null
+                            }
+                            live
+                        }
                     val request =
                         Request
                             .Builder()
