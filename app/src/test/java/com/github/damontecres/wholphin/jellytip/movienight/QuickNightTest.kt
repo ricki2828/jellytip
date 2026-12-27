@@ -1,7 +1,11 @@
 package com.github.damontecres.wholphin.jellytip.movienight
 
 import com.github.damontecres.wholphin.jellytip.household.HouseholdPerson
+import com.github.damontecres.wholphin.jellytip.household.HouseholdPick
+import com.github.damontecres.wholphin.jellytip.household.HouseholdPicks
 import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
+import com.github.damontecres.wholphin.jellytip.household.HouseholdWhy
+import com.github.damontecres.wholphin.jellytip.household.HouseholdWhyKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -441,5 +445,386 @@ class QuickNightTest {
         assertEquals("48m", QuickNight.runtime(48 * 60_000L))
         assertEquals("8.0", QuickNight.rating(8f))
         assertNull(QuickNight.rating(null))
+    }
+
+    // ---- picks ----
+
+    private fun pick(
+        n: Int,
+        score: Float,
+        vararg why: HouseholdWhy,
+    ) = HouseholdPick(id(n), 1000 + n, score, emptyMap(), why.toList())
+
+    private fun why(
+        kind: HouseholdWhyKind,
+        name: String,
+        vararg who: HouseholdPerson,
+    ) = HouseholdWhy(kind, name, who.map { it.id }.toSet())
+
+    @Test
+    fun `picks order by score plus day nudge of at most 0_05, unscored films after in today's order`() {
+        val films =
+            listOf(
+                film(1, rating = 9.9f, genres = listOf("Crime")),
+                film(2, rating = 9.0f, genres = listOf("Comedy")),
+                film(3, rating = 5.0f, genres = listOf("Drama")),
+                film(4, rating = 5.2f, genres = listOf("Mystery")),
+                film(5, rating = 8.0f, genres = listOf("Action")),
+            )
+        val today = page(films)
+        assertNull(QuickNight.why(today.shown[0], today))
+        // Film 3 and 4 have low ratings but are scored; film 1, 2, 5 are unscored
+        val picks =
+            HouseholdPicks(
+                users = setOf(ana.id),
+                unknown = emptySet(),
+                films = listOf(pick(4, 0.90f), pick(3, 0.84f)),
+            )
+        val ranked = QuickNight.withPicks(today, picks)
+        // Scored films come first (0.90 beats 0.84 even with max 0.05 nudge), then unscored in today's order
+        val expectedUnscored = today.pool.filter { it.id !in setOf(id(3), id(4)) }.map { it.id }
+        assertEquals(listOf(id(4), id(3)) + expectedUnscored, ranked.pool.map { it.id })
+        // Close scores (same score across many films) vary from one day to another
+        val equal = (1..25).map { film(it) }
+        val equalPicks = HouseholdPicks(setOf(ana.id), emptySet(), (1..25).map { pick(it, 0.8f) })
+        val d1 = QuickNight.withPicks(page(equal, now = at(20, 0, day = 25)), equalPicks).pool.map { it.id }
+        val d2 = QuickNight.withPicks(page(equal, now = at(20, 0, day = 26)), equalPicks).pool.map { it.id }
+        assertNotEquals(d1, d2)
+    }
+
+    @Test
+    fun `picks for Ana, Bo and both give different cards`() {
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror", "Action", "Western", "Fantasy")
+        val films = (1..9).map { film(it, genres = listOf(genres[it - 1])) }
+        val base = page(films)
+        val picksAna = HouseholdPicks(setOf(ana.id), emptySet(), listOf(pick(1, 0.99f), pick(2, 0.90f), pick(3, 0.80f)))
+        val picksBoth = HouseholdPicks(setOf(ana.id, bo.id), emptySet(), listOf(pick(4, 0.99f), pick(5, 0.90f), pick(6, 0.80f)))
+        val picksBo = HouseholdPicks(setOf(bo.id), emptySet(), listOf(pick(7, 0.99f), pick(8, 0.90f), pick(9, 0.80f)))
+
+        val forAna = QuickNight.withPicks(base, picksAna)
+        assertEquals(setOf(id(1), id(2), id(3)), forAna.shown.map { it.id }.toSet())
+
+        val forBoth = QuickNight.withPicks(QuickNight.toggle(forAna, bo.id), picksBoth)
+        assertEquals(setOf(id(4), id(5), id(6)), forBoth.shown.map { it.id }.toSet())
+
+        val forBo = QuickNight.withPicks(QuickNight.toggle(forBoth, ana.id), picksBo)
+        assertEquals(setOf(id(7), id(8), id(9)), forBo.shown.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `wrong-set, failed and late picks answers`() {
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror")
+        val films = (1..6).map { film(it, rating = 9f - it * 0.5f, genres = listOf(genres[it - 1])) }
+        val base = page(films)
+        val picksBoth = HouseholdPicks(setOf(ana.id, bo.id), emptySet(), listOf(pick(6, 0.99f), pick(5, 0.90f), pick(4, 0.80f)))
+        val picksAna = HouseholdPicks(setOf(ana.id), emptySet(), listOf(pick(6, 0.99f)))
+
+        // Wrong-set answer is ignored
+        assertEquals(base, QuickNight.withPicks(base, picksBoth))
+
+        // While picking for Ana and Bo, an answer for Ana alone is ignored and loading stays
+        val waiting = QuickNight.startPicking(QuickNight.toggle(base, bo.id))
+        assertTrue(waiting.picking)
+        assertEquals(QuickAction.WAIT, QuickNight.action(waiting))
+        assertEquals("Finding films for Ana and Bo", QuickNight.pickingText(waiting))
+        assertEquals(waiting, QuickNight.withPicks(waiting, picksAna))
+
+        // Failed answer (null) shows today's order with no why line
+        val failed = QuickNight.withPicks(waiting, null)
+        assertFalse(failed.picking)
+        assertNull(failed.picks)
+        assertEquals(3, failed.shown.size)
+        assertNull(QuickNight.why(failed.shown[0], failed))
+
+        // Timed out after 4 s: shows today's order; a late answer does not move cards
+        val timedOut = QuickNight.picksTimedOut(waiting)
+        assertFalse(timedOut.picking)
+        assertTrue(timedOut.picksTimedOut)
+        val fallbackSlots = timedOut.slots
+        val afterLate = QuickNight.withPicks(timedOut, picksBoth)
+        assertEquals(fallbackSlots, afterLate.slots)
+        assertNull(afterLate.picks)
+
+        // Next change resets timeout so the kept answer applies immediately
+        val again = QuickNight.withPicks(QuickNight.toggle(QuickNight.toggle(afterLate, bo.id), bo.id), picksBoth)
+        assertEquals(setOf(id(4), id(5), id(6)), again.shown.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `passed and played films stay out and chosen finish time stays across picks changes`() {
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror")
+        val films = (1..6).map { film(it, minutes = if (it == 6) 200 else 100, genres = listOf(genres[it - 1])) }
+        var q = QuickNight.finish(page(films), at(22, 0))
+        val passedId = q.shown[0].id
+        q = QuickNight.pass(q, 0)
+        val playedId = q.shown[1].id
+        q = QuickNight.withPlayed(q, playedId)
+
+        val picksBoth =
+            HouseholdPicks(
+                users = setOf(ana.id, bo.id),
+                unknown = emptySet(),
+                films = listOf(pick(passedId.toInt(), 0.99f), pick(playedId.toInt(), 0.98f), pick(6, 0.97f)),
+            )
+        val changed = QuickNight.withPicks(QuickNight.toggle(q, bo.id), picksBoth)
+        assertEquals(at(22, 0), changed.finishBy)
+        assertFalse(passedId in changed.slots)
+        assertFalse(playedId in changed.slots)
+        assertFalse(changed.pool.any { it.id == playedId })
+        // Film 6 does not finish by 10:00 pm
+        assertFalse(id(6) in changed.slots)
+    }
+
+    @Test
+    fun `why line and unknown history note follow the contract`() {
+        val films = (1..5).map { film(it) }
+        val base = page(films)
+
+        // One person: genre and list
+        val p1 =
+            HouseholdPicks(
+                setOf(ana.id),
+                emptySet(),
+                listOf(
+                    pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana), why(HouseholdWhyKind.PERSON, "Maren Sol", ana)),
+                    pick(2, 0.8f, why(HouseholdWhyKind.LIST, "", ana), why(HouseholdWhyKind.GENRE, "Drama", ana)),
+                    pick(3, 0.7f),
+                ),
+            )
+        val q1 = QuickNight.withPicks(base, p1)
+        assertEquals("For Ana: Crime, Maren Sol", QuickNight.why(films[0], q1))
+        assertEquals("On Ana's list", QuickNight.why(films[1], q1))
+        assertNull(QuickNight.why(films[2], q1))
+        assertNull(QuickNight.why(films[3], q1))
+
+        // Two people: common, nothing in common, list, both lists
+        val two = QuickNight.toggle(base, bo.id)
+        val p2 =
+            HouseholdPicks(
+                setOf(ana.id, bo.id),
+                emptySet(),
+                listOf(
+                    pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo), why(HouseholdWhyKind.GENRE, "Mystery", ana, bo)),
+                    pick(2, 0.8f, why(HouseholdWhyKind.GENRE, "Crime", ana), why(HouseholdWhyKind.GENRE, "Comedy", bo)),
+                    pick(3, 0.7f, why(HouseholdWhyKind.LIST, "", ana)),
+                    pick(4, 0.6f, why(HouseholdWhyKind.LIST, "", ana), why(HouseholdWhyKind.GENRE, "Comedy", bo)),
+                    pick(5, 0.5f, why(HouseholdWhyKind.LIST, "", ana, bo)),
+                ),
+            )
+        val q2 = QuickNight.withPicks(two, p2)
+        assertEquals("Fits you both: Crime, Mystery", QuickNight.why(films[0], q2))
+        assertEquals("Ana: Crime · Bo: Comedy", QuickNight.why(films[1], q2))
+        assertEquals("On Ana's list", QuickNight.why(films[2], q2))
+        assertEquals("On Ana's list · Bo: Comedy", QuickNight.why(films[3], q2))
+        assertEquals("On both lists", QuickNight.why(films[4], q2))
+
+        // A reason for one only, or none: high for both is said, from the fit; not when one of them is lower
+        fun fit(
+            n: Int,
+            a: Float,
+            b: Float,
+            vararg w: HouseholdWhy,
+        ) = pick(n, 0.9f, *w).copy(fit = mapOf(ana.id to a, bo.id to b))
+        val crime = why(HouseholdWhyKind.GENRE, "Crime", ana)
+        val strong =
+            QuickNight.withPicks(
+                two,
+                HouseholdPicks(
+                    setOf(ana.id, bo.id),
+                    emptySet(),
+                    listOf(
+                        fit(1, 0.95f, 0.8f, crime),
+                        fit(2, 0.95f, 0.79f, crime),
+                        fit(3, 0.9f, 0.9f),
+                        fit(4, 0.9f, 0.9f, crime, why(HouseholdWhyKind.GENRE, "Comedy", bo)),
+                        fit(5, 0.9f, 0.9f, why(HouseholdWhyKind.LIST, "", ana)),
+                    ),
+                ),
+            )
+        assertEquals("Strong match for you both", QuickNight.why(films[0], strong))
+        assertEquals("Ana: Crime", QuickNight.why(films[1], strong))
+        assertEquals("Strong match for you both", QuickNight.why(films[2], strong))
+        assertEquals("Ana: Crime · Bo: Comedy", QuickNight.why(films[3], strong))
+        assertEquals("On Ana's list", QuickNight.why(films[4], strong))
+
+        // Three and four people
+        val three = QuickNight.toggle(two, cy.id)
+        val q3 = QuickNight.withPicks(three, HouseholdPicks(setOf(ana.id, bo.id, cy.id), emptySet(), listOf(pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo, cy)))))
+        assertEquals("Fits all three: Crime", QuickNight.why(films[0], q3))
+        val four = QuickNight.toggle(three, dee.id)
+        val q4 = QuickNight.withPicks(four, HouseholdPicks(setOf(ana.id, bo.id, cy.id, dee.id), emptySet(), listOf(pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo, cy, dee)))))
+        assertEquals("Fits everyone: Crime", QuickNight.why(films[0], q4))
+
+        // Unknown person among the chosen: note line says so, why speaks only for known people
+        val qUnk =
+            QuickNight.withPicks(
+                three,
+                HouseholdPicks(
+                    setOf(ana.id, bo.id, cy.id),
+                    setOf(cy.id),
+                    listOf(pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo))),
+                ),
+            )
+        assertEquals("Not enough history for Cy yet", QuickNight.note(qUnk))
+        assertEquals("Fits Ana and Bo: Crime", QuickNight.why(films[0], qUnk))
+    }
+
+    @Test
+    fun `picking text names one, two, three and more people`() {
+        val base = page(five)
+        assertEquals("Finding films for Ana", QuickNight.pickingText(base))
+        val two = QuickNight.toggle(base, bo.id)
+        assertEquals("Finding films for Ana and Bo", QuickNight.pickingText(two))
+        val three = QuickNight.toggle(two, cy.id)
+        assertEquals("Finding films for Ana, Bo and Cy", QuickNight.pickingText(three))
+        val four = QuickNight.toggle(three, dee.id)
+        assertEquals("Finding films for Ana, Bo and 2 others", QuickNight.pickingText(four))
+    }
+
+    @Test
+    fun `vote shortlist starts with shown cards then next fitting films in chosen order`() {
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror", "Action")
+        val films = (1..7).map { film(it, minutes = if (it == 4) 200 else 100, genres = listOf(genres[it - 1])) }
+        val picks =
+            HouseholdPicks(
+                setOf(ana.id, bo.id),
+                emptySet(),
+                listOf(pick(7, 0.99f), pick(6, 0.90f), pick(5, 0.80f), pick(4, 0.70f), pick(3, 0.60f), pick(2, 0.50f), pick(1, 0.40f)),
+            )
+        var q = QuickNight.withPicks(QuickNight.toggle(page(films), bo.id), picks)
+        // Pass film 5 (in slot 2), play film 3; film 4 is too long for 10:30 pm
+        q = QuickNight.withPlayed(QuickNight.pass(q, 2), id(3))
+        val list = QuickNight.shortlist(q, MovieNight.TV_SHORTLIST).map { it.id }
+        assertEquals(q.shown.map { it.id }, list.take(3))
+        // Film 7, 6, 2 are shown; next fitting unpassed/unplayed is film 1 (film 5 passed, film 4 too long, film 3 played)
+        assertEquals(listOf(id(7), id(6), id(2), id(1)), list)
+    }
+
+    @Test
+    fun `failed load clears picking and restores cards`() {
+        val waiting = QuickNight.startPicking(page(five))
+        assertTrue(waiting.picking)
+        assertTrue(waiting.shown.isEmpty())
+        val after = QuickNight.failed(waiting)
+        assertFalse(after.picking)
+        assertEquals(QuickLoad.READY, after.load)
+        assertEquals(3, after.shown.size)
+    }
+
+    @Test
+    fun `loaded keeps qualifying shown cards and fills only empty places from new picks`() {
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror", "Action")
+        val films = (1..7).map { film(it, genres = listOf(genres[it - 1])) }
+        val base = page(films)
+        val keep0 = base.slots[0]!!
+        val gone1 = base.slots[1]!!
+        val keep2 = base.slots[2]!!
+        val topPick = (1..7).first { id(it) !in base.slots }
+        val newPicks = HouseholdPicks(setOf(ana.id), emptySet(), listOf(pick(topPick, 0.99f)))
+        val updated = films.map { if (it.id == gone1) it.copy(mine = true) else it }
+        val reloaded = QuickNight.loaded(base, updated, picksFor = setOf(ana.id), picks = newPicks)
+        assertEquals(keep0, reloaded.slots[0])
+        assertEquals(id(topPick), reloaded.slots[1])
+        assertEquals(keep2, reloaded.slots[2])
+        assertEquals(newPicks, reloaded.picks)
+    }
+
+    @Test
+    fun `an unreadable account is not also called not enough history`() {
+        val twoPeople = listOf(ana, bo)
+        val open = QuickNight.withPeople(QuickNight.open(ana.id, at(20, 0), zone), twoPeople)
+        val seen = HouseholdSeen(twoPeople, mapOf(bo.id to emptySet()), emptyMap())
+        val profiles = mapOf(ana.id to QuickProfile.FULL, bo.id to QuickProfile.FULL)
+        val q = QuickNight.withFilms(QuickNight.withSeen(open, seen, profiles), five)
+        val onlyMe = QuickNight.withPicks(q, HouseholdPicks(setOf(ana.id), setOf(ana.id), emptyList()))
+        assertEquals("Could not check Ana", QuickNight.note(onlyMe))
+        val both = QuickNight.withPicks(QuickNight.toggle(q, bo.id), HouseholdPicks(setOf(ana.id, bo.id), setOf(ana.id, bo.id), emptyList()))
+        assertEquals("Could not check Ana · Not enough history for Bo yet", QuickNight.note(both))
+    }
+
+    @Test
+    fun `a person in picks failed is named as could not check once and left out of card reasons`() {
+        val films = (1..5).map { film(it) }
+        val base = page(films)
+        val three = QuickNight.toggle(QuickNight.toggle(base, bo.id), cy.id)
+
+        // Cy is known in seen, but failed in picks: named as "Could not check Cy" and treated like unknown in reasons
+        val qFailed =
+            QuickNight.withPicks(
+                three,
+                HouseholdPicks(
+                    users = setOf(ana.id, bo.id, cy.id),
+                    unknown = emptySet(),
+                    films =
+                        listOf(
+                            pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo)),
+                            pick(2, 0.8f, why(HouseholdWhyKind.LIST, "", ana, bo)),
+                        ),
+                    failed = setOf(cy.id),
+                ),
+            )
+        assertEquals("Could not check Cy", QuickNight.note(qFailed))
+        assertEquals("Fits Ana and Bo: Crime", QuickNight.why(films[0], qFailed))
+        assertEquals("On Ana's and Bo's lists", QuickNight.why(films[1], qFailed))
+
+        // Failed and unknown together
+        val qMixed =
+            QuickNight.withPicks(
+                three,
+                HouseholdPicks(
+                    users = setOf(ana.id, bo.id, cy.id),
+                    unknown = setOf(bo.id),
+                    films = listOf(pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana))),
+                    failed = setOf(cy.id),
+                ),
+            )
+        assertEquals("Could not check Cy · Not enough history for Bo yet", QuickNight.note(qMixed))
+        assertEquals("For Ana: Crime", QuickNight.why(films[0], qMixed))
+
+        // Unreadable in both seen and picks failed: named once
+        val twoPeople = listOf(ana, bo)
+        val open = QuickNight.withPeople(QuickNight.open(ana.id, at(20, 0), zone), twoPeople)
+        val seen = HouseholdSeen(twoPeople, mapOf(bo.id to emptySet()), emptyMap())
+        val profiles = mapOf(ana.id to QuickProfile.FULL, bo.id to QuickProfile.FULL)
+        val qMe = QuickNight.withFilms(QuickNight.withSeen(open, seen, profiles), five)
+        val qMeFailed = QuickNight.withPicks(qMe, HouseholdPicks(setOf(ana.id), emptySet(), emptyList(), failed = setOf(ana.id)))
+        assertEquals("Could not check Ana", QuickNight.note(qMeFailed))
+
+        // Only chosen person failed: no card reason
+        val qOnly =
+            QuickNight.withPicks(
+                base,
+                HouseholdPicks(setOf(ana.id), emptySet(), listOf(pick(1, 0.9f, why(HouseholdWhyKind.GENRE, "Crime", ana))), failed = setOf(ana.id)),
+            )
+        assertEquals("Could not check Ana", QuickNight.note(qOnly))
+        assertNull(QuickNight.why(films[0], qOnly))
+    }
+
+    @Test
+    fun `list reason says on everyone's list for three or more chosen people`() {
+        val films = (1..5).map { film(it) }
+        val base = page(films)
+        val three = QuickNight.toggle(QuickNight.toggle(base, bo.id), cy.id)
+        val q3 =
+            QuickNight.withPicks(
+                three,
+                HouseholdPicks(setOf(ana.id, bo.id, cy.id), emptySet(), listOf(pick(1, 0.9f, why(HouseholdWhyKind.LIST, "", ana, bo, cy)))),
+            )
+        assertEquals("On everyone's list", QuickNight.why(films[0], q3))
+
+        val four = QuickNight.toggle(three, dee.id)
+        val q4 =
+            QuickNight.withPicks(
+                four,
+                HouseholdPicks(setOf(ana.id, bo.id, cy.id, dee.id), emptySet(), listOf(pick(1, 0.9f, why(HouseholdWhyKind.LIST, "", ana, bo, cy, dee)))),
+            )
+        assertEquals("On everyone's list", QuickNight.why(films[0], q4))
+
+        val q4Unk =
+            QuickNight.withPicks(
+                four,
+                HouseholdPicks(setOf(ana.id, bo.id, cy.id, dee.id), setOf(dee.id), listOf(pick(1, 0.9f, why(HouseholdWhyKind.LIST, "", ana, bo, cy)))),
+            )
+        assertEquals("On Ana's and 2 others' lists", QuickNight.why(films[0], q4Unk))
     }
 }

@@ -24,7 +24,7 @@ fun JellytipWatchingAs(
     name: String?,
     modifier: Modifier = Modifier,
 ) {
-    val n = name?.trim()?.takeIf { it.isNotEmpty() } ?: return
+    val n = name?.let { Household.shownName(it) }?.takeIf { it.isNotEmpty() } ?: return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier.testTag("watching-as")) {
         Box(Modifier.size(22.dp).border(1.5.dp, JellytipPalette.Jelly, CircleShape), contentAlignment = Alignment.Center) {
             Text(n.take(1).uppercase(), color = JellytipPalette.Vanilla, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)

@@ -6,6 +6,7 @@ import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.jellytip.cards.JellytipTitleOpen
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
+import com.github.damontecres.wholphin.jellytip.household.Household
 import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
 import com.github.damontecres.wholphin.jellytip.household.JellytipHouseholdService
 import com.github.damontecres.wholphin.jellytip.similar.JellytipSimilar
@@ -51,7 +52,7 @@ class JellytipStreamHelpModel
         private val _state = MutableStateFlow(State())
         val state: StateFlow<State> = _state
 
-        val me: String? get() = serverRepository.currentUser?.name
+        val me: String? get() = serverRepository.currentUser?.name?.let { Household.shownName(it) }
         val myId: String? get() = serverRepository.currentUser?.id?.toString()
 
         private var detail: IptvVodDetail? = null

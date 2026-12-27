@@ -44,7 +44,11 @@ import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.household.HouseholdPerson
+import com.github.damontecres.wholphin.jellytip.household.HouseholdPick
+import com.github.damontecres.wholphin.jellytip.household.HouseholdPicks
 import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
+import com.github.damontecres.wholphin.jellytip.household.HouseholdWhy
+import com.github.damontecres.wholphin.jellytip.household.HouseholdWhyKind
 import com.github.damontecres.wholphin.jellytip.movienight.QuickFilm
 import com.github.damontecres.wholphin.jellytip.movienight.QuickNight
 import com.github.damontecres.wholphin.jellytip.movienight.QuickNightScreen
@@ -404,5 +408,165 @@ class QuickNightShotsTest {
         compose.onNode(hasClickAction() and hasText("June")).assertIsFocused()
         assertEquals(setOf(many[0].id, many[9].id), q.chosen)
         shot("many-people")
+    }
+
+    private fun pick(
+        n: Int,
+        score: Float,
+        vararg why: HouseholdWhy,
+    ) = HouseholdPick(n.toString().padStart(32, '0'), 1000 + n, score, emptyMap(), why.toList())
+
+    private fun why(
+        kind: HouseholdWhyKind,
+        name: String,
+        vararg who: HouseholdPerson,
+    ) = HouseholdWhy(kind, name, who.map { it.id }.toSet())
+
+    @Test
+    fun picksBothFitsYouBoth() {
+        val ana = people[0]
+        val bo = people[1]
+        val picks =
+            HouseholdPicks(
+                setOf(ana.id, bo.id),
+                emptySet(),
+                listOf(
+                    pick(1, 0.99f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo), why(HouseholdWhyKind.GENRE, "Thriller", ana, bo)),
+                    pick(2, 0.90f, why(HouseholdWhyKind.GENRE, "Comedy", ana, bo), why(HouseholdWhyKind.GENRE, "Drama", ana, bo)),
+                    pick(3, 0.80f, why(HouseholdWhyKind.GENRE, "Mystery", ana, bo), why(HouseholdWhyKind.GENRE, "Noir", ana, bo)),
+                ),
+            )
+        show(QuickNight.withPicks(QuickNight.toggle(page(library), bo.id), picks))
+        compose.onNodeWithTag("quick-0-play").assertIsFocused()
+        compose.onNodeWithTag("quick-0-why").assertTextContains("Fits you both: Crime, Thriller")
+        shot("picks-both")
+    }
+
+    @Test
+    fun picksNothingInCommon() {
+        val ana = people[0]
+        val bo = people[1]
+        val picks =
+            HouseholdPicks(
+                setOf(ana.id, bo.id),
+                emptySet(),
+                listOf(
+                    pick(1, 0.99f, why(HouseholdWhyKind.GENRE, "Crime", ana), why(HouseholdWhyKind.GENRE, "Thriller", bo)),
+                    pick(2, 0.90f, why(HouseholdWhyKind.GENRE, "Comedy", ana), why(HouseholdWhyKind.GENRE, "Drama", bo)),
+                    pick(3, 0.80f, why(HouseholdWhyKind.GENRE, "Mystery", ana), why(HouseholdWhyKind.GENRE, "Noir", bo)),
+                ),
+            )
+        show(QuickNight.withPicks(QuickNight.toggle(page(library), bo.id), picks))
+        compose.onNodeWithTag("quick-0-why").assertTextContains("Ana: Crime · Bo: Thriller")
+        shot("picks-split")
+    }
+
+    @Test
+    fun picksOnePerson() {
+        val ana = people[0]
+        val picks =
+            HouseholdPicks(
+                setOf(ana.id),
+                emptySet(),
+                listOf(
+                    pick(1, 0.99f, why(HouseholdWhyKind.GENRE, "Crime", ana), why(HouseholdWhyKind.GENRE, "Thriller", ana)),
+                    pick(2, 0.90f, why(HouseholdWhyKind.GENRE, "Comedy", ana)),
+                    pick(3, 0.80f),
+                ),
+            )
+        show(QuickNight.withPicks(page(library), picks))
+        compose.onNodeWithTag("quick-0-why").assertTextContains("For Ana: Crime, Thriller")
+        compose.onNodeWithTag("quick-2-why").assertDoesNotExist()
+        shot("picks-one")
+    }
+
+    @Test
+    fun picksOnAList() {
+        val ana = people[0]
+        val bo = people[1]
+        val picks =
+            HouseholdPicks(
+                setOf(ana.id, bo.id),
+                emptySet(),
+                listOf(
+                    pick(1, 0.99f, why(HouseholdWhyKind.LIST, "", ana)),
+                    pick(2, 0.90f, why(HouseholdWhyKind.LIST, "", ana), why(HouseholdWhyKind.GENRE, "Comedy", bo)),
+                    pick(3, 0.80f, why(HouseholdWhyKind.LIST, "", ana, bo)),
+                ),
+            )
+        show(QuickNight.withPicks(QuickNight.toggle(page(library), bo.id), picks))
+        compose.onNodeWithTag("quick-0-why").assertTextContains("On Ana's list")
+        compose.onNodeWithTag("quick-1-why").assertTextContains("On Ana's list · Bo: Comedy")
+        compose.onNodeWithTag("quick-2-why").assertTextContains("On both lists")
+        shot("picks-list")
+    }
+
+    @Test
+    fun picksLoadingKeepsFocusOnChip() {
+        val ana = people[0]
+        val bo = people[1]
+        show(page(library))
+        compose.onNodeWithTag("quick-person-Bo").requestFocus()
+        settle()
+        compose.onNodeWithTag("quick-person-Bo").assertIsFocused()
+        compose.runOnIdle { q = QuickNight.startPicking(QuickNight.toggle(q, bo.id)) }
+        settle()
+        compose.onNodeWithTag("quick-picking").assertTextContains("Finding films for Ana and Bo")
+        compose.onNodeWithTag("quick-picking-0").assertExists()
+        compose.onNodeWithTag("quick-picking-1").assertExists()
+        compose.onNodeWithTag("quick-picking-2").assertExists()
+        compose.onNodeWithTag("quick-person-Bo").assertIsFocused()
+        shot("picks-loading")
+        val picks = HouseholdPicks(setOf(ana.id, bo.id), emptySet(), listOf(pick(1, 0.99f, why(HouseholdWhyKind.GENRE, "Crime", ana, bo))))
+        compose.runOnIdle { q = QuickNight.withPicks(q, picks) }
+        settle()
+        compose.onNodeWithTag("quick-person-Bo").assertIsFocused()
+        compose.onNodeWithTag("quick-0-why").assertTextContains("Fits you both: Crime")
+    }
+
+    @Test
+    fun picksNotEnoughHistory() {
+        val ana = people[0]
+        val cy = people[2]
+        val picks =
+            HouseholdPicks(
+                setOf(ana.id, cy.id),
+                setOf(cy.id),
+                listOf(
+                    pick(1, 0.99f, why(HouseholdWhyKind.GENRE, "Crime", ana)),
+                    pick(2, 0.90f, why(HouseholdWhyKind.GENRE, "Comedy", ana)),
+                    pick(3, 0.80f, why(HouseholdWhyKind.GENRE, "Mystery", ana)),
+                ),
+            )
+        show(QuickNight.withPicks(QuickNight.toggle(page(library), cy.id), picks))
+        compose.onNodeWithTag("quick-note").assertTextContains("Not enough history for Cy yet")
+        compose.onNodeWithTag("quick-0-why").assertTextContains("For Ana: Crime")
+        shot("picks-unknown")
+    }
+
+    @Test
+    fun picksLongNames() {
+        val longPeople =
+            listOf(
+                HouseholdPerson("a".repeat(32), "Alexandria"),
+                HouseholdPerson("b".repeat(32), "Bartholomew"),
+            )
+        val alex = longPeople[0]
+        val bart = longPeople[1]
+        val picks =
+            HouseholdPicks(
+                setOf(alex.id, bart.id),
+                emptySet(),
+                listOf(
+                    pick(1, 0.99f, why(HouseholdWhyKind.PERSON, "Christopher-Sebastian Montclair", alex, bart), why(HouseholdWhyKind.GENRE, "Science Fiction", alex, bart)),
+                    pick(2, 0.90f, why(HouseholdWhyKind.PERSON, "Christopher-Sebastian Montclair", alex), why(HouseholdWhyKind.GENRE, "Science Fiction", bart)),
+                    pick(3, 0.80f, why(HouseholdWhyKind.LIST, "", alex), why(HouseholdWhyKind.GENRE, "Science Fiction", bart)),
+                ),
+            )
+        show(QuickNight.withPicks(QuickNight.toggle(page(library, who = longPeople), bart.id), picks))
+        compose.onNodeWithTag("quick-0-why").assertTextContains("Fits you both: Christopher-Sebastian Montclair, Science Fiction")
+        compose.onNodeWithTag("quick-1-why").assertTextContains("Alexandria: Christopher-Sebastian Montclair · Bartholomew: Science Fiction")
+        compose.onNodeWithTag("quick-2-why").assertTextContains("On Alexandria's list · Bartholomew: Science Fiction")
+        shot("picks-long")
     }
 }

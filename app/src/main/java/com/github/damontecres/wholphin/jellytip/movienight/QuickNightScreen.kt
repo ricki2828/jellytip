@@ -149,7 +149,7 @@ internal fun QuickNightScreen(
     // A late answer can take away the button that has the focus: Play, or the one beside it. It goes to what is left in that
     // place, else to the first place with a button; there always is one, a page without films keeps the anchor's
     val empty = QuickNight.action(q) != null
-    val buttons = List(QuickNight.SLOTS) { q.film(it) != null || (empty && (!none || it == q.anchor)) }
+    val buttons = List(QuickNight.SLOTS) { !q.picking && (q.film(it) != null || (empty && (!none || it == q.anchor))) }
     // Somebody who had left the cards by then keeps their focus: nothing is noted
     remember(q.slots, buttons) { held.note() }
     // A chip goes when its profile turns out to be a kid's: the focus stays in the strip, on the signed-in person
@@ -166,7 +166,12 @@ internal fun QuickNightScreen(
         if (i < 0) return@LaunchedEffect
         withFrameNanos { }
         val to = if (buttons[i]) i else buttons.indexOf(true)
-        if (!hasFocus && to >= 0) (if (q.film(to) != null) play[to] else side[to]).tryRequestFocus()
+        if (!hasFocus) {
+            when {
+                to >= 0 -> (if (q.film(to) != null) play[to] else side[to]).tryRequestFocus()
+                chips.any { it.id == q.me } -> mine.tryRequestFocus()
+            }
+        }
         held.repair = -1
     }
 
@@ -238,24 +243,52 @@ internal fun QuickNightScreen(
                 Line(it, Soft, modifier = Modifier.testTag("quick-note"))
             }
         }
-        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            for (i in 0 until QuickNight.SLOTS) {
-                key(i) {
-                    // Without any film one place takes the whole width: the one whose button has the focus
-                    if (!none || i == q.anchor) {
-                        Place(
-                            q = q,
-                            film = q.film(i),
-                            art = art,
-                            play = play[i],
-                            side = side[i],
-                            onFocus = { isPlay, on -> held.change(i, isPlay, on) },
-                            onPlay = onPlay,
-                            onPass = { onPass(i) },
-                            onAct = { onAct(i) },
-                            tag = "quick-$i",
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                        )
+        if (q.picking) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    for (i in 0 until QuickNight.SLOTS) {
+                        key(i) {
+                            PickingPlace(Modifier.weight(1f).fillMaxHeight().testTag("quick-picking-$i"))
+                        }
+                    }
+                }
+                val pill = RoundedCornerShape(10.dp)
+                Box(
+                    Modifier
+                        .clip(pill)
+                        .background(CardOn.copy(alpha = 0.94f))
+                        .border(1.dp, Edge, pill)
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                ) {
+                    Line(
+                        QuickNight.pickingText(q),
+                        JellytipPalette.Vanilla,
+                        modifier = Modifier.testTag("quick-picking"),
+                        size = 15,
+                        weight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                for (i in 0 until QuickNight.SLOTS) {
+                    key(i) {
+                        // Without any film one place takes the whole width: the one whose button has the focus
+                        if (!none || i == q.anchor) {
+                            Place(
+                                q = q,
+                                film = q.film(i),
+                                art = art,
+                                play = play[i],
+                                side = side[i],
+                                onFocus = { isPlay, on -> held.change(i, isPlay, on) },
+                                onPlay = onPlay,
+                                onPass = { onPass(i) },
+                                onAct = { onAct(i) },
+                                tag = "quick-$i",
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
                     }
                 }
             }
@@ -368,6 +401,36 @@ private fun Chip(
     }
 }
 
+/** Loading placeholder for one of the three places while picks for the chosen people are on their way. */
+@Composable
+private fun PickingPlace(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
+    val bar = RoundedCornerShape(4.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(CardRest)
+            .border(1.dp, Hairline, shape),
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.55f).background(Picked.copy(alpha = 0.6f)))
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        ) {
+            Box(Modifier.fillMaxWidth(0.72f).height(16.dp).background(Picked, bar))
+            Box(Modifier.fillMaxWidth(0.54f).height(11.dp).background(Picked.copy(alpha = 0.7f), bar))
+            Box(Modifier.fillMaxWidth(0.42f).height(11.dp).background(Picked.copy(alpha = 0.55f), bar))
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.weight(1f).height(36.dp).background(Picked.copy(alpha = 0.55f), RoundedCornerShape(9.dp)))
+            Box(Modifier.size(width = 76.dp, height = 36.dp).background(Picked.copy(alpha = 0.45f), RoundedCornerShape(9.dp)))
+        }
+    }
+}
+
 /** One of the three places: a film, or why there is none. The last button is the same one in both. */
 @Composable
 private fun Place(
@@ -399,7 +462,7 @@ private fun Place(
             .border(1.dp, if (inside) JellytipPalette.Vanilla.copy(alpha = 0.24f) else Hairline, shape),
     ) {
         if (film != null) {
-            Film(q, film, art, Modifier.weight(1f))
+            Film(q, film, art, tag, Modifier.weight(1f))
         } else {
             val (title, text) = QuickNight.emptyText(q)
             Column(
@@ -453,6 +516,7 @@ private fun Film(
     q: QuickState,
     f: QuickFilm,
     art: (QuickFilm) -> String?,
+    tag: String,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -462,7 +526,7 @@ private fun Film(
             key(f.id) { AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.74f to Color.Transparent, 1f to CardRest.copy(alpha = 0.9f))))
         }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Line(f.name, JellytipPalette.Vanilla, Modifier.weight(1f).padding(end = 8.dp), size = 19, weight = FontWeight.Bold)
                 QuickNight.rating(f.rating)?.let {
@@ -488,6 +552,9 @@ private fun Film(
             )
             val late = QuickNight.late(f, q)
             Line(late ?: f.genres.take(3).joinToString(", "), if (late != null) Gold else Soft)
+            QuickNight.why(f, q)?.let {
+                Line(it, JellytipPalette.Vanilla.copy(alpha = 0.88f), Modifier.testTag("$tag-why"), size = 12, weight = FontWeight.Medium)
+            }
         }
     }
 }
