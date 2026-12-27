@@ -124,6 +124,53 @@ object Household {
         return first.replaceFirstChar { it.uppercase() }
     }
 
+    private fun emailParts(account: String): List<String> {
+        val name = account.trim()
+        if ('@' !in name) return emptyList()
+        return name
+            .substringBefore('@')
+            .split('.', '_', '-', '+')
+            .filter { it.isNotBlank() }
+            .map { it.replaceFirstChar { c -> c.uppercase() } }
+    }
+
+    /**
+     * Household profiles with short, friendly names that tell apart accounts sharing a first name, without ever showing a full
+     * e-mail address ("ana.lee@…" and "ana.kim@…" become "Ana L" and "Ana K", then "Ana Lee" and "Ana Lin", else numbered).
+     */
+    fun people(accounts: List<Pair<String, String>>): List<HouseholdPerson> {
+        val parts = accounts.map { (_, raw) -> emailParts(raw) }
+        val names = accounts.map { (_, raw) -> shownName(raw) }.toMutableList()
+        for (level in 1..3) {
+            val dup = names.groupingBy { it.lowercase() }.eachCount().filterValues { it > 1 }.keys
+            if (dup.isEmpty()) break
+            for (i in names.indices) {
+                if (names[i].lowercase() !in dup) continue
+                val p = parts[i]
+                val next =
+                    when (level) {
+                        1 -> if (p.size >= 2) "${p[0]} ${p[1].first()}" else null
+                        2 -> if (p.size >= 2) "${p[0]} ${p[1]}" else null
+                        else -> if (p.size >= 3) p.joinToString(" ") else null
+                    }
+                if (next != null) names[i] = next
+            }
+        }
+        val reserved = names.map { it.lowercase() }.toMutableSet()
+        val used = HashSet<String>()
+        for (i in names.indices) {
+            val key = names[i].lowercase()
+            if (used.add(key)) continue
+            var n = 2
+            while ("${names[i]} $n".lowercase() in reserved) n++
+            val unique = "${names[i]} $n"
+            names[i] = unique
+            used += unique.lowercase()
+            reserved += unique.lowercase()
+        }
+        return accounts.indices.map { i -> HouseholdPerson(hex(accounts[i].first), names[i]) }
+    }
+
     /** The answer for [asked]; null when it is not one (an older server, an error body). */
     fun parse(
         json: String?,

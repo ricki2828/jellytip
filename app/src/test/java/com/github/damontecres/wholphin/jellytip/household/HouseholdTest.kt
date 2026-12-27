@@ -2,8 +2,10 @@ package com.github.damontecres.wholphin.jellytip.household
 
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.ServerRepository
+import com.github.damontecres.wholphin.data.model.JellyfinServerUsers
 import com.github.damontecres.wholphin.jellytip.JellytipAdmin
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.test.server
 import com.github.damontecres.wholphin.test.user
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -43,6 +45,59 @@ class HouseholdTest {
         assertEquals("cy.k", Household.shownName("cy.k"))
         assertEquals("@", Household.shownName("@"))
     }
+
+    @Test
+    fun `colliding shown first names are told apart without showing full e-mail addresses`() =
+        runTest {
+            val initials =
+                Household.people(
+                    listOf(
+                        ana.id to "ana.lee@example.org",
+                        bo.id to "ana.kim@example.org",
+                        cy.id to "bo@example.org",
+                    ),
+                )
+            assertEquals(listOf("Ana L", "Ana K", "Bo"), initials.map { it.name })
+
+            val sameInitial =
+                Household.people(
+                    listOf(
+                        ana.id to "ana.lee@example.org",
+                        bo.id to "ana.lin@example.org",
+                    ),
+                )
+            assertEquals(listOf("Ana Lee", "Ana Lin"), sameInitial.map { it.name })
+
+            val singleAndTwo =
+                Household.people(
+                    listOf(
+                        ana.id to "ana@example.org",
+                        bo.id to "ana.lee@example.org",
+                    ),
+                )
+            assertEquals(listOf("Ana", "Ana L"), singleAndTwo.map { it.name })
+
+            val sameLocal =
+                Household.people(
+                    listOf(
+                        ana.id to "ana@home.example",
+                        bo.id to "ana@work.example",
+                    ),
+                )
+            assertEquals(listOf("Ana", "Ana 2"), sameLocal.map { it.name })
+            assertTrue((initials + sameInitial + singleAndTwo + sameLocal).none { '@' in it.name })
+
+            val sid = UUID(1, 1)
+            val u1 = user(serverId = sid, userId = UUID(2, 1)).copy(name = "ana.lee@example.org")
+            val u2 = user(serverId = sid, userId = UUID(2, 2)).copy(name = "ana.kim@example.org")
+            val api = mockk<JellytipApi>()
+            val repo = mockk<ServerRepository>(relaxed = true)
+            val dao = mockk<JellyfinServerDao>(relaxed = true)
+            every { repo.currentUser } returns u1
+            every { dao.getServer(sid) } returns JellyfinServerUsers(server(sid), listOf(u1, u2))
+            val service = JellytipHouseholdService(api, repo, dao)
+            assertEquals(listOf("Ana L", "Ana K"), service.people().map { it.name })
+        }
 
     @Test
     fun `a film is seen by its library id or by its TMDB id`() {

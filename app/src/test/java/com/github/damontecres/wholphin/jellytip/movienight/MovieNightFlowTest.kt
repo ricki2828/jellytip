@@ -34,6 +34,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -750,5 +751,245 @@ class MovieNightFlowTest {
         assertEquals(4, fallbackPick.size)
         assertTrue(fallbackPick.none { it in passed })
         coVerify(exactly = 1) { rows.load("home") }
+    }
+
+    @Test
+    fun `loading look always ends after reload, failed film load, failed or cancelled picks`() {
+        JellytipAdmin.set(true)
+        val lib = distinctMovies(9)
+        serve { lib }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        val pBoth = picksOf(setOf(meHex, boHex), 4 to 0.99f, 5 to 0.90f, 6 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(3_000)
+            pBoth
+        }
+
+        // Reload while picking followed by failed film load
+        val vm = page()
+        vm.quickToggle(boHex)
+        run()
+        assertTrue(vm.q().picking)
+        coEvery { GetItemsRequestHandler.execute(any(), any()) } throws IllegalStateException("offline")
+        vm.showQuick(reload = true)
+        run()
+        assertFalse(vm.q().picking)
+        assertEquals(QuickLoad.READY, vm.q().load)
+        assertEquals(3, vm.q().shown.size)
+
+        // Reload while picking followed by fast-failing picks
+        serve { lib }
+        vm.quickToggle(boHex)
+        run()
+        vm.quickToggle(boHex)
+        run()
+        assertTrue(vm.q().picking)
+        coEvery { household.picks(setOf(meHex, boHex), any()) } returns null
+        vm.showQuick(reload = true)
+        run()
+        assertFalse(vm.q().picking)
+        assertEquals(QuickLoad.READY, vm.q().load)
+        assertEquals(3, vm.q().shown.size)
+
+        // Cancelled picks call
+        coEvery { household.picks(setOf(meHex, boHex, cyHex), any()) } throws CancellationException("cancelled")
+        vm.quickToggle(cyHex)
+        run()
+        assertFalse(vm.q().picking)
+        assertEquals(3, vm.q().shown.size)
+    }
+
+    @Test
+    fun `returning from playback keeps qualifying shown cards and fills only empty places from new picks`() {
+        JellytipAdmin.set(true)
+        val lib = distinctMovies(9)
+        var watched = emptySet<UUID>()
+        serve {
+            lib.map {
+                if (it.id in watched) {
+                    it.copy(userData = UserItemDataDto(playbackPositionTicks = 0L, playCount = 1, isFavorite = false, played = true, key = "", itemId = it.id))
+                } else {
+                    it
+                }
+            }
+        }
+        everybodyChecked()
+        coEvery { household.picks(setOf(meHex), any()) } returns null
+
+        val vm = page()
+        val played = vm.q().film(0)!!
+        val keep1 = vm.q().film(1)!!
+        val gone2 = vm.q().film(2)!!
+        var pNew: HouseholdPicks? = null
+        coEvery { household.picks(setOf(meHex), any()) } coAnswers {
+            delay(1_000)
+            pNew
+        }
+
+        // Play slot 0 and mark slot 2 watched while away: shown qualifying cards stay, only slot 2 fills from new picks
+        vm.quickPlay(played)
+        watched = setOf(gone2.uuid)
+        stack.removeAt(stack.lastIndex)
+        vm.start()
+        run()
+        val beforePicks = vm.q().slots
+        assertEquals(keep1.id, beforePicks[1])
+        assertNotEquals(played.id, beforePicks[0])
+
+        val unshown = (1..9).filter { filmHex(it) !in beforePicks && filmHex(it) != played.id && filmHex(it) != gone2.id }
+        pNew = picksOf(setOf(meHex), unshown[0] to 0.99f, unshown[1] to 0.90f, unshown[2] to 0.80f)
+        seconds(1)
+        assertEquals(beforePicks[0], vm.q().slots[0])
+        assertEquals(keep1.id, vm.q().slots[1])
+        assertEquals(filmHex(unshown[0]), vm.q().slots[2])
+        assertEquals(pNew, vm.q().picks)
+
+        // A tick by the person still replaces all three cards
+        val pBoth = picksOf(setOf(meHex, boHex), unshown[1] to 0.99f, unshown[2] to 0.90f, unshown[3] to 0.80f)
+        coEvery { household.picks(setOf(meHex, boHex), any()) } returns pBoth
+        vm.quickToggle(boHex)
+        run()
+        assertEquals(setOf(filmHex(unshown[1]), filmHex(unshown[2]), filmHex(unshown[3])), vm.q().shown.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `vote on phones ignores clicks while loading or picking and leaves out seen films from Home rows`() {
+        JellytipAdmin.set(true)
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror", "Action")
+        val lib =
+            (1..7).map { i ->
+                movie(id = UUID(3, i.toLong()), name = "Invented Film $i").copy(
+                    genres = listOf(genres[i - 1]),
+                    runTimeTicks = (if (i == 7) 200L else 100L) * 60_000L * 10_000L,
+                    providerIds = mapOf("Tmdb" to "${1000 + i}"),
+                )
+            }
+        serve { lib }
+        coEvery { rows.load(any()) } returns
+            JellytipRowsAnswer(listOf(JellytipServerRow("for-you", "library", "foryou", "For you", "standard", "movie", lib.map { it.id }, null)), emptySet())
+        val seen =
+            HouseholdSeen(
+                people = people,
+                items = mapOf(meHex to emptySet(), boHex to setOf(filmHex(4)), cyHex to emptySet()),
+                tmdb = mapOf(meHex to setOf(1006), boHex to setOf(1005)),
+            )
+        coEvery { household.seen(any()) } returns seen
+        profiles(me.id to policy(), boId to policy(), cyId to policy())
+        coEvery { household.picks(setOf(meHex), any()) } coAnswers {
+            delay(2_000)
+            picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        }
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(2_000)
+            picksOf(setOf(meHex, boHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        }
+
+        // Ignored while initial films/picks are loading
+        val vm = page()
+        assertEquals(QuickLoad.LOADING, vm.q().load)
+        vm.voteOnPhones()
+        run()
+        assertEquals(Phase.Quick, vm.phase())
+        seconds(2)
+        assertEquals(QuickLoad.READY, vm.q().load)
+
+        // Ignored while picks are being looked for after a tick
+        vm.quickToggle(boHex)
+        run()
+        assertTrue(vm.q().picking)
+        vm.voteOnPhones()
+        run()
+        assertEquals(Phase.Quick, vm.phase())
+        seconds(2)
+        assertFalse(vm.q().picking)
+
+        // Home rows fill leaves out 4 (Bo id), 5 (Bo TMDB), 6 (Ana TMDB) and keeps unseen 7
+        vm.voteOnPhones()
+        run()
+        val bothIds = (vm.phase() as Phase.Pick).films.map { it.id }
+        assertEquals(setOf(filmHex(1), filmHex(2), filmHex(3), filmHex(7)), bothIds.toSet())
+
+        // Unreadable seen list for signed-in person: behaves as the three cards (own Jellyfin marks exclude, Home rows still fill)
+        val playedFlag = UserItemDataDto(playbackPositionTicks = 0L, playCount = 1, isFavorite = false, played = true, key = "", itemId = lib[5].id)
+        serve { lib.mapIndexed { idx, d -> if (idx == 5) d.copy(userData = playedFlag) else d } }
+        coEvery { household.seen(any()) } returns
+            HouseholdSeen(people, mapOf(boHex to setOf(filmHex(4)), cyHex to emptySet()), mapOf(boHex to setOf(1005)))
+        vm.showQuick(reload = true)
+        run()
+        vm.voteOnPhones()
+        run()
+        val withUnreadableMe = (vm.phase() as Phase.Pick).films.map { it.id }
+        assertEquals(setOf(filmHex(1), filmHex(2), filmHex(3), filmHex(7)), withUnreadableMe.toSet())
+    }
+
+    @Test
+    fun `a new visit is not bound by the previous visit's picks timeout`() {
+        JellytipAdmin.set(true)
+        serve { distinctMovies(9) }
+        everybodyChecked()
+        val pAna =
+            picksOf(
+                setOf(meHex),
+                9 to 0.99f,
+                8 to 0.90f,
+                7 to 0.80f,
+                why = listOf(HouseholdWhy(HouseholdWhyKind.GENRE, "Crime", setOf(meHex))),
+            )
+        coEvery { household.picks(setOf(meHex), any()) } coAnswers {
+            delay(6_000)
+            pAna
+        }
+
+        val vm = page()
+        seconds(4)
+        assertTrue(vm.q().picksTimedOut)
+        assertNull(vm.q().picks)
+        seconds(3)
+        assertNull(vm.q().picks)
+
+        vm.quickPlay(vm.q().shown[0])
+        vm.back()
+        assertFalse(vm.q().picksTimedOut)
+        assertEquals(pAna, vm.q().picks)
+    }
+
+    @Test
+    fun `ticking a chip during reload sends only one picks request for that set`() {
+        JellytipAdmin.set(true)
+        val lib = distinctMovies(9)
+        serve { lib }
+        everybodyChecked()
+        val pAna = picksOf(setOf(meHex), 1 to 0.99f, 2 to 0.90f, 3 to 0.80f)
+        val pBoth = picksOf(setOf(meHex, boHex), 4 to 0.99f, 5 to 0.90f, 6 to 0.80f)
+        coEvery { household.picks(setOf(meHex), any()) } returns pAna
+        val vm = page()
+
+        coEvery { GetItemsRequestHandler.execute(any(), any()) } coAnswers {
+            delay(2_000)
+            successQueryResult(lib)
+        }
+        coEvery { household.picks(setOf(meHex, boHex), any()) } coAnswers {
+            delay(1_000)
+            pBoth
+        }
+        vm.showQuick(reload = true)
+        run()
+        vm.quickToggle(boHex)
+        run()
+        seconds(2)
+        assertFalse(vm.q().picking)
+        assertEquals(pBoth, vm.q().picks)
+        coVerify(exactly = 1) { household.picks(setOf(meHex, boHex), any()) }
+
+        coEvery { household.picks(setOf(meHex, boHex, cyHex), any()) } returns null
+        vm.showQuick(reload = true)
+        run()
+        vm.quickToggle(cyHex)
+        run()
+        seconds(2)
+        assertFalse(vm.q().picking)
+        coVerify(exactly = 1) { household.picks(setOf(meHex, boHex, cyHex), any()) }
     }
 }

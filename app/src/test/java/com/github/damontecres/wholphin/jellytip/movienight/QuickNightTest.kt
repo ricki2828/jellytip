@@ -699,4 +699,46 @@ class QuickNightTest {
         // Film 7, 6, 2 are shown; next fitting unpassed/unplayed is film 1 (film 5 passed, film 4 too long, film 3 played)
         assertEquals(listOf(id(7), id(6), id(2), id(1)), list)
     }
+
+    @Test
+    fun `failed load clears picking and restores cards`() {
+        val waiting = QuickNight.startPicking(page(five))
+        assertTrue(waiting.picking)
+        assertTrue(waiting.shown.isEmpty())
+        val after = QuickNight.failed(waiting)
+        assertFalse(after.picking)
+        assertEquals(QuickLoad.READY, after.load)
+        assertEquals(3, after.shown.size)
+    }
+
+    @Test
+    fun `loaded keeps qualifying shown cards and fills only empty places from new picks`() {
+        val genres = listOf("Crime", "Comedy", "Mystery", "Drama", "Sci-Fi", "Horror", "Action")
+        val films = (1..7).map { film(it, genres = listOf(genres[it - 1])) }
+        val base = page(films)
+        val keep0 = base.slots[0]!!
+        val gone1 = base.slots[1]!!
+        val keep2 = base.slots[2]!!
+        val topPick = (1..7).first { id(it) !in base.slots }
+        val newPicks = HouseholdPicks(setOf(ana.id), emptySet(), listOf(pick(topPick, 0.99f)))
+        val updated = films.map { if (it.id == gone1) it.copy(mine = true) else it }
+        val reloaded = QuickNight.loaded(base, updated, picksFor = setOf(ana.id), picks = newPicks)
+        assertEquals(keep0, reloaded.slots[0])
+        assertEquals(id(topPick), reloaded.slots[1])
+        assertEquals(keep2, reloaded.slots[2])
+        assertEquals(newPicks, reloaded.picks)
+    }
+
+    @Test
+    fun `an unreadable account is not also called not enough history`() {
+        val twoPeople = listOf(ana, bo)
+        val open = QuickNight.withPeople(QuickNight.open(ana.id, at(20, 0), zone), twoPeople)
+        val seen = HouseholdSeen(twoPeople, mapOf(bo.id to emptySet()), emptyMap())
+        val profiles = mapOf(ana.id to QuickProfile.FULL, bo.id to QuickProfile.FULL)
+        val q = QuickNight.withFilms(QuickNight.withSeen(open, seen, profiles), five)
+        val onlyMe = QuickNight.withPicks(q, HouseholdPicks(setOf(ana.id), setOf(ana.id), emptyList()))
+        assertEquals("Could not check Ana", QuickNight.note(onlyMe))
+        val both = QuickNight.withPicks(QuickNight.toggle(q, bo.id), HouseholdPicks(setOf(ana.id, bo.id), setOf(ana.id, bo.id), emptyList()))
+        assertEquals("Could not check Ana · Not enough history for Bo yet", QuickNight.note(both))
+    }
 }

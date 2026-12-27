@@ -232,8 +232,48 @@ object QuickNight {
         films: List<QuickFilm>,
     ): QuickState = settle(q.copy(load = QuickLoad.READY, films = rank(films, q.day)))
 
+    /** Returning to this screen: advance the clock, drop any old wait or time limit, and reload cleanly if picking was up. */
+    fun revisit(
+        q: QuickState,
+        now: Long,
+    ): QuickState {
+        val t = tick(q, now)
+        val reload = t.picking || t.load != QuickLoad.READY
+        return t.copy(
+            load = if (reload) QuickLoad.LOADING else t.load,
+            picking = false,
+            picksTimedOut = false,
+        )
+    }
+
     /** The films could not be loaded. What was there before stays. */
-    fun failed(q: QuickState): QuickState = if (q.films.isEmpty()) q.copy(load = QuickLoad.FAILED) else q.copy(load = QuickLoad.READY)
+    fun failed(q: QuickState): QuickState =
+        if (q.films.isEmpty()) q.copy(load = QuickLoad.FAILED, picking = false) else settle(q.copy(load = QuickLoad.READY, picking = false))
+
+    /**
+     * Films loaded, together with any household answer and server picks for [picksFor]. Shown cards that still qualify stay in
+     * place and only empty places are filled from the new order.
+     */
+    fun loaded(
+        q: QuickState,
+        films: List<QuickFilm>,
+        seen: Pair<HouseholdSeen?, Map<String, QuickProfile>>? = null,
+        picksFor: Set<String>? = null,
+        picks: HouseholdPicks? = null,
+        picksTimedOut: Boolean = false,
+    ): QuickState {
+        var s = q.copy(load = QuickLoad.READY, films = rank(films, q.day))
+        if (seen != null) s = s.copy(asked = true, seen = seen.first, profiles = seen.second)
+        if (picksFor != null && picksFor == s.chosen) {
+            s =
+                when {
+                    picks != null && picks.users == s.chosen && !s.picksTimedOut -> s.copy(picks = picks, picking = false)
+                    picksTimedOut -> if (s.picks == null) s.copy(picking = false, picksTimedOut = true) else s.copy(picking = false)
+                    else -> s.copy(picks = null, picking = false)
+                }
+        }
+        return settle(s)
+    }
 
     /** The household's answer ([seen] null = there is none) and the profiles' rules. */
     fun withSeen(
@@ -259,15 +299,17 @@ object QuickNight {
     /**
      * Server picks for the chosen people ([picks] null = failed or none).
      * An answer for another set of people is ignored; an answer arriving after [picksTimedOut] does not move shown cards.
+     * With [replace] false, shown cards that still qualify keep their place.
      */
     fun withPicks(
         q: QuickState,
         picks: HouseholdPicks?,
+        replace: Boolean = true,
     ): QuickState {
         if (picks != null && picks.users != q.chosen) return q
         if (picks != null && q.picksTimedOut) return q
         if (picks == q.picks && !q.picking) return q
-        val clear = picks != q.picks || q.picking
+        val clear = q.picking || (replace && picks != q.picks)
         return settle(
             q.copy(
                 picks = picks,
@@ -322,16 +364,28 @@ object QuickNight {
     fun names(q: QuickState): List<String> = q.people.filter { it.id in q.chosen }.map { it.name }
 
     /**
-     * Nobody chosen has seen it. The signed-in person's own marks count while they are chosen, also when the household answer
-     * lacks them. Once they are not watching, a film only they saw or started counts again: the number is about who is ticked.
+     * Nobody chosen has seen it, matched by library id and by TMDB id. The signed-in person's own marks ([mine]) count while
+     * they are chosen, also when the household answer lacks them (only [mine] counts then). Anybody else chosen must have a
+     * readable household answer and must not have seen it. Once the signed-in person is not watching, a film only they saw or
+     * started counts again: the number is about who is ticked.
      */
+    fun unseen(
+        q: QuickState,
+        ids: Collection<String>,
+        tmdb: Int?,
+        mine: Boolean,
+    ): Boolean = unseen(q, ids, tmdb, mine, q.chosen.filter { it != q.me })
+
     private fun unseen(
         q: QuickState,
-        f: QuickFilm,
+        ids: Collection<String>,
+        tmdb: Int?,
+        mine: Boolean,
         others: List<String>,
     ): Boolean {
-        if (q.me in q.chosen && (f.mine || f.ids.any { q.seen?.saw(q.me, it, f.tmdb) == true })) return false
-        return others.isEmpty() || f.ids.all { q.seen?.unseenByAll(others, it, f.tmdb) == true }
+        val check: Collection<String?> = if (ids.isEmpty()) listOf(null) else ids
+        if (q.me in q.chosen && (mine || check.any { q.seen?.saw(q.me, it, tmdb) == true })) return false
+        return others.isEmpty() || check.all { q.seen?.unseenByAll(others, it, tmdb) == true }
     }
 
     // ---- the three films ----
@@ -375,7 +429,7 @@ object QuickNight {
                 slots = if (clear) List(SLOTS) { null } else q.slots,
             )
         val others = chosen.filter { it != c.me }
-        val unseenFilms = c.films.filter { f -> f.ids.none { it in c.played } && unseen(c, f, others) }
+        val unseenFilms = c.films.filter { f -> f.ids.none { it in c.played } && unseen(c, f.ids, f.tmdb, f.mine, others) }
         val p = c.copy(pool = order(unseenFilms, c.picks, c.day))
         // Once, for the first films: after that only a person or the clock changes the time, not a tick or a late answer
         if (p.load != QuickLoad.READY || p.finishSet) return refill(p)
@@ -574,7 +628,7 @@ object QuickNight {
         val unknown =
             q.picks
                 ?.takeIf { it.users == q.chosen }
-                ?.let { pk -> q.people.filter { it.id in q.chosen && it.id in pk.unknown }.map { it.name } }
+                ?.let { pk -> q.people.filter { it.id in q.chosen && it.id in pk.unknown && q.seen?.known(it.id) != false }.map { it.name } }
                 .orEmpty()
         val why =
             listOfNotNull(

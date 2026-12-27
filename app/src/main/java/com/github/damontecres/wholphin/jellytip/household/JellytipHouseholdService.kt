@@ -49,9 +49,11 @@ class JellytipHouseholdService
         suspend fun people(): List<HouseholdPerson> {
             val me = serverRepository.currentUser ?: return emptyList()
             val all = withContext(WholphinDispatchers.IO) { serverDao.getServer(me.serverId)?.users.orEmpty() }
-            return (listOf(me) + all.filter { it.id != me.id }.sortedBy { it.name.orEmpty().lowercase() })
-                .mapNotNull { u -> u.name?.takeIf { it.isNotBlank() }?.let { HouseholdPerson(Household.hex(u.id.toString()), Household.shownName(it)) } }
-                .take(MAX_PEOPLE)
+            val raw =
+                (listOf(me) + all.filter { it.id != me.id }.sortedBy { it.name.orEmpty().lowercase() })
+                    .mapNotNull { u -> u.name?.takeIf { it.isNotBlank() }?.let { u.id.toString() to it } }
+                    .take(MAX_PEOPLE)
+            return Household.people(raw)
         }
 
         suspend fun seen(nowMs: Long = System.currentTimeMillis()): HouseholdSeen? {
