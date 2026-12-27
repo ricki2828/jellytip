@@ -149,4 +149,96 @@ class StreamRecoveryTest {
         assertEquals("open_failed", StreamRecovery.deniedFailReason(Denied.MISSING))
         assertNull(StreamRecovery.deniedFailReason(Denied.AUTH))
     }
+
+    @Test
+    fun liveEndedDecisionRecoversOnlyLivePlayingStreams() {
+        fun decide(
+            isLive: Boolean = true,
+            isActiveState: Boolean = true,
+            holdsTarget: Boolean = true,
+            isRecoveryTarget: Boolean = true,
+            playWhenReady: Boolean = true,
+            ended: Boolean = true,
+            phase: Phase = Phase.PLAYING,
+            conn: Conn = Conn.HELD,
+            sleepHeld: Boolean = false,
+            hasOwner: Boolean = true,
+        ) = StreamRecovery.shouldRecoverLiveEnded(
+            isLive = isLive,
+            isActiveState = isActiveState,
+            holdsTarget = holdsTarget,
+            isRecoveryTarget = isRecoveryTarget,
+            playWhenReady = playWhenReady,
+            ended = ended,
+            phase = phase,
+            conn = conn,
+            sleepHeld = sleepHeld,
+            hasOwner = hasOwner,
+        )
+
+        assertTrue(decide())
+        assertTrue(decide(phase = Phase.STALLED))
+        assertTrue(decide(phase = Phase.RECONNECTING, conn = Conn.HELD))
+        assertTrue(decide(phase = Phase.SWITCHED, conn = Conn.HELD))
+
+        // Films, episodes, recordings, catch-up and "from kick-off" windows are not live and may end normally
+        assertTrue(IptvTarget("p1:ch:7", "Harbour News").isLive)
+        assertFalse(decide(isLive = IptvTarget("p1:m:1", "Night Harbour", vodId = "p1:m:1").isLive))
+        assertFalse(decide(isLive = IptvTarget("p1:e:3", "Tidewater", seriesId = "p1:s:9", episodeId = "p1:e:3").isLive))
+        assertFalse(decide(isLive = IptvTarget("rec-4", "Harbour Match", recordingId = "rec-4").isLive))
+        assertFalse(decide(isLive = IptvTarget("p1:ch:7", "Morning Show", start = 1_000L, stop = 4_600L).isLive))
+        assertFalse(decide(isLive = IptvTarget("p1:ch:7", "Kick-off Match", start = 1_700_000_000L, stop = 1_700_007_200L).isLive))
+
+        // Paused, another target's stream, channel change, release/backoff/in-flight open, terminal phases, sleep timer, leaving
+        assertFalse(decide(playWhenReady = false))
+        assertFalse(decide(holdsTarget = false))
+        assertFalse(decide(isActiveState = false))
+        assertFalse(decide(isRecoveryTarget = false))
+        assertFalse(decide(ended = false))
+        assertFalse(decide(phase = Phase.RECONNECTING, conn = Conn.RELEASING))
+        assertFalse(decide(phase = Phase.RECONNECTING, conn = Conn.CLOSED))
+        assertFalse(decide(phase = Phase.RECONNECTING, conn = Conn.OPENING))
+        assertFalse(decide(phase = Phase.SWITCHED, conn = Conn.OPENING))
+        assertFalse(decide(phase = Phase.FAILED))
+        assertFalse(decide(phase = Phase.DENIED))
+        assertFalse(decide(phase = Phase.BLOCKED))
+        assertFalse(decide(phase = Phase.ENDED))
+        assertFalse(decide(sleepHeld = true))
+        assertFalse(decide(hasOwner = false))
+    }
+
+    @Test
+    fun shortLivedDropsBeforeStableHitAttemptsLimitAndFail() {
+        // Provider closes every new connection after a few seconds (< STABLE_MS): Recovered runs, Stable never does
+        var s = live
+        repeat(StreamRecovery.MAX_ATTEMPTS) { i ->
+            val (afterFault, fx) = run(s, Event.Fault(0, canHls = s.format == "ts"))
+            assertEquals(Phase.RECONNECTING, afterFault.phase)
+            assertEquals(i + 1, afterFault.attempt)
+            assertEquals("ts", afterFault.format)
+            assertEquals(listOf(Effect.Release), fx)
+            s = run(afterFault, Event.Released, Event.Opened, Event.Recovered).first
+            assertEquals(Phase.PLAYING, s.phase)
+            assertTrue(s.unstable)
+        }
+        // TS attempts spent: switches to HLS for SWITCH_ATTEMPTS short-lived tries
+        repeat(StreamRecovery.SWITCH_ATTEMPTS) { i ->
+            val (afterFault, fx) = run(s, Event.Fault(0, canHls = s.format == "ts"))
+            assertEquals(Phase.SWITCHED, afterFault.phase)
+            assertEquals(i + 1, afterFault.attempt)
+            assertEquals("m3u8", afterFault.format)
+            assertTrue(afterFault.switched)
+            assertEquals(listOf(Effect.Release), fx)
+            s = run(afterFault, Event.Released, Event.Opened, Event.Recovered).first
+            assertEquals(Phase.PLAYING, s.phase)
+            assertTrue(s.unstable)
+        }
+        // Next short-lived drop hits the attempts limit and stops on the failure screen (never loops)
+        val (failed, fx) = run(s, Event.Fault(0, canHls = s.format == "ts"))
+        assertEquals(Phase.FAILED, failed.phase)
+        assertTrue(fx.contains(Effect.CancelTimers))
+        assertTrue(fx.contains(Effect.Release))
+        assertFalse(fx.any { it is Effect.Open })
+        assertEquals("This channel isn't responding. Try another channel or retry.", StreamRecovery.copy(failed))
+    }
 }
