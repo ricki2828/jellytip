@@ -34,6 +34,9 @@ object StreamRecovery {
     /** VOD / catch-up: reconnect only after this long without buffered-position or byte growth. */
     const val VOD_IDLE_MS = 30_000L
 
+    /** VOD / catch-up: absolute limit for one buffering freeze even while bytes trickle in. */
+    const val VOD_MAX_BUFFER_MS = 90_000L
+
     /** Playback position jump during buffering that counts as a seek (ms). */
     const val SEEK_JUMP_MS = 1_000L
     const val RETRY_DEBOUNCE_MS = 1_500L
@@ -375,18 +378,20 @@ object StreamRecovery {
      * One tick of the stall watchdog.
      * - Live: unchanged — calm "buffering" line at [LIVE_STALL_MS] (10 s), report + reconnect at [LIVE_FAULT_MS] (15 s).
      * - Films / episodes / catch-up: calm "buffering" line at [VOD_STALL_MS] (10 s); report "stall" once per freeze at
-     *   [VOD_IDLE_MS] (30 s) even when data still arrives; reconnect only when neither [bufferedMs] nor [bytesLoaded] has
-     *   grown for [VOD_IDLE_MS] (30 s). Pause or a seek resets the spell; a backward jump in [bufferedMs] re-baselines so
-     *   subsequent growth from the lower position still counts.
+     *   [VOD_IDLE_MS] (30 s) even when data still arrives; reconnect when neither [bufferedMs] nor [bytesLoaded] has
+     *   grown for [idleMs] (default [VOD_IDLE_MS], 30 s) or the freeze reaches [VOD_MAX_BUFFER_MS] (90 s). Pause or a
+     *   seek resets the spell; a backward jump in [bufferedMs] re-baselines so subsequent growth from the lower position
+     *   still counts.
      */
     fun watchStall(
         prev: StallWatch,
         nowMs: Long,
         live: Boolean,
         buffering: Boolean,
-        positionMs: Long = 0L,
-        bufferedMs: Long = 0L,
-        bytesLoaded: Long = 0L,
+        positionMs: Long,
+        bufferedMs: Long,
+        bytesLoaded: Long,
+        idleMs: Long = VOD_IDLE_MS,
     ): StallDecision {
         if (!buffering) {
             return StallDecision(state = StallWatch(), clearStall = prev.stallShown)
@@ -408,7 +413,7 @@ object StreamRecovery {
             val held = (nowMs - since).coerceAtLeast(0L)
             val fault = held >= LIVE_FAULT_MS
             val showStall = !fault && !prev.stallShown && held >= LIVE_STALL_MS
-            val reportStall = fault && !prev.stallReported
+            val reportStall = fault
             val next = if (fault) StallWatch() else prev.copy(stallShown = prev.stallShown || showStall)
             return StallDecision(state = next, showStall = showStall, reportStall = reportStall, fault = fault)
         }
@@ -429,9 +434,9 @@ object StreamRecovery {
         val lastProgress = if (progressed) nowMs else (prev.lastProgressMs ?: since)
         val held = (nowMs - since).coerceAtLeast(0L)
         val idle = (nowMs - lastProgress).coerceAtLeast(0L)
-        val fault = idle >= VOD_IDLE_MS
+        val fault = idle >= idleMs || held >= VOD_MAX_BUFFER_MS
         val showStall = !fault && !prev.stallShown && held >= VOD_STALL_MS
-        val reportStall = !prev.stallReported && (fault || held >= VOD_IDLE_MS)
+        val reportStall = !prev.stallReported && held >= VOD_IDLE_MS
         val next =
             if (fault) {
                 StallWatch()
