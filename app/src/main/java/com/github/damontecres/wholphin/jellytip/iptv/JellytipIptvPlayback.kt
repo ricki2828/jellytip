@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -257,12 +258,19 @@ class JellytipIptvPlayback
 
         /**
          * Keep the screen on (Chromecast screensaver off, and the app's own screensaver paused) while the IPTV player
-         * is meant to play: playing or buffering with play-when-ready. Ricki 31-Oct: "Chromecast screensaver comes on
-         * in live tv". A rebuffer doesn't let go (clearing the flag after a long idle would start the screensaver at
-         * once); pause, stop, end and errors do.
+         * is meant to play: playing or buffering with play-when-ready, or actively reconnecting after a stall / drop.
+         * Ricki 31-Oct: "Chromecast screensaver comes on in live tv". A rebuffer or reconnect doesn't let go (clearing
+         * the flag after a long idle would start the screensaver at once); pause, stop, normal end and final errors do.
          */
         private fun updateKeepScreenOn(p: Player?) {
-            val keep = p != null && p.playWhenReady && (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING)
+            val reconnecting =
+                recTarget != null &&
+                    !rec.offline &&
+                    (rec.phase == StreamRecovery.Phase.RECONNECTING || rec.phase == StreamRecovery.Phase.SWITCHED)
+            val active = p?.takeIf { loadedTarget != null }
+            val keep =
+                reconnecting ||
+                    (active != null && active.playWhenReady && (active.playbackState == Player.STATE_READY || active.playbackState == Player.STATE_BUFFERING))
             if (keep == screenKept) return
             screenKept = keep
             JellytipTrace.player("iptv", "keep screen on: $keep")
@@ -283,6 +291,11 @@ class JellytipIptvPlayback
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     val t = _state.value.target ?: return
                     JellytipTrace.player("iptv", "state=$playbackState ${t.channelId}")
+                    // A live channel never really ends: the provider closed the connection -> recover like a stall
+                    if (playbackState == Player.STATE_ENDED) {
+                        player?.let { handleLiveEnded(t, it, playbackState) }
+                        return
+                    }
                     // Live buffer Auto: a rebuffer while playing a live channel steps its level up (from the next open)
                     if (playbackState == Player.STATE_BUFFERING && _state.value is IptvPlayState.Playing && loadedTarget == t) {
                         LiveBuffer.stalled(context, t)?.let { lvl ->
@@ -723,10 +736,14 @@ class JellytipIptvPlayback
                     StreamRecovery.Effect.Release -> {
                         job?.cancel()
                         okJob?.cancel()
+                        stableJob?.cancel()
                         stopPlayer()
                         released = true
                     }
-                    StreamRecovery.Effect.CancelTimers -> recTimer?.cancel()
+                    StreamRecovery.Effect.CancelTimers -> {
+                        recTimer?.cancel()
+                        stableJob?.cancel()
+                    }
                     is StreamRecovery.Effect.Open -> {
                         recTimer?.cancel()
                         // The target keeps its identity (screens and stale-error checks compare it); the position goes apart
@@ -765,7 +782,35 @@ class JellytipIptvPlayback
                 StreamRecovery.Phase.STALLED -> _note.value = copy
                 else -> _note.value = null
             }
+            if (!released) updateKeepScreenOn(player)
             if (released) dispatch(StreamRecovery.Event.Released)
+        }
+
+        /** A live stream that reached STATE_ENDED while playing goes through stream recovery (never waits 15 s). */
+        private fun handleLiveEnded(
+            t: IptvTarget,
+            p: Player,
+            playbackState: Int = p.playbackState,
+        ): Boolean {
+            val s = _state.value
+            if (!StreamRecovery.shouldRecoverLiveEnded(
+                    isLive = t.isLive,
+                    isPlayingState = s is IptvPlayState.Playing && s.target == t,
+                    holdsTarget = loadedTarget == t,
+                    isRecoveryTarget = recTarget == t,
+                    playWhenReady = p.playWhenReady,
+                    ended = playbackState == Player.STATE_ENDED,
+                    phase = rec.phase,
+                    sleepHeld = JellytipSleepTimer.streamsHeld,
+                    hasOwner = !ownerPolicy.isEmpty,
+                )
+            ) {
+                return false
+            }
+            JellytipTrace.player("iptv", "ended ${t.channelId}: the provider closed the stream, reconnecting")
+            reportFail(t, "stall", posSec())
+            dispatch(StreamRecovery.Event.Fault(posSec(), canHls(t)))
+            return true
         }
 
         /** OK on the failed screen: try again now (debounced; never while an open is in flight). */
@@ -793,6 +838,11 @@ class JellytipIptvPlayback
                         val s = _state.value
                         if (s.target != t || recTarget != t) return@launch
                         val p = player ?: continue
+                        if (handleLiveEnded(t, p)) {
+                            since = 0L
+                            stallSent = false
+                            continue
+                        }
                         val buffering = s is IptvPlayState.Playing && loadedTarget == t && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING
                         if (!buffering) {
                             // Came back by itself: clear "Stream is buffering…"
