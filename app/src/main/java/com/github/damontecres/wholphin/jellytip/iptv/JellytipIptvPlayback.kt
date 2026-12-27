@@ -13,8 +13,11 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -31,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -405,7 +409,18 @@ class JellytipIptvPlayback
                             if (rec.unstable) {
                                 stableJob =
                                     scope.launch {
-                                        delay(StreamRecovery.STABLE_MS)
+                                        if (t.isLive) {
+                                            delay(StreamRecovery.STABLE_MS)
+                                        } else {
+                                            var playedMs = 0L
+                                            while (playedMs < StreamRecovery.STABLE_MS) {
+                                                delay(STABLE_TICK_MS)
+                                                val now = _state.value
+                                                if (now !is IptvPlayState.Playing || now.target != t || loadedTarget != t || recTarget != t) return@launch
+                                                val p = player ?: return@launch
+                                                if (p.isPlaying && rec.phase == StreamRecovery.Phase.PLAYING) playedMs += STABLE_TICK_MS
+                                            }
+                                        }
                                         if (_state.value is IptvPlayState.Playing && _state.value.target == t && recTarget == t) dispatch(StreamRecovery.Event.Stable)
                                     }
                             }
@@ -480,6 +495,7 @@ class JellytipIptvPlayback
                             val recovering = recTarget == t && (rec.phase == StreamRecovery.Phase.RECONNECTING || rec.phase == StreamRecovery.Phase.SWITCHED)
                             // A film goes on where it was: once stopped the player has no position any more
                             val seek = if (t.isLive) null else positionMs().takeIf { it > 5_000L } ?: rec.resumeAt?.times(1000) ?: openStartMs
+                            if (recTarget == t && rec.phase == StreamRecovery.Phase.STALLED) dispatch(StreamRecovery.Event.Recovered)
                             stopPlayer()
                             launchOpen(
                                 t,
@@ -524,6 +540,42 @@ class JellytipIptvPlayback
             return buildPlayer(profile)
         }
 
+        /** Cumulative HTTP bytes received by the IPTV data sources (used by [watchStalls] to spot slow-but-alive VOD streams). */
+        private val bytesLoaded = AtomicLong(0L)
+
+        private val transferListener =
+            object : TransferListener {
+                override fun onTransferInitializing(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                ) {}
+
+                override fun onTransferStart(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                ) {}
+
+                override fun onBytesTransferred(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                    bytesTransferred: Int,
+                ) {
+                    if (bytesTransferred > 0) bytesLoaded.addAndGet(bytesTransferred.toLong())
+                }
+
+                override fun onTransferEnd(
+                    source: DataSource,
+                    dataSpec: DataSpec,
+                    isNetwork: Boolean,
+                ) {}
+            }
+
+        private var httpFactory: DefaultHttpDataSource.Factory? = null
+        private var remuxHttpFactory: DefaultHttpDataSource.Factory? = null
+
         private fun buildPlayer(profile: LiveBuffer.Profile): ExoPlayer =
             player ?: run {
                 val extractors =
@@ -537,6 +589,7 @@ class JellytipIptvPlayback
                         .setAllowCrossProtocolRedirects(true)
                         .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
                         .setReadTimeoutMs(READ_TIMEOUT_MS)
+                        .setTransferListener(transferListener)
                 // The server's remux sends nothing until ffmpeg has its first bytes: a seek on an mkv with no Cues took 23-38 s
                 // (Celebrity Traitors S2E2, 22-Nov); the 15 s read timeout would cut every skip and loop. Remux items only.
                 val remuxHttp =
@@ -546,6 +599,9 @@ class JellytipIptvPlayback
                         .setAllowCrossProtocolRedirects(true)
                         .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
                         .setReadTimeoutMs(REMUX_READ_TIMEOUT_MS)
+                        .setTransferListener(transferListener)
+                httpFactory = http
+                remuxHttpFactory = remuxHttp
                 remuxSources = DefaultMediaSourceFactory(remuxHttp, extractors)
                 // Live buffer profile (Low = the old small buffers: a zap shows the new channel in about a second)
                 val load =
@@ -665,11 +721,17 @@ class JellytipIptvPlayback
             when {
                 isRemux -> skipViaRemux(t, ms, "remux seek")
                 pendingRemuxSeekMs != null -> skipViaRemux(t, ms, "skip retarget") // (a press while a skip is under way: one new target)
-                p != null && p.isCurrentMediaItemSeekable -> p.seekTo(ms)
+                p != null && p.isCurrentMediaItemSeekable -> {
+                    if (recTarget == t && rec.phase == StreamRecovery.Phase.STALLED) dispatch(StreamRecovery.Event.Recovered)
+                    p.seekTo(ms)
+                }
                 // A film / episode ExoPlayer can't seek (an mkv with no Cues, Celebrity Traitors S2E2 22-Nov): the server's
                 // conversion starts at [ms] (ffmpeg seeks the file itself, ~10 s)
                 SkipPolicy.viaRemux(film(t), false, p?.isCurrentMediaItemSeekable == true, remuxAsked) -> skipViaRemux(t, ms, "skip via remux")
-                else -> p?.seekTo(ms)
+                else -> {
+                    if (p != null && recTarget == t && rec.phase == StreamRecovery.Phase.STALLED) dispatch(StreamRecovery.Event.Recovered)
+                    p?.seekTo(ms)
+                }
             }
         }
 
@@ -705,6 +767,7 @@ class JellytipIptvPlayback
             }
             JellytipTrace.player("iptv", "$why ${t.channelId} to ${ms / 1000} s (frame held)")
             durationMs().takeIf { it > 0 }?.let { skipDurMs = it }
+            if (rec.phase == StreamRecovery.Phase.STALLED) dispatch(StreamRecovery.Event.Recovered)
             _note.value = SkipPolicy.note(ms, 0)
             skipOpenMs = ms
             skipStartedAt = System.currentTimeMillis()
@@ -945,16 +1008,16 @@ class JellytipIptvPlayback
         }
 
         /**
-         * While a stream is meant to play: buffering with no picture moving is a stall (the "buffering" line after 10 s
-         * live), then a fault (reconnect) after 15 s live / 30 s for films and catch-up. The stall is reported to the
-         * server once ("this stream fails" memory; gap row 369e5d81).
+         * While a stream is meant to play: buffering shows the calm "buffering" line after 10 s, then reconnects after
+         * 15 s live, or on films / episodes / catch-up only once buffered position and bytes loaded have not grown for
+         * 30 s. A 30 s freeze (15 s live) is reported to the server once per freeze ("this stream fails" memory; gap
+         * row 369e5d81).
          */
         private fun watchStalls(t: IptvTarget) {
             watchJob?.cancel()
             watchJob =
                 scope.launch {
-                    var since = 0L
-                    var stallSent = false
+                    var watch = StreamRecovery.StallWatch()
                     while (true) {
                         delay(1_000)
                         if (_autoMatchActive.value) return@launch
@@ -962,31 +1025,56 @@ class JellytipIptvPlayback
                         if (s.target != t || recTarget != t) return@launch
                         val p = player ?: continue
                         if (handleLiveEnded(t, p)) {
-                            since = 0L
-                            stallSent = false
+                            watch = StreamRecovery.StallWatch()
                             continue
                         }
-                        val buffering = s is IptvPlayState.Playing && loadedTarget == t && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING
-                        if (!buffering) {
-                            // Came back by itself: clear "Stream is buffering…"
-                            if (rec.phase == StreamRecovery.Phase.STALLED && s is IptvPlayState.Playing) dispatch(StreamRecovery.Event.Recovered)
-                            since = 0L
-                            stallSent = false
-                            continue
+                        val recoveringOpen =
+                            !t.isLive &&
+                                s is IptvPlayState.Opening &&
+                                rec.phase == StreamRecovery.Phase.RECONNECTING &&
+                                rec.conn == StreamRecovery.Conn.HELD
+                        val buffering =
+                            (s is IptvPlayState.Playing || recoveringOpen) &&
+                                loadedTarget == t &&
+                                p.playWhenReady &&
+                                p.playbackState == Player.STATE_BUFFERING
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val prevWatch = watch
+                        val d =
+                            StreamRecovery.watchStall(
+                                prev = prevWatch,
+                                nowMs = now,
+                                live = t.isLive,
+                                buffering = buffering,
+                                positionMs = p.currentPosition.coerceAtLeast(0L),
+                                bufferedMs = p.bufferedPosition.coerceAtLeast(0L),
+                                bytesLoaded = bytesLoaded.get(),
+                                idleMs = if (recoveringOpen && isRemux) StreamRecovery.VOD_MAX_BUFFER_MS else StreamRecovery.VOD_IDLE_MS,
+                            )
+                        watch = d.state
+                        if ((!buffering || d.clearStall) && rec.phase == StreamRecovery.Phase.STALLED && s is IptvPlayState.Playing) {
+                            dispatch(StreamRecovery.Event.Recovered)
                         }
-                        val now = System.currentTimeMillis()
-                        if (since == 0L) since = now
-                        val held = now - since
-                        if (t.isLive && held >= StreamRecovery.LIVE_STALL_MS && !stallSent) {
-                            stallSent = true
+                        if (d.showStall && !recoveringOpen) {
                             dispatch(StreamRecovery.Event.Stall(posSec()))
                         }
-                        val faultAt = if (t.isLive) StreamRecovery.LIVE_FAULT_MS else StreamRecovery.VOD_IDLE_MS
-                        if (held >= faultAt) {
-                            JellytipTrace.player("iptv", "stall ${t.channelId}: no picture for ${held / 1000} s, reconnecting")
+                        if (d.reportStall) {
+                            val heldS = prevWatch.sinceMs?.let { (now - it).coerceAtLeast(0L) / 1000 } ?: 0L
+                            if (!d.fault) {
+                                JellytipTrace.player("iptv", "stall ${t.channelId}: buffering for $heldS s (data still arriving)")
+                            }
                             reportFail(t, "stall", posSec())
-                            since = 0L
-                            stallSent = false
+                        }
+                        if (d.fault) {
+                            val heldS = prevWatch.sinceMs?.let { (now - it).coerceAtLeast(0L) / 1000 } ?: 0L
+                            val idleS = prevWatch.lastProgressMs?.let { (now - it).coerceAtLeast(0L) / 1000 } ?: heldS
+                            val why =
+                                when {
+                                    t.isLive -> "no picture for $heldS s"
+                                    idleS * 1000L >= StreamRecovery.VOD_IDLE_MS -> "no data for $idleS s"
+                                    else -> "buffering for $heldS s"
+                                }
+                            JellytipTrace.player("iptv", "stall ${t.channelId}: $why, reconnecting")
                             dispatch(StreamRecovery.Event.Fault(posSec(), canHls(t)))
                         }
                     }
@@ -1105,6 +1193,7 @@ class JellytipIptvPlayback
                             swappingMedia = false
                             p.prepare()
                             updateKeepScreenOn(p)
+                            if (!target.isLive && recovering && _state.value is IptvPlayState.Opening) watchStalls(target)
                         }
 
                         is IptvPlayResult.Full ->
@@ -1508,6 +1597,9 @@ class JellytipIptvPlayback
         companion object {
             /** Good-play check tick (failed-stream memory). */
             private const val OK_TICK_MS = 5_000L
+
+            /** Stable-play check tick for non-live recovery resets. */
+            private const val STABLE_TICK_MS = 1_000L
 
             private const val HANDOVER_MS = 400L
             // Long enough for a cold first compose of the player page on the 32-bit GTV (else a from-kick-off launch
