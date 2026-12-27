@@ -625,7 +625,7 @@ class JellytipMovieNightViewModel
                     val rest = orNull("shortlist") { shortlist(not, notTmdb, q) }.orEmpty()
                     if (!isActive || _state.value.phase != Phase.Quick) return@launch
                     val cur = _quick.value
-                    if (cur == null || cur.picking || cur.chosen != q.chosen || cur.passed != q.passed || cur.played != q.played || cur.finishBy != q.finishBy || cur.seen != q.seen) {
+                    if (cur == null || cur.picking || cur.chosen != q.chosen || cur.passed != q.passed || cur.played != q.played || cur.finishBy != q.finishBy || cur.seen != q.seen || cur.films != q.films || cur.picks != q.picks) {
                         _state.value = _state.value.copy(busy = false)
                         return@launch
                     }
