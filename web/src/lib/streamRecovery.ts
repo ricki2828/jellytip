@@ -378,3 +378,13 @@ export function isRetryable(status: number, code?: string | null): boolean {
   if (status >= 500) return true;
   return status >= 200 && status < 300;
 }
+
+export type EndedAction = "kickoff" | "next" | "recover" | "done";
+
+/** What a video element's `ended` event means: kick-off returns to live, personal channels move on, plain live recovers, and everything else finished normally. */
+export function endedAction(c: { live: boolean; kickoff: boolean; personalChannel: boolean; growing?: boolean }): EndedAction {
+  if (c.kickoff) return "kickoff";
+  if (c.personalChannel) return "next";
+  if (c.live && !c.growing) return "recover";
+  return "done";
+}

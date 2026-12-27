@@ -71,7 +71,7 @@ import { hlsConfig, SPEC } from "../../lib/liveBuffer";
 import { useFullscreen } from "../../lib/useFullscreen";
 import { isFullscreenKey } from "../../lib/fullscreenPlan";
 import { useLiveBuffer } from "./useLiveBuffer";
-import { initialRecovery, isRetryable, permanentReason, recoveryCopy, shouldSurfaceLiveStall, step as recoveryStep, HIDDEN_STOP_MS, QUIET_MS, STABLE_MS, VOD_IDLE_MS, beginExclusive, claimEngine, type RecoveryEvent } from "../../lib/streamRecovery";
+import { endedAction, initialRecovery, isRetryable, permanentReason, recoveryCopy, shouldSurfaceLiveStall, step as recoveryStep, HIDDEN_STOP_MS, QUIET_MS, STABLE_MS, VOD_IDLE_MS, beginExclusive, claimEngine, type RecoveryEvent } from "../../lib/streamRecovery";
 import { back, go } from "../../lib/router";
 import { hlsChoices, nativeChoices, nativeSubtitlesOff, makePick, matchPick, pickIptvTracks, type SubtitlePick, type TrackChoice, type TrackPick } from "../../lib/iptvTracks";
 import { getAlwaysSubs } from "../../lib/trackMemory";
@@ -308,6 +308,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     if (hv && linkRef.current != null && !isLive && (hv.currentTime > 0 || remuxRef.current))
       heldPos.current = keepHold(heldPos.current, reportPoint(progressFor(hv.currentTime, remuxRef.current?.off ?? 0, hv.duration, lenRef.current, !!remuxRef.current), heldPos.current));
     setTracksOpen(false);
+    setPaused(false);
+    playingSince.current = null;
     replayRef.current = null;
     setAudioChoices([]); setSubtitleChoices([]);
     setPlayerEngine("native");
@@ -1445,8 +1447,20 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onDoubleClick={() => { if (window.matchMedia("(pointer: fine)").matches) fs.toggle(); }}
         onPointerUp={onVideoPointerUp}
         onPlay={() => setPaused(false)}
-        onEnded={() => { watch.end(true); if (kickoffRun.current) { if (kickoffPlayed.current || firstFrame.current) backToLive(); else kickoffFail("ended, no picture"); } else nextOnChannel(); }}
-        onPause={() => { if (!liveBuf.handlePause()) setPaused(true); }}
+        onEnded={() => {
+          const act = endedAction({ live: isLive, kickoff: kickoffRun.current, personalChannel: !!channelId, growing: growRef.current });
+          if (act === "recover") {
+            // Plain live stream closed cleanly: reopen via recovery, never mark it watched to the end
+            if (!linkRef.current) return;
+            debugEvent("iptv-player", "live stream ended", { player: engineRef.current, format: fmtRef.current }, "info");
+            dispatchRef.current({ t: "fault", now: Date.now(), pos: curPos(), canHls: isLive && fmtRef.current === "ts" });
+            return;
+          }
+          watch.end(true);
+          if (act === "kickoff") { if (kickoffPlayed.current || firstFrame.current) backToLive(); else kickoffFail("ended, no picture"); }
+          else if (act === "next") nextOnChannel();
+        }}
+        onPause={() => { if (!liveBuf.handlePause() && linkRef.current) setPaused(true); }}
         onTimeUpdate={(e) => {
           watch.tick(toTimeline(e.currentTarget.currentTime, remuxRef.current?.off ?? 0));
           heldPos.current = heldAfterTick(heldPos.current, curPosOf(e.currentTarget));
@@ -1470,7 +1484,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onLoadedMetadata={(e) => { applyResume(e.currentTarget); refreshTracks(); }}
         onCanPlay={(e) => applyResume(e.currentTarget)}
         onWaiting={() => { if (firstFrame.current && rebufferStarted.current == null) { rebufferStarted.current = Date.now(); rebufferCount.current++; liveBuf.noteRebuffer(); debugEvent("iptv-player", "rebuffer started", { count: rebufferCount.current, player: engineRef.current, format: fmtRef.current }, "info"); } }}
-        onPlaying={finishBuffer}
+        onPlaying={() => { setPaused(false); finishBuffer(); }}
         onProgress={() => { lastNet.current = Date.now(); }}
         onSeeking={() => { lastNet.current = lastSeek.current = Date.now(); }}
         onSeeked={() => { watch.seeked(); lastNet.current = lastSeek.current = Date.now(); }}
