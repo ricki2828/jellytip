@@ -854,6 +854,8 @@ export class IptvSubSyncController {
       // Adapter handles any reopen UI error itself.
     }
     if (myRun !== this.runId) return;
+    // Leaving while the film was reopening (abandon) tracked a new hold on the gate: let it go, or no later title can open.
+    this.resolveReleaseGate();
     this.phase = "idle";
     this.jobId = null;
     this.serverState = null;

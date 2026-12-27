@@ -91,7 +91,7 @@ function makeFakeClock() {
 
 function makeHarness(
   transportOverrides: Partial<IptvSubSyncTransport> = {},
-  opts: { closeAsync?: boolean; initialUnavailable?: boolean } = {},
+  opts: { closeAsync?: boolean; reopenAsync?: boolean; initialUnavailable?: boolean } = {},
 ) {
   const clock = makeFakeClock();
   const gate = new SubSyncReleaseGate();
@@ -103,6 +103,7 @@ function makeHarness(
   const directStopBodies: Array<{ id: string }> = [];
   let unavailableCount = 0;
   let releaseClose: (() => void) | null = null;
+  let releaseReopen: (() => void) | null = null;
 
   const transport: IptvSubSyncTransport = {
     directStop: async (id, keepalive) => {
@@ -162,6 +163,7 @@ function makeHarness(
       reopenStream: (outcome) => {
         events.push(`reopenStream:${outcome.kind}`);
         reopenOutcomes.push(outcome);
+        if (opts.reopenAsync) return new Promise<void>((r) => { releaseReopen = r; });
       },
       applyOffset: (offsetMs) => {
         events.push(`applyOffset:${offsetMs}`);
@@ -192,6 +194,7 @@ function makeHarness(
     directStopBodies,
     unavailableCount: () => unavailableCount,
     finishClose: () => releaseClose?.(),
+    finishReopen: () => releaseReopen?.(),
     controller,
   };
 }
@@ -761,4 +764,23 @@ test("external tick() advances polling and reopenAfterMs even when JS setTimeout
   assert.deepEqual(h.appliedOffsets, [2400]);
   assert.deepEqual(h.notes, ["Subtitles moved 2.4 s later"]);
   assert.equal(h.reopenOutcomes.length, 1);
+});
+
+test("leaving while the film is reopening lets go of the gate once the reopen has settled (no later title waits for ever)", async () => {
+  const h = makeHarness({}, { reopenAsync: true });
+  void h.controller.start({ target: FILM, subId: SUB_ID, positionMs: 60_000 });
+  await flush();
+  for (let i = 0; i < 20 && h.controller.snapshot.phase !== "reopening"; i++) await h.clock.advance(1_000);
+  assert.equal(h.controller.snapshot.phase, "reopening");
+
+  void h.controller.abandon(false);
+  let nextTitleOpened = false;
+  void h.gate.wait().then(() => { nextTitleOpened = true; });
+  await flush();
+  assert.equal(nextTitleOpened, false); // the old title's link request is still running
+
+  h.finishReopen();
+  await flush();
+  assert.equal(h.controller.snapshot.phase, "idle");
+  assert.equal(nextTitleOpened, true);
 });

@@ -762,10 +762,6 @@ public class PlayerActivity extends AppCompatActivity {
         return iptvSubs != null && iptvSubs.isAutoMatchActive();
     }
 
-    boolean hasSavedMediaItem() {
-        return item != null;
-    }
-
     FrameLayout getOverlayRoot() {
         return root;
     }

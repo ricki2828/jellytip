@@ -1523,7 +1523,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const ov = iptvOverlayKey(e.key, { autoMatch: syncActiveRef.current, autoMatchCanCancel: syncSession.snapshot.canCancel, findSubs: findSubsRef.current, delay: delayOpenRef.current, tracks: tracksOpen, others: othersRef.current.open, panel: keyState.current.open });
       if (ov === "auto-match-cancel") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); syncSession.cancel(); return; }
-      if (ov === "auto-match-exit") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); exit(); return; }
+      if (ov === "auto-match-exit") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); exitRef.current(); return; }
       if (ov === "auto-match-swallow") {
         if ((e.key === "Enter" || e.key === " " || e.key === "Spacebar") && document.activeElement === cancelMatchBtnRef.current) { e.stopPropagation(); return; }
         e.preventDefault();
