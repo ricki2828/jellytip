@@ -1004,6 +1004,7 @@ class JellytipIptvPlayback
             if (_state.value.target != t) return
             failReported = false
             renewed = false
+            openPlayWhenReady = true // (OK on the failed screen means: play)
             dispatch(StreamRecovery.Event.RetryNow(posSec(), System.currentTimeMillis()))
         }
 
@@ -1034,9 +1035,9 @@ class JellytipIptvPlayback
                                 rec.phase == StreamRecovery.Phase.RECONNECTING &&
                                 rec.conn == StreamRecovery.Conn.HELD
                         val buffering =
-                            (s is IptvPlayState.Playing || recoveringOpen) &&
+                            // (a film that comes back paused after an auto-match is still reopening: its reconnect may not hang either)
+                            ((s is IptvPlayState.Playing && p.playWhenReady) || recoveringOpen) &&
                                 loadedTarget == t &&
-                                p.playWhenReady &&
                                 p.playbackState == Player.STATE_BUFFERING
                         val now = android.os.SystemClock.elapsedRealtime()
                         val prevWatch = watch
