@@ -154,7 +154,7 @@ final class IptvSubController {
         };
 
     // Keeps the web state machine's clock ticking even when WebView JS timers are asleep behind PlayerActivity,
-    // and checks the phone's own 80 s monotonic watchdog so the viewer is never trapped.
+    // and checks the phone's own 95 s monotonic watchdog so the viewer is never trapped.
     private final Runnable autoMatchTick =
         new Runnable() {
             @Override
@@ -667,26 +667,13 @@ final class IptvSubController {
     }
 
     private boolean checkAutoMatchWatchdog() {
-        AutoMatchPolicy.WatchdogDecision d = autoMatchPolicy.checkWatchdog(
-            SystemClock.elapsedRealtime(),
-            savedPlayback != null && activity.hasSavedMediaItem()
-        );
+        AutoMatchPolicy.WatchdogDecision d = autoMatchPolicy.checkWatchdog(SystemClock.elapsedRealtime());
         if (d == AutoMatchPolicy.WatchdogDecision.WAIT) return false;
         handler.removeCallbacks(autoMatchTick);
         handler.removeCallbacks(autoMatchWatchdog);
         hideAutoMatchOverlay();
-        if (d == AutoMatchPolicy.WatchdogDecision.REOPEN_ONCE) {
-            emitAction("autoMatchAbort", 0, null, null);
-            SavedPlayback snap = savedPlayback;
-            savedPlayback = null;
-            if (snap != null) {
-                activity.reopenAfterAutoMatch(null, null, startOffsetMs, snap);
-                autoMatchPolicy.onReopenCompleted();
-                activity.notice(AutoMatchPolicy.TIMEOUT_RESUME_NOTE, false);
-                return true;
-            }
-        }
-        // Keep savedPositionMs/savedDurationMs intact so close("error") preserves watching position.
+        // Keep savedPositionMs/savedDurationMs intact so close("error") preserves watching position,
+        // and let onClose() abort on server so Try again goes through sharedSubSyncGate + /v1/iptv/play.
         activity.closeFromAutoMatchError(AutoMatchPolicy.TRY_AGAIN_ERROR);
         return true;
     }

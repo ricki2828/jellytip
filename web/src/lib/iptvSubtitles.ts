@@ -282,15 +282,19 @@ export function applyIptvSubtitlePick(
   return makePick(choices, idx);
 }
 
-export type OverlayKeyOutcome = "auto-match-cancel" | "auto-match-swallow" | "dialog" | "close-delay" | "close-tracks" | "close-others" | "pass";
+export type OverlayKeyOutcome = "auto-match-cancel" | "auto-match-exit" | "auto-match-swallow" | "dialog" | "close-delay" | "close-tracks" | "close-others" | "pass";
 
-// Key priority for IPTV player overlays: an active auto-match panel or open Find subtitles dialog owns keys so Esc never exits the player.
+// Key priority for IPTV player overlays: an active auto-match panel or open Find subtitles dialog owns keys; when Cancel
+// is no longer available (cancelling / settling_reopen / reopening), Escape/Backspace lets the viewer leave immediately.
 export function iptvOverlayKey(
   key: string,
-  open: { autoMatch?: boolean; findSubs: boolean; delay: boolean; tracks: boolean; others: boolean; panel: boolean },
+  open: { autoMatch?: boolean; autoMatchCanCancel?: boolean; findSubs: boolean; delay: boolean; tracks: boolean; others: boolean; panel: boolean },
 ): OverlayKeyOutcome {
   if (open.autoMatch) {
-    return key === "Escape" || key === "Backspace" ? "auto-match-cancel" : "auto-match-swallow";
+    if (key === "Escape" || key === "Backspace") {
+      return open.autoMatchCanCancel === false ? "auto-match-exit" : "auto-match-cancel";
+    }
+    return "auto-match-swallow";
   }
   if (open.findSubs) return "dialog";
   if (key === "Escape" || key === "Backspace") {

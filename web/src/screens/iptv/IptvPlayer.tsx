@@ -15,7 +15,7 @@ import { fxTitle, pickChannel, type FxItem } from "../../lib/gameCentre";
 import { fixturesNow, refreshFixtures, useFixtures } from "../../api/fixtures";
 import { CATCHUP_FAILED_TEXT, CATCHUP_STOPPED_TEXT, cards as catchCards_, choices as catchChoices, DECIDE_WAIT_MS, joiningLine, kickoffClockHeld, kickoffFailed, LATE_SEC, markOffered, offer, wasOffered, type CatchCard } from "../../lib/catchUp";
 import { useOutcome } from "./useOutcome";
-import { countsAsStall, deniedFailReason, isDecodeFault } from "../../lib/streamFail";
+import { countsAsStall, deniedFailReason, isDecodeFault, nativeFailReason } from "../../lib/streamFail";
 import { addReminderFor, removeReminder, useReminders } from "../../api/reminderStore";
 import { findReminder } from "../../lib/reminders";
 import { isPre, preGameCard } from "../../lib/preGame";
@@ -1521,8 +1521,9 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const ov = iptvOverlayKey(e.key, { autoMatch: syncActiveRef.current, findSubs: findSubsRef.current, delay: delayOpenRef.current, tracks: tracksOpen, others: othersRef.current.open, panel: keyState.current.open });
+      const ov = iptvOverlayKey(e.key, { autoMatch: syncActiveRef.current, autoMatchCanCancel: syncSession.snapshot.canCancel, findSubs: findSubsRef.current, delay: delayOpenRef.current, tracks: tracksOpen, others: othersRef.current.open, panel: keyState.current.open });
       if (ov === "auto-match-cancel") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); syncSession.cancel(); return; }
+      if (ov === "auto-match-exit") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); exit(); return; }
       if (ov === "auto-match-swallow") {
         if ((e.key === "Enter" || e.key === " " || e.key === "Spacebar") && document.activeElement === cancelMatchBtnRef.current) { e.stopPropagation(); return; }
         e.preventDefault();
@@ -2516,7 +2517,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       }
       if (what !== "renew" && what !== "full") {
         const perm = permanentReason(r.httpStatus ?? 0, r.iptvError); // auth / link / rate / no-catch-up are never the stream's fault
-        const why = /DECOD|FORMAT_UNSUPPORTED|AUDIO_TRACK/.test(r.errorCode ?? "") ? "decode" : perm ? deniedFailReason(perm) : !r.httpStatus ? "open_failed" : "unreachable";
+        const why = nativeFailReason(r, perm);
         if (why) outcome.fail(why, r.positionMs / 1000);
       }
       if (what === "renew" && !renewed.current) {

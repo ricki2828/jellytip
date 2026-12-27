@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { countsAsStall, deniedFailReason, isDecodeFault, clearLocalFails, failedLately, failNote, failOf, nextAfterFailure, OutcomeSession, outcomeBody, outcomeTarget, parseLastFail, pickPlayable, rememberLocalFail, skippedNote, type Outcome } from "../src/lib/streamFail.ts";
+import { countsAsStall, deniedFailReason, isDecodeFault, nativeFailReason, clearLocalFails, failedLately, failNote, failOf, nextAfterFailure, OutcomeSession, outcomeBody, outcomeTarget, parseLastFail, pickPlayable, rememberLocalFail, skippedNote, type Outcome } from "../src/lib/streamFail.ts";
 
 const NOW = 1_800_000_000;
 const lf = (ago: number, count7d = 1, reason = "stall") => ({ at: NOW - ago, reason: reason as never, count7d });
@@ -107,6 +107,15 @@ test("deniedFailReason: only 404 and a provider refusal ding; auth / nocatchup /
   assert.equal(deniedFailReason("missing"), "open_failed");
   assert.equal(deniedFailReason("denied"), "refused");
   for (const r of ["auth", "nocatchup", "link", "rate", null, undefined]) assert.equal(deniedFailReason(r as never), null);
+});
+test("nativeFailReason: AUTO_MATCH_FAILED never dings stream health; real native faults classify as before", () => {
+  assert.equal(nativeFailReason({ errorCode: "AUTO_MATCH_FAILED", httpStatus: 0 }, null), null);
+  assert.equal(nativeFailReason({ errorCode: "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED", httpStatus: 0 }, null), "decode");
+  assert.equal(nativeFailReason({ httpStatus: 404 }, "missing"), "open_failed");
+  assert.equal(nativeFailReason({ httpStatus: 403 }, "denied"), "refused");
+  assert.equal(nativeFailReason({ httpStatus: 401 }, "auth"), null);
+  assert.equal(nativeFailReason({ httpStatus: 0 }, null), "open_failed");
+  assert.equal(nativeFailReason({ httpStatus: 502 }, null), "unreachable");
 });
 test("countsAsStall: not while hidden, offline, seeking, paused or just after a seek; only inside the first minute", () => {
   const base = { now: 100_000, lastMove: 80_000, attemptStart: 70_000, paused: false, hidden: false, offline: false, seeking: false, lastSeek: 0 };

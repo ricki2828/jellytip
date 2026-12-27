@@ -67,8 +67,10 @@ public class AutoMatchPolicyTest {
     }
 
     @Test
-    public void watchdogWaitsFull80sThenReopensOnceOrClosesWithTryAgainKeepingPosition() {
-        // Case 1: With saved media, waits past 75 s until 80 s, then tries reopening ONCE.
+    public void watchdogWaitsPast95sThenClosesWithTryAgainKeepingPosition() {
+        // Must wait past JS's 75 s cap + 15 s /v1/iptv/play timeout, and never reopen an unleased URL directly.
+        assertTrue(AutoMatchPolicy.WATCHDOG_MS >= 95_000L);
+
         AutoMatchPolicy p = new AutoMatchPolicy();
         assertEquals(AutoMatchPolicy.StartDecision.SUSPEND_AND_START, p.begin(true, false, true, false, false, true, 1_000L));
         p.recordSavedPlayback(240_000L, 7_200_000L);
@@ -77,28 +79,21 @@ public class AutoMatchPolicyTest {
         assertTrue(p.canOpenStreamNow(1_000L + 75_000L, false));
         assertTrue(p.canOpenStreamNow(1_000L + 2_000L, true));
 
-        // Even while cancelling, watchdog never opens before 80 s.
+        // Even while cancelling, watchdog waits through 80 s and 94.999 s so an in-flight /play reopen can land.
         assertEquals(AutoMatchPolicy.CancelDecision.SEND_CANCEL, p.onTapCancel());
-        assertEquals(AutoMatchPolicy.WatchdogDecision.WAIT, p.checkWatchdog(1_000L + 74_999L, true));
-        assertEquals(AutoMatchPolicy.WatchdogDecision.WAIT, p.checkWatchdog(1_000L + 79_999L, true));
+        assertEquals(AutoMatchPolicy.WatchdogDecision.WAIT, p.checkWatchdog(1_000L + 74_999L));
+        assertEquals(AutoMatchPolicy.WatchdogDecision.WAIT, p.checkWatchdog(1_000L + 80_000L));
+        assertEquals(AutoMatchPolicy.WatchdogDecision.WAIT, p.checkWatchdog(1_000L + AutoMatchPolicy.WATCHDOG_MS - 1L));
 
-        // At 80 s (>= 75 s), brings film back once.
-        assertEquals(AutoMatchPolicy.WatchdogDecision.REOPEN_ONCE, p.checkWatchdog(1_000L + 80_000L, true));
+        // At 95 s, closes with Try again (every reopen goes through sharedSubSyncGate + /v1/iptv/play) keeping position.
+        assertEquals(AutoMatchPolicy.WatchdogDecision.CLOSE_TRY_AGAIN, p.checkWatchdog(1_000L + AutoMatchPolicy.WATCHDOG_MS));
+        assertEquals(240_000L, p.savedPositionMs());
+        assertEquals(7_200_000L, p.savedDurationMs());
+        // onClose() tells the server to abort/hold gate while still preserving saved position for the Activity result.
+        assertTrue(p.onClose());
         assertFalse(p.isActive());
         assertEquals(240_000L, p.savedPositionMs());
-        p.onReopenCompleted();
-        assertEquals(0L, p.savedPositionMs());
-
-        // Case 2: Without saved media, watchdog at 80 s closes with Try again and keeps saved position.
-        AutoMatchPolicy p2 = new AutoMatchPolicy();
-        assertEquals(AutoMatchPolicy.StartDecision.SUSPEND_AND_START, p2.begin(true, false, true, false, false, true, 2_000L));
-        p2.recordSavedPlayback(310_000L, 6_000_000L);
-        assertEquals(AutoMatchPolicy.WatchdogDecision.WAIT, p2.checkWatchdog(2_000L + 79_999L, false));
-        assertEquals(AutoMatchPolicy.WatchdogDecision.CLOSE_TRY_AGAIN, p2.checkWatchdog(2_000L + 80_000L, false));
-        assertEquals(310_000L, p2.savedPositionMs());
-        assertEquals(6_000_000L, p2.savedDurationMs());
-        assertTrue(p2.onClose());
-        assertEquals(310_000L, p2.savedPositionMs());
+        assertEquals(7_200_000L, p.savedDurationMs());
     }
 
     @Test

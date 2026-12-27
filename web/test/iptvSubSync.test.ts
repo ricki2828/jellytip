@@ -566,11 +566,25 @@ test("404 with code not_available or not_found does NOT hide row permanently; ne
 });
 
 test("tick() enforces 75 s safety cap even while a start or cancel POST is hung inFlight", async () => {
+  let startCall = 0;
   let resolveHungStart: ((v: { status: number; data: unknown }) => void) | null = null;
+  let resolveRun2Status: ((v: { status: number; data: unknown }) => void) | null = null;
   const hStart = makeHarness({
-    start: () =>
+    start: () => {
+      startCall++;
+      if (startCall === 1) {
+        return new Promise((r) => {
+          resolveHungStart = r;
+        });
+      }
+      return Promise.resolve({
+        status: 200,
+        data: { ok: true, jobId: JOB_ID, state: "queued", canReopen: false, reopenAfterMs: null },
+      });
+    },
+    status: () =>
       new Promise((r) => {
-        resolveHungStart = r;
+        resolveRun2Status = r;
       }),
   });
   void hStart.controller.start({ target: FILM, subId: SUB_ID, positionMs: 40_000 });
@@ -591,11 +605,89 @@ test("tick() enforces 75 s safety cap even while a start or cancel POST is hung 
   assert.equal(hStart.reopenOutcomes[0].kind, "timeout");
   assert.equal(hStart.controller.snapshot.phase, "idle");
 
-  // Late response from the hung POST is cleanly ignored.
+  // Start a SECOND run while run 1's hung POST /sync is still pending; gate must stay closed until run 2 releases.
+  await hStart.controller.start({ target: FILM, subId: SUB_ID, positionMs: 45_000 });
+  assert.equal(hStart.controller.snapshot.phase, "matching");
+  let run2GateOpened = false;
+  void hStart.gate.wait().then(() => {
+    run2GateOpened = true;
+  });
+  await flush();
+  assert.equal(run2GateOpened, false);
+
+  // Late response from run 1's hung POST MUST NOT open run 2's sharedSubSyncGate or disturb run 2.
   resolveHungStart?.({ status: 200, data: { ok: true, jobId: JOB_ID, state: "queued", canReopen: false, reopenAfterMs: null } });
   await flush();
-  assert.equal(hStart.controller.snapshot.phase, "idle");
+  assert.equal(run2GateOpened, false);
+  assert.equal(hStart.controller.snapshot.phase, "matching");
   assert.equal(hStart.reopenOutcomes.length, 1);
+
+  // Run 2 polls and releases cleanly -> NOW gate opens.
+  await hStart.clock.advance(SUBSYNC_POLL_MS);
+  assert.equal(run2GateOpened, false);
+  resolveRun2Status?.({
+    status: 200,
+    data: {
+      jobId: JOB_ID,
+      state: "done",
+      ok: true,
+      canReopen: true,
+      reopenAfterMs: 0,
+      result: { ok: true, offsetMs: 0, confidence: 0.99, alreadySynced: true, label: "Already in sync", subId: SUB_ID, saved: false },
+    },
+  });
+  await flush();
+  assert.equal(run2GateOpened, true);
+  assert.equal(hStart.reopenOutcomes.length, 2);
+  assert.equal(hStart.controller.snapshot.phase, "idle");
+
+  // Same protection when run 1 hung in closeStream / directStop and settles after run 2 starts.
+  let directStopCalls = 0;
+  let resolveHungDirectStop: ((v: { status: number; data: unknown }) => void) | null = null;
+  const hDirect = makeHarness({
+    directStop: () => {
+      directStopCalls++;
+      if (directStopCalls === 1) {
+        return new Promise((r) => {
+          resolveHungDirectStop = r;
+        });
+      }
+      return Promise.resolve({ status: 200, data: { ok: true, released: true } });
+    },
+  });
+  void hDirect.controller.start({ target: FILM, subId: SUB_ID, positionMs: 50_000, direct: true });
+  await flush();
+  assert.equal(hDirect.controller.snapshot.phase, "closing");
+  hDirect.clock.advanceFrozen(SUBSYNC_GIVE_UP_MS);
+  hDirect.controller.tick();
+  await flush();
+  assert.equal(hDirect.controller.snapshot.phase, "idle");
+
+  await hDirect.controller.start({ target: FILM, subId: SUB_ID, positionMs: 52_000, direct: true });
+  assert.equal(hDirect.controller.snapshot.phase, "matching");
+  let directGateOpened = false;
+  void hDirect.gate.wait().then(() => {
+    directGateOpened = true;
+  });
+  await flush();
+  resolveHungDirectStop?.({ status: 200, data: { ok: true, released: true } });
+  await flush();
+  assert.equal(directGateOpened, false);
+  assert.equal(hDirect.controller.snapshot.phase, "matching");
+
+  // Hung closeStream settling after timeout must NOT fire a late directStop against a newer run.
+  const hClose = makeHarness({}, { closeAsync: true });
+  void hClose.controller.start({ target: FILM, subId: SUB_ID, positionMs: 55_000, direct: true });
+  await flush();
+  assert.equal(hClose.controller.snapshot.phase, "closing");
+  hClose.clock.advanceFrozen(SUBSYNC_GIVE_UP_MS);
+  hClose.controller.tick();
+  await flush();
+  assert.equal(hClose.controller.snapshot.phase, "idle");
+  assert.equal(hClose.directStopBodies.length, 0);
+  hClose.finishClose();
+  await flush();
+  assert.equal(hClose.directStopBodies.length, 0);
 
   // Same for a hung cancel POST.
   const hCancel = makeHarness({

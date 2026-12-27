@@ -6,10 +6,10 @@ final class AutoMatchPolicy {
 
     // Server caps auto-match at 60 s; when server release is unknown, never open a stream before 75 s after start.
     static final long UNKNOWN_RELEASE_MIN_MS = 75_000L;
-    // Phone's own monotonic clock watchdog (80 s >= 75 s): brings the film back once or closes with Try again.
-    static final long WATCHDOG_MS = 80_000L;
+    // Phone's own monotonic clock watchdog (95 s >= 75 s JS cap + 15 s /play timeout): closes with Try again so
+    // every reopen goes through sharedSubSyncGate + /v1/iptv/play.
+    static final long WATCHDOG_MS = 95_000L;
     static final String TRY_AGAIN_ERROR = "Couldn't finish matching subtitles. Try again.";
-    static final String TIMEOUT_RESUME_NOTE = "Auto-match timed out. Resuming playback.";
 
     enum Phase {
         IDLE,
@@ -36,7 +36,6 @@ final class AutoMatchPolicy {
 
     enum WatchdogDecision {
         WAIT,
-        REOPEN_ONCE,
         CLOSE_TRY_AGAIN
     }
 
@@ -50,7 +49,6 @@ final class AutoMatchPolicy {
     private Phase phase = Phase.IDLE;
     private long startedAtMs;
     private boolean serverReleaseKnown;
-    private boolean watchdogReopenAttempted;
     private long savedPositionMs;
     private long savedDurationMs;
     private boolean hasSavedPlayback;
@@ -103,7 +101,6 @@ final class AutoMatchPolicy {
         this.phase = Phase.RUNNING;
         this.startedAtMs = nowMs;
         this.serverReleaseKnown = false;
-        this.watchdogReopenAttempted = false;
         return StartDecision.SUSPEND_AND_START;
     }
 
@@ -153,19 +150,15 @@ final class AutoMatchPolicy {
         return Math.max(0L, WATCHDOG_MS - elapsed);
     }
 
-    // Phone's own monotonic clock watchdog (80 s): never opens a stream before 75 s; at 80 s tries once or closes.
-    WatchdogDecision checkWatchdog(long nowMs, boolean hasSavedMedia) {
+    // Phone's own monotonic clock watchdog (95 s): never opens an unleased stream directly; closes with Try again
+    // so reopening always goes through sharedSubSyncGate + /v1/iptv/play while preserving saved position.
+    WatchdogDecision checkWatchdog(long nowMs) {
         if (phase == Phase.IDLE) {
             return WatchdogDecision.WAIT;
         }
         long elapsed = nowMs - startedAtMs;
         if (elapsed < WATCHDOG_MS || elapsed < UNKNOWN_RELEASE_MIN_MS) {
             return WatchdogDecision.WAIT;
-        }
-        if (hasSavedMedia && hasSavedPlayback && !watchdogReopenAttempted) {
-            watchdogReopenAttempted = true;
-            phase = Phase.IDLE;
-            return WatchdogDecision.REOPEN_ONCE;
         }
         // Keep savedPositionMs/savedDurationMs intact so close("error") preserves watching position.
         return WatchdogDecision.CLOSE_TRY_AGAIN;

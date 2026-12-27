@@ -456,6 +456,7 @@ export class IptvSubSyncController {
     } catch {
       // Even if teardown threw, still respect directStop / abort state below.
     }
+    if (myRun !== this.runId) return;
     if (req.direct && typeof this.transport.directStop === "function") {
       try {
         await this.transport.directStop(subTarget.item, false);
@@ -464,11 +465,7 @@ export class IptvSubSyncController {
       }
     }
 
-    if (myRun !== this.runId) {
-      this.inFlight = false;
-      this.resolveReleaseGate();
-      return;
-    }
+    if (myRun !== this.runId) return;
 
     if (this.abandoned) {
       this.finishAbandoned(myRun);
@@ -491,11 +488,7 @@ export class IptvSubSyncController {
       res = { status: 0, data: null };
     }
 
-    if (myRun !== this.runId) {
-      this.inFlight = false;
-      this.resolveReleaseGate();
-      return;
-    }
+    if (myRun !== this.runId) return;
 
     const view = parseSyncJobView(res.status, res.data);
     if (res.status === 200 && view && JOB_ID_RE.test(view.jobId)) {
@@ -623,8 +616,9 @@ export class IptvSubSyncController {
     } catch {
       res = { status: 0, data: null };
     }
+    if (myRun !== this.runId) return;
     this.cancelInFlight = false;
-    if (myRun !== this.runId || this.phase !== "cancelling") return;
+    if (this.phase !== "cancelling") return;
 
     if (res.status === 404) {
       this.onJobMissing(myRun, true);
@@ -671,8 +665,8 @@ export class IptvSubSyncController {
     } catch {
       res = { status: 0, data: null };
     }
-    this.inFlight = false;
     if (myRun !== this.runId) return;
+    this.inFlight = false;
     if (this.phase !== "matching" && this.phase !== "cancelling") return;
     if (this.cancelInFlight) return;
 

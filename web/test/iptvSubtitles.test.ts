@@ -1081,11 +1081,18 @@ test("TrackMenu renders Auto-match timing row with small hint line and hides it 
   assert.doesNotMatch(hiddenRow, /Auto-match timing/);
 });
 
-test("iptvOverlayKey cancels on Escape/Backspace and swallows playback keys while auto-match panel is open", () => {
-  const open = { autoMatch: true, findSubs: false, delay: false, tracks: false, others: false, panel: false };
+test("iptvOverlayKey cancels on Escape/Backspace while cancellable, exits when Cancel is disabled, and swallows playback keys", () => {
+  const open = { autoMatch: true, autoMatchCanCancel: true, findSubs: false, delay: false, tracks: false, others: false, panel: false };
   assert.equal(iptvOverlayKey("Escape", open), "auto-match-cancel");
   assert.equal(iptvOverlayKey("Backspace", open), "auto-match-cancel");
   assert.equal(iptvOverlayKey(" ", open), "auto-match-swallow");
   assert.equal(iptvOverlayKey("ArrowLeft", open), "auto-match-swallow");
   assert.equal(iptvOverlayKey("Enter", open), "auto-match-swallow");
+
+  // During settling_reopen / cancelling / reopening (canCancel: false), Back/Escape must let the viewer leave immediately.
+  const nonCancel = { ...open, autoMatchCanCancel: false };
+  assert.equal(iptvOverlayKey("Escape", nonCancel), "auto-match-exit");
+  assert.equal(iptvOverlayKey("Backspace", nonCancel), "auto-match-exit");
+  assert.equal(iptvOverlayKey(" ", nonCancel), "auto-match-swallow");
+  assert.equal(iptvOverlayKey("Enter", nonCancel), "auto-match-swallow");
 });
