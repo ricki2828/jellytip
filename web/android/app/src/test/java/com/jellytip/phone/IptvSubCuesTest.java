@@ -19,10 +19,16 @@ public class IptvSubCuesTest {
         return c;
     }
 
+    private static IptvSubCues.Index mustIndex(List<IptvSubCues.TimedCue> cues) {
+        IptvSubCues.Index index = IptvSubCues.Index.tryCreate(cues);
+        assertNotNull(index);
+        return index;
+    }
+
     @Test
     public void cueSelectionAndExactNextChangeAcrossBoundaries() {
         // Deliberately unsorted input to verify sorting
-        IptvSubCues.Index index = new IptvSubCues.Index(Arrays.asList(
+        IptvSubCues.Index index = mustIndex(Arrays.asList(
             cue(20_000L, 24_000L, "Third line"),
             cue(5_000L, 8_000L, "First line"),
             cue(10_000L, 14_000L, "Second line")
@@ -52,7 +58,7 @@ public class IptvSubCuesTest {
 
     @Test
     public void overlappingCuesPreserveOrderAndWakeAtEarliestBoundary() {
-        IptvSubCues.Index index = new IptvSubCues.Index(Arrays.asList(
+        IptvSubCues.Index index = mustIndex(Arrays.asList(
             cue(1_000L, 10_000L, "Narrator"),
             cue(3_000L, 5_000L, "Speaker A"),
             cue(4_000L, 7_000L, "Speaker B")
@@ -82,7 +88,7 @@ public class IptvSubCuesTest {
 
     @Test
     public void shiftAndRepackagedStartOffsetApplyTogether() {
-        IptvSubCues.Index index = new IptvSubCues.Index(Collections.singletonList(
+        IptvSubCues.Index index = mustIndex(Collections.singletonList(
             cue(612_000L, 616_000L, "Ten minutes in")
         ));
 
@@ -106,7 +112,7 @@ public class IptvSubCuesTest {
         assertEquals(1, earlier.active.size());
 
         // Negative player position clamped to 0, positive shift can push cueTime negative before cue 0
-        IptvSubCues.Index zeroCue = new IptvSubCues.Index(Collections.singletonList(cue(0L, 3_000L, "Start")));
+        IptvSubCues.Index zeroCue = mustIndex(Collections.singletonList(cue(0L, 3_000L, "Start")));
         IptvSubCues.Evaluation negClock = zeroCue.evaluate(500L, 0L, 2_000L);
         assertTrue(negClock.active.isEmpty());
         assertEquals(Long.valueOf(1_500L), negClock.nextChangeInMs);
@@ -164,19 +170,55 @@ public class IptvSubCuesTest {
         assertEquals("<i>literal</i> & 'ok'", escaped.text);
         assertTrue(escaped.italics.isEmpty());
 
-        // Control chars stripped and empty/bad cues dropped
+        // Control chars stripped and empty/bad/negative-start cues dropped
+        assertNull(IptvSubCues.TimedCue.fromRaw(-1L, 1_000L, "Missing start"));
+        assertNull(IptvSubCues.TimedCue.fromRaw(-500L, -100L, "Both negative"));
         assertNull(IptvSubCues.TimedCue.fromRaw(5_000L, 5_000L, "Zero length"));
         assertNull(IptvSubCues.TimedCue.fromRaw(5_000L, 4_000L, "Reversed"));
         assertNull(IptvSubCues.TimedCue.fromRaw(1_000L, 2_000L, "\u0000  \r\n "));
+
+        // Single over-long cue is shortened to MAX_TEXT_CHARS (and hostile raw strings stay bounded)
+        StringBuilder huge = new StringBuilder(25_000);
+        for (int i = 0; i < 25_000; i++) huge.append('a');
+        IptvSubCues.ParsedText shortened = IptvSubCues.parseText(huge.toString());
+        assertEquals(IptvSubCues.MAX_TEXT_CHARS, shortened.text.length());
+
+        StringBuilder nuls = new StringBuilder(40_000);
+        for (int i = 0; i < 40_000; i++) nuls.append('\u0000');
+        nuls.append("after");
+        assertEquals("", IptvSubCues.parseText(nuls.toString()).text);
     }
 
     @Test
-    public void indexCapsCueCountAtMaxCues() {
-        List<IptvSubCues.TimedCue> many = new ArrayList<>(IptvSubCues.MAX_CUES + 50);
-        for (int i = 0; i < IptvSubCues.MAX_CUES + 50; i++) {
-            many.add(cue(i * 100L, i * 100L + 50L, "Line " + i));
+    public void indexAcceptsLongThreeHourFilmAndRefusesFilesOverCueOrCharBudget() {
+        // Real 3-hour film with 3,000 dialogue lines fits comfortably with every line intact
+        StringBuilder line = new StringBuilder(100);
+        for (int i = 0; i < 100; i++) line.append('x');
+        String hundred = line.toString();
+        List<IptvSubCues.TimedCue> film = new ArrayList<>(3_000);
+        for (int i = 0; i < 3_000; i++) {
+            film.add(cue(i * 3_500L, i * 3_500L + 2_500L, hundred));
         }
-        IptvSubCues.Index index = new IptvSubCues.Index(many);
-        assertEquals(IptvSubCues.MAX_CUES, index.size());
+        IptvSubCues.Index filmIndex = IptvSubCues.Index.tryCreate(film);
+        assertNotNull(filmIndex);
+        assertEquals(3_000, filmIndex.size());
+
+        // Whole file over MAX_CUES is refused (never silently cut short)
+        List<IptvSubCues.TimedCue> tooMany = new ArrayList<>(IptvSubCues.MAX_CUES + 1);
+        for (int i = 0; i < IptvSubCues.MAX_CUES + 1; i++) {
+            tooMany.add(cue(i * 100L, i * 100L + 50L, "L" + i));
+        }
+        assertNull(IptvSubCues.Index.tryCreate(tooMany));
+
+        // Whole file over MAX_TOTAL_TEXT_CHARS is refused (never silently cut short)
+        StringBuilder maxCue = new StringBuilder(IptvSubCues.MAX_TEXT_CHARS);
+        for (int i = 0; i < IptvSubCues.MAX_TEXT_CHARS; i++) maxCue.append('z');
+        String thousand = maxCue.toString();
+        int overBudgetCount = (IptvSubCues.MAX_TOTAL_TEXT_CHARS / IptvSubCues.MAX_TEXT_CHARS) + 1;
+        List<IptvSubCues.TimedCue> tooLarge = new ArrayList<>(overBudgetCount);
+        for (int i = 0; i < overBudgetCount; i++) {
+            tooLarge.add(cue(i * 100L, i * 100L + 50L, thousand));
+        }
+        assertNull(IptvSubCues.Index.tryCreate(tooLarge));
     }
 }

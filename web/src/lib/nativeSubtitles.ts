@@ -4,12 +4,21 @@
 import type { PlayTarget } from "./iptvPlay.ts";
 import { extTrackLabel, IptvSubSession, iptvSubTarget, type IptvSubSnapshot, type IptvSubTransport } from "./iptvSubtitles.ts";
 import { defaultSearchLanguage, errorMessage, languageChoices, languageName, resultFlags, resultMeta, SubtitleError, toSearchLanguage, type RemoteSubtitle } from "./remoteSubtitles.ts";
-import type { Cue } from "./vtt.ts";
+import { parseVtt, type Cue } from "./vtt.ts";
 import type { NativeSubtitleActionEvent, NativeSubtitleCue, NativeSubtitleSearchState, NativeSubtitleState } from "./native.ts";
 
 export const NATIVE_MAX_CUES = 10_000;
+export const NATIVE_MAX_TEXT_CHARS = 1_000;
+export const NATIVE_MAX_TOTAL_CHARS = 1_000_000;
+export const NATIVE_MAX_SEARCH_RESULTS = 50;
+export const NATIVE_MAX_SEARCH_LANGUAGES = 30;
+export const NATIVE_SUB_TOO_LARGE_MESSAGE = "That subtitle file is too large for this player.";
 const PUSH_RETRY_MS = 500;
 const PUSH_RETRY_MAX = 10;
+
+export type NativeCuesResult =
+  | { ok: true; cues: NativeSubtitleCue[] }
+  | { ok: false; reason: "too_many_cues" | "too_large"; message: string };
 
 export interface NativeSubtitlePluginLike {
   setSubtitles?: (o: NativeSubtitleState) => Promise<{ shown: boolean }>;
@@ -27,20 +36,33 @@ const defaultTimers: NativeSubTimers = {
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
 
-/** Converts web VTT cues (seconds) to integer-ms bridge cues, dropping invalid/empty entries and capping at 10,000. */
-export function cuesToNative(cues: readonly Cue[]): NativeSubtitleCue[] {
+/**
+ * Converts web VTT cues (seconds) to integer-ms bridge cues.
+ * Drops invalid/empty entries and shortens any single over-long cue to NATIVE_MAX_TEXT_CHARS,
+ * but refuses the whole file (never silently cutting it short) when over NATIVE_MAX_CUES or NATIVE_MAX_TOTAL_CHARS.
+ */
+export function cuesToNative(cues: readonly Cue[]): NativeCuesResult {
   const out: NativeSubtitleCue[] = [];
-  const limit = Math.min(cues.length, NATIVE_MAX_CUES);
-  for (let i = 0; i < limit; i++) {
+  let totalChars = 0;
+  for (let i = 0; i < cues.length; i++) {
     const c = cues[i];
     if (!Number.isFinite(c.start) || !Number.isFinite(c.end)) continue;
     const startMs = Math.max(0, Math.round(c.start * 1000));
     const endMs = Math.round(c.end * 1000);
-    const text = typeof c.text === "string" ? c.text.trim() : "";
-    if (endMs <= startMs || !text) continue;
+    const raw = typeof c.text === "string" ? c.text.trim() : "";
+    if (endMs <= startMs || !raw) continue;
+    const text = raw.length > NATIVE_MAX_TEXT_CHARS ? raw.slice(0, NATIVE_MAX_TEXT_CHARS).trimEnd() : raw;
+    if (!text) continue;
+    if (out.length >= NATIVE_MAX_CUES) {
+      return { ok: false, reason: "too_many_cues", message: NATIVE_SUB_TOO_LARGE_MESSAGE };
+    }
+    totalChars += text.length;
+    if (totalChars > NATIVE_MAX_TOTAL_CHARS) {
+      return { ok: false, reason: "too_large", message: NATIVE_SUB_TOO_LARGE_MESSAGE };
+    }
     out.push({ startMs, endMs, text });
   }
-  return out;
+  return { ok: true, cues: out };
 }
 
 /** Formats one search result's secondary line for the native "Find subtitles…" dialog. */
@@ -106,8 +128,21 @@ export class NativeIptvSubBridge {
     this.target = opts.target ?? null;
     this.getSubtitleLangs = opts.getSubtitleLangs;
     this.timers = opts.timers ?? defaultTimers;
+    const checkedTransport: IptvSubTransport = {
+      ...transport,
+      fetchVtt: async (path, signal) => {
+        const res = await transport.fetchVtt(path, signal);
+        if (res.status === 200 && res.text != null) {
+          const check = cuesToNative(parseVtt(res.text));
+          if (!check.ok) {
+            return { status: 413, text: null, code: check.reason, error: check.message };
+          }
+        }
+        return res;
+      },
+    };
     this.session = new IptvSubSession(
-      transport,
+      checkedTransport,
       {
         onChange: () => {
           if (this.openId) this.pushState(false);
@@ -139,6 +174,9 @@ export class NativeIptvSubBridge {
 
   /** Switch to another film/episode (flushes any pending nudge under the previous title). */
   setTarget(next: PlayTarget | null | undefined) {
+    const cur = iptvSubTarget(this.target);
+    const nxt = iptvSubTarget(next);
+    if (cur?.item === nxt?.item && cur?.series === nxt?.series) return;
     this.cancelSearch();
     this.target = next ?? null;
     this.pushedSubId = null;
@@ -166,8 +204,9 @@ export class NativeIptvSubBridge {
     }
     this.openId = openId;
     const restoreP = this.session.restoreFromPlay(playSubtitle);
-    const extSubRestoring = this.session.holdsSubtitles && !this.session.snapshot.active;
-    if (extSubRestoring) {
+    const waitRestore = this.session.holdsSubtitles && !this.session.snapshot.active;
+    const extSubRestoring = this.session.holdsSubtitles;
+    if (waitRestore) {
       void restoreP.finally(() => {
         // Only needed when restore failed (IptvSubSession clears restoring without calling onChange).
         if (this.openId === openId && !this.session.snapshot.active && !this.session.holdsSubtitles) {
@@ -264,10 +303,16 @@ export class NativeIptvSubBridge {
     }
   }
 
-  private buildStatePayload(openId: string, snap: IptvSubSnapshot, forceCues: boolean): NativeSubtitleState {
+  private buildStatePayload(openId: string, snap: IptvSubSnapshot, forceCues: boolean): NativeSubtitleState | null {
     const subId = snap.track?.subId ?? null;
     const restoring = this.session.holdsSubtitles && !snap.active;
     const includeCues = snap.track != null && (forceCues || this.pushedSubId !== snap.track.subId);
+    let nativeCues: NativeSubtitleCue[] | undefined;
+    if (includeCues) {
+      const conv = cuesToNative(snap.track!.cues);
+      if (!conv.ok) return null;
+      nativeCues = conv.cues;
+    }
     return {
       openId,
       subId,
@@ -277,7 +322,7 @@ export class NativeIptvSubBridge {
       shiftMs: Math.round(snap.delay * 1000),
       busy: snap.busy,
       unavailable: snap.unavailable,
-      ...(includeCues ? { cues: cuesToNative(snap.track!.cues) } : {}),
+      ...(nativeCues !== undefined ? { cues: nativeCues } : {}),
     };
   }
 
@@ -289,6 +334,7 @@ export class NativeIptvSubBridge {
     const myGen = ++this.pushGen;
     const snap = this.session.snapshot;
     const payload = this.buildStatePayload(myOpen, snap, forceCues);
+    if (!payload) return;
     void this.plugin.setSubtitles(payload).then(
       (res) => {
         if (this.openId !== myOpen || myGen !== this.pushGen) return;
@@ -333,14 +379,16 @@ export class NativeIptvSubBridge {
     const seq = ++this.searchSeq;
     const prefLangs = this.getSubtitleLangs();
     const lang = toSearchLanguage(langIn) ?? defaultSearchLanguage(prefLangs);
-    const languages = languageChoices(prefLangs, lang).map((code) => ({ code, label: languageName(code) }));
+    const languages = languageChoices(prefLangs, lang)
+      .slice(0, NATIVE_MAX_SEARCH_LANGUAGES)
+      .map((code) => ({ code, label: languageName(code) }));
     this.lastSearchLang = lang;
     this.lastSearchLanguages = languages;
     this.lastSearchResults = [];
 
     this.pushSearchState({ openId: myOpen, seq, language: lang, languages, status: "searching" });
     try {
-      const results = await this.session.search(lang, ctl.signal);
+      const results = (await this.session.search(lang, ctl.signal)).slice(0, NATIVE_MAX_SEARCH_RESULTS);
       if (this.openId !== myOpen || seq !== this.searchSeq || ctl.signal.aborted) return;
       this.lastSearchResults = results;
       this.pushSearchState({
@@ -378,7 +426,9 @@ export class NativeIptvSubBridge {
     const languages =
       this.lastSearchLanguages.length > 0
         ? this.lastSearchLanguages
-        : languageChoices(this.getSubtitleLangs(), lang).map((code) => ({ code, label: languageName(code) }));
+        : languageChoices(this.getSubtitleLangs(), lang)
+            .slice(0, NATIVE_MAX_SEARCH_LANGUAGES)
+            .map((code) => ({ code, label: languageName(code) }));
     const picked: RemoteSubtitle =
       this.lastSearchResults.find((r) => r.id === remoteId) ?? {
         id: remoteId,
@@ -396,12 +446,16 @@ export class NativeIptvSubBridge {
         machineTranslated: false,
       };
 
+    const prevSubId = this.pushedSubId;
     this.pushSearchState({ openId: myOpen, seq, language: lang, languages, status: "downloading" });
     try {
       const res = await this.session.pickRemote(picked, lang, ctl.signal);
       if (this.openId !== myOpen || seq !== this.searchSeq || ctl.signal.aborted) return;
       const track = this.session.snapshot.track;
       if (res.turnedOn && track && track.cues.length > 0) {
+        if (prevSubId === track.subId) {
+          this.pushState(true);
+        }
         if (typeof this.plugin.notice === "function") {
           void this.plugin.notice({ text: `Added "${extTrackLabel(track)}" and turned it on.` }).catch(() => undefined);
         }

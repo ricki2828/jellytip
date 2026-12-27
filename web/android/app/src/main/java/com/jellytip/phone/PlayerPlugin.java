@@ -22,6 +22,15 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "JellytipPlayer")
 public class PlayerPlugin extends Plugin {
 
+    private static final int MAX_SEARCH_RESULTS = 50;
+    private static final int MAX_SEARCH_LANGUAGES = 30;
+    private static final int MAX_LANG_CODE_CHARS = 16;
+    private static final int MAX_LANG_LABEL_CHARS = 64;
+    private static final int MAX_RESULT_ID_CHARS = 128;
+    private static final int MAX_RESULT_NAME_CHARS = 200;
+    private static final int MAX_RESULT_META_CHARS = 200;
+    private static final int MAX_ERROR_CHARS = 300;
+
     /** The plugin the open player reports to (one player at a time). */
     static volatile PlayerPlugin current;
 
@@ -275,8 +284,15 @@ public class PlayerPlugin extends Plugin {
         final java.util.List<IptvSubCues.TimedCue> cues;
         if (call.getData().has("cues") && !call.getData().isNull("cues")) {
             JSArray arr = call.getArray("cues");
-            int count = arr == null ? 0 : Math.min(arr.length(), IptvSubCues.MAX_CUES);
+            if (arr != null && arr.length() > IptvSubCues.MAX_CUES) {
+                a.runOnUiThread(() -> a.refuseExternalSubtitles(IptvSubCues.TOO_LARGE_MESSAGE));
+                r.put("shown", true);
+                call.resolve(r);
+                return;
+            }
+            int count = arr == null ? 0 : arr.length();
             java.util.List<IptvSubCues.TimedCue> parsed = new java.util.ArrayList<>(count);
+            int totalChars = 0;
             for (int k = 0; k < count; k++) {
                 org.json.JSONObject o = arr.optJSONObject(k);
                 if (o == null) continue;
@@ -284,7 +300,15 @@ public class PlayerPlugin extends Plugin {
                 long e = o.optLong("endMs", -1L);
                 String text = o.optString("text", "");
                 IptvSubCues.TimedCue cue = IptvSubCues.TimedCue.fromRaw(s, e, text);
-                if (cue != null) parsed.add(cue);
+                if (cue == null) continue;
+                totalChars += cue.text.length();
+                if (parsed.size() >= IptvSubCues.MAX_CUES || totalChars > IptvSubCues.MAX_TOTAL_TEXT_CHARS) {
+                    a.runOnUiThread(() -> a.refuseExternalSubtitles(IptvSubCues.TOO_LARGE_MESSAGE));
+                    r.put("shown", true);
+                    call.resolve(r);
+                    return;
+                }
+                parsed.add(cue);
             }
             cues = parsed;
         } else {
@@ -311,29 +335,29 @@ public class PlayerPlugin extends Plugin {
         }
         Integer seqObj = call.getInt("seq", 0);
         final int seq = seqObj == null ? 0 : seqObj.intValue();
-        final String language = call.getString("language", "eng");
-        final String status = call.getString("status", "error");
-        final String error = call.getString("error");
+        final String language = clip(call.getString("language", "eng"), MAX_LANG_CODE_CHARS);
+        final String status = clip(call.getString("status", "error"), 32);
+        final String error = clip(call.getString("error"), MAX_ERROR_CHARS);
         final boolean unavailable = Boolean.TRUE.equals(call.getBoolean("unavailable", false));
 
         final java.util.List<IptvSubController.LangChoice> languages = new java.util.ArrayList<>();
         JSArray langArr = call.getArray("languages");
-        for (int k = 0; langArr != null && k < langArr.length(); k++) {
+        for (int k = 0; langArr != null && k < langArr.length() && languages.size() < MAX_SEARCH_LANGUAGES; k++) {
             org.json.JSONObject o = langArr.optJSONObject(k);
             if (o == null) continue;
-            String code = o.optString("code", "");
-            String label = o.optString("label", code);
+            String code = clip(o.optString("code", ""), MAX_LANG_CODE_CHARS);
+            String label = clip(o.optString("label", code), MAX_LANG_LABEL_CHARS);
             if (!code.isEmpty()) languages.add(new IptvSubController.LangChoice(code, label));
         }
 
         final java.util.List<IptvSubController.SearchItem> items = new java.util.ArrayList<>();
         JSArray resArr = call.getArray("results");
-        for (int k = 0; resArr != null && k < resArr.length(); k++) {
+        for (int k = 0; resArr != null && k < resArr.length() && items.size() < MAX_SEARCH_RESULTS; k++) {
             org.json.JSONObject o = resArr.optJSONObject(k);
             if (o == null) continue;
-            String id = o.optString("id", "");
-            String name = o.optString("name", "");
-            String meta = o.optString("meta", "");
+            String id = clip(o.optString("id", ""), MAX_RESULT_ID_CHARS);
+            String name = clip(o.optString("name", ""), MAX_RESULT_NAME_CHARS);
+            String meta = clip(o.optString("meta", ""), MAX_RESULT_META_CHARS);
             if (!id.isEmpty() && !name.isEmpty()) items.add(new IptvSubController.SearchItem(id, name, meta));
         }
 
@@ -382,6 +406,12 @@ public class PlayerPlugin extends Plugin {
         } catch (java.text.ParseException e) {
             return 0L;
         }
+    }
+
+    private static String clip(String s, int max) {
+        if (s == null) return null;
+        String trimmed = s.trim();
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
     }
 
     private static String stringOr(String s, String fallback) {

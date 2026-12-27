@@ -6,6 +6,11 @@ import assert from "node:assert/strict";
 import { NUDGE_DEBOUNCE_MS, type IptvSubTransport } from "../src/lib/iptvSubtitles.ts";
 import {
   cuesToNative,
+  NATIVE_MAX_CUES,
+  NATIVE_MAX_SEARCH_RESULTS,
+  NATIVE_MAX_TEXT_CHARS,
+  NATIVE_MAX_TOTAL_CHARS,
+  NATIVE_SUB_TOO_LARGE_MESSAGE,
   NativeIptvSubBridge,
   probeNativeSubtitleSupport,
   type NativeSubtitlePluginLike,
@@ -430,7 +435,9 @@ test("save on leaving flushes pending timing shift once with keepalive; flushTim
   assert.equal(h3.bridge.session.snapshot.active, true);
   assert.equal(h3.bridge.session.snapshot.delay, 0.5);
 
-  await h3.bridge.prepareOpen("o23", null);
+  const reopenOpts = await h3.bridge.prepareOpen("o23", null);
+  assert.equal(reopenOpts.subtitlesSupported, true);
+  assert.equal(reopenOpts.extSubRestoring, true, "reopen with active external subtitle must hold embedded tracks off until ready pushes cues");
   h3.bridge.handleAction({ openId: "o23", action: "ready" });
   await flush();
   const latest = h3.setCalls[h3.setCalls.length - 1];
@@ -439,7 +446,9 @@ test("save on leaving flushes pending timing shift once with keepalive; flushTim
   assert.equal(latest.shiftMs, 500);
   assert.equal(latest.cues?.length, 2);
 
-  // (d) Episode change flushes old episode's pending nudge under EP1 before switching to EP2
+  // (d) Same-target setTarget is a no-op; switching episode via setTarget (wired in NativeIptvPlayer) flushes under EP1
+  h3.bridge.setTarget(EP1);
+  assert.equal(h3.bridge.session.snapshot.active, true);
   h3.bridge.handleAction({ openId: "o23", action: "nudge", delta: 1 });
   h3.bridge.setTarget(EP2);
   const epStates = h3.apiCalls.filter((c) => c.kind === "state");
@@ -447,16 +456,158 @@ test("save on leaving flushes pending timing shift once with keepalive; flushTim
   assert.equal(epStates[1].body?.item, EP1.episode);
   assert.equal(epStates[1].body?.offsetMs, 1000);
   assert.equal(h3.bridge.session.snapshot.track, null);
+
+  // (e) Remount episode switch (App.tsx route key): old bridge flushes under EP1 on close; new bridge starts clean for EP2
+  const h4 = makeBridgeHarness(t, { target: EP1 });
+  await h4.bridge.prepareOpen("o24", { subId: SUB2, label: "Pinewood.S02E01", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB2}` });
+  await flush();
+  h4.bridge.handleAction({ openId: "o24", action: "nudge", delta: 1 });
+  h4.bridge.onOpenFinished(false);
+  const h4States = h4.apiCalls.filter((c) => c.kind === "state");
+  assert.equal(h4States.length, 1);
+  assert.equal(h4States[0].body?.item, EP1.episode);
+  assert.equal(h4States[0].body?.offsetMs, 500);
 });
 
-test("cuesToNative filters invalid cues and converts seconds to integer ms", () => {
-  assert.deepEqual(
-    cuesToNative([
-      { start: 1.234, end: 2.5, text: " Hello " },
-      { start: 5, end: 5, text: "Zero length" },
-      { start: Number.NaN, end: 2, text: "NaN" },
-      { start: 3, end: 4, text: "   " },
-    ]),
-    [{ startMs: 1234, endMs: 2500, text: "Hello" }],
-  );
+test("cuesToNative shortens over-long single cues, allows 3,000-line films, and refuses files over cue or size budget", () => {
+  const valid = cuesToNative([
+    { start: 1.234, end: 2.5, text: " Hello " },
+    { start: 5, end: 5, text: "Zero length" },
+    { start: Number.NaN, end: 2, text: "NaN" },
+    { start: 3, end: 4, text: "   " },
+    { start: 6, end: 8, text: "a".repeat(NATIVE_MAX_TEXT_CHARS + 500) },
+  ]);
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.equal(valid.cues.length, 2);
+    assert.deepEqual(valid.cues[0], { startMs: 1234, endMs: 2500, text: "Hello" });
+    assert.equal(valid.cues[1].text.length, NATIVE_MAX_TEXT_CHARS);
+  }
+
+  // Real 3-hour film with 3,000 lines fits comfortably without cutting anything short
+  const filmCues = Array.from({ length: 3_000 }, (_, i) => ({
+    start: i * 3.5,
+    end: i * 3.5 + 2.5,
+    text: "x".repeat(100),
+  }));
+  const filmRes = cuesToNative(filmCues);
+  assert.equal(filmRes.ok, true);
+  if (filmRes.ok) assert.equal(filmRes.cues.length, 3_000);
+
+  // Over cue-count budget -> refused (never silently truncated)
+  const tooMany = Array.from({ length: NATIVE_MAX_CUES + 1 }, (_, i) => ({
+    start: i,
+    end: i + 0.5,
+    text: `L${i}`,
+  }));
+  const tooManyRes = cuesToNative(tooMany);
+  assert.equal(tooManyRes.ok, false);
+  assert.deepEqual(tooManyRes, { ok: false, reason: "too_many_cues", message: NATIVE_SUB_TOO_LARGE_MESSAGE });
+
+  // Over total size budget -> refused (never silently truncated)
+  const overCharsCount = Math.floor(NATIVE_MAX_TOTAL_CHARS / NATIVE_MAX_TEXT_CHARS) + 1;
+  const tooLarge = Array.from({ length: overCharsCount }, (_, i) => ({
+    start: i,
+    end: i + 0.5,
+    text: "z".repeat(NATIVE_MAX_TEXT_CHARS),
+  }));
+  const tooLargeRes = cuesToNative(tooLarge);
+  assert.equal(tooLargeRes.ok, false);
+  assert.deepEqual(tooLargeRes, { ok: false, reason: "too_large", message: NATIVE_SUB_TOO_LARGE_MESSAGE });
+});
+
+test("oversized subtitle file is refused with one plain sentence while keeping what was on screen; search results cap at 50", async (t) => {
+  // Build a VTT that exceeds NATIVE_MAX_TOTAL_CHARS (1,001 cues x 1,000 chars)
+  const overLines: string[] = ["WEBVTT", ""];
+  const bigLine = "m".repeat(NATIVE_MAX_TEXT_CHARS);
+  const overCount = Math.floor(NATIVE_MAX_TOTAL_CHARS / NATIVE_MAX_TEXT_CHARS) + 1;
+  for (let i = 0; i < overCount; i++) {
+    const s = String(i).padStart(2, "0");
+    overLines.push(`00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000 --> 00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.500`);
+    overLines.push(`${bigLine} ${s}`);
+    overLines.push("");
+  }
+  const OVERSIZED_VTT = overLines.join("\n");
+
+  const h = makeBridgeHarness(t, {
+    target: FILM,
+    transport: {
+      search: async () => ({
+        status: 200,
+        data: {
+          item: FILM.vod,
+          language: "eng",
+          results: Array.from({ length: 80 }, (_, i) => ({
+            id: `rem-${i}`,
+            name: `Release ${i}`,
+            provider: "MockSubs",
+            format: "srt",
+          })),
+        },
+      }),
+      get: async (body) => ({
+        status: 200,
+        data: {
+          subId: SUB2,
+          language: String(body.language ?? "eng"),
+          label: "Giant.Sub",
+          url: `v1/iptv/subs/file/${SUB2}`,
+        },
+      }),
+      fetchVtt: async (path) => ({
+        status: 200,
+        text: path.includes(SUB2) ? OVERSIZED_VTT : SAMPLE_VTT,
+      }),
+    },
+  });
+
+  // Start with SUB1 active on screen
+  await h.bridge.prepareOpen("oLim", { subId: SUB1, label: "Harbour.Fog", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB1}` });
+  await flush();
+  assert.equal(h.bridge.session.snapshot.track?.subId, SUB1);
+  assert.equal(h.bridge.session.snapshot.active, true);
+
+  // Search returns 80 results -> bridge caps at 50
+  h.bridge.handleAction({ openId: "oLim", action: "search" });
+  await flush();
+  const resPush = h.searchCalls[h.searchCalls.length - 1];
+  assert.equal(resPush.status, "results");
+  assert.equal(resPush.results?.length, NATIVE_MAX_SEARCH_RESULTS);
+
+  // Picking oversized SUB2 refuses with plain sentence in dialog, keeps SUB1 on screen, and does not save SUB2
+  h.bridge.handleAction({ openId: "oLim", action: "pick", remoteId: "rem-0", language: "eng" });
+  await flush();
+  const errPush = h.searchCalls[h.searchCalls.length - 1];
+  assert.equal(errPush.status, "error");
+  assert.equal(errPush.error, NATIVE_SUB_TOO_LARGE_MESSAGE);
+  assert.equal(h.bridge.session.snapshot.track?.subId, SUB1);
+  assert.equal(h.bridge.session.snapshot.active, true);
+  assert.equal(h.apiCalls.filter((c) => c.kind === "state").length, 0);
+
+  // Quick-get of oversized SUB2 also refuses with plain sentence notice and keeps SUB1 on screen
+  h.bridge.handleAction({ openId: "oLim", action: "get" });
+  await flush();
+  assert.equal(h.notices[h.notices.length - 1], NATIVE_SUB_TOO_LARGE_MESSAGE);
+  assert.equal(h.bridge.session.snapshot.track?.subId, SUB1);
+  assert.equal(h.bridge.session.snapshot.active, true);
+  assert.equal(h.apiCalls.filter((c) => c.kind === "state").length, 0);
+
+  // Remembered oversized subtitle on prepareOpen refuses with plain sentence and clears restoring so own tracks work
+  const hRest = makeBridgeHarness(t, {
+    target: FILM,
+    transport: { fetchVtt: async () => ({ status: 200, text: OVERSIZED_VTT }) },
+  });
+  const restOpts = await hRest.bridge.prepareOpen("oLimRest", {
+    subId: SUB2,
+    label: "Giant.Sub",
+    language: "eng",
+    offsetMs: 0,
+    url: `v1/iptv/subs/file/${SUB2}`,
+  });
+  assert.equal(restOpts.extSubRestoring, true);
+  await flush();
+  assert.equal(hRest.notices[hRest.notices.length - 1], NATIVE_SUB_TOO_LARGE_MESSAGE);
+  assert.equal(hRest.setCalls.length, 1);
+  assert.equal(hRest.setCalls[0].active, false);
+  assert.equal(hRest.setCalls[0].restoring, false);
 });

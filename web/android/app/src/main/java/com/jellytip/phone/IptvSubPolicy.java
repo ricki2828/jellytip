@@ -58,6 +58,46 @@ final class IptvSubPolicy {
         return new Exclusivity(RenderSource.NONE, false, false);
     }
 
+    /** Decision for own (embedded) subtitles when a remembered-subtitle restore finishes. */
+    static final class RestoreEnd {
+        /** Re-enable C.TRACK_TYPE_TEXT so default/forced embedded subtitles work as if no restore happened. */
+        final boolean enableEmbedded;
+        /** Apply the user's "Always subtitles" preferred text languages (when alwaysSubsOn and subLangs exist). */
+        final boolean applyAlwaysSubs;
+        /** Run foreign-audio auto-subtitle check against current tracks (when alwaysSubsOn did not apply). */
+        final boolean checkForeignAudio;
+
+        RestoreEnd(boolean enableEmbedded, boolean applyAlwaysSubs, boolean checkForeignAudio) {
+            this.enableEmbedded = enableEmbedded;
+            this.applyAlwaysSubs = applyAlwaysSubs;
+            this.checkForeignAudio = checkForeignAudio;
+        }
+    }
+
+    private static final RestoreEnd RESTORE_END_KEEP = new RestoreEnd(false, false, false);
+
+    /**
+     * Decides what happens to own subtitles when a restore ends.
+     * - If the viewer chose Off, Off stays off.
+     * - If the found subtitle activated, still restores, or no restore was running, leave own tracks alone.
+     * - If the remembered subtitle failed before any viewer Off pick, leave the film exactly as if there had
+     *   been no remembered subtitle: re-enable text tracks and run alwaysSubs or foreign-audio rules.
+     */
+    static RestoreEnd resolveRestoreEnd(
+        boolean wasRestoring,
+        boolean nextExternalActive,
+        boolean nextRestoring,
+        boolean userPickedOff,
+        boolean alwaysSubsOn,
+        boolean hasSubLangs
+    ) {
+        if (!wasRestoring || nextExternalActive || nextRestoring || userPickedOff) {
+            return RESTORE_END_KEEP;
+        }
+        boolean applyAlways = alwaysSubsOn && hasSubLangs;
+        return new RestoreEnd(true, applyAlways, !applyAlways);
+    }
+
     /** True when the current paused/playing frame should render external cues (stops when hidden or closing). */
     static boolean shouldRenderExternal(boolean externalActive, boolean hasCues, boolean activityVisible, boolean closing) {
         return externalActive && hasCues && activityVisible && !closing;

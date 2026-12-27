@@ -14,6 +14,10 @@ final class IptvSubCues {
 
     static final int MAX_CUES = 10_000;
     static final int MAX_TEXT_CHARS = 1_000;
+    static final int MAX_RAW_CHARS = MAX_TEXT_CHARS * 8;
+    static final int MAX_RAW_SCAN = MAX_TEXT_CHARS * 16;
+    static final int MAX_TOTAL_TEXT_CHARS = 1_000_000;
+    static final String TOO_LARGE_MESSAGE = "That subtitle file is too large for this player.";
     static final long OFFSET_MIN_MS = -120_000L;
     static final long OFFSET_MAX_MS = 120_000L;
     static final long STEP_MS = 500L;
@@ -76,7 +80,7 @@ final class IptvSubCues {
         }
 
         static TimedCue fromRaw(long startMs, long endMs, String rawText) {
-            if (endMs <= startMs || rawText == null) return null;
+            if (startMs < 0L || endMs <= startMs || rawText == null) return null;
             ParsedText parsed = parseText(rawText);
             if (parsed.text.isEmpty()) return null;
             return new TimedCue(startMs, endMs, parsed.text, parsed.italics);
@@ -124,11 +128,12 @@ final class IptvSubCues {
         if (raw == null || raw.isEmpty()) {
             return new ParsedText("", Collections.<ItalicSpan>emptyList());
         }
-        StringBuilder clean = new StringBuilder(Math.min(raw.length(), MAX_TEXT_CHARS));
-        for (int i = 0; i < raw.length(); i++) {
+        int rawLimit = Math.min(raw.length(), MAX_RAW_SCAN);
+        StringBuilder clean = new StringBuilder(Math.min(rawLimit, MAX_TEXT_CHARS));
+        for (int i = 0; i < rawLimit && clean.length() < MAX_RAW_CHARS; i++) {
             char c = raw.charAt(i);
             if (c == '\r') {
-                if (i + 1 < raw.length() && raw.charAt(i + 1) == '\n') i++;
+                if (i + 1 < rawLimit && raw.charAt(i + 1) == '\n') i++;
                 clean.append('\n');
             } else if (c == '\n') {
                 clean.append('\n');
@@ -290,22 +295,34 @@ final class IptvSubCues {
      * next-change timestamps.
      */
     static final class Index {
-        static final Index EMPTY = new Index(Collections.<TimedCue>emptyList());
+        static final Index EMPTY = new Index(Collections.<TimedCue>emptyList(), true);
 
         private final List<TimedCue> cues;
         private final long[] prefixMaxEnd;
 
-        Index(List<TimedCue> input) {
-            List<TimedCue> copy = new ArrayList<>();
-            if (input != null) {
-                int limit = Math.min(input.size(), MAX_CUES);
-                for (int i = 0; i < limit; i++) {
-                    TimedCue c = input.get(i);
-                    if (c != null && c.endMs > c.startMs && c.text != null && !c.text.isEmpty()) {
-                        copy.add(c);
-                    }
+        /**
+         * Builds a cue index, or returns null when the file exceeds MAX_CUES or MAX_TOTAL_TEXT_CHARS
+         * so an oversized subtitle is refused rather than silently cut short.
+         */
+        static Index tryCreate(List<TimedCue> input) {
+            if (input == null || input.isEmpty()) return EMPTY;
+            List<TimedCue> copy = new ArrayList<>(Math.min(input.size(), MAX_CUES));
+            int totalChars = 0;
+            for (int i = 0; i < input.size(); i++) {
+                TimedCue c = input.get(i);
+                if (c == null || c.startMs < 0L || c.endMs <= c.startMs || c.text == null || c.text.isEmpty()) {
+                    continue;
                 }
+                if (copy.size() >= MAX_CUES) return null;
+                totalChars += c.text.length();
+                if (totalChars > MAX_TOTAL_TEXT_CHARS) return null;
+                copy.add(c);
             }
+            return new Index(copy, true);
+        }
+
+        private Index(List<TimedCue> validated, boolean unused) {
+            List<TimedCue> copy = new ArrayList<>(validated);
             Collections.sort(copy, new Comparator<TimedCue>() {
                 @Override
                 public int compare(TimedCue a, TimedCue b) {

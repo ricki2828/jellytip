@@ -6,6 +6,7 @@ import android.graphics.Typeface;
 import android.os.Handler;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -86,6 +87,7 @@ final class IptvSubController {
     private String extLabel;
     private boolean active;
     private boolean restoring;
+    private boolean userPickedOff;
     private long shiftMs;
     private boolean busy;
     private boolean unavailable;
@@ -97,6 +99,8 @@ final class IptvSubController {
 
     // Native "Find subtitles" dialog state
     private AlertDialog searchDialog;
+    private boolean[] searchDialogCancelHandled;
+    private HorizontalScrollView searchLangScroll;
     private LinearLayout searchLangRow;
     private TextView searchStatusView;
     private LinearLayout searchListContainer;
@@ -104,7 +108,6 @@ final class IptvSubController {
     private String searchLanguage = "eng";
     private int searchSeq;
     private boolean searchDownloading;
-    private boolean suppressDismissCancel;
 
     private final Runnable cueTick =
         new Runnable() {
@@ -249,6 +252,15 @@ final class IptvSubController {
         List<IptvSubCues.TimedCue> nextCues
     ) {
         if (!supported || closing) return;
+        IptvSubCues.Index builtCues = null;
+        if (nextSubId != null && !nextSubId.isEmpty() && nextCues != null) {
+            builtCues = IptvSubCues.Index.tryCreate(nextCues);
+            if (builtCues == null) {
+                onSubtitleRefused(IptvSubCues.TOO_LARGE_MESSAGE);
+                return;
+            }
+        }
+        boolean wasRestoring = this.restoring;
         boolean wasDrawingExternal = this.active || this.restoring;
         boolean trackChanged =
             (nextSubId == null && this.subId != null)
@@ -270,7 +282,7 @@ final class IptvSubController {
                 this.extLabel = nextLabel;
             }
             if (nextCues != null) {
-                this.cueIndex = new IptvSubCues.Index(nextCues);
+                this.cueIndex = builtCues;
             } else if (trackChanged) {
                 this.cueIndex = IptvSubCues.Index.EMPTY;
             }
@@ -289,9 +301,27 @@ final class IptvSubController {
             }
         }
 
+        IptvSubPolicy.RestoreEnd restoreEnd = IptvSubPolicy.resolveRestoreEnd(
+            wasRestoring,
+            this.active,
+            this.restoring,
+            this.userPickedOff,
+            activity.isAlwaysSubsOn(),
+            activity.hasSubtitleLangs()
+        );
+
         if (this.active || this.restoring) {
+            if (this.active) {
+                this.userPickedOff = false;
+                activity.markLanguagePrefsDone();
+            }
             disableEmbeddedText();
-            if (this.active) activity.markLanguagePrefsDone();
+        } else if (restoreEnd.enableEmbedded) {
+            stopCueTimer();
+            lastRenderedTimed = null;
+            lastRenderedMedia3 = Collections.emptyList();
+            applyToSubtitleView(Collections.<Cue>emptyList());
+            activity.restoreOwnSubtitlesAfterFailedRestore(restoreEnd.applyAlwaysSubs, restoreEnd.checkForeignAudio);
         } else if (wasDrawingExternal) {
             stopCueTimer();
             lastRenderedTimed = null;
@@ -299,12 +329,44 @@ final class IptvSubController {
             applyToSubtitleView(Collections.<Cue>emptyList());
         }
 
-        if (this.active && searchDownloading && searchDialog != null && searchDialog.isShowing()) {
-            searchDownloading = false;
+        if (nextCues != null && this.active && searchDownloading && searchDialog != null && searchDialog.isShowing()) {
             dismissSearchDialog(false);
         }
 
         refreshCues(true);
+        activity.onSubtitleMenuStateChanged();
+    }
+
+    /** Refuses an oversized subtitle file without disturbing whatever subtitle is already on screen. */
+    void onSubtitleRefused(String message) {
+        if (!supported || closing) return;
+        boolean wasRestoring = this.restoring;
+        this.restoring = false;
+        this.busy = false;
+        this.searchDownloading = false;
+        IptvSubPolicy.RestoreEnd restoreEnd = IptvSubPolicy.resolveRestoreEnd(
+            wasRestoring,
+            this.active,
+            false,
+            this.userPickedOff,
+            activity.isAlwaysSubsOn(),
+            activity.hasSubtitleLangs()
+        );
+        if (restoreEnd.enableEmbedded) {
+            stopCueTimer();
+            lastRenderedTimed = null;
+            lastRenderedMedia3 = Collections.emptyList();
+            applyToSubtitleView(Collections.<Cue>emptyList());
+            activity.restoreOwnSubtitlesAfterFailedRestore(restoreEnd.applyAlwaysSubs, restoreEnd.checkForeignAudio);
+        }
+        String text = message != null && !message.isEmpty() ? message : IptvSubCues.TOO_LARGE_MESSAGE;
+        if (searchDialog != null && searchDialog.isShowing() && searchStatusView != null) {
+            searchStatusView.setText(text);
+            searchStatusView.setTextColor(0xFFFF8A80);
+            setListRowsEnabled(true);
+        } else {
+            activity.notice(text, false);
+        }
         activity.onSubtitleMenuStateChanged();
     }
 
@@ -465,6 +527,7 @@ final class IptvSubController {
 
     private void onPickOff() {
         if (player == null) return;
+        userPickedOff = true;
         disableEmbeddedText();
         activity.markLanguagePrefsDone();
         boolean hadExt = active || restoring;
@@ -484,6 +547,7 @@ final class IptvSubController {
 
     private void onPickEmbedded(Tracks.Group group, int index) {
         if (player == null) return;
+        userPickedOff = false;
         boolean hadExt = active || restoring;
         active = false;
         restoring = false;
@@ -507,6 +571,7 @@ final class IptvSubController {
 
     private void onPickExternal() {
         if (!supported || player == null || subId == null || cueIndex.isEmpty()) return;
+        userPickedOff = false;
         disableEmbeddedText();
         activity.markLanguagePrefsDone();
         restoring = false;
@@ -564,50 +629,66 @@ final class IptvSubController {
         dismissSearchDialog(false);
         searchDownloading = false;
 
-        LinearLayout box = new LinearLayout(activity);
+        LinearLayout box = new LinearLayout(activity) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int screenH = activity.getResources().getDisplayMetrics().heightPixels;
+                int maxH = Math.min(dp(560), Math.max(dp(220), screenH - dp(32)));
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                int capped = (mode == MeasureSpec.UNSPECIFIED) ? maxH : Math.min(size, maxH);
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(capped, MeasureSpec.AT_MOST));
+            }
+        };
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackgroundColor(0xFF1A1A1A);
-        box.setPadding(dp(16), dp(14), dp(16), dp(14));
+        box.setPadding(dp(14), dp(10), dp(14), dp(10));
 
         TextView heading = new TextView(activity);
         heading.setText("Find subtitles");
         heading.setTextColor(Color.WHITE);
         heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setSingleLine(true);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(heading);
 
-        HorizontalScrollView langScroll = new HorizontalScrollView(activity);
-        langScroll.setHorizontalScrollBarEnabled(false);
+        searchLangScroll = new HorizontalScrollView(activity);
+        searchLangScroll.setHorizontalScrollBarEnabled(false);
+        searchLangScroll.setVisibility(View.GONE);
         searchLangRow = new LinearLayout(activity);
         searchLangRow.setOrientation(LinearLayout.HORIZONTAL);
-        langScroll.addView(searchLangRow);
+        searchLangScroll.addView(searchLangRow);
         LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lslp.topMargin = dp(10);
-        box.addView(langScroll, lslp);
+        lslp.topMargin = dp(6);
+        box.addView(searchLangScroll, lslp);
 
         searchStatusView = new TextView(activity);
         searchStatusView.setText("Searching for subtitles\u2026");
         searchStatusView.setTextColor(0xFFCCCCCC);
         searchStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        searchStatusView.setMaxLines(2);
+        searchStatusView.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = dp(10);
+        slp.topMargin = dp(6);
         box.addView(searchStatusView, slp);
 
         ScrollView listScroll = new ScrollView(activity);
         searchListContainer = new LinearLayout(activity);
         searchListContainer.setOrientation(LinearLayout.VERTICAL);
         listScroll.addView(searchListContainer);
-        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220));
-        listLp.topMargin = dp(8);
+        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        listLp.topMargin = dp(6);
         box.addView(listScroll, listLp);
 
         LinearLayout footer = new LinearLayout(activity);
         footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.END);
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        flp.topMargin = dp(10);
+        flp.topMargin = dp(8);
 
         searchRetryButton = activity.createMenuPill("Try again", 0xCC333333);
+        searchRetryButton.setSingleLine(true);
         searchRetryButton.setVisibility(View.GONE);
         searchRetryButton.setOnClickListener(v -> startLanguageSearch(searchLanguage));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -615,43 +696,59 @@ final class IptvSubController {
         footer.addView(searchRetryButton, rlp);
 
         TextView closeBtn = activity.createMenuPill("Close", 0xCC333333);
+        closeBtn.setSingleLine(true);
         closeBtn.setOnClickListener(v -> dismissSearchDialog(true));
         footer.addView(closeBtn);
         box.addView(footer, flp);
 
-        AlertDialog dialog = new AlertDialog.Builder(activity).setView(box).setCancelable(true).create();
+        final boolean[] cancelHandled = new boolean[] { false };
+        final AlertDialog dialog = new AlertDialog.Builder(activity).setView(box).setCancelable(true).create();
         dialog.setOnDismissListener(
             new DialogInterface.OnDismissListener() {
                 @Override
                 public void onDismiss(DialogInterface d) {
                     if (searchDialog == dialog) {
-                        searchDialog = null;
-                        searchLangRow = null;
-                        searchStatusView = null;
-                        searchListContainer = null;
-                        searchRetryButton = null;
-                        searchDownloading = false;
+                        clearSearchDialogState();
                     }
-                    if (!suppressDismissCancel && !closing) {
+                    if (!cancelHandled[0] && !closing) {
+                        cancelHandled[0] = true;
                         emitAction("cancelSearch", 0, null, null);
                     }
-                    suppressDismissCancel = false;
                 }
             }
         );
         searchDialog = dialog;
+        searchDialogCancelHandled = cancelHandled;
         dialog.show();
     }
 
+    private void clearSearchDialogState() {
+        searchDialog = null;
+        searchDialogCancelHandled = null;
+        searchLangScroll = null;
+        searchLangRow = null;
+        searchStatusView = null;
+        searchListContainer = null;
+        searchRetryButton = null;
+        searchDownloading = false;
+    }
+
     private void dismissSearchDialog(boolean notifyCancel) {
-        if (searchDialog == null) return;
-        suppressDismissCancel = !notifyCancel;
+        AlertDialog d = searchDialog;
+        boolean[] handled = searchDialogCancelHandled;
+        if (d == null) return;
+        clearSearchDialogState();
+        if (handled != null) {
+            handled[0] = true;
+        }
         try {
-            if (searchDialog.isShowing()) searchDialog.dismiss();
+            if (d.isShowing()) d.dismiss();
         } catch (IllegalArgumentException ignored) {
             // Window already detached
         }
-        searchDialog = null;
+        if (notifyCancel && !closing) {
+            emitAction("cancelSearch", 0, null, null);
+        }
     }
 
     private void startLanguageSearch(String langCode) {
@@ -669,11 +766,16 @@ final class IptvSubController {
     private void renderLanguageBar(List<LangChoice> languages, boolean isUnavailable) {
         if (searchLangRow == null) return;
         searchLangRow.removeAllViews();
-        if (isUnavailable || languages == null || languages.isEmpty()) return;
+        if (isUnavailable || languages == null || languages.isEmpty()) {
+            if (searchLangScroll != null) searchLangScroll.setVisibility(View.GONE);
+            return;
+        }
+        if (searchLangScroll != null) searchLangScroll.setVisibility(View.VISIBLE);
         for (int i = 0; i < languages.size(); i++) {
             final LangChoice lc = languages.get(i);
             boolean selected = lc.code.equals(searchLanguage);
             TextView chip = activity.createMenuPill(lc.label, selected ? 0xFF2E7D32 : 0xCC333333);
+            chip.setSingleLine(true);
             chip.setEnabled(!searchDownloading);
             chip.setOnClickListener(v -> {
                 if (!lc.code.equals(searchLanguage)) startLanguageSearch(lc.code);

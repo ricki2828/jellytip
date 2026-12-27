@@ -238,7 +238,7 @@ export interface IptvSubSnapshot {
 export interface IptvSubTransport {
   search: (path: string, signal?: AbortSignal) => Promise<{ status: number; data: unknown }>;
   get: (body: Record<string, unknown>, signal?: AbortSignal) => Promise<{ status: number; data: unknown }>;
-  fetchVtt: (path: string, signal?: AbortSignal) => Promise<{ status: number; text: string | null; code?: string }>;
+  fetchVtt: (path: string, signal?: AbortSignal) => Promise<{ status: number; text: string | null; code?: string; error?: string }>;
   saveState: (body: Record<string, unknown>, keepalive?: boolean) => Promise<{ status: number; data: unknown }>;
 }
 
@@ -434,7 +434,10 @@ export class IptvSubSession {
       const vtt = await this.transport.fetchVtt(filePath, ctl.signal);
       if (myGen !== this.gen || this.target?.item !== myItem || ctl.signal.aborted) return;
       this.restoring = false;
-      if (vtt.status !== 200 || vtt.text == null) return;
+      if (vtt.status !== 200 || vtt.text == null) {
+        if (vtt.error) this.hooks.onNote(vtt.error);
+        return;
+      }
       const cues = parseVtt(vtt.text);
       this.track = { subId: sub.subId, label: sub.label, language: sub.language, cues };
       this.active = true;
@@ -488,7 +491,7 @@ export class IptvSubSession {
       if (vtt.status !== 200 || vtt.text == null) {
         this.busy = false;
         this.emit();
-        this.hooks.onNote(vtt.code === "timeout" ? SUB_TIMEOUT_MESSAGE : "Couldn't load subtitle text.");
+        this.hooks.onNote(vtt.error || (vtt.code === "timeout" ? SUB_TIMEOUT_MESSAGE : "Couldn't load subtitle text."));
         return;
       }
       const cues = parseVtt(vtt.text);
@@ -552,6 +555,7 @@ export class IptvSubSession {
     if (signal?.aborted) throw new SubtitleError("cancelled");
     if (myGen !== this.gen || this.target?.item !== myTarget.item) return { listed: false, turnedOn: false };
     if (vtt.status !== 200 || vtt.text == null) {
+      if (vtt.error) throw new SubtitleError("server", vtt.status, vtt.error);
       if (vtt.code === "timeout") throw new SubtitleError("timeout", 0, SUB_TIMEOUT_MESSAGE);
       throw new SubtitleError("server", vtt.status, "Couldn't load subtitle text.");
     }

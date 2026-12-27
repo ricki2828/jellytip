@@ -59,6 +59,45 @@ public class IptvSubPolicyTest {
     }
 
     @Test
+    public void restoreEndFallsBackToOwnSubtitlesUnlessViewerPickedOffOrExternalActivated() {
+        // Failed restore with alwaysSubs off: re-enable embedded and run foreign-audio check
+        IptvSubPolicy.RestoreEnd failedDefault = IptvSubPolicy.resolveRestoreEnd(true, false, false, false, false, true);
+        assertTrue(failedDefault.enableEmbedded);
+        assertFalse(failedDefault.applyAlwaysSubs);
+        assertTrue(failedDefault.checkForeignAudio);
+
+        // Failed restore with alwaysSubs on and subtitle languages configured: re-enable embedded and apply alwaysSubs
+        IptvSubPolicy.RestoreEnd failedAlways = IptvSubPolicy.resolveRestoreEnd(true, false, false, false, true, true);
+        assertTrue(failedAlways.enableEmbedded);
+        assertTrue(failedAlways.applyAlwaysSubs);
+        assertFalse(failedAlways.checkForeignAudio);
+
+        // Failed restore with alwaysSubs on but no subtitle languages: re-enable embedded and fall back to foreign-audio check
+        IptvSubPolicy.RestoreEnd failedAlwaysNoLangs = IptvSubPolicy.resolveRestoreEnd(true, false, false, false, true, false);
+        assertTrue(failedAlwaysNoLangs.enableEmbedded);
+        assertFalse(failedAlwaysNoLangs.applyAlwaysSubs);
+        assertTrue(failedAlwaysNoLangs.checkForeignAudio);
+
+        // Viewer's own "Off" stays off even if a restore ends
+        IptvSubPolicy.RestoreEnd viewerOff = IptvSubPolicy.resolveRestoreEnd(true, false, false, true, true, true);
+        assertFalse(viewerOff.enableEmbedded);
+        assertFalse(viewerOff.applyAlwaysSubs);
+        assertFalse(viewerOff.checkForeignAudio);
+
+        // Restore succeeded (external active): own subtitles stay off
+        IptvSubPolicy.RestoreEnd succeeded = IptvSubPolicy.resolveRestoreEnd(true, true, false, false, true, true);
+        assertFalse(succeeded.enableEmbedded);
+        assertFalse(succeeded.applyAlwaysSubs);
+        assertFalse(succeeded.checkForeignAudio);
+
+        // Still restoring or never restoring: leave own subtitles alone
+        IptvSubPolicy.RestoreEnd stillRestoring = IptvSubPolicy.resolveRestoreEnd(true, false, true, false, true, true);
+        assertFalse(stillRestoring.enableEmbedded);
+        IptvSubPolicy.RestoreEnd notRestoring = IptvSubPolicy.resolveRestoreEnd(false, false, false, false, true, true);
+        assertFalse(notRestoring.enableEmbedded);
+    }
+
+    @Test
     public void schedulerStopsWhenPausedOrHiddenAndRunsWhenVisibleIncludingPip() {
         // Playing and visible (full screen or PiP): render and schedule next wake
         assertTrue(IptvSubPolicy.shouldRenderExternal(true, true, true, false));

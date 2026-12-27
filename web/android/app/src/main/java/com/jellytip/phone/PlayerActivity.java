@@ -663,6 +663,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** Releases the current ExoPlayer (and its MediaCodec instance) and attaches a fresh one with the current codec policy. */
     private void rebuildPlayer(TrackSelectionParameters keepTracks) {
+        if (iptvSubs != null) iptvSubs.detachPlayer();
         if (view != null) view.setPlayer(null);
         if (player != null) {
             retireVideoDecoder();
@@ -742,6 +743,35 @@ public class PlayerActivity extends AppCompatActivity {
 
     void markLanguagePrefsDone() {
         langDone = true;
+    }
+
+    boolean isAlwaysSubsOn() {
+        return alwaysSubsOn;
+    }
+
+    boolean hasSubtitleLangs() {
+        return subLangs != null && subLangs.length > 0;
+    }
+
+    void restoreOwnSubtitlesAfterFailedRestore(boolean applyAlwaysSubs, boolean checkForeignAudio) {
+        if (player == null) return;
+        TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
+        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+        if (applyAlwaysSubs && subLangs != null && subLangs.length > 0) {
+            b.setPreferredTextLanguages(subLangs);
+            langDone = true;
+        }
+        player.setTrackSelectionParameters(b.build());
+        if (checkForeignAudio) {
+            foreignAudioSubtitles(player.getCurrentTracks());
+        }
+    }
+
+    /** Called by PlayerPlugin.setSubtitles on the UI thread when an oversized subtitle file is refused. */
+    void refuseExternalSubtitles(String message) {
+        if (iptvSubs != null) {
+            iptvSubs.onSubtitleRefused(message);
+        }
     }
 
     void closeTracksMenuForSubtitles() {

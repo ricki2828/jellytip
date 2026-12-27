@@ -1903,6 +1903,9 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
   }
   const subBridge = subBridgeRef.current;
   useEffect(() => {
+    subBridge.setTarget(target);
+  }, [subBridge, target.vod, target.episode, target.series, target.channel, target.recording, target.start]);
+  useEffect(() => {
     const onHide = () => subBridge.flushPending(true);
     window.addEventListener("pagehide", onHide);
     return () => {
