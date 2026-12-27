@@ -33,18 +33,18 @@ export type TrackMenuProps = {
   extra?: ReactNode;
   /** Live TV only: "Live buffer" row (Auto / Low / Normal / High / Max); shown whether or not the engine exposes tracks */
   liveBuffer?: { mode: Mode; effective: Profile; onPick: (m: Mode) => void };
-  /** "Find subtitles…": omit when the playing item can't be searched (IPTV) or the account may not manage subtitles */
+  /** "Find subtitles…": omit when the playing item can't be searched (live/catch-up/recording/offline) or the account may not manage subtitles */
   findSubtitles?: () => void;
   /** One-press "Get subtitles" (TV port): search, auto-pick the best match, download; same conditions as findSubtitles */
   getSubtitles?: () => void;
-  /** "Auto-match timing" + the earlier/later nudge for the SELECTED subtitle; omit for IPTV and offline files */
+  /** "Auto-match timing" + the earlier/later nudge for the SELECTED subtitle; omit for live/catch-up/recording and offline files */
   timing?: {
-    /** false = the selected track can't be matched (picture subtitles): button hidden, nudge stays */
+    /** false = the selected track can't be matched (picture subtitles, or IPTV step 4): button hidden, nudge stays */
     canMatch: boolean;
-    status: "idle" | "matching" | "failed";
+    status?: "idle" | "matching" | "failed";
     /** progress text while matching, the failure message after */
     text?: string;
-    onMatch: () => void;
+    onMatch?: () => void;
     nudge: number;
     onNudge: (dir: 1 | -1) => void;
   };
@@ -204,8 +204,8 @@ export function TrackMenu(p: TrackMenuProps) {
               {p.timing && !p.subtitlesOff && (
                 <div role="group" aria-label="Subtitle timing" className="track-timing">
                   <span className="menu-head" aria-hidden="true">Timing<span className="track-timing-val"> · {nudgeLabel(p.timing.nudge)}</span></span>
-                  {p.timing.canMatch && (
-                    <button type="button" role="menuitem" data-track-item data-nav className={BTN} aria-disabled={p.timing.status === "matching"} onClick={() => p.timing!.status !== "matching" && p.timing!.onMatch()}>
+                  {p.timing.canMatch && p.timing.onMatch && (
+                    <button type="button" role="menuitem" data-track-item data-nav className={BTN} aria-disabled={p.timing.status === "matching"} onClick={() => p.timing!.status !== "matching" && p.timing!.onMatch?.()}>
                       {p.timing.status === "matching" ? (p.timing.text ?? "Matching…") : "Auto-match timing"}
                     </button>
                   )}

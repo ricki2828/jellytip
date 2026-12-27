@@ -150,10 +150,16 @@ export type SubtitleErrorKind = "forbidden" | "notfound" | "timeout" | "cancelle
 export class SubtitleError extends Error {
   kind: SubtitleErrorKind;
   status: number;
-  constructor(kind: SubtitleErrorKind, status = 0) {
-    super(kind);
+  /** Server-supplied plain sentence (e.g. IPTV subtitle routes) shown directly instead of the Jellyfin wording. */
+  detail?: string;
+  /** True when the server has no subtitle routes (404) or is unconfigured: hide retry controls. */
+  unavailable?: boolean;
+  constructor(kind: SubtitleErrorKind, status = 0, detail?: string, unavailable = false) {
+    super(detail || kind);
     this.kind = kind;
     this.status = status;
+    this.detail = detail;
+    this.unavailable = unavailable;
   }
 }
 
@@ -168,6 +174,7 @@ export function classifyError(e: unknown): SubtitleError {
 }
 
 export function errorMessage(e: SubtitleError, action: "search" | "download" = "search"): string {
+  if (e.detail) return e.detail;
   switch (e.kind) {
     case "forbidden":
       return "Your account can't manage subtitles. Ask an admin to turn on \"Allow subtitle management\" for you in Jellyfin.";

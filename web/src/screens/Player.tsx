@@ -9,7 +9,7 @@ import { advanceSeek, commitDue, SETTLE_MS, type SeekRamp } from "../lib/seekRam
 import { chapterMarks, nextChapter, prevChapter } from "../lib/chapters";
 import { useLibrarySkips } from "../lib/useLibrarySkips";
 import { SkipPartButton } from "../components/SkipPartButton";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type Hls from "hls.js";
 import { splitNextFor } from "../api/playerNext";
 import { targetPath } from "../lib/iptvPlay";
@@ -19,13 +19,14 @@ import { countsDown, endCredits, inEndCredits, showEndCard, type EndState } from
 import { endAction, type NextTarget } from "../lib/playerNext";
 import { episodes, getItem, getSession, TICKS_PER_SECOND, type Item, type MediaStream } from "../api/jellyfin";
 import { fetchSubtitles, negotiate, reportProgress, reportStart, reportStopped, stopEncoding, type PlayPlan } from "../api/playback";
-import { activeCues, parseVtt, type Cue } from "../lib/vtt";
+import { parseVtt, type Cue } from "../lib/vtt";
 import { back, go } from "../lib/router";
 import { prefsSoon, usePrefs } from "../api/me";
 import { usePlayWatch } from "../api/signals";
 import { libraryTarget } from "../lib/signals";
 import { chooseStart, getAlwaysSubs, loadStore, memoryKey, recordChoice, saveStore } from "../lib/trackMemory";
 import { TrackMenu } from "../components/TrackMenu.tsx";
+import { SubtitleOverlay } from "../components/SubtitleOverlay.tsx";
 import { flashNote } from "../components/TasteButtons";
 import { autoMatch } from "../api/subSync";
 import { clampNudge, doneNote, findNewTrack, isAutoMatched, loadNudge, progressText, saveNudge, stepNudge, trackIdentity } from "../lib/subSync.ts";
@@ -1150,35 +1151,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         </div>
       </div>
       <PlayerNote />
-    </div>
-  );
-}
-
-/** Subtitle overlay driven by the video element's own timeupdate/seeked events so ticks never re-render Player. */
-function SubtitleOverlay({ videoRef, cues, delay }: { videoRef: RefObject<HTMLVideoElement | null>; cues: Cue[]; delay: number }) {
-  const [shown, setShown] = useState<Cue[]>(() => activeCues(cues, videoRef.current?.currentTime ?? 0, delay));
-  useEffect(() => {
-    const update = () => {
-      const next = activeCues(cues, videoRef.current?.currentTime ?? 0, delay);
-      setShown((prev) => (prev.length === next.length && prev.every((c, i) => c === next[i]) ? prev : next));
-    };
-    update();
-    const v = videoRef.current;
-    if (!v) return;
-    v.addEventListener("timeupdate", update);
-    v.addEventListener("seeked", update);
-    return () => {
-      v.removeEventListener("timeupdate", update);
-      v.removeEventListener("seeked", update);
-    };
-  }, [videoRef, cues, delay]);
-
-  if (!shown.length) return null;
-  return (
-    <div className="subs">
-      {shown.map((c, i) => (
-        <div key={i} dangerouslySetInnerHTML={{ __html: c.text.replace(/&/g, "&amp;").replace(/<(?!\/?i>)/g, "&lt;").replace(/\n/g, "<br>") }} />
-      ))}
     </div>
   );
 }
