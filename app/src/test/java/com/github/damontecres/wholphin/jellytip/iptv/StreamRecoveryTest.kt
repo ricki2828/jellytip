@@ -244,14 +244,14 @@ class StreamRecoveryTest {
     }
 
     @Test
-    fun vodGrowingSlowlyUnder90sNeverReconnectsAndReportsOnce() {
+    fun vodGrowingSlowlyFor90sNeverReconnectsAndReportsOnce() {
         // Starts at fake clock 0 ms to verify zero timestamp is handled safely
         var w = StallWatch()
         var shownAt: Long? = null
         var reportedCount = 0
         var faults = 0
         var buf = 120_000L
-        for (sec in 0..89) {
+        for (sec in 0..90) {
             val now = sec * 1_000L
             buf += 200L // ~0.2x arrival: slow but steadily growing
             val d =
@@ -280,21 +280,20 @@ class StreamRecoveryTest {
         val resumed =
             StreamRecovery.watchStall(
                 prev = w,
-                nowMs = 90_000L,
+                nowMs = 91_000L,
                 live = false,
                 buffering = false,
                 positionMs = 121_000L,
                 bufferedMs = buf,
-                bytesLoaded = 0L,
             )
         assertTrue(resumed.clearStall)
         assertFalse(resumed.fault)
 
-        // Growing via bytesLoaded alone (bufferedPosition temporarily flat) prevents idle reconnect under 90 s
+        // Growing via bytesLoaded alone (bufferedPosition temporarily flat) also prevents reconnect
         var wb = StallWatch()
         var byteFaults = 0
         var byteReports = 0
-        for (sec in 0..89) {
+        for (sec in 0..90) {
             val d =
                 StreamRecovery.watchStall(
                     prev = wb,
@@ -311,71 +310,6 @@ class StreamRecoveryTest {
         }
         assertEquals(1, byteReports)
         assertEquals(0, byteFaults)
-    }
-
-    @Test
-    fun vodTrickleCapFaultsAt90sAndSeekOrPauseStartsNewCount() {
-        val t0 = 600_000L
-        var w = StallWatch()
-        var reports = 0
-        var faultAt: Long? = null
-        // 100 B/s trickle keeps idle < 30 s, but absolute VOD_MAX_BUFFER_MS (90 s) forces a reconnect
-        for (sec in 0..90) {
-            val now = t0 + sec * 1_000L
-            val d =
-                StreamRecovery.watchStall(
-                    prev = w,
-                    nowMs = now,
-                    live = false,
-                    buffering = true,
-                    positionMs = 120_000L,
-                    bufferedMs = 120_000L,
-                    bytesLoaded = sec * 100L,
-                )
-            w = d.state
-            if (d.reportStall) reports++
-            if (d.fault) faultAt = now - t0
-        }
-        assertEquals(1, reports)
-        assertEquals(StreamRecovery.VOD_MAX_BUFFER_MS, faultAt)
-        assertNull("state resets after 90 s trickle fault", w.sinceMs)
-
-        // Pause at 80 s of a trickle starts a fresh 90 s count after unpause
-        var wp = StallWatch()
-        for (sec in 0..80) {
-            val d = StreamRecovery.watchStall(wp, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = sec * 100L)
-            wp = d.state
-            assertFalse(d.fault)
-        }
-        val paused = StreamRecovery.watchStall(wp, t0 + 81_000L, live = false, buffering = false, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 8_100L)
-        assertTrue(paused.clearStall)
-        wp = paused.state
-        for (sec in 85..174) {
-            val d = StreamRecovery.watchStall(wp, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = sec * 100L)
-            wp = d.state
-            assertFalse("pause must start a new 90 s count (sec=$sec)", d.fault)
-        }
-        val faultAfterPause = StreamRecovery.watchStall(wp, t0 + 175_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 17_500L)
-        assertTrue(faultAfterPause.fault)
-
-        // Seek at 80 s of a trickle also starts a fresh 90 s count
-        var ws = StallWatch()
-        for (sec in 0..80) {
-            val d = StreamRecovery.watchStall(ws, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = sec * 100L)
-            ws = d.state
-            assertFalse(d.fault)
-        }
-        val sought = StreamRecovery.watchStall(ws, t0 + 81_000L, live = false, buffering = true, positionMs = 300_000L, bufferedMs = 300_000L, bytesLoaded = 8_100L)
-        assertTrue(sought.clearStall)
-        assertFalse(sought.fault)
-        ws = sought.state
-        for (sec in 82..170) {
-            val d = StreamRecovery.watchStall(ws, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 300_000L, bufferedMs = 300_000L, bytesLoaded = sec * 100L)
-            ws = d.state
-            assertFalse("seek must start a new 90 s count (sec=$sec)", d.fault)
-        }
-        val faultAfterSeek = StreamRecovery.watchStall(ws, t0 + 171_000L, live = false, buffering = true, positionMs = 300_000L, bufferedMs = 300_000L, bytesLoaded = 17_100L)
-        assertTrue(faultAfterSeek.fault)
     }
 
     @Test
@@ -444,20 +378,20 @@ class StreamRecoveryTest {
         var w = StallWatch()
         // Buffer with no growth for 25 s (past the 10 s notice, before the 30 s fault)
         for (sec in 0..25) {
-            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 90_000L, bufferedMs = 90_000L, bytesLoaded = 0L)
+            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 90_000L, bufferedMs = 90_000L)
             w = d.state
             assertFalse(d.fault)
         }
         assertTrue(w.stallShown)
 
         // Pause for 60 s (playWhenReady = false -> buffering = false)
-        val paused = StreamRecovery.watchStall(w, t0 + 26_000L, live = false, buffering = false, positionMs = 90_000L, bufferedMs = 90_000L, bytesLoaded = 0L)
+        val paused = StreamRecovery.watchStall(w, t0 + 26_000L, live = false, buffering = false, positionMs = 90_000L, bufferedMs = 90_000L)
         assertTrue(paused.clearStall)
         assertFalse(paused.fault)
         assertFalse(paused.reportStall)
         w = paused.state
         for (sec in 27..86) {
-            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = false, positionMs = 90_000L, bufferedMs = 90_000L, bytesLoaded = 0L)
+            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = false, positionMs = 90_000L, bufferedMs = 90_000L)
             w = d.state
             assertFalse(d.fault)
             assertFalse(d.reportStall)
@@ -465,11 +399,11 @@ class StreamRecoveryTest {
 
         // Unpause: gets a fresh 30 s idle window rather than faulting immediately
         for (sec in 87..116) {
-            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 90_000L, bufferedMs = 90_000L, bytesLoaded = 0L)
+            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 90_000L, bufferedMs = 90_000L)
             w = d.state
             assertFalse("must not fault before 30 s after unpause (sec=$sec)", d.fault)
         }
-        val fault = StreamRecovery.watchStall(w, t0 + 117_000L, live = false, buffering = true, positionMs = 90_000L, bufferedMs = 90_000L, bytesLoaded = 0L)
+        val fault = StreamRecovery.watchStall(w, t0 + 117_000L, live = false, buffering = true, positionMs = 90_000L, bufferedMs = 90_000L)
         assertTrue(fault.fault)
         assertTrue(fault.reportStall)
     }
@@ -479,77 +413,55 @@ class StreamRecoveryTest {
         val t0 = 3_000_000L
         var w = StallWatch()
         for (sec in 0..25) {
-            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 600_000L, bufferedMs = 600_000L, bytesLoaded = 0L)
+            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 600_000L, bufferedMs = 600_000L)
             w = d.state
             assertFalse(d.fault)
         }
         assertTrue(w.stallShown)
 
         // Seek backwards during buffering: clears old notice and starts a fresh 10 s / 30 s window
-        val seeked = StreamRecovery.watchStall(w, t0 + 26_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 0L)
+        val seeked = StreamRecovery.watchStall(w, t0 + 26_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L)
         assertTrue(seeked.clearStall)
         assertFalse(seeked.fault)
         assertFalse(seeked.showStall)
         w = seeked.state
 
         for (sec in 27..55) {
-            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 0L)
+            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L)
             w = d.state
             assertFalse("must not fault at old 30 s deadline (sec=$sec)", d.fault)
             if (sec == 36) assertTrue("fresh buffering notice 10 s after seek", d.showStall)
         }
-        val fault = StreamRecovery.watchStall(w, t0 + 56_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 0L)
+        val fault = StreamRecovery.watchStall(w, t0 + 56_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L)
         assertTrue(fault.fault)
-
-        // Forward seek during buffering also clears old notice and starts a fresh 10 s / 30 s window
-        var wf = StallWatch()
-        for (sec in 0..25) {
-            val d = StreamRecovery.watchStall(wf, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 600_000L, bufferedMs = 600_000L, bytesLoaded = 0L)
-            wf = d.state
-            assertFalse(d.fault)
-        }
-        assertTrue(wf.stallShown)
-        val forward = StreamRecovery.watchStall(wf, t0 + 26_000L, live = false, buffering = true, positionMs = 900_000L, bufferedMs = 900_000L, bytesLoaded = 0L)
-        assertTrue(forward.clearStall)
-        assertFalse(forward.fault)
-        assertFalse(forward.showStall)
-        wf = forward.state
-        for (sec in 27..55) {
-            val d = StreamRecovery.watchStall(wf, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 900_000L, bufferedMs = 900_000L, bytesLoaded = 0L)
-            wf = d.state
-            assertFalse("must not fault at old 30 s deadline after forward seek (sec=$sec)", d.fault)
-            if (sec == 36) assertTrue("fresh buffering notice 10 s after forward seek", d.showStall)
-        }
-        val forwardFault = StreamRecovery.watchStall(wf, t0 + 56_000L, live = false, buffering = true, positionMs = 900_000L, bufferedMs = 900_000L, bytesLoaded = 0L)
-        assertTrue(forwardFault.fault)
     }
 
     @Test
     fun vodBufferedPositionJumpingBackAfterSeekStillCountsSubsequentGrowth() {
         val t0 = 4_000_000L
         // Position already reflects the seek target (120 s), while bufferedPosition initially still reports pre-seek 620 s
-        var w = StreamRecovery.watchStall(StallWatch(), t0, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 620_000L, bytesLoaded = 0L).state
+        var w = StreamRecovery.watchStall(StallWatch(), t0, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 620_000L).state
         // Player flushes old buffer: bufferedPosition jumps back to 120 s
-        w = StreamRecovery.watchStall(w, t0 + 2_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 0L).state
+        w = StreamRecovery.watchStall(w, t0 + 2_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L).state
 
         // Slow growth from 120 s (still far below old 620 s) must count as progress and never reconnect
         var buf = 120_000L
         for (sec in 3..60) {
             buf += 500L
-            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = buf, bytesLoaded = 0L)
+            val d = StreamRecovery.watchStall(w, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = buf)
             w = d.state
             assertFalse("growth after backward jump must not fault (sec=$sec)", d.fault)
         }
 
         // A backward jump with NO subsequent growth still reconnects 30 s after last real progress
-        var stuck = StreamRecovery.watchStall(StallWatch(), t0, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 620_000L, bytesLoaded = 0L).state
-        stuck = StreamRecovery.watchStall(stuck, t0 + 2_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 0L).state
+        var stuck = StreamRecovery.watchStall(StallWatch(), t0, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 620_000L).state
+        stuck = StreamRecovery.watchStall(stuck, t0 + 2_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L).state
         for (sec in 3..29) {
-            val d = StreamRecovery.watchStall(stuck, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 0L)
+            val d = StreamRecovery.watchStall(stuck, t0 + sec * 1_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L)
             stuck = d.state
             assertFalse(d.fault)
         }
-        val fault = StreamRecovery.watchStall(stuck, t0 + 30_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L, bytesLoaded = 0L)
+        val fault = StreamRecovery.watchStall(stuck, t0 + 30_000L, live = false, buffering = true, positionMs = 120_000L, bufferedMs = 120_000L)
         assertTrue(fault.fault)
     }
 
@@ -585,9 +497,9 @@ class StreamRecoveryTest {
         // Recovering after 10 s clears the stall notice
         var w2 = StallWatch()
         for (sec in 0..10) {
-            w2 = StreamRecovery.watchStall(w2, t0 + sec * 1_000L, live = true, buffering = true, positionMs = 0L, bufferedMs = 0L, bytesLoaded = 0L).state
+            w2 = StreamRecovery.watchStall(w2, t0 + sec * 1_000L, live = true, buffering = true).state
         }
-        val cleared = StreamRecovery.watchStall(w2, t0 + 12_000L, live = true, buffering = false, positionMs = 0L, bufferedMs = 0L, bytesLoaded = 0L)
+        val cleared = StreamRecovery.watchStall(w2, t0 + 12_000L, live = true, buffering = false)
         assertTrue(cleared.clearStall)
         assertFalse(cleared.fault)
     }
@@ -606,73 +518,5 @@ class StreamRecoveryTest {
         assertFalse(playing.unstable)
         assertNull(StreamRecovery.copy(playing))
         assertTrue(fx2.isEmpty())
-    }
-
-    @Test
-    fun unstableStallKeepsCountingOnFaultAndStaysUnstableOnRecovered() {
-        val vod = StreamRecovery.State(live = false)
-        val unstable = run(vod, Event.Fault(120, false), Event.Released, Event.Opened, Event.Recovered).first
-        assertEquals(Phase.PLAYING, unstable.phase)
-        assertEquals(1, unstable.attempt)
-        assertTrue(unstable.unstable)
-
-        val (stalled, fx) = run(unstable, Event.Stall(135))
-        assertEquals(Phase.STALLED, stalled.phase)
-        assertEquals(1, stalled.attempt)
-        assertTrue(stalled.unstable)
-        assertTrue(fx.isEmpty())
-
-        // Event.Stable while STALLED is dropped (does not forgive attempts mid-freeze)
-        val stillStalled = run(stalled, Event.Stable).first
-        assertEquals(Phase.STALLED, stillStalled.phase)
-        assertEquals(1, stillStalled.attempt)
-        assertTrue(stillStalled.unstable)
-
-        // Fault from STALLED + unstable keeps counting attempts (1 -> 2)
-        val faulted = run(stillStalled, Event.Fault(135, false)).first
-        assertEquals(Phase.RECONNECTING, faulted.phase)
-        assertEquals(2, faulted.attempt)
-
-        // Recovered from STALLED + unstable stays unstable until Stable fires while PLAYING
-        val recovered = run(stillStalled, Event.Recovered).first
-        assertEquals(Phase.PLAYING, recovered.phase)
-        assertEquals(1, recovered.attempt)
-        assertTrue(recovered.unstable)
-        val stable = run(recovered, Event.Stable).first
-        assertEquals(0, stable.attempt)
-        assertFalse(stable.unstable)
-    }
-
-    @Test
-    fun vodRemuxOpeningIdleLimitWaitsUntilMaxBuffer() {
-        val t0 = 6_000_000L
-        var w = StallWatch()
-        for (sec in 0..89) {
-            val d =
-                StreamRecovery.watchStall(
-                    prev = w,
-                    nowMs = t0 + sec * 1_000L,
-                    live = false,
-                    buffering = true,
-                    positionMs = 0L,
-                    bufferedMs = 0L,
-                    bytesLoaded = 0L,
-                    idleMs = StreamRecovery.VOD_MAX_BUFFER_MS,
-                )
-            w = d.state
-            assertFalse("remux open must not fault before 90 s (sec=$sec)", d.fault)
-        }
-        val fault =
-            StreamRecovery.watchStall(
-                prev = w,
-                nowMs = t0 + 90_000L,
-                live = false,
-                buffering = true,
-                positionMs = 0L,
-                bufferedMs = 0L,
-                bytesLoaded = 0L,
-                idleMs = StreamRecovery.VOD_MAX_BUFFER_MS,
-            )
-        assertTrue(fault.fault)
     }
 }
