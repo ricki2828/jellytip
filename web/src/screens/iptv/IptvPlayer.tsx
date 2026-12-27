@@ -44,7 +44,7 @@ import { TrackMenu } from "../../components/TrackMenu";
 import { SubtitleOverlay } from "../../components/SubtitleOverlay";
 import { SubtitleSearchDialog } from "../../components/SubtitleSearchDialog";
 import { useSubtitlePrefs } from "../../lib/useSubtitlePrefs";
-import { extTrackLabel, IptvSubSession, iptvSubTarget, type IptvSubSnapshot } from "../../lib/iptvSubtitles";
+import { applyIptvSubtitlePick, extTrackLabel, flushIptvPlayerLeave, iptvOverlayKey, IptvSubSession, iptvSubTarget, resolveEmbeddedSubtitle, type IptvSubSnapshot } from "../../lib/iptvSubtitles";
 import { defaultSearchLanguage, type RemoteSubtitle } from "../../lib/remoteSubtitles";
 import { audioOptionLabel } from "../../lib/trackMenu";
 import { replayDone, replayTarget, startReplay, type Replay } from "../../lib/captionReplay";
@@ -203,6 +203,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const [audioChoices, setAudioChoices] = useState<TrackChoice[]>([]);
   const [subtitleChoices, setSubtitleChoices] = useState<TrackChoice[]>([]);
   const [subtitleOff, setSubtitleOff] = useState(true);
+  const subtitleOffRef = useRef(true);
+  subtitleOffRef.current = subtitleOff;
   // IPTV external subtitles (films & episodes only; never live, catch-up, or recordings)
   const subTarget = useMemo(() => iptvSubTarget(target), [target.channel, target.recording, target.start, target.vod, target.series, target.episode]);
   const [findSubsOpen, setFindSubsOpen] = useState(false);
@@ -293,7 +295,13 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const seekTo = useRef(resume);
 
   const refreshTracks = useCallback(() => {
+    const v = videoRef.current as (HTMLVideoElement & { audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }> }) | null;
     const h = hlsRef.current;
+    const showing = h ? h.subtitleTrack >= 0 || !nativeSubtitlesOff(v?.textTracks ?? []) : !nativeSubtitlesOff(v?.textTracks ?? []);
+    if (engineRef.current !== "mpegts" && resolveEmbeddedSubtitle({ externalActive: subSession.snapshot.active, holdsSubtitles: subSession.holdsSubtitles, embeddedShowing: showing }) === -1) {
+      if (h && h.subtitleTrack >= 0) h.subtitleTrack = -1;
+      Array.from(v?.textTracks ?? []).forEach((t) => { if ((t.kind === "subtitles" || t.kind === "captions") && t.mode === "showing") t.mode = "disabled"; });
+    }
     if (h) {
       setAudioChoices(hlsChoices(h.audioTracks, h.audioTrack));
       setSubtitleChoices(hlsChoices(h.subtitleTracks, h.subtitleTrack));
@@ -301,17 +309,16 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       return;
     }
     if (engineRef.current === "mpegts") { setAudioChoices([]); setSubtitleChoices([]); return; }
-    const v = videoRef.current as (HTMLVideoElement & { audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }> }) | null;
     setAudioChoices(nativeChoices(v?.audioTracks ?? [], false));
     setSubtitleChoices(nativeChoices(v?.textTracks ?? [], true));
     setSubtitleOff(nativeSubtitlesOff(v?.textTracks ?? []));
-  }, []);
+  }, [subSession]);
 
   /** Subtitle selection by track index (-1 = off): hls.js track, else the native text track. */
   const selectSubtitle = (index: number) => {
     const h = hlsRef.current;
     if (h) h.subtitleTrack = index;
-    else Array.from(videoRef.current?.textTracks ?? []).forEach((track, i) => { if (track.kind === "subtitles" || track.kind === "captions") track.mode = i === index ? "showing" : "disabled"; });
+    if (!h || index < 0) Array.from(videoRef.current?.textTracks ?? []).forEach((track, i) => { if (track.kind === "subtitles" || track.kind === "captions") track.mode = !h && i === index ? "showing" : "disabled"; });
     refreshTracks();
   };
   selectSubtitleRef.current = selectSubtitle;
@@ -601,7 +608,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           if (data.fatal && hlsRef.current === h)
             void onLinkError(url, [data.type, data.details, data.response?.code, data.error?.message].filter((x) => x != null && x !== "").join(" "));
         });
-        for (const event of [H.Events.AUDIO_TRACKS_UPDATED, H.Events.AUDIO_TRACK_SWITCHED, H.Events.SUBTITLE_TRACKS_UPDATED, H.Events.SUBTITLE_TRACK_SWITCH]) h.on(event, refreshTracks);
+        for (const event of [H.Events.MANIFEST_PARSED, H.Events.AUDIO_TRACKS_UPDATED, H.Events.AUDIO_TRACK_SWITCHED, H.Events.SUBTITLE_TRACKS_UPDATED, H.Events.SUBTITLE_TRACK_SWITCH]) h.on(event, refreshTracks);
         refreshTracks();
         h.loadSource(url);
         h.attachMedia(v);
@@ -707,16 +714,17 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       if (i != null && !audioChoices.find((t) => t.index === i)?.active) selectAudio(i);
     }
     if (r.subtitle && p.subtitle) {
-      // gated on the new engine's lists (audio-less streams only report subtitles) so the pre-attach empty state never consumes the re-apply
-      if (p.subtitle.off) { if (!audioChoices.length && !subtitleChoices.length) return; r.subtitle = false; if (!subtitleOff) selectSubtitle(-1); }
+      // Wait for subtitle tracks so late-arriving default-on tracks never slip past a remembered Off pick
+      if (p.subtitle.off) { if (!subtitleChoices.length) return; r.subtitle = false; if (!subtitleOff) selectSubtitle(-1); }
       else if (subtitleChoices.length) {
         r.subtitle = false;
         const i = matchPick(subtitleChoices, p.subtitle);
         if (i != null && !(subtitleChoices.find((t) => t.index === i)?.active && !subtitleOff)) selectSubtitle(i);
       }
     }
+    if (resolveEmbeddedSubtitle({ externalActive: subSession.snapshot.active, holdsSubtitles: subSession.holdsSubtitles, embeddedShowing: !subtitleOff }) === -1) selectSubtitle(-1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioChoices, subtitleChoices, subtitleOff]);
+  }, [audioChoices, subtitleChoices, subtitleOff, subSnap.active]);
 
   useEffect(() => {
     const a = autoTracks.current;
@@ -728,7 +736,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       if (!langPrefs.audioLangs.length && !alwaysSubs) return;
       const r = pickIptvTracks(audioChoicesRef.current, subtitleChoicesRef.current, { ...langPrefs, alwaysSubs });
       if (r.audio != null) selectAudio(r.audio);
-      if (r.subtitle != null && !subSession.holdsSubtitles) selectSubtitle(r.subtitle);
+      const sub = resolveEmbeddedSubtitle({ externalActive: subSession.snapshot.active, holdsSubtitles: subSession.holdsSubtitles, embeddedShowing: !subtitleOffRef.current, autoPick: r.subtitle });
+      if (sub != null) selectSubtitle(sub);
     };
     // Latch once audio and text track lists are both there; text tracks can appear late, so wait up to 3 s for them
     if (subtitleChoices.length) { apply(); return; }
@@ -763,7 +772,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     recRef.current = initialRecovery(isLive);
     setRec(recRef.current);
     void start();
-    const onHide = () => { report(true); subSession.flushNudge(true); finishBuffer(); teardown(); }; // report first: teardown resets the clock
+    const onHide = () => flushIptvPlayerLeave(subSession, { report, finishBuffer, teardown }, true);
     window.addEventListener("pagehide", onHide);
     return () => {
       alive.current = false;
@@ -771,10 +780,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       window.clearTimeout(openTimer.current);
       window.clearTimeout(hiddenTimer.current);
       window.removeEventListener("pagehide", onHide);
-      report();
-      subSession.flushNudge(true);
-      finishBuffer();
-      teardown();
+      flushIptvPlayerLeave(subSession, { report, finishBuffer, teardown }, false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
@@ -783,7 +789,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   useEffect(() => {
     const v = videoRef.current as (HTMLVideoElement & { audioTracks?: EventTarget }) | null;
     if (!v) return;
-    const update = () => { if (!hlsRef.current && engineRef.current !== "mpegts") refreshTracks(); };
+    const update = () => { if (engineRef.current !== "mpegts" && (!hlsRef.current || subSession.snapshot.active)) refreshTracks(); };
     for (const list of [v.audioTracks, v.textTracks]) {
       list?.addEventListener("addtrack", update);
       list?.addEventListener("removetrack", update);
@@ -1347,10 +1353,11 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (findSubsRef.current) { poke(); return; } // the subtitle dialog owns the keys
-      if ((e.key === "Escape" || e.key === "Backspace") && delayOpenRef.current) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setDelayOpen(false); document.querySelector<HTMLElement>(".delay-chip button")?.focus(); return; }
-      if ((e.key === "Escape" || e.key === "Backspace") && tracksOpen) { e.preventDefault(); e.stopPropagation(); setTracksOpen(false); return; }
-      if ((e.key === "Escape" || e.key === "Backspace") && othersRef.current.open && !keyState.current.open) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setOthers(false); return; }
+      const ov = iptvOverlayKey(e.key, { findSubs: findSubsRef.current, delay: delayOpenRef.current, tracks: tracksOpen, others: othersRef.current.open, panel: keyState.current.open });
+      if (ov === "dialog") { poke(); return; }
+      if (ov === "close-delay") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setDelayOpen(false); document.querySelector<HTMLElement>(".delay-chip button")?.focus(); return; }
+      if (ov === "close-tracks") { e.preventDefault(); e.stopPropagation(); setTracksOpen(false); return; }
+      if (ov === "close-others") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setOthers(false); return; }
       // Companion keys (T2.1): Back closes the panel first; with the controls idle Up = panel, Down = channels, Left/Right = panel tabs
       {
         const ae = document.activeElement as HTMLElement | null;
@@ -1664,19 +1671,9 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onPickAudio={(v) => { autoTracks.current.manual = true; manualPick.current.audio = makePick(audioChoices, Number(v)); selectAudio(Number(v)); }}
         onPickSubtitle={(v) => {
           autoTracks.current.manual = true;
+          reapply.current.subtitle = false;
           replayRef.current = null;
-          if (v == null) {
-            manualPick.current.subtitle = { off: true };
-            selectSubtitle(-1);
-            subSession.pickOff();
-          } else if (v.startsWith("ext:")) {
-            manualPick.current.subtitle = { off: true };
-            subSession.pickExternal();
-          } else {
-            manualPick.current.subtitle = makePick(subtitleChoices, Number(v));
-            subSession.pickEmbedded();
-            selectSubtitle(Number(v));
-          }
+          manualPick.current.subtitle = applyIptvSubtitlePick(v, subtitleChoices, subSession, selectSubtitle);
         }}
         unavailable={playerEngine === "mpegts" ? {
           note: "This stream format can’t expose track controls.",
@@ -1687,6 +1684,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         liveBuffer={isLive && !extras?.replay ? { mode: liveBuf.mode, effective: liveBuf.effective, onPick: liveBuf.setMode } : undefined}
         replay={playerEngine !== "mpegts" && subtitleChoices.length ? { disabled: () => replayTarget(videoRef.current?.currentTime ?? 0, seekableStart()) == null, run: replayCaptions } : undefined}
         getSubtitles={subTarget && !subSnap.unavailable ? () => void subSession.quickGet(defaultSearchLanguage(langPrefs?.subtitleLangs)) : undefined}
+        getSubtitlesBusy={subSnap.busy}
         findSubtitles={subTarget && !subSnap.unavailable ? () => setFindSubsOpen(true) : undefined}
         timing={subTarget && subSnap.active ? {
           canMatch: false,

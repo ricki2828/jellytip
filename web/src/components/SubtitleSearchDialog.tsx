@@ -6,7 +6,7 @@ import { currentStreams, downloadSubtitle, refreshAfterDownload, searchSubtitles
 import type { Item } from "../api/jellyfin";
 import { SheetClose, useEscapeClose } from "./BackArrow";
 import { nextFocus, tabTarget } from "../lib/trackMenu.ts";
-import { NONE_FOUND, SEARCH_TIMEOUT_MS, addedMessage, pickBest, pickedLabel, classifyError, defaultSearchLanguage, errorMessage, initialPhase, languageChoices, languageName, reduce, resultFlags, resultMeta, type RemoteSubtitle } from "../lib/remoteSubtitles.ts";
+import { NONE_FOUND, SEARCH_TIMEOUT_MS, addedMessage, pickBest, pickedLabel, classifyError, defaultSearchLanguage, dialogControls, errorMessage, initialPhase, languageChoices, languageName, reduce, resultFlags, resultMeta, type RemoteSubtitle } from "../lib/remoteSubtitles.ts";
 
 export interface SubtitleSearchBackend {
   search: (language: string, signal: AbortSignal) => Promise<RemoteSubtitle[]>;
@@ -166,8 +166,7 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
   };
 
   const results = "results" in state ? state.results : [];
-  const unavailableError = state.phase === "error" && state.error.unavailable === true;
-  const showList = state.phase === "results" || state.phase === "downloading" || state.phase === "added" || (state.phase === "error" && state.action === "download" && !unavailableError);
+  const ctrl = dialogControls(state);
 
   let status: string | null = null;
   if (state.phase === "searching") status = `Searching subtitle providers for ${languageName(state.language)}. This can take up to a minute.`;
@@ -183,7 +182,7 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
         <SheetClose onClose={onClose} />
         <h2>{quick ? "Get subtitles" : "Find subtitles"}</h2>
         <p className="subs-title">{title}</p>
-        {!unavailableError && (
+        {ctrl.showLanguages && (
           <div role="radiogroup" aria-label="Subtitle language" className="subs-langs">
             {languageChoices(subtitleLangs, language).map((l) => (
               <button key={l} type="button" role="radio" aria-checked={l === language} data-nav className={`chip${l === language ? " on" : ""}`} disabled={state.phase === "downloading"} onClick={() => l !== language && search(l)}>
@@ -196,7 +195,7 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
           {status}
           {state.phase === "searching" && <span aria-hidden="true" className="subs-elapsed"> {elapsed} s of {SEARCH_TIMEOUT_MS / 1000} s</span>}
         </p>
-        {showList && (
+        {ctrl.showList && (
           <ul className="subs-list" aria-label="Subtitle results">
             {results.map((r) => {
               const flags = resultFlags(r);
@@ -218,12 +217,12 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
               Cancel search
             </button>
           )}
-          {!unavailableError && (state.phase === "error" || state.phase === "empty" || state.phase === "idle") && (
+          {ctrl.showRetry && (
             <button type="button" className="btn" data-nav data-autofocus onClick={() => search(language)}>
-              {state.phase === "error" && state.action === "search" ? "Try again" : "Search again"}
+              {ctrl.retryLabel}
             </button>
           )}
-          <button type="button" className="btn" data-nav data-autofocus={state.phase === "added" || unavailableError || undefined} onClick={onClose}>
+          <button type="button" className="btn" data-nav data-autofocus={state.phase === "added" || ctrl.unavailableError || undefined} onClick={onClose}>
             {state.phase === "added" ? "Done" : "Close"}
           </button>
         </div>

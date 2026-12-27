@@ -37,6 +37,8 @@ export type TrackMenuProps = {
   findSubtitles?: () => void;
   /** One-press "Get subtitles" (TV port): search, auto-pick the best match, download; same conditions as findSubtitles */
   getSubtitles?: () => void;
+  /** True while one-press "Get subtitles" is searching/downloading: row shows busy state and cannot be pressed twice. */
+  getSubtitlesBusy?: boolean;
   /** "Auto-match timing" + the earlier/later nudge for the SELECTED subtitle; omit for live/catch-up/recording and offline files */
   timing?: {
     /** false = the selected track can't be matched (picture subtitles, or IPTV step 4): button hidden, nudge stays */
@@ -191,8 +193,17 @@ export function TrackMenu(p: TrackMenuProps) {
                 {radio({ id: "off", label: "Off", active: p.subtitlesOff }, "s", () => { close(); p.onPickSubtitle(null); })}
                 {subtitles.map((o) => radio(o, "s", () => { close(); p.onPickSubtitle(o.id); }))}
                 {p.getSubtitles && (
-                  <button type="button" role="menuitem" data-track-item data-nav className={BTN} onClick={() => { close(); p.getSubtitles!(); }}>
-                    Get subtitles
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-track-item
+                    data-nav
+                    disabled={p.getSubtitlesBusy}
+                    aria-busy={p.getSubtitlesBusy || undefined}
+                    className={BTN}
+                    onClick={() => { if (p.getSubtitlesBusy) return; close(); p.getSubtitles!(); }}
+                  >
+                    {p.getSubtitlesBusy ? "Searching for subtitles…" : "Get subtitles"}
                   </button>
                 )}
                 {p.findSubtitles && (

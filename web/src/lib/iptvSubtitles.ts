@@ -1,13 +1,18 @@
 // IPTV external subtitles (step 4 of design.md): pure route/body builders, response parsers, error classification,
 // and per-player session controller for films and series episodes. Zero DOM/React imports; tested in web/test/iptvSubtitles.test.ts.
 import type { PlayTarget } from "./iptvPlay.ts";
+import { makePick, type SubtitlePick, type TrackChoice } from "./iptvTracks.ts";
 import { languageName, SubtitleError, toSearchLanguage, type RemoteSubtitle, type SubtitleErrorKind } from "./remoteSubtitles.ts";
-import { clampNudge, stepNudge } from "./subSync.ts";
+import { NUDGE_STEP } from "./subSync.ts";
 import { parseVtt, type Cue } from "./vtt.ts";
 
 export const NUDGE_DEBOUNCE_MS = 1500;
-export const OFFSET_MIN_MS = -120_000;
-export const OFFSET_MAX_MS = 120_000;
+export const SUB_FILE_TIMEOUT_MS = 15_000;
+export const OFFSET_MIN_SEC = -120;
+export const OFFSET_MAX_SEC = 120;
+export const OFFSET_MIN_MS = OFFSET_MIN_SEC * 1000;
+export const OFFSET_MAX_MS = OFFSET_MAX_SEC * 1000;
+export const SUB_TIMEOUT_MESSAGE = "Subtitles took too long to load. Try again.";
 
 const SUB_ID_RE = /^[0-9a-f]{16}$/;
 const FILE_PATH_RE = /^\/?(v1\/iptv\/subs\/file\/[0-9a-f]{16})$/;
@@ -60,6 +65,17 @@ export function clampOffsetMs(ms: number): number {
   return Math.min(OFFSET_MAX_MS, Math.max(OFFSET_MIN_MS, Math.round(ms)));
 }
 
+/** Clamp an IPTV subtitle delay (seconds) to the server's -120..+120 s range, rounded to 0.1 s. */
+export function clampIptvDelay(sec: number): number {
+  if (!Number.isFinite(sec)) return 0;
+  return Math.min(OFFSET_MAX_SEC, Math.max(OFFSET_MIN_SEC, Math.round(sec * 10) / 10));
+}
+
+/** Step an IPTV subtitle delay earlier (-1) or later (+1) by 0.5 s within -120..+120 s. */
+export function stepIptvDelay(cur: number, dir: 1 | -1): number {
+  return clampIptvDelay(cur + dir * NUDGE_STEP);
+}
+
 /** POST v1/iptv/subs/state body for saving pick, Off (`subId: null`), or timing shift (`offsetMs` strict integer). */
 export function iptvSubStateBody(
   target: IptvSubTarget,
@@ -96,8 +112,6 @@ export interface IptvSubGetResult {
   language: string;
   label: string;
   url: string;
-  cues: number;
-  cached: boolean;
 }
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -122,11 +136,10 @@ export function parsePlaySubtitle(raw: unknown): IptvPlaySubtitle | null {
 }
 
 /** Parse GET /v1/iptv/subs/search response into SubtitleSearchDialog's RemoteSubtitle[] (preserving server ranking). */
-export function parseIptvSearchResults(raw: unknown): { bestId: string | null; results: RemoteSubtitle[] } {
+export function parseIptvSearchResults(raw: unknown): RemoteSubtitle[] {
   const o = rec(raw);
   const language = str(o.language) || "eng";
-  const bestId = str(o.bestId) || null;
-  if (!Array.isArray(o.results)) return { bestId, results: [] };
+  if (!Array.isArray(o.results)) return [];
   const results: RemoteSubtitle[] = [];
   for (const x of o.results) {
     const r = rec(x);
@@ -148,7 +161,7 @@ export function parseIptvSearchResults(raw: unknown): { bestId: string | null; r
       machineTranslated: false,
     });
   }
-  return { bestId, results };
+  return results;
 }
 
 /** Parse POST /v1/iptv/subs/get response. */
@@ -163,8 +176,6 @@ export function parseIptvGetResult(raw: unknown): IptvSubGetResult | null {
     language: str(o.language) || "eng",
     label: str(o.label) || "Subtitles",
     url: rawUrl,
-    cues: Math.max(0, Math.floor(num(o.cues) ?? 0)),
-    cached: o.cached === true,
   };
 }
 
@@ -192,6 +203,9 @@ export function classifyIptvSubError(status: number, data: unknown): IptvSubErro
   if ((status === 404 && code !== "not_found") || status === 501) {
     return { unavailable: true, message: "Subtitles for IPTV aren't available on this server yet.", kind: "notfound" };
   }
+  if (code === "timeout") {
+    return { unavailable: false, message: (status > 0 && err) || SUB_TIMEOUT_MESSAGE, kind: "timeout" };
+  }
   if (status === 0) {
     return { unavailable: false, message: "Couldn't reach the server for subtitles. Check your connection and try again.", kind: "offline" };
   }
@@ -210,12 +224,10 @@ export interface ActiveExtSub {
   subId: string;
   label: string;
   language: string;
-  url: string;
   cues: Cue[];
 }
 
 export interface IptvSubSnapshot {
-  target: IptvSubTarget | null;
   track: ActiveExtSub | null;
   active: boolean;
   delay: number;
@@ -226,8 +238,76 @@ export interface IptvSubSnapshot {
 export interface IptvSubTransport {
   search: (path: string, signal?: AbortSignal) => Promise<{ status: number; data: unknown }>;
   get: (body: Record<string, unknown>, signal?: AbortSignal) => Promise<{ status: number; data: unknown }>;
-  fetchVtt: (path: string, signal?: AbortSignal) => Promise<{ status: number; text: string | null }>;
+  fetchVtt: (path: string, signal?: AbortSignal) => Promise<{ status: number; text: string | null; code?: string }>;
   saveState: (body: Record<string, unknown>, keepalive?: boolean) => Promise<{ status: number; data: unknown }>;
+}
+
+/**
+ * Single-subtitle rule (the one place governing embedded vs external exclusivity):
+ * At most one subtitle may be showing at any time, regardless of arrival order or late/changing track lists.
+ * - While an external subtitle is active, any showing embedded track must be disabled (`-1`).
+ * - While an external subtitle is active or restoring, automatic track prefs must not enable an embedded track (`null`).
+ * - Otherwise, allow `autoPick` if provided, or leave embedded tracks untouched (`null`).
+ */
+export function resolveEmbeddedSubtitle(state: {
+  externalActive: boolean;
+  holdsSubtitles: boolean;
+  embeddedShowing: boolean;
+  autoPick?: number | null;
+}): number | null {
+  if (state.externalActive) return state.embeddedShowing ? -1 : null;
+  if (state.holdsSubtitles) return null;
+  return state.autoPick ?? null;
+}
+
+/** Apply a TrackMenu subtitle selection (null = Off, "ext:…" = external, numeric index = embedded), keeping at most one active. */
+export function applyIptvSubtitlePick(
+  value: string | null,
+  choices: readonly TrackChoice[],
+  session: Pick<IptvSubSession, "pickOff" | "pickExternal" | "pickEmbedded">,
+  selectEmbedded: (index: number) => void,
+): SubtitlePick {
+  if (value == null) {
+    selectEmbedded(-1);
+    session.pickOff();
+    return { off: true };
+  }
+  if (value.startsWith("ext:")) {
+    session.pickExternal();
+    return { off: true };
+  }
+  const idx = Number(value);
+  session.pickEmbedded();
+  selectEmbedded(idx);
+  return makePick(choices, idx);
+}
+
+export type OverlayKeyOutcome = "dialog" | "close-delay" | "close-tracks" | "close-others" | "pass";
+
+/** Key priority for IPTV player overlays: an open Find subtitles dialog owns every key so Esc never exits the player. */
+export function iptvOverlayKey(
+  key: string,
+  open: { findSubs: boolean; delay: boolean; tracks: boolean; others: boolean; panel: boolean },
+): OverlayKeyOutcome {
+  if (open.findSubs) return "dialog";
+  if (key === "Escape" || key === "Backspace") {
+    if (open.delay) return "close-delay";
+    if (open.tracks) return "close-tracks";
+    if (open.others && !open.panel) return "close-others";
+  }
+  return "pass";
+}
+
+/** Player pagehide / unmount cleanup: report progress before teardown resets the clock, flush pending subtitle timing with keepalive, then tear down. */
+export function flushIptvPlayerLeave(
+  session: Pick<IptvSubSession, "flushNudge">,
+  callbacks: { report: (leaving: boolean) => void; finishBuffer: () => void; teardown: () => void },
+  leaving: boolean,
+) {
+  callbacks.report(leaving);
+  session.flushNudge(true);
+  callbacks.finishBuffer();
+  callbacks.teardown();
 }
 
 export interface IptvSubHooks {
@@ -281,7 +361,6 @@ export class IptvSubSession {
 
   get snapshot(): IptvSubSnapshot {
     return {
-      target: this.target,
       track: this.track,
       active: this.active,
       delay: this.delay,
@@ -357,9 +436,9 @@ export class IptvSubSession {
       this.restoring = false;
       if (vtt.status !== 200 || vtt.text == null) return;
       const cues = parseVtt(vtt.text);
-      this.track = { subId: sub.subId, label: sub.label, language: sub.language, url: sub.url, cues };
+      this.track = { subId: sub.subId, label: sub.label, language: sub.language, cues };
       this.active = true;
-      this.delay = clampNudge(sub.offsetMs / 1000);
+      this.delay = clampIptvDelay(sub.offsetMs / 1000);
       this.hooks.onDisableEmbedded();
       this.emit();
     } catch {
@@ -384,6 +463,7 @@ export class IptvSubSession {
     this.restoring = false;
     this.busy = true;
     this.emit();
+    this.hooks.onNote("Searching for subtitles…");
     try {
       const res = await this.transport.get(iptvSubGetBody(myTarget, language), ctl.signal);
       if (myGen !== this.gen || this.target?.item !== myTarget.item || ctl.signal.aborted) return;
@@ -408,18 +488,18 @@ export class IptvSubSession {
       if (vtt.status !== 200 || vtt.text == null) {
         this.busy = false;
         this.emit();
-        this.hooks.onNote("Couldn't load subtitle text.");
+        this.hooks.onNote(vtt.code === "timeout" ? SUB_TIMEOUT_MESSAGE : "Couldn't load subtitle text.");
         return;
       }
       const cues = parseVtt(vtt.text);
       this.busy = false;
-      this.track = { subId: got.subId, label: got.label, language: got.language, url: got.url, cues };
+      this.track = { subId: got.subId, label: got.label, language: got.language, cues };
       this.active = true;
       this.delay = 0;
       this.hooks.onDisableEmbedded();
       this.emit();
       void this.transport.saveState(iptvSubStateBody(myTarget, { subId: got.subId, language: got.language, label: got.label, offsetMs: 0 }));
-      this.hooks.onNote(`Added "${got.label}" and turned it on.`);
+      this.hooks.onNote(`Added "${extTrackLabel(got)}" and turned it on.`);
     } catch {
       if (myGen !== this.gen || this.target?.item !== myTarget.item) return;
       this.busy = false;
@@ -442,7 +522,7 @@ export class IptvSubSession {
       }
       throw new SubtitleError(err.kind, res.status, err.message, err.unavailable);
     }
-    return parseIptvSearchResults(res.data).results;
+    return parseIptvSearchResults(res.data);
   }
 
   /** "Find subtitles…" dialog pick: POST /v1/iptv/subs/get with remoteId, fetch VTT, turn on, save state. */
@@ -471,9 +551,12 @@ export class IptvSubSession {
     const vtt = await this.transport.fetchVtt(filePath, signal);
     if (signal?.aborted) throw new SubtitleError("cancelled");
     if (myGen !== this.gen || this.target?.item !== myTarget.item) return { listed: false, turnedOn: false };
-    if (vtt.status !== 200 || vtt.text == null) throw new SubtitleError("server", vtt.status, "Couldn't load subtitle text.");
+    if (vtt.status !== 200 || vtt.text == null) {
+      if (vtt.code === "timeout") throw new SubtitleError("timeout", 0, SUB_TIMEOUT_MESSAGE);
+      throw new SubtitleError("server", vtt.status, "Couldn't load subtitle text.");
+    }
     const cues = parseVtt(vtt.text);
-    this.track = { subId: got.subId, label: got.label, language: got.language, url: got.url, cues };
+    this.track = { subId: got.subId, label: got.label, language: got.language, cues };
     this.active = true;
     this.delay = 0;
     this.hooks.onDisableEmbedded();
@@ -499,12 +582,12 @@ export class IptvSubSession {
 
   /** User picked an embedded stream subtitle: switch external off and clear remembered external sub on server. */
   pickEmbedded() {
+    const hadExt = this.active || this.track != null || this.restoring;
     this.clearNudgeTimer();
     this.abortInFlight();
     this.gen++;
     this.restored = true;
     this.restoring = false;
-    const hadExt = this.active || this.track != null;
     this.active = false;
     this.busy = false;
     this.emit();
@@ -538,7 +621,7 @@ export class IptvSubSession {
 
   private applyDelay(next: number) {
     if (!this.target || !this.track || !this.active) return;
-    const clamped = clampNudge(next);
+    const clamped = clampIptvDelay(next);
     if (clamped === this.delay && !this.pendingNudge) return;
     this.delay = clamped;
     this.emit();
@@ -556,7 +639,7 @@ export class IptvSubSession {
 
   /** Step timing earlier (-1) or later (+1) by 0.5 s; saved 1.5 s after the last press (or on leaving). */
   nudge(dir: 1 | -1) {
-    this.applyDelay(stepNudge(this.delay, dir));
+    this.applyDelay(stepIptvDelay(this.delay, dir));
   }
 
   /** Reset timing shift back to 0.0 s (uses the same debounced/on-leave save). */

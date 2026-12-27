@@ -13,10 +13,11 @@ export interface SubtitleOverlayProps {
 }
 
 export function SubtitleOverlay({ videoRef, cues, delay, timeOffset = 0 }: SubtitleOverlayProps) {
-  const [shown, setShown] = useState<Cue[]>(() => cuesAt(cues, videoRef.current?.currentTime ?? 0, delay, timeOffset));
+  const read = () => cuesAt(cues, videoRef.current?.currentTime ?? 0, delay, timeOffset);
+  const [shown, setShown] = useState<Cue[]>(read);
   useEffect(() => {
     const update = () => {
-      const next = cuesAt(cues, videoRef.current?.currentTime ?? 0, delay, timeOffset);
+      const next = read();
       setShown((prev) => (prev.length === next.length && prev.every((c, i) => c === next[i]) ? prev : next));
     };
     update();

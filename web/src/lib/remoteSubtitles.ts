@@ -268,6 +268,28 @@ export function reduce(s: Phase, e: Event): Phase {
   }
 }
 
+/** Control visibility in SubtitleSearchDialog: unavailable errors (404 / unconfigured) hide languages, results, and retry. */
+export function dialogControls(state: Phase): {
+  unavailableError: boolean;
+  showLanguages: boolean;
+  showList: boolean;
+  showRetry: boolean;
+  retryLabel: "Try again" | "Search again";
+} {
+  const unavailableError = state.phase === "error" && state.error.unavailable === true;
+  return {
+    unavailableError,
+    showLanguages: !unavailableError,
+    showList:
+      state.phase === "results" ||
+      state.phase === "downloading" ||
+      state.phase === "added" ||
+      (state.phase === "error" && state.action === "download" && !unavailableError),
+    showRetry: !unavailableError && (state.phase === "error" || state.phase === "empty" || state.phase === "idle"),
+    retryLabel: state.phase === "error" && state.action === "search" ? "Try again" : "Search again",
+  };
+}
+
 // ---------- after a download: wait for the item's streams to show the new track ----------
 
 export interface StreamLike {
