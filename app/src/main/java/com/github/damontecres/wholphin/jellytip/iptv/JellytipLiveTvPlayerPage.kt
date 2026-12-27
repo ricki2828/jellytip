@@ -199,7 +199,13 @@ fun JellytipLiveTvPlayerPage(
             playback.detach(playerOwner)
         }
     }
-    LiveScreenRateEffect(playerOwner, playback.player)
+    // Active channel for screen rate: follows playback's target (so rapid Up/Down zaps before ZAP_SETTLE_MS neither
+    // switch the TV nor attribute frames to the wrong channel), and uses [current] on cold Idle open so the switch still
+    // happens while "Tuning…" is up. Films, episodes and recordings are excluded; catch-up may use what is remembered.
+    val rateTarget =
+        (if (playState is IptvPlayState.Idle) current else playState.target)
+            ?.takeIf { it.recordingId == null && it.vodId == null && it.episodeId == null }
+    LiveScreenRateEffect(playerOwner, playback.player, rateTarget?.channelId, remember = rateTarget?.isLive == true, measuring = rateTarget != null && playState is IptvPlayState.Playing && playState.target == rateTarget)
     // App hidden = JellytipIptvPlayback's activity callback stops the stream; no nav-entry ON_STOP stop here (it also
     // fires on Back, while the guide is meant to keep this channel playing)
     LifecycleEventEffect(Lifecycle.Event.ON_START) { playback.play(current, "app shown (full screen)") }

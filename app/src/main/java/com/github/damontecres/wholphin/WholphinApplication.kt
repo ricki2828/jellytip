@@ -56,6 +56,7 @@ class WholphinApplication :
         super.onCreate()
         com.github.damontecres.wholphin.jellytip.jellytipInitGlobalState()
         com.github.damontecres.wholphin.jellytip.channels.JellytipChannelPlaces.open(this)
+        com.github.damontecres.wholphin.jellytip.iptv.LiveScreenRate.warmUp(this)
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy
