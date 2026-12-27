@@ -508,8 +508,11 @@ class LiveEndedRecoveryTest {
         assertEquals(listOf(true, false), failed.screenCalls)
 
         // Trying again from an end screen still opens the channel
+        coEvery { failed.service.streamUrl(any()) } returns "http://example.invalid/again.ts"
         failed.playback.retry()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(IptvPlayState.Opening(live), failed.playback.state.value)
+        assertTrue(failed.playback.holds(live))
 
         // Denied mid-recovery (401 refusal) also turns keep-screen-on off
         val denied = harness(live)
