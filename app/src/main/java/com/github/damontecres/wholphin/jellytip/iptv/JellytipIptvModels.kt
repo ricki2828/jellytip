@@ -170,6 +170,8 @@ data class IptvPlayAnswer(
     val startAt: Long = 0,
     /** Whole item length (s) for a remux (the stream itself only knows what's left); null = unknown. */
     val durationSec: Long? = null,
+    /** Remembered external subtitle for this film or episode (`subtitle` from /v1/iptv/play); null = none. */
+    val subtitle: IptvPlaySubtitle? = null,
 )
 
 /** A server-side recording (ffmpeg copy on the seedbox). Times are epoch seconds. */
@@ -782,6 +784,7 @@ object IptvParse {
                     remux = o.optBoolean("remux", false),
                     startAt = o.longOrNull("startAt") ?: 0L,
                     durationSec = o.longOrNull("duration"),
+                    subtitle = IptvSubParse.playSubtitle(o.optJSONObject("subtitle")),
                 ),
             )
         }

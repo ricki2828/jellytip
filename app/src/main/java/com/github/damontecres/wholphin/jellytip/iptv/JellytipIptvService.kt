@@ -7,6 +7,9 @@ import androidx.compose.runtime.collectAsState
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.json.JSONObject
 import java.net.URLEncoder
 import javax.inject.Inject
@@ -84,6 +87,7 @@ class JellytipIptvService
             lastSpace = null
             hasRecordings.value = false
             JellytipFantasy.switched()
+            IptvSubAvailability.reset()
             _user.value = id
             SportBoardName.on = boardSeen()
             JellytipIptvState.hasIptv.value = id?.let { k -> prefs.takeIf { it.contains("has_$k") }?.getBoolean("has_$k", false) }
@@ -584,6 +588,29 @@ class JellytipIptvService
             return IptvParse.play(res.first, res.second)
         }
 
+        /** Scope that outlives the player screen so flush-on-leave subtitle state saves complete. */
+        val subPersistScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        /** Transport for `/v1/iptv/subs/*` (films and series episodes only). */
+        fun subtitleTransport(): IptvSubTransport =
+            object : IptvSubTransport {
+                override suspend fun search(path: String): IptvSubHttp =
+                    api.userCall(path, timeoutMs = SUB_SEARCH_TIMEOUT_MS)?.let { IptvSubHttp(it.first, it.second) }
+                        ?: IptvSubHttp(0, null)
+
+                override suspend fun get(body: String): IptvSubHttp =
+                    api.userCall("v1/iptv/subs/get", body, timeoutMs = SUB_GET_TIMEOUT_MS)?.let { IptvSubHttp(it.first, it.second) }
+                        ?: IptvSubHttp(0, null)
+
+                override suspend fun fetchVtt(path: String): IptvSubHttp =
+                    api.userCall(path, timeoutMs = IPTV_SUB_FILE_TIMEOUT_MS)?.let { IptvSubHttp(it.first, it.second) }
+                        ?: IptvSubHttp(0, null)
+
+                override suspend fun saveState(body: String) {
+                    api.userCall("v1/iptv/subs/state", body, timeoutMs = SUB_STATE_TIMEOUT_MS)
+                }
+            }
+
         companion object {
             const val FAV = "fav"
             const val RECENT = "recent"
@@ -593,6 +620,9 @@ class JellytipIptvService
             private const val LIVE_CHECK_TTL_MS = 10 * 60_000L
             private const val ON_NOW_TTL_MS = 2 * 60_000L
             private const val UPCOMING_TTL_MS = 10 * 60_000L
+            private const val SUB_SEARCH_TIMEOUT_MS = 20_000L
+            private const val SUB_GET_TIMEOUT_MS = 25_000L
+            private const val SUB_STATE_TIMEOUT_MS = 10_000L
         }
     }
 

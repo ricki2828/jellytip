@@ -157,6 +157,10 @@ class JellytipIptvPlayback
         private val _state = MutableStateFlow<IptvPlayState>(IptvPlayState.Idle)
         val state: StateFlow<IptvPlayState> = _state
 
+        /** Remembered external subtitle from `/v1/iptv/play` for the current film / episode (null on Live TV). */
+        private val _playSubtitle = MutableStateFlow<Pair<IptvTarget, IptvPlaySubtitle?>?>(null)
+        val playSubtitle: StateFlow<Pair<IptvTarget, IptvPlaySubtitle?>?> = _playSubtitle
+
         /** The ExoPlayer once created (Compose state so surfaces appear when it exists). */
         var player by mutableStateOf<ExoPlayer?>(null)
             private set
@@ -927,6 +931,7 @@ class JellytipIptvPlayback
             job?.cancel()
             okJob?.cancel()
             val gen = ownerPolicy.bump()
+            if (_playSubtitle.value?.first != target) _playSubtitle.value = null
             setState(IptvPlayState.Opening(target), reason)
             JellytipTrace.player("iptv", "open ${target.channelId} ${target.label} start=${target.start} format=$format ($reason)")
             job =
@@ -979,6 +984,9 @@ class JellytipIptvPlayback
                                 r.answer.remux && rs != null -> p.setMediaSource(rs.createMediaSource(item))
                                 startMs > 0 && !r.answer.remux -> p.setMediaItem(item, startMs)
                                 else -> p.setMediaItem(item)
+                            }
+                            if (IptvSubRules.targetOf(target) != null) {
+                                _playSubtitle.value = target to r.answer.subtitle
                             }
                             loadedTarget = target
                             p.playWhenReady = true
@@ -1093,6 +1101,7 @@ class JellytipIptvPlayback
             watchJob?.cancel()
             stableJob?.cancel()
             recTarget = null
+            _playSubtitle.value = null
             _note.value = null
             if (_state.value !is IptvPlayState.Idle) {
     JellytipTrace.player("iptv", "stop ($reason) owners=$owners vol=$volume player=${player != null} ${describe(_state.value)}")

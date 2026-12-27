@@ -183,8 +183,38 @@ fun JellytipIptvPlayPage(
                 .flushSoon()
         }
     }
-    // Audio & subtitles (Up): the menu, and the person's languages asked for on open (put back when the page goes)
-    var trackMenu by remember(target) { mutableStateOf(false) }
+    // Audio & subtitles (Up): the menu, external subtitles (films/episodes), and the person's languages asked for on open
+    var subLayer by remember(target) { mutableStateOf(IptvSubLayer.NONE) }
+    var subReturnKey by remember(target) { mutableStateOf<String?>(null) }
+    val subToaster = remember(context) { IptvSubToaster(context) }
+    val subSession =
+        remember {
+            IptvSubSession(
+                transport = viewModel.service.subtitleTransport(),
+                sessionScope = scope,
+                persistScope = viewModel.service.subPersistScope,
+                onDisableEmbedded = { playback.player?.let { IptvTracks.subtitlesOff(it) } },
+                onNote = { subToaster.show(it) },
+                onUnavailable = { IptvSubAvailability.markUnavailable() },
+                initialUnavailable = IptvSubAvailability.unavailable,
+                initialTarget = target,
+            )
+        }
+    val extSub by subSession.state.collectAsState()
+    val playSubtitle by playback.playSubtitle.collectAsState()
+    LaunchedEffect(target, playSubtitle) {
+        subSession.setTarget(target)
+        val pair = playSubtitle
+        if (pair != null && pair.first == target) {
+            subSession.restoreFromPlay(pair.second)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            subSession.leave()
+            subToaster.cancel()
+        }
+    }
     // The overlay (lane B, Ricki 21-Nov: one overlay like the library player): its buttons, the More list
     var overlay by remember { mutableStateOf(false) }
     var overlayTick by remember { mutableIntStateOf(0) }
@@ -238,6 +268,7 @@ fun JellytipIptvPlayPage(
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        subSession.flushNudge()
         // Only this page's own stream: a page leaving behind a newer one (copy swap) must not stop it
         if (playback.state.value.target == target) {
             playback.saveProgress(target)
@@ -251,8 +282,8 @@ fun JellytipIptvPlayPage(
         controlsVisible = false
     }
     // The overlay hides itself after 5 s without a key (never while one of its menus is open)
-    LaunchedEffect(overlay, overlayTick, trackMenu, moreOpen, recMenu) {
-        if (overlay && !trackMenu && !moreOpen && !recMenu) {
+    LaunchedEffect(overlay, overlayTick, subLayer, moreOpen, recMenu) {
+        if (overlay && subLayer == IptvSubLayer.NONE && !moreOpen && !recMenu) {
             delay(IptvPlayControls.HIDE_MS)
             overlay = false
         }
@@ -271,7 +302,7 @@ fun JellytipIptvPlayPage(
     LaunchedEffect(playState is IptvPlayState.Failed) {
         if (playState is IptvPlayState.Failed) {
             overlay = false
-            trackMenu = false
+            subLayer = IptvSubLayer.NONE
             moreOpen = false
             pendingSeek = null // a skip still waiting would open the stream again
             seekHeld = false
@@ -746,7 +777,16 @@ fun JellytipIptvPlayPage(
             }.focusable(),
     ) {
         playback.player?.let { PlayerSurface(player = it, surfaceType = SURFACE_TYPE_SURFACE_VIEW, modifier = Modifier.fillMaxSize()) }
-        // Text and bitmap (PGS / DVB) cues alike, in the person's system caption style and size
+        val subRender =
+            rememberIptvSubRenderState(
+                target = target,
+                playback = playback,
+                player = player0,
+                playingThis = playingThis,
+                embeddedCues = subtitleCues,
+                extSnap = extSub,
+            )
+        // Text and bitmap (PGS / DVB) cues alike, or found external cues (at most one at a time), in system caption style
         androidx.compose.ui.viewinterop.AndroidView(
             factory = {
                 androidx.media3.ui.SubtitleView(it).apply {
@@ -754,7 +794,7 @@ fun JellytipIptvPlayPage(
                     setUserDefaultTextSize()
                 }
             },
-            update = { it.setCues(subtitleCues) },
+            update = { it.setCues(subRender.cues) },
             modifier = Modifier.fillMaxSize(),
         )
         val recoveryNote by playback.note.collectAsState()
@@ -779,15 +819,22 @@ fun JellytipIptvPlayPage(
             )
         }
         StreamBusyPopup(playState, playback)
-        val tp = playback.player
-        if (trackMenu && tp != null) {
-            IptvTrackMenu(tp) {
-                trackMenu = false
+        IptvSubtitleDialogs(
+            layer = subLayer,
+            player = playback.player,
+            target = target,
+            extSnap = extSub,
+            subSession = subSession,
+            preferredLanguage = { preferredIptvSubtitleLanguage(viewModel.appPreferences, viewModel.serverRepository) },
+            returnFocusKey = subReturnKey,
+            onReturnFocusKey = { subReturnKey = it },
+            onLayerChange = { subLayer = it },
+            onCloseToPlayer = {
                 overlayTick++
                 if (overlay) playFocus.tryRequestFocus() else if (failed == null) focus.tryRequestFocus()
-            }
-        }
-        if (failed == null && (overlay || controlsVisible)) {
+            },
+        )
+        if (failed == null && subLayer != IptvSubLayer.TIMING && (overlay || controlsVisible)) {
             val tp2 = playback.player
             val block = remember(target, detail) { IptvTitleBlock.of(target.label, detail, target.episodeId) }
             block.logo?.let { logo ->
@@ -815,7 +862,7 @@ fun JellytipIptvPlayPage(
                 playing = playing,
                 nowMs = System.currentTimeMillis(),
                 buttons = overlay,
-                subtitlesOn = tp2?.currentTracks?.groups?.any { it.type == androidx.media3.common.C.TRACK_TYPE_TEXT && it.isSelected } == true,
+                subtitlesOn = subRender.subtitlesOn,
                 tracksEnabled = tp2 != null && playState is IptvPlayState.Playing,
                 playFocus = playFocus,
                 onPlayPause = {
@@ -826,7 +873,10 @@ fun JellytipIptvPlayPage(
                     }
                     overlayTick++
                 },
-                onTracks = { trackMenu = true },
+                onTracks = {
+                    subReturnKey = null
+                    subLayer = IptvSubLayer.MENU
+                },
                 onMore = { moreOpen = true },
                 onInteraction = { overlayTick++ },
                 modifier = Modifier.align(Alignment.BottomStart),
