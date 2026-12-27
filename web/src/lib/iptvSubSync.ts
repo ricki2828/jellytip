@@ -95,7 +95,7 @@ export interface AutoMatchOutcome {
 }
 
 export interface IptvSubSyncTransport {
-  directStop?: (keepalive?: boolean) => Promise<{ status: number; data: unknown }>;
+  directStop?: (id: string, keepalive?: boolean) => Promise<{ status: number; data: unknown }>;
   start: (body: Record<string, unknown>) => Promise<{ status: number; data: unknown }>;
   status: (jobId: string) => Promise<{ status: number; data: unknown }>;
   cancel: (jobId: string, keepalive?: boolean) => Promise<{ status: number; data: unknown }>;
@@ -196,17 +196,14 @@ export function classifySyncStartError(status: number, data: unknown): AutoMatch
   const o = rec(data);
   const code = str(o.code);
   const err = str(o.error);
-  const canReopen = typeof o.canReopen === "boolean" ? o.canReopen : status !== 0;
   const reopenAfterMs = num(o.reopenAfterMs);
-  if (
-    (status === 404 && code !== "not_found") ||
-    status === 501 ||
-    (status === 503 && code === "unavailable")
-  ) {
+  const routeMissing = (status === 404 && !code) || status === 501;
+  const matcherUnavailable = status === 503 && code === "unavailable";
+  if (routeMissing || matcherUnavailable) {
     return {
       unavailable: true,
-      message: err || "Auto-match isn't available on this server right now.",
-      canReopen,
+      message: matcherUnavailable && err ? err : "Auto-match isn't available on this server right now.",
+      canReopen: typeof o.canReopen === "boolean" ? o.canReopen : true,
       reopenAfterMs: reopenAfterMs != null ? Math.max(0, Math.round(reopenAfterMs)) : 0,
     };
   }
@@ -214,10 +211,12 @@ export function classifySyncStartError(status: number, data: unknown): AutoMatch
     return {
       unavailable: false,
       message: "Couldn't reach the server for auto-match. Resuming playback.",
-      canReopen: true,
-      reopenAfterMs: reopenAfterMs != null ? Math.max(0, Math.round(reopenAfterMs)) : SUBSYNC_SAFE_FALLBACK_MS,
+      canReopen: typeof o.canReopen === "boolean" ? o.canReopen : false,
+      reopenAfterMs: reopenAfterMs != null ? Math.max(0, Math.round(reopenAfterMs)) : null,
     };
   }
+  const serverUnknown = status >= 500 && typeof o.canReopen !== "boolean";
+  const canReopen = typeof o.canReopen === "boolean" ? o.canReopen : !serverUnknown;
   const fallback =
     status === 409
       ? "Another stream is active on this account right now."
@@ -228,7 +227,7 @@ export function classifySyncStartError(status: number, data: unknown): AutoMatch
     unavailable: false,
     message: err || fallback,
     canReopen,
-    reopenAfterMs: reopenAfterMs != null ? Math.max(0, Math.round(reopenAfterMs)) : 0,
+    reopenAfterMs: reopenAfterMs != null ? Math.max(0, Math.round(reopenAfterMs)) : canReopen ? 0 : null,
   };
 }
 
@@ -388,20 +387,20 @@ export class IptvSubSyncController {
 
   // Called by native foreground Handler every ~1 s so sleeping WebView timers never stall polling or reopen waits.
   tick(): void {
-    if (this.phase === "idle" || this.inFlight || this.cancelInFlight) return;
+    if (this.phase === "idle") return;
+    if (
+      (this.phase === "closing" || this.phase === "starting" || this.phase === "matching" || this.phase === "cancelling") &&
+      this.startedAt > 0 &&
+      this.now() - this.startedAt >= this.giveUpMs
+    ) {
+      this.handleGiveUp(this.runId);
+      return;
+    }
+    if (this.inFlight || this.cancelInFlight) return;
     if (this.scheduledAction != null && this.scheduledAtMs != null && this.now() >= this.scheduledAtMs) {
       const action = this.scheduledAction;
       this.clearScheduled();
       action();
-      return;
-    }
-    if (
-      (this.phase === "matching" || this.phase === "cancelling") &&
-      this.startedAt > 0 &&
-      this.now() - this.startedAt >= this.giveUpMs
-    ) {
-      this.clearScheduled();
-      this.handleGiveUp(this.runId);
     }
   }
 
@@ -459,7 +458,7 @@ export class IptvSubSyncController {
     }
     if (req.direct && typeof this.transport.directStop === "function") {
       try {
-        await this.transport.directStop(false);
+        await this.transport.directStop(subTarget.item, false);
       } catch {
         // Best-effort direct stop; still awaited before POST /sync.
       }
@@ -529,7 +528,9 @@ export class IptvSubSyncController {
     if (err.unavailable) {
       this.markUnavailable();
     }
-    const waitMs = err.reopenAfterMs ?? (res.status === 0 ? SUBSYNC_SAFE_FALLBACK_MS : 0);
+    const remainingToCap = Math.max(0, this.giveUpMs - (this.now() - this.startedAt));
+    // Never open a stream before server release is known; when unknown (e.g. dropped POST), wait until 75 s after start.
+    const waitMs = err.canReopen ? Math.max(0, err.reopenAfterMs ?? 0) : remainingToCap;
     if (this.abandoned) {
       this.scheduleAbandonedRelease(myRun, waitMs);
       return;
@@ -782,12 +783,16 @@ export class IptvSubSyncController {
 
   private handleGiveUp(myRun: number) {
     if (myRun !== this.runId) return;
+    // Supersede any hung in-flight POST/poll/cancel so a late response cannot touch the reopened state.
+    const nextRun = ++this.runId;
+    this.inFlight = false;
+    this.cancelInFlight = false;
     this.clearScheduled();
     if (this.abandoned) {
-      this.finishAbandoned(myRun);
+      this.finishAbandoned(nextRun);
       return;
     }
-    this.enterSettlingReopen(myRun, 0, {
+    this.enterSettlingReopen(nextRun, 0, {
       kind: "timeout",
       note: "Auto-match timed out. Resuming playback.",
     });

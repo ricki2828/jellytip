@@ -41,7 +41,7 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown, tim
   let timedOut = false;
   try {
     if (isNative) {
-      const r = method === "GET" ? await nativeGetJson<T & IptvError>(url, headers, timeoutMs || 15000) : await nativePostJson<T & IptvError>(url, headers, body ?? {});
+      const r = method === "GET" ? await nativeGetJson<T & IptvError>(url, headers, timeoutMs || 15000) : await nativePostJson<T & IptvError>(url, headers, body ?? {}, timeoutMs || 15000);
       return { status: r.status, data: r.data };
     }
     const ctl = timeoutMs > 0 ? new AbortController() : null;
@@ -494,8 +494,8 @@ export const markIptvSubsUnavailable = () => { subsUnavailable = true; };
 export const isIptvSubSyncUnavailable = () => subSyncUnavailable;
 export const markIptvSubSyncUnavailable = () => { subSyncUnavailable = true; };
 
-// POST v1/iptv/direct/stop (direct-from-provider playback stop before auto-match)
-export const iptvDirectStop = (body: Record<string, unknown> = {}, keepalive = false) =>
+// POST v1/iptv/direct/stop {id} (direct-from-provider playback stop before auto-match)
+export const iptvDirectStop = (body: { id: string }, keepalive = false) =>
   call<unknown>("POST", "v1/iptv/direct/stop", body, 10_000, keepalive);
 
 // POST v1/iptv/subs/sync {item, series?, subId, positionMs}

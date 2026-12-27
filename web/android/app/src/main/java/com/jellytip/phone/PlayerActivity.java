@@ -136,7 +136,7 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView titleView;
     private boolean live;
     /** The open player (one at a time), for [provideUrl] answers from the web app. */
-    static java.lang.ref.WeakReference<PlayerActivity> instance = new java.lang.ref.WeakReference<>(null);
+    static volatile java.lang.ref.WeakReference<PlayerActivity> instance = new java.lang.ref.WeakReference<>(null);
     private String channelId;
     private String channelTitle;
     private final java.util.List<String[]> alternates = new java.util.ArrayList<>(); // {id, name}
@@ -172,7 +172,7 @@ public class PlayerActivity extends AppCompatActivity {
     /** Set by "Live": once the reloaded recording is ready, jump near its (new) end. */
     private boolean toLiveEdge;
     private int session;
-    String openId = "";
+    volatile String openId = "";
     private FrameLayout root;
     /** One /live poller for the drawer, the portrait panel and flip alerts; null without a live match. */
     private LiveFeed liveFeed;
@@ -235,6 +235,7 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView pauseFlash;
     private boolean wasPlaying;
     private final Runnable hidePauseFlash = () -> {
+        if (this.closing || isAutoMatchActive()) return;
         if (pauseFlash != null) pauseFlash.setVisibility(View.GONE);
         updateCenteredPlay();
     };
@@ -252,6 +253,7 @@ public class PlayerActivity extends AppCompatActivity {
         new Runnable() {
             @Override
             public void run() {
+                if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive())) return;
                 emitProgress();
                 handler.postDelayed(this, PROGRESS_MS);
             }
@@ -421,6 +423,11 @@ public class PlayerActivity extends AppCompatActivity {
         if ("pre".equals(phase) && startsAtMs > System.currentTimeMillis()) addPreGameCard(root);
         view.setControllerVisibilityListener(
             (PlayerView.ControllerVisibilityListener) visibility -> {
+                if (isAutoMatchActive()) {
+                    for (View o : overlays) o.setVisibility(View.GONE);
+                    closeTracksMenu();
+                    return;
+                }
                 for (View o : overlays) o.setVisibility(visibility);
                 if (visibility != View.VISIBLE) closeTracksMenu();
                 if (visibility == View.VISIBLE) showPreCard();
@@ -751,15 +758,29 @@ public class PlayerActivity extends AppCompatActivity {
         return inPip();
     }
 
+    private boolean isAutoMatchActive() {
+        return iptvSubs != null && iptvSubs.isAutoMatchActive();
+    }
+
+    boolean hasSavedMediaItem() {
+        return item != null;
+    }
+
     FrameLayout getOverlayRoot() {
         return root;
     }
 
     // Saves playback state and synchronously releases ExoPlayer (closing the HTTP stream) while keeping the last frame.
     void suspendForAutoMatch(IptvSubController.SavedPlayback saved) {
+        // Supersede any pending delayed reconnect/reload lambdas and cancel repeating player jobs.
+        recoveryGen++;
+        reloadPending = false;
+        pending.clear();
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(skipTick);
         handler.removeCallbacks(hidePauseFlash);
+        handler.removeCallbacks(stallTick);
+        handler.removeCallbacks(perfTick);
         hideSkip();
         closeTracksMenu();
         if (centeredPlay != null) centeredPlay.setVisibility(View.GONE);
@@ -824,7 +845,11 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     void closeFromAutoMatchError(String message) {
-        if (message != null && !message.isEmpty()) notice(message, false);
+        String text = message != null && !message.isEmpty() ? message : AutoMatchPolicy.TRY_AGAIN_ERROR;
+        close("error", null, text, "AUTO_MATCH_FAILED");
+    }
+
+    void closeFromAutoMatchBack() {
         close("back", null);
     }
 
@@ -1085,7 +1110,7 @@ public class PlayerActivity extends AppCompatActivity {
             reloadPending = false;
             handler.postDelayed(
                 () -> {
-                    if (closing || stuckCard != null || item != was || gen != recoveryGen) return; // (another channel or recovery took over meanwhile: leave it be)
+                    if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive()) || stuckCard != null || item != was || gen != recoveryGen) return; // (another channel, auto-match, or recovery took over meanwhile: leave it be)
                     if (live) {
                         rxQuiet.reset();
                         stallPolicy.markOpenInFlight();
@@ -1118,7 +1143,7 @@ public class PlayerActivity extends AppCompatActivity {
         new Runnable() {
             @Override
             public void run() {
-                if (closing || player == null) return;
+                if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive())) return;
                 if (stuckCard != null) { // waiting for a tap: no automatic recovery meanwhile
                     handler.postDelayed(this, 1_000);
                     return;
@@ -1186,7 +1211,7 @@ public class PlayerActivity extends AppCompatActivity {
         new Runnable() {
             @Override
             public void run() {
-                if (closing || player == null) return;
+                if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive())) return;
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (playLog.beat(now, player.getTotalBufferedDuration())) perfWindow(now);
                 if (playLog.full()) sendPerf();
@@ -1361,7 +1386,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** Open the same live link again (it picks up at the edge), a few times, then another channel or an error. */
     private void reloadLive(String why) {
-        if (player == null || closing || !pending.isEmpty() || stuckCard != null) return; // a new link is already on its way, or the stuck card is up
+        if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive()) || !pending.isEmpty() || stuckCard != null) return; // a new link is already on its way, or the stuck card is up
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastLiveReload > LIVE_RELOAD_WINDOW_MS || !java.util.Objects.equals(channelId, reloadChannel)) liveReloads = 0;
         reloadChannel = channelId;
@@ -1386,7 +1411,7 @@ public class PlayerActivity extends AppCompatActivity {
         handler.postDelayed(
             () -> {
                 if (gen == recoveryGen) reloadPending = false; // (a superseded reload leaves the flag to whatever replaced it)
-                if (closing || player == null || item != was || stuckCard != null || gen != recoveryGen) return;
+                if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive()) || item != was || stuckCard != null || gen != recoveryGen) return;
                 if (why.startsWith("picture frozen") || why.startsWith("drop storm")) { // (a picture that was moving owes moving video; a still slate after a plain stream end does not)
                     pictureWatch.expectMoving(android.os.SystemClock.elapsedRealtime());
                 }
@@ -1404,6 +1429,10 @@ public class PlayerActivity extends AppCompatActivity {
      * failover | kickoff | live. No answer in 15 s = error.
      */
     private void requestUrl(String reason, String forChannel, long start, long stop, UrlCallback cb) {
+        if (!AutoMatchPolicy.shouldAllowStreamOpen(closing, isAutoMatchActive())) {
+            cb.onUrl(null, null, "auto-match active");
+            return;
+        }
         PlayerPlugin p = PlayerPlugin.current;
         if (p == null) {
             cb.onUrl(null, null, "no web app");
@@ -1423,7 +1452,7 @@ public class PlayerActivity extends AppCompatActivity {
         handler.postDelayed(
             () -> {
                 UrlCallback left = pending.remove(id);
-                if (left != null) left.onUrl(null, null, "timeout");
+                if (left != null && AutoMatchPolicy.shouldAllowStreamOpen(closing, isAutoMatchActive())) left.onUrl(null, null, "timeout");
             },
             URL_TIMEOUT_MS
         );
@@ -1432,11 +1461,12 @@ public class PlayerActivity extends AppCompatActivity {
     /** From PlayerPlugin.provideUrl (main thread). */
     void onProvidedUrl(int requestId, String url, String mime, String error) {
         UrlCallback cb = pending.remove(requestId);
-        if (cb != null && !closing) cb.onUrl(url, mime, error);
+        if (cb != null && AutoMatchPolicy.shouldAllowStreamOpen(closing, isAutoMatchActive())) cb.onUrl(url, mime, error);
     }
 
     /** Play another link in place (failover, kick-off, back to live). */
     private void switchTo(String url, String mime, boolean seekable) {
+        if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive())) return;
         closeTracksMenu();
         TrackSelectionParameters.Builder tracks = player.getTrackSelectionParameters().buildUpon();
         tracks.clearOverridesOfType(C.TRACK_TYPE_AUDIO);
@@ -1634,7 +1664,7 @@ public class PlayerActivity extends AppCompatActivity {
     private final Runnable hidePre = this::hidePreCard;
 
     private void showPreCard() {
-        if (preCard == null) return;
+        if (preCard == null || isAutoMatchActive()) return;
         long now = System.currentTimeMillis();
         if (startsAtMs <= now) return;
         long mins = (startsAtMs - now + 59_999) / 60_000;
@@ -1766,10 +1796,14 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void close(String reason, PlaybackException error) {
+        close(reason, error, null, null);
+    }
+
+    private void close(String reason, PlaybackException error, String errorMessage, String errorCode) {
         if (closing) return;
         closing = true;
-        long savedMatchPos = iptvSubs != null && iptvSubs.isAutoMatchActive() ? iptvSubs.getSavedPositionMs() : 0L;
-        long savedMatchDur = iptvSubs != null && iptvSubs.isAutoMatchActive() ? iptvSubs.getSavedDurationMs() : 0L;
+        long savedMatchPos = iptvSubs != null ? iptvSubs.getSavedPositionMs() : 0L;
+        long savedMatchDur = iptvSubs != null ? iptvSubs.getSavedDurationMs() : 0L;
         if (iptvSubs != null) iptvSubs.onClose();
         handler.removeCallbacksAndMessages(null);
         if (playLog != null && player != null) {
@@ -1800,6 +1834,9 @@ public class PlayerActivity extends AppCompatActivity {
                 String iptv = header(http.headerFields, "X-Iptv-Error");
                 if (iptv != null) data.putExtra(RESULT_IPTV_ERROR, iptv);
             }
+        } else if (errorMessage != null && !errorMessage.isEmpty()) {
+            data.putExtra(RESULT_ERROR, errorMessage);
+            data.putExtra(RESULT_ERROR_CODE, errorCode != null ? errorCode : "");
         }
         setResult(RESULT_OK, data);
         // The player runs in its own task (the mini player floats over the app), so open() is answered directly
@@ -1865,6 +1902,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (iptvSubs != null) iptvSubs.onConfigurationChanged();
         root.post(this::applyLayout);
     }
 
@@ -2073,6 +2111,7 @@ public class PlayerActivity extends AppCompatActivity {
         new Runnable() {
             @Override
             public void run() {
+                if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive())) return;
                 updateSkip();
                 if (!closing && !skipSegs.isEmpty()) handler.postDelayed(this, SKIP_TICK_MS);
             }
@@ -2106,7 +2145,7 @@ public class PlayerActivity extends AppCompatActivity {
             skipButton.setOnClickListener(v -> onSkipClick());
             root.addView(skipButton, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END));
         }
-        handler.post(skipTick);
+        if (!isAutoMatchActive()) handler.post(skipTick);
     }
 
     private SkipSeg activeSkip(long posMs) {
@@ -2312,7 +2351,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void enterPip() {
-        if (android.os.Build.VERSION.SDK_INT < 26 || !supportsPip() || closing) return;
+        if (android.os.Build.VERSION.SDK_INT < 26 || !supportsPip() || closing || isAutoMatchActive()) return;
         try {
             enterPictureInPictureMode(pipParams());
         } catch (IllegalStateException | IllegalArgumentException ignored) {
@@ -2324,11 +2363,11 @@ public class PlayerActivity extends AppCompatActivity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (android.os.Build.VERSION.SDK_INT < 31 && player != null && player.getPlayWhenReady() && !closing) enterPip();
+        if (android.os.Build.VERSION.SDK_INT < 31 && player != null && player.getPlayWhenReady() && !closing && !isAutoMatchActive()) enterPip();
     }
 
     private void updatePip() {
-        if (android.os.Build.VERSION.SDK_INT < 26 || !supportsPip() || closing || player == null) return;
+        if (android.os.Build.VERSION.SDK_INT < 26 || !supportsPip() || closing) return;
         try {
             setPictureInPictureParams(pipParams());
         } catch (IllegalStateException | IllegalArgumentException ignored) {
@@ -2341,7 +2380,7 @@ public class PlayerActivity extends AppCompatActivity {
         android.app.PictureInPictureParams.Builder b = new android.app.PictureInPictureParams.Builder().setAspectRatio(new android.util.Rational(16, 9));
         android.graphics.Rect hint = new android.graphics.Rect();
         if (view != null && view.getGlobalVisibleRect(hint) && hint.width() > 0) b.setSourceRectHint(hint);
-        boolean playing = player != null && player.getPlayWhenReady() && stuckCard == null;
+        boolean playing = AutoMatchPolicy.shouldEnableAutoPip(player != null && player.getPlayWhenReady(), stuckCard != null, closing, isAutoMatchActive());
         java.util.List<android.app.RemoteAction> actions = new java.util.ArrayList<>();
         actions.add(pipAction(PIP_PLAY_PAUSE, playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pause" : "Play"));
         if (fromKickOff || growing) actions.add(pipAction(PIP_LIVE, android.R.drawable.ic_media_next, "Back to live"));
@@ -2349,7 +2388,7 @@ public class PlayerActivity extends AppCompatActivity {
         int max = getMaxNumPictureInPictureActions();
         while (actions.size() > max && actions.size() > 1) actions.remove(actions.size() - 2); // keep Close
         b.setActions(actions);
-        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing && !closing);
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing);
         return b.build();
     }
 
@@ -2364,8 +2403,14 @@ public class PlayerActivity extends AppCompatActivity {
         new android.content.BroadcastReceiver() {
             @Override
             public void onReceive(android.content.Context context, Intent intent) {
-                if (closing || player == null) return;
-                switch (intent.getIntExtra("control", 0)) {
+                if (closing) return;
+                int ctrl = intent.getIntExtra("control", 0);
+                if (ctrl == PIP_CLOSE) {
+                    close("back", null);
+                    return;
+                }
+                if (!AutoMatchPolicy.shouldAllowPlayerJob(closing, player != null, isAutoMatchActive())) return;
+                switch (ctrl) {
                     case PIP_PLAY_PAUSE:
                         if (stuckCard != null) retryStuck();
                         else player.setPlayWhenReady(!player.getPlayWhenReady());
@@ -2373,9 +2418,6 @@ public class PlayerActivity extends AppCompatActivity {
                     case PIP_LIVE:
                         if (fromKickOff && kickOffButton != null) toggleKickOff();
                         else if (growing) jumpToLive();
-                        break;
-                    case PIP_CLOSE:
-                        close("back", null);
                         break;
                     default:
                         break;
@@ -2406,10 +2448,12 @@ public class PlayerActivity extends AppCompatActivity {
             if (liveDrawer != null) liveDrawer.hideNow();
             if (iptvSubs != null) iptvSubs.onPipChanged(true);
         } else {
-            view.setUseController(true);
-            view.showController();
-            if (stuckCard != null) stuckCard.setVisibility(View.VISIBLE);
-            updateCenteredPlay();
+            if (AutoMatchPolicy.shouldRestoreControllerOnPipExit(isAutoMatchActive())) {
+                view.setUseController(true);
+                view.showController();
+                updateCenteredPlay();
+            }
+            if (stuckCard != null && !isAutoMatchActive()) stuckCard.setVisibility(View.VISIBLE);
             applyRotationRule();
             if (iptvSubs != null) iptvSubs.onPipChanged(false);
         }

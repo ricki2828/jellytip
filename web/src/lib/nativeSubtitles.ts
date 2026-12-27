@@ -209,7 +209,12 @@ export class NativeIptvSubBridge {
                 void this.plugin.setAutoMatch({ openId: myOpen, phase: "reopen" }).catch(() => undefined);
                 return;
               }
-              const link = await this.onFetchReopenLink(this.autoMatchPositionMs);
+              let link: NativeReopenLinkResult;
+              try {
+                link = await this.onFetchReopenLink(this.autoMatchPositionMs);
+              } catch {
+                link = { error: "Couldn't resume playback. Try again." };
+              }
               if (this.openId !== myOpen) return;
               if ("error" in link) {
                 void this.plugin.setAutoMatch({ openId: myOpen, phase: "close", error: link.error }).catch(() => undefined);
@@ -366,16 +371,60 @@ export class NativeIptvSubBridge {
         this.session.flushNudge(false);
         break;
       case "autoMatchStart": {
-        if (!this.sync || !this.autoMatchNativeSupported || this.syncUnavailable) break;
         const snap = this.session.snapshot;
-        if (!snap.active || !snap.track) break;
+        const canStart =
+          !!this.sync &&
+          !!this.autoMatchNativeSupported &&
+          !this.syncUnavailable &&
+          snap.active &&
+          !!snap.track &&
+          iptvSubTarget(this.target) != null;
+        if (!canStart) {
+          // Declined before contacting server: only reopen immediately when no sync job is running.
+          if (typeof this.plugin.setAutoMatch === "function") {
+            if (!this.sync || this.sync.snapshot.phase === "idle") {
+              void this.plugin.setAutoMatch({ openId: this.openId, phase: "reopen" }).catch(() => undefined);
+            } else {
+              const cur = this.sync.snapshot;
+              void this.plugin
+                .setAutoMatch({
+                  openId: this.openId,
+                  phase: cur.phase,
+                  progress: cur.progress,
+                  etaSec: cur.etaSec,
+                  etaText: cur.etaText,
+                  canCancel: cur.canCancel,
+                  cancelling: cur.cancelling,
+                })
+                .catch(() => undefined);
+            }
+          }
+          break;
+        }
+        if (this.sync!.snapshot.phase !== "idle") {
+          const cur = this.sync!.snapshot;
+          if (typeof this.plugin.setAutoMatch === "function") {
+            void this.plugin
+              .setAutoMatch({
+                openId: this.openId,
+                phase: cur.phase,
+                progress: cur.progress,
+                etaSec: cur.etaSec,
+                etaText: cur.etaText,
+                canCancel: cur.canCancel,
+                cancelling: cur.cancelling,
+              })
+              .catch(() => undefined);
+          }
+          break;
+        }
         const posMs = typeof e.positionMs === "number" && Number.isFinite(e.positionMs) ? Math.max(0, Math.round(e.positionMs)) : 0;
         const durMs = typeof e.durationMs === "number" && Number.isFinite(e.durationMs) ? Math.max(0, Math.round(e.durationMs)) : 0;
         this.autoMatchPositionMs = posMs;
         this.onSaveProgress?.(posMs, durMs);
-        void this.sync.start({
+        void this.sync!.start({
           target: this.target,
-          subId: snap.track.subId,
+          subId: snap.track!.subId,
           positionMs: posMs,
           direct: this.direct,
         });

@@ -25,9 +25,24 @@ export async function nativeGetJson<T>(url: string, headers: Record<string, stri
   return { status: res.status, data: data as T | null };
 }
 
-export async function nativePostJson<T>(url: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; data: T | null }> {
-  const res = await CapacitorHttp.post({ url, headers: { ...headers, "Content-Type": "application/json" }, data: body, responseType: "json" });
-  return { status: res.status, data: (typeof res.data === "string" ? null : res.data) as T | null };
+export async function nativePostJson<T>(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 15_000): Promise<{ status: number; data: T | null }> {
+  const res = await CapacitorHttp.post({
+    url,
+    headers: { ...headers, "Content-Type": "application/json" },
+    data: body,
+    connectTimeout: timeoutMs,
+    readTimeout: timeoutMs,
+    responseType: "json",
+  });
+  let data = res.data as T | string | null;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data) as T;
+    } catch {
+      data = null;
+    }
+  }
+  return { status: res.status, data: data as T | null };
 }
 
 /** WebView URL for a local file (served by Capacitor's local server, with range support for <video>). */

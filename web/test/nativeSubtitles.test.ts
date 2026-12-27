@@ -650,10 +650,15 @@ test("phone bridge auto-match saves progress, calls directStop before sync, tick
     },
   };
 
+  const directStopIds: string[] = [];
+  const DIRECT_TARGET_RE = /^([0-9a-f]{8}):(?:[mse]:)?[0-9A-Za-z_-]{1,40}$/;
+
   const syncTransport: IptvSubSyncTransport = {
-    directStop: async () => {
-      order.push("directStop");
-      return { status: 200, data: { ok: true } };
+    directStop: async (id) => {
+      assert.match(id, DIRECT_TARGET_RE);
+      directStopIds.push(id);
+      order.push(`directStop:${id}`);
+      return { status: 200, data: { ok: true, released: true } };
     },
     start: async (body) => {
       order.push(`syncStart:${body.positionMs}`);
@@ -730,7 +735,8 @@ test("phone bridge auto-match saves progress, calls directStop before sync, tick
   // Real autoMatchStart from PlayerActivity (after ExoPlayer released)
   bridge.handleAction({ openId: "oSync1", action: "autoMatchStart", positionMs: 95_000, durationMs: 5400_000 });
   await flush();
-  assert.deepEqual(order, ["saveProgress:95000", "directStop", "syncStart:95000"]);
+  assert.deepEqual(order, ["saveProgress:95000", `directStop:${FILM.vod}`, "syncStart:95000"]);
+  assert.deepEqual(directStopIds, [FILM.vod]);
   assert.deepEqual(savedProgress, [{ pos: 95_000, dur: 5400_000 }]);
 
   // Native Handler sends autoMatchTick every 1 s -> drives polling even though JS timers never fire
@@ -752,7 +758,7 @@ test("phone bridge auto-match saves progress, calls directStop before sync, tick
   await flush();
   assert.deepEqual(order, [
     "saveProgress:95000",
-    "directStop",
+    `directStop:${FILM.vod}`,
     "syncStart:95000",
     "status:1",
     "status:2",
@@ -876,4 +882,98 @@ test("phone bridge 503 unavailable hides auto-match row via setSubtitles and abo
   await flush();
   assert.deepEqual(cancelCalls, ["fedcba987654"]);
   assert.equal(autoMatchCalls.some((c) => c.phase === "reopen"), false);
+});
+
+test("phone bridge never traps native when autoMatchStart is declined, onFetchReopenLink throws, or direct stop runs on an episode", async () => {
+  const autoMatchCalls: NativeAutoMatchState[] = [];
+  const directStopBodies: Array<{ id: string }> = [];
+  const plugin: NativeSubtitlePluginLike = {
+    setSubtitles: async (o) => ({ shown: !!o.openId }),
+    setAutoMatch: async (o) => {
+      if (!o.openId) return { shown: false };
+      autoMatchCalls.push(o);
+      return { shown: true };
+    },
+    notice: async () => ({ shown: true }),
+  };
+
+  // Case 1: Declined autoMatchStart (e.g. subtitle turned off before event landed) -> immediately sends phase:"reopen"
+  const bDeclined = new NativeIptvSubBridge(
+    plugin,
+    {
+      search: async () => ({ status: 200, data: { results: [] } }),
+      get: async () => ({ status: 200, data: {} }),
+      fetchVtt: async () => ({ status: 200, text: SAMPLE_VTT }),
+      saveState: async (b) => ({ status: 200, data: b }),
+    },
+    {
+      target: FILM,
+      getSubtitleLangs: () => ["en"],
+      syncTransport: {
+        start: async () => ({ status: 200, data: {} }),
+        status: async () => ({ status: 200, data: {} }),
+        cancel: async () => ({ status: 200, data: {} }),
+      },
+    },
+  );
+  await bDeclined.prepareOpen("oDec1", null);
+  bDeclined.handleAction({ openId: "oDec1", action: "autoMatchStart", positionMs: 30_000, durationMs: 3_600_000 });
+  await flush();
+  assert.deepEqual(autoMatchCalls[autoMatchCalls.length - 1], { openId: "oDec1", phase: "reopen" });
+
+  // Case 2: onFetchReopenLink throws -> sends phase:"close" with error so native shows Try again (never trapped)
+  autoMatchCalls.length = 0;
+  let nowMs = 10_000;
+  const bThrow = new NativeIptvSubBridge(
+    plugin,
+    {
+      search: async () => ({ status: 200, data: { results: [] } }),
+      get: async () => ({ status: 200, data: {} }),
+      fetchVtt: async () => ({ status: 200, text: SAMPLE_VTT }),
+      saveState: async (b) => ({ status: 200, data: b }),
+    },
+    {
+      target: EP1,
+      getSubtitleLangs: () => ["en"],
+      syncTransport: {
+        directStop: async (id) => {
+          directStopBodies.push({ id });
+          assert.match(id, /^[0-9a-f]{8}:e:[0-9A-Za-z_-]{1,40}$/);
+          return { status: 200, data: { ok: true, released: true } };
+        },
+        start: async () => ({ status: 200, data: { ok: true, jobId: "abcdef012345", state: "queued", canReopen: false, reopenAfterMs: null } }),
+        status: async (jobId) => ({
+          status: 200,
+          data: {
+            jobId,
+            state: "done",
+            ok: true,
+            canReopen: true,
+            reopenAfterMs: 0,
+            result: { ok: true, offsetMs: 0, confidence: 0.99, alreadySynced: true, label: "Already in sync", subId: SUB1, saved: false },
+          },
+        }),
+        cancel: async (jobId) => ({ status: 200, data: { jobId, state: "cancelled", canReopen: true, reopenAfterMs: 0 } }),
+      },
+      onFetchReopenLink: async () => {
+        throw new Error("boom");
+      },
+      timers: { set: () => 1, clear: () => undefined },
+      now: () => nowMs,
+    },
+  );
+  await bThrow.prepareOpen("oEpThrow", { subId: SUB1, label: "Pinewood.S02E03", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB1}` }, 0, true);
+  await flush();
+  bThrow.handleAction({ openId: "oEpThrow", action: "autoMatchStart", positionMs: 60_000, durationMs: 2_700_000 });
+  await flush();
+  // Episode direct stop sent the exact episode lease id (<pid>:e:<eid>)
+  assert.deepEqual(directStopBodies, [{ id: EP1.episode }]);
+
+  nowMs += SUBSYNC_POLL_MS;
+  bThrow.handleAction({ openId: "oEpThrow", action: "autoMatchTick" });
+  await flush();
+  const lastCall = autoMatchCalls[autoMatchCalls.length - 1];
+  assert.equal(lastCall.openId, "oEpThrow");
+  assert.equal(lastCall.phase, "close");
+  assert.ok(typeof lastCall.error === "string" && lastCall.error.length > 0);
 });

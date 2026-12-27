@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
@@ -109,11 +110,11 @@ final class IptvSubController {
     private boolean autoMatchUnavailable;
     private int pendingLocalShifts;
 
-    // Pause-and-listen auto-match UI state (driven by the single state machine on the web side)
-    private boolean autoMatchActive;
-    private boolean autoMatchCancelling;
+    // Pause-and-listen auto-match UI state (decisions live in AutoMatchPolicy; network lives on the web side)
+    private final AutoMatchPolicy autoMatchPolicy = new AutoMatchPolicy();
     private SavedPlayback savedPlayback;
     private FrameLayout autoMatchOverlay;
+    private LinearLayout autoMatchCard;
     private ProgressBar autoMatchBar;
     private TextView autoMatchEtaView;
     private TextView autoMatchCancelBtn;
@@ -152,14 +153,25 @@ final class IptvSubController {
             }
         };
 
-    // Keeps the web state machine's clock ticking even when WebView JS timers are asleep behind PlayerActivity.
+    // Keeps the web state machine's clock ticking even when WebView JS timers are asleep behind PlayerActivity,
+    // and checks the phone's own 80 s monotonic watchdog so the viewer is never trapped.
     private final Runnable autoMatchTick =
         new Runnable() {
             @Override
             public void run() {
-                if (!closing && autoMatchActive) {
-                    emitAction("autoMatchTick", 0, null, null);
-                    handler.postDelayed(this, AUTO_MATCH_TICK_MS);
+                if (closing || !autoMatchPolicy.isActive()) return;
+                if (checkAutoMatchWatchdog()) return;
+                emitAction("autoMatchTick", 0, null, null);
+                handler.postDelayed(this, AUTO_MATCH_TICK_MS);
+            }
+        };
+
+    private final Runnable autoMatchWatchdog =
+        new Runnable() {
+            @Override
+            public void run() {
+                if (!closing && autoMatchPolicy.isActive()) {
+                    checkAutoMatchWatchdog();
                 }
             }
         };
@@ -222,14 +234,16 @@ final class IptvSubController {
     }
 
     boolean isAutoMatchActive() {
-        return autoMatchActive;
+        return autoMatchPolicy.isActive();
     }
 
     long getSavedPositionMs() {
+        if (autoMatchPolicy.hasSavedPlayback()) return autoMatchPolicy.savedPositionMs();
         return savedPlayback != null ? savedPlayback.positionMs : 0L;
     }
 
     long getSavedDurationMs() {
+        if (autoMatchPolicy.hasSavedPlayback()) return autoMatchPolicy.savedDurationMs();
         return savedPlayback != null ? savedPlayback.durationMs : 0L;
     }
 
@@ -238,8 +252,15 @@ final class IptvSubController {
     }
 
     boolean handleBackPressed() {
-        if (!autoMatchActive) return false;
-        onTapCancelAutoMatch();
+        AutoMatchPolicy.BackDecision d = autoMatchPolicy.onBackPressed();
+        if (d == AutoMatchPolicy.BackDecision.PASS_THROUGH) return false;
+        if (d == AutoMatchPolicy.BackDecision.SEND_CANCEL) {
+            updateAutoMatchOverlay(-1, "Cancelling...", false, true);
+            emitAction("autoMatchCancel", 0, null, null);
+            return true;
+        }
+        // Second Back while cancelling: always let the viewer out immediately without opening a stream.
+        activity.closeFromAutoMatchBack();
         return true;
     }
 
@@ -289,24 +310,32 @@ final class IptvSubController {
     void onPipChanged(boolean pip) {
         if (pip) {
             dismissSearchDialog(true);
-            if (autoMatchActive) {
+            if (autoMatchPolicy.isActive()) {
+                hideAutoMatchOverlay();
                 onTapCancelAutoMatch();
             }
+        } else if (AutoMatchPolicy.shouldShowAutoMatchOverlay(autoMatchPolicy.isActive(), false) && autoMatchOverlay != null) {
+            updateAutoMatchCardWidth();
+            autoMatchOverlay.setVisibility(View.VISIBLE);
+            autoMatchOverlay.bringToFront();
         }
         refreshCues(true);
     }
 
+    void onConfigurationChanged() {
+        updateAutoMatchCardWidth();
+    }
+
     void onClose() {
-        boolean wasMatching = autoMatchActive;
         closing = true;
-        autoMatchActive = false;
-        autoMatchCancelling = false;
+        boolean shouldAbort = autoMatchPolicy.onClose();
         stopCueTimer();
         handler.removeCallbacks(timingFlushTick);
         handler.removeCallbacks(autoMatchTick);
+        handler.removeCallbacks(autoMatchWatchdog);
         hideAutoMatchOverlay();
         dismissSearchDialog(false);
-        if (wasMatching) {
+        if (shouldAbort) {
             emitAction("autoMatchAbort", 0, null, null);
         }
     }
@@ -601,25 +630,65 @@ final class IptvSubController {
     }
 
     private void onTapAutoMatch() {
-        if (!autoMatchSupported || autoMatchUnavailable || !active || autoMatchActive || closing || activity.isInPipMode()) return;
+        long nowMs = SystemClock.elapsedRealtime();
+        AutoMatchPolicy.StartDecision start = autoMatchPolicy.begin(
+            autoMatchSupported,
+            autoMatchUnavailable,
+            active,
+            closing,
+            activity.isInPipMode(),
+            PlayerPlugin.current != null,
+            nowMs
+        );
+        if (start == AutoMatchPolicy.StartDecision.IGNORE) return;
+        if (start == AutoMatchPolicy.StartDecision.REJECT_NO_BRIDGE) {
+            activity.notice("Auto-match isn't available right now.", false);
+            return;
+        }
         activity.closeTracksMenuForSubtitles();
         SavedPlayback snap = new SavedPlayback();
         // Synchronously closes ExoPlayer and its HTTP stream before notifying the web state machine.
         activity.suspendForAutoMatch(snap);
+        autoMatchPolicy.recordSavedPlayback(snap.positionMs, snap.durationMs);
         savedPlayback = snap;
-        autoMatchActive = true;
-        autoMatchCancelling = false;
         showAutoMatchOverlay(0, "Starting...", true, false);
         handler.removeCallbacks(autoMatchTick);
+        handler.removeCallbacks(autoMatchWatchdog);
         handler.postDelayed(autoMatchTick, AUTO_MATCH_TICK_MS);
+        handler.postDelayed(autoMatchWatchdog, AutoMatchPolicy.WATCHDOG_MS);
         emitAutoMatchStart(snap.positionMs, snap.durationMs);
     }
 
     private void onTapCancelAutoMatch() {
-        if (!autoMatchActive || autoMatchCancelling || closing) return;
-        autoMatchCancelling = true;
+        if (closing) return;
+        if (autoMatchPolicy.onTapCancel() != AutoMatchPolicy.CancelDecision.SEND_CANCEL) return;
         updateAutoMatchOverlay(-1, "Cancelling...", false, true);
         emitAction("autoMatchCancel", 0, null, null);
+    }
+
+    private boolean checkAutoMatchWatchdog() {
+        AutoMatchPolicy.WatchdogDecision d = autoMatchPolicy.checkWatchdog(
+            SystemClock.elapsedRealtime(),
+            savedPlayback != null && activity.hasSavedMediaItem()
+        );
+        if (d == AutoMatchPolicy.WatchdogDecision.WAIT) return false;
+        handler.removeCallbacks(autoMatchTick);
+        handler.removeCallbacks(autoMatchWatchdog);
+        hideAutoMatchOverlay();
+        if (d == AutoMatchPolicy.WatchdogDecision.REOPEN_ONCE) {
+            emitAction("autoMatchAbort", 0, null, null);
+            SavedPlayback snap = savedPlayback;
+            savedPlayback = null;
+            if (snap != null) {
+                activity.reopenAfterAutoMatch(null, null, startOffsetMs, snap);
+                autoMatchPolicy.onReopenCompleted();
+                activity.notice(AutoMatchPolicy.TIMEOUT_RESUME_NOTE, false);
+                return true;
+            }
+        }
+        // Keep savedPositionMs/savedDurationMs intact so close("error") preserves watching position.
+        activity.closeFromAutoMatchError(AutoMatchPolicy.TRY_AGAIN_ERROR);
+        return true;
     }
 
     // Receives state updates and reopen/close commands from the web state machine via PlayerPlugin.setAutoMatch.
@@ -635,38 +704,30 @@ final class IptvSubController {
         String error
     ) {
         if (!autoMatchSupported || closing) return;
-        if ("reopen".equals(phase)) {
+        AutoMatchPolicy.ServerCommandDecision d = autoMatchPolicy.onServerUpdate(phase, cancelling);
+        if (d == AutoMatchPolicy.ServerCommandDecision.IGNORE) return;
+        if (d == AutoMatchPolicy.ServerCommandDecision.REOPEN) {
             handler.removeCallbacks(autoMatchTick);
-            autoMatchActive = false;
-            autoMatchCancelling = false;
+            handler.removeCallbacks(autoMatchWatchdog);
             hideAutoMatchOverlay();
             SavedPlayback snap = savedPlayback;
             savedPlayback = null;
             if (snap != null) {
                 activity.reopenAfterAutoMatch(url, mime, newStartOffsetMs, snap);
+                autoMatchPolicy.onReopenCompleted();
             }
             return;
         }
-        if ("close".equals(phase)) {
+        if (d == AutoMatchPolicy.ServerCommandDecision.CLOSE_WITH_ERROR) {
             handler.removeCallbacks(autoMatchTick);
-            autoMatchActive = false;
-            autoMatchCancelling = false;
-            savedPlayback = null;
+            handler.removeCallbacks(autoMatchWatchdog);
             hideAutoMatchOverlay();
+            // Do NOT clear savedPlayback/autoMatchPolicy saved position before close() reads it.
             activity.closeFromAutoMatchError(error);
             return;
         }
-        if ("idle".equals(phase)) {
-            handler.removeCallbacks(autoMatchTick);
-            autoMatchActive = false;
-            autoMatchCancelling = false;
-            hideAutoMatchOverlay();
-            return;
-        }
-        if (!autoMatchActive) return;
-        autoMatchCancelling = cancelling;
         int pct = (int) Math.round(Math.max(0.0, Math.min(1.0, progress)) * 100.0);
-        updateAutoMatchOverlay(pct, etaText, canCancel, cancelling);
+        updateAutoMatchOverlay(pct, etaText, canCancel, autoMatchPolicy.isCancelling() || cancelling);
     }
 
     private void showAutoMatchOverlay(int pct, String etaText, boolean canCancel, boolean cancelling) {
@@ -730,18 +791,42 @@ final class IptvSubController {
             actions.addView(autoMatchCancelBtn);
             card.addView(actions, actLp);
 
-            FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            autoMatchCard = card;
+            int cardWidth = AutoMatchPolicy.calmCardWidthPx(
+                activity.getResources().getDisplayMetrics().widthPixels,
+                dp(340),
+                dp(20)
+            );
+            FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             cardLp.leftMargin = dp(20);
             cardLp.rightMargin = dp(20);
             backdrop.addView(card, cardLp);
             root.addView(backdrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             autoMatchOverlay = backdrop;
         }
+        updateAutoMatchCardWidth();
         updateAutoMatchOverlay(pct, etaText, canCancel, cancelling);
-        autoMatchOverlay.setVisibility(View.VISIBLE);
-        autoMatchOverlay.bringToFront();
-        if (autoMatchCancelBtn != null) {
-            autoMatchCancelBtn.requestFocus();
+        if (AutoMatchPolicy.shouldShowAutoMatchOverlay(autoMatchPolicy.isActive(), activity.isInPipMode())) {
+            autoMatchOverlay.setVisibility(View.VISIBLE);
+            autoMatchOverlay.bringToFront();
+            if (autoMatchCancelBtn != null) {
+                autoMatchCancelBtn.requestFocus();
+            }
+        }
+    }
+
+    private void updateAutoMatchCardWidth() {
+        if (autoMatchCard == null) return;
+        ViewGroup.LayoutParams raw = autoMatchCard.getLayoutParams();
+        if (!(raw instanceof FrameLayout.LayoutParams)) return;
+        int want = AutoMatchPolicy.calmCardWidthPx(
+            activity.getResources().getDisplayMetrics().widthPixels,
+            dp(340),
+            dp(20)
+        );
+        if (raw.width != want) {
+            raw.width = want;
+            autoMatchCard.setLayoutParams(raw);
         }
     }
 

@@ -23,6 +23,24 @@ const EPISODE = { series: "c0ffee12:s:44", episode: "c0ffee12:e:502" };
 const SUB_ID = "aabbccdd11223344";
 const JOB_ID = "abcdef012345";
 
+// Same validation as server/iptv_init.py _direct_target (CH_RE | VOD_RE | <pid>:e:<sid>).
+const DIRECT_PID_RE = "[0-9a-f]{8}";
+const DIRECT_SID_RE = "[0-9A-Za-z_-]{1,40}";
+const DIRECT_CH_RE = new RegExp(`^(${DIRECT_PID_RE}):(${DIRECT_SID_RE})$`);
+const DIRECT_VOD_RE = new RegExp(`^(${DIRECT_PID_RE}):([ms]):(${DIRECT_SID_RE})$`);
+const DIRECT_EP_RE = new RegExp(`^(${DIRECT_PID_RE}):e:(${DIRECT_SID_RE})$`);
+
+function serverCheckDirectStopBody(body: unknown): { status: number; data: Record<string, unknown> } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { status: 400, data: { error: "id must be a channel, film or episode id" } };
+  }
+  const id = String((body as Record<string, unknown>).id ?? "");
+  if (!(DIRECT_CH_RE.test(id) || DIRECT_VOD_RE.test(id) || DIRECT_EP_RE.test(id))) {
+    return { status: 400, data: { error: "id must be a channel, film or episode id" } };
+  }
+  return { status: 200, data: { ok: true, released: true } };
+}
+
 const flush = async () => {
   for (let i = 0; i < 25; i++) await Promise.resolve();
 };
@@ -82,14 +100,19 @@ function makeHarness(
   const notes: string[] = [];
   const appliedOffsets: number[] = [];
   const reopenOutcomes: AutoMatchOutcome[] = [];
+  const directStopBodies: Array<{ id: string }> = [];
   let unavailableCount = 0;
   let releaseClose: (() => void) | null = null;
 
   const transport: IptvSubSyncTransport = {
-    directStop: async (keepalive) => {
-      events.push(`directStop:${keepalive ? "keepalive" : "normal"}`);
-      if (transportOverrides.directStop) return transportOverrides.directStop(keepalive);
-      return { status: 200, data: { ok: true } };
+    directStop: async (id, keepalive) => {
+      const body = { id };
+      directStopBodies.push(body);
+      events.push(`directStop:${id}:${keepalive ? "keepalive" : "normal"}`);
+      const check = serverCheckDirectStopBody(body);
+      assert.equal(check.status, 200, `server _direct_target rejected body: ${JSON.stringify(body)}`);
+      if (transportOverrides.directStop) return transportOverrides.directStop(id, keepalive);
+      return check;
     },
     start: async (body) => {
       events.push("syncStart");
@@ -166,6 +189,7 @@ function makeHarness(
     notes,
     appliedOffsets,
     reopenOutcomes,
+    directStopBodies,
     unavailableCount: () => unavailableCount,
     finishClose: () => releaseClose?.(),
     controller,
@@ -212,7 +236,8 @@ test("stream is completely closed and direct/stop awaited BEFORE POST /v1/iptv/s
 
   h.finishClose();
   await p;
-  assert.deepEqual(h.events, ["closeStream:start", "closeStream:done", "directStop:normal", "syncStart"]);
+  assert.deepEqual(h.events, ["closeStream:start", "closeStream:done", `directStop:${FILM.vod}:normal`, "syncStart"]);
+  assert.deepEqual(h.directStopBodies, [{ id: FILM.vod }]);
   assert.equal(h.controller.snapshot.phase, "matching");
 
   // Poll finishes -> applies offset, shows note, then reopens.
@@ -220,7 +245,7 @@ test("stream is completely closed and direct/stop awaited BEFORE POST /v1/iptv/s
   assert.deepEqual(h.events, [
     "closeStream:start",
     "closeStream:done",
-    "directStop:normal",
+    `directStop:${FILM.vod}:normal`,
     "syncStart",
     `status:${JOB_ID}`,
     "applyOffset:1200",
@@ -229,6 +254,12 @@ test("stream is completely closed and direct/stop awaited BEFORE POST /v1/iptv/s
   assert.deepEqual(h.appliedOffsets, [1200]);
   assert.deepEqual(h.notes, ["Subtitles moved 1.2 s later"]);
   assert.equal(h.controller.snapshot.phase, "idle");
+
+  // Episode direct stop sends the exact episode lease id (<pid>:e:<eid>), never series id or device.
+  const hEp = makeHarness({});
+  await hEp.controller.start({ target: EPISODE, subId: SUB_ID, positionMs: 30_000, direct: true });
+  assert.deepEqual(hEp.directStopBodies, [{ id: EPISODE.episode }]);
+  assert.equal(serverCheckDirectStopBody({ device: "abc" }).status, 400);
 });
 
 // ---------- 3. Strict ordering: canReopen && reopenAfterMs BEFORE reopen ----------
@@ -483,9 +514,10 @@ test("closing player during a match cancels on server, never reopens old player,
 
 // ---------- 6. Server 404 / 503 unavailable hides row for session; network start error waits safely ----------
 
-test("404 route missing or 503 unavailable marks auto-match unavailable for session and reopens", async () => {
+test("404 route missing, 501, or 503 unavailable marks auto-match unavailable with plain sentence (never raw not found)", async () => {
   for (const resp of [
     { status: 404, data: { error: "not found" } },
+    { status: 501, data: { error: "not implemented" } },
     { status: 503, data: { ok: false, error: "Auto-match isn't available on this server right now.", code: "unavailable" } },
   ]) {
     const h = makeHarness({ start: async () => resp });
@@ -493,12 +525,23 @@ test("404 route missing or 503 unavailable marks auto-match unavailable for sess
     await flush();
     assert.equal(h.unavailableCount(), 1);
     assert.equal(h.controller.snapshot.unavailable, true);
+    assert.deepEqual(h.notes, ["Auto-match isn't available on this server right now."]);
     assert.equal(h.reopenOutcomes.length, 1);
     assert.equal(h.reopenOutcomes[0].kind, "unavailable");
   }
 });
 
-test("404 with code not_found or 409 conflict does NOT hide row permanently, and network start error waits safe settle before reopen", async () => {
+test("404 with code not_available or not_found does NOT hide row permanently; network start error waits until 75 s before trying once", async () => {
+  const hNotAvail = makeHarness({
+    start: async () => ({ status: 404, data: { ok: false, error: "Stream not available for this title.", code: "not_available" } }),
+  });
+  await hNotAvail.controller.start({ target: EPISODE, subId: SUB_ID, positionMs: 20_000 });
+  await flush();
+  assert.equal(hNotAvail.unavailableCount(), 0);
+  assert.equal(hNotAvail.controller.snapshot.unavailable, false);
+  assert.deepEqual(hNotAvail.notes, ["Stream not available for this title."]);
+  assert.equal(hNotAvail.reopenOutcomes.length, 1);
+
   const h404 = makeHarness({
     start: async () => ({ status: 404, data: { ok: false, error: "subtitle not found", code: "not_found" } }),
   });
@@ -509,14 +552,70 @@ test("404 with code not_found or 409 conflict does NOT hide row permanently, and
   assert.deepEqual(h404.notes, ["subtitle not found"]);
   assert.equal(h404.reopenOutcomes.length, 1);
 
+  // status: 0 on start -> server release is unknown -> never reopens before 75 s, then tries once at 75 s.
   const hNet = makeHarness({ start: async () => ({ status: 0, data: null }) });
   await hNet.controller.start({ target: FILM, subId: SUB_ID, positionMs: 20_000 });
   await flush();
   assert.equal(hNet.reopenOutcomes.length, 0);
-  await hNet.clock.advance(SUBSYNC_SAFE_FALLBACK_MS - 1);
+  await hNet.clock.advance(SUBSYNC_SAFE_FALLBACK_MS);
+  assert.equal(hNet.reopenOutcomes.length, 0);
+  await hNet.clock.advance(SUBSYNC_GIVE_UP_MS - SUBSYNC_SAFE_FALLBACK_MS - 1);
   assert.equal(hNet.reopenOutcomes.length, 0);
   await hNet.clock.advance(1);
   assert.equal(hNet.reopenOutcomes.length, 1);
+});
+
+test("tick() enforces 75 s safety cap even while a start or cancel POST is hung inFlight", async () => {
+  let resolveHungStart: ((v: { status: number; data: unknown }) => void) | null = null;
+  const hStart = makeHarness({
+    start: () =>
+      new Promise((r) => {
+        resolveHungStart = r;
+      }),
+  });
+  void hStart.controller.start({ target: FILM, subId: SUB_ID, positionMs: 40_000 });
+  await flush();
+  assert.equal(hStart.controller.snapshot.phase, "starting");
+
+  // At 74.999 s: still waiting safely.
+  hStart.clock.advanceFrozen(SUBSYNC_GIVE_UP_MS - 1);
+  hStart.controller.tick();
+  await flush();
+  assert.equal(hStart.reopenOutcomes.length, 0);
+
+  // At 75 s: gives up and reopens once even though POST /sync is still hung.
+  hStart.clock.advanceFrozen(1);
+  hStart.controller.tick();
+  await flush();
+  assert.equal(hStart.reopenOutcomes.length, 1);
+  assert.equal(hStart.reopenOutcomes[0].kind, "timeout");
+  assert.equal(hStart.controller.snapshot.phase, "idle");
+
+  // Late response from the hung POST is cleanly ignored.
+  resolveHungStart?.({ status: 200, data: { ok: true, jobId: JOB_ID, state: "queued", canReopen: false, reopenAfterMs: null } });
+  await flush();
+  assert.equal(hStart.controller.snapshot.phase, "idle");
+  assert.equal(hStart.reopenOutcomes.length, 1);
+
+  // Same for a hung cancel POST.
+  const hCancel = makeHarness({
+    cancel: () => new Promise(() => undefined),
+  });
+  await hCancel.controller.start({ target: FILM, subId: SUB_ID, positionMs: 40_000 });
+  hCancel.controller.cancel();
+  await flush();
+  assert.equal(hCancel.controller.snapshot.phase, "cancelling");
+
+  hCancel.clock.advanceFrozen(SUBSYNC_GIVE_UP_MS - 1);
+  hCancel.controller.tick();
+  await flush();
+  assert.equal(hCancel.reopenOutcomes.length, 0);
+
+  hCancel.clock.advanceFrozen(1);
+  hCancel.controller.tick();
+  await flush();
+  assert.equal(hCancel.reopenOutcomes.length, 1);
+  assert.equal(hCancel.reopenOutcomes[0].kind, "timeout");
 });
 
 // ---------- 7. External tick() drives state machine even if JS timers are completely frozen (phone WebView) ----------
