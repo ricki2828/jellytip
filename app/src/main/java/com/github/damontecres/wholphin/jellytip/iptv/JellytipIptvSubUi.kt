@@ -18,7 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -33,6 +35,10 @@ import com.github.damontecres.wholphin.ui.components.BasicDialog
 import com.github.damontecres.wholphin.ui.playback.DownloadSubtitlesContent
 import com.github.damontecres.wholphin.ui.playback.SubtitleDelay
 import com.github.damontecres.wholphin.ui.playback.SubtitleSearchStatus
+import com.github.damontecres.wholphin.ui.tryRequestFocus
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -59,6 +65,52 @@ internal class IptvSubToaster(
     fun cancel() {
         current?.cancel()
         current = null
+    }
+}
+
+/** Builds the player's [IptvSubSession] guarded so an exiting page never touches the shared player or shows a toast. */
+internal fun createIptvSubSession(
+    target: () -> IptvTarget,
+    playback: JellytipIptvPlayback,
+    transport: IptvSubTransport,
+    sessionScope: CoroutineScope,
+    persistScope: CoroutineScope,
+    showNote: (String) -> Unit,
+    parseDispatcher: CoroutineDispatcher = Dispatchers.Default,
+): IptvSubSession {
+    fun stillShown(): Boolean = target().let { playback.state.value.target == it && playback.holds(it) }
+    return IptvSubSession(
+        transport = transport,
+        sessionScope = sessionScope,
+        persistScope = persistScope,
+        parseDispatcher = parseDispatcher,
+        onDisableEmbedded = { if (stillShown()) playback.player?.let { IptvTracks.subtitlesOff(it) } },
+        onNote = { if (stillShown()) showNote(it) },
+        onUnavailable = { IptvSubAvailability.markUnavailable() },
+        initialUnavailable = IptvSubAvailability.unavailable,
+        initialTarget = target(),
+    )
+}
+
+/** Restores overlay or page focus when the overlay toggles or after a subtitle dialog closes. */
+@Composable
+internal fun IptvOverlayFocusEffect(
+    overlay: Boolean,
+    subLayer: IptvSubLayer,
+    failed: Boolean,
+    playFocus: FocusRequester,
+    pageFocus: FocusRequester,
+    onOverlayHidden: () -> Unit,
+) {
+    LaunchedEffect(overlay, subLayer) {
+        if (subLayer != IptvSubLayer.NONE) return@LaunchedEffect
+        if (overlay) {
+            withFrameNanos { }
+            playFocus.tryRequestFocus()
+        } else {
+            onOverlayHidden()
+            if (!failed) pageFocus.tryRequestFocus()
+        }
     }
 }
 
@@ -125,7 +177,7 @@ internal fun rememberIptvSubRenderState(
 
     // Late-appearing embedded tracks while a found subtitle is on or restoring must be turned off immediately
     LaunchedEffect(decision.disableEmbedded, player, playingThis) {
-        if (decision.disableEmbedded && player != null && playback.holds(target)) {
+        if (decision.disableEmbedded && player != null && playback.state.value.target == target && playback.holds(target)) {
             IptvTracks.subtitlesOff(player)
         }
     }
@@ -266,6 +318,7 @@ internal fun IptvSubtitleDialogs(
                         delay = extSnap.offsetMs.milliseconds,
                         onChangeDelay = { delta -> subSession.shiftBy(delta.inWholeMilliseconds) },
                         modifier = Modifier.padding(8.dp),
+                        maxDelay = IPTV_SUB_OFFSET_MAX_MS.milliseconds,
                     )
                 }
             }

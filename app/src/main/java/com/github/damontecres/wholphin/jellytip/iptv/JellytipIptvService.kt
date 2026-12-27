@@ -7,9 +7,13 @@ import androidx.compose.runtime.collectAsState
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.net.URLEncoder
 import javax.inject.Inject
@@ -88,6 +92,7 @@ class JellytipIptvService
             hasRecordings.value = false
             JellytipFantasy.switched()
             IptvSubAvailability.reset()
+            subPersistScope.coroutineContext.cancelChildren()
             _user.value = id
             SportBoardName.on = boardSeen()
             JellytipIptvState.hasIptv.value = id?.let { k -> prefs.takeIf { it.contains("has_$k") }?.getBoolean("has_$k", false) }
@@ -588,28 +593,40 @@ class JellytipIptvService
             return IptvParse.play(res.first, res.second)
         }
 
-        /** Scope that outlives the player screen so flush-on-leave subtitle state saves complete. */
-        val subPersistScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        /** Scope that outlives the player screen so flush-on-leave subtitle state saves complete in order. */
+        val subPersistScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+        private val subSaveMutex = Mutex()
 
         /** Transport for `/v1/iptv/subs/…` (films and series episodes only). */
-        fun subtitleTransport(): IptvSubTransport =
-            object : IptvSubTransport {
-                override suspend fun search(path: String): IptvSubHttp =
-                    api.userCall(path, timeoutMs = SUB_SEARCH_TIMEOUT_MS)?.let { IptvSubHttp(it.first, it.second) }
-                        ?: IptvSubHttp(0, null)
+        fun subtitleTransport(): IptvSubTransport {
+            val who = own.start()
+            return object : IptvSubTransport {
+                private suspend fun call(
+                    path: String,
+                    body: String? = null,
+                    timeoutMs: Long,
+                ): IptvSubHttp {
+                    if (!own.still(who)) throw CancellationException("user switched")
+                    val res = api.userCall(path, body, timeoutMs = timeoutMs)
+                    if (!own.still(who)) throw CancellationException("user switched")
+                    return res?.let { IptvSubHttp(it.first, it.second) } ?: IptvSubHttp(0, null)
+                }
 
-                override suspend fun get(body: String): IptvSubHttp =
-                    api.userCall("v1/iptv/subs/get", body, timeoutMs = SUB_GET_TIMEOUT_MS)?.let { IptvSubHttp(it.first, it.second) }
-                        ?: IptvSubHttp(0, null)
+                override suspend fun search(path: String): IptvSubHttp = call(path, timeoutMs = SUB_SEARCH_TIMEOUT_MS)
 
-                override suspend fun fetchVtt(path: String): IptvSubHttp =
-                    api.userCall(path, timeoutMs = IPTV_SUB_FILE_TIMEOUT_MS)?.let { IptvSubHttp(it.first, it.second) }
-                        ?: IptvSubHttp(0, null)
+                override suspend fun get(body: String): IptvSubHttp = call("v1/iptv/subs/get", body, timeoutMs = SUB_GET_TIMEOUT_MS)
+
+                override suspend fun fetchVtt(path: String): IptvSubHttp = call(path, timeoutMs = IPTV_SUB_FILE_TIMEOUT_MS)
 
                 override suspend fun saveState(body: String) {
-                    api.userCall("v1/iptv/subs/state", body, timeoutMs = SUB_STATE_TIMEOUT_MS)
+                    subSaveMutex.withLock {
+                        if (!own.still(who)) return@withLock
+                        api.userCall("v1/iptv/subs/state", body, timeoutMs = SUB_STATE_TIMEOUT_MS)
+                    }
                 }
             }
+        }
 
         companion object {
             const val FAV = "fav"

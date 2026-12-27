@@ -33,6 +33,7 @@ const val IPTV_SUB_FILE_TIMEOUT_MS = 15_000L
 const val IPTV_SUB_OFFSET_MIN_MS = -120_000L
 const val IPTV_SUB_OFFSET_MAX_MS = 120_000L
 const val IPTV_SUB_TIMEOUT_MESSAGE = "Subtitles took too long to load. Try again."
+const val IPTV_SUB_NO_REPLY_MESSAGE = "Couldn't load subtitles from the server. Try again."
 
 /** Eligible IPTV film or series episode for `/v1/iptv/subs/…`. */
 data class IptvSubTarget(
@@ -80,10 +81,7 @@ data class IptvSubSnapshot(
     val offsetMs: Long = 0L,
     val busy: Boolean = false,
     val unavailable: Boolean = false,
-) {
-    /** True while a found subtitle is on or restoring from /play so embedded tracks stay off. */
-    val holdsSubtitles: Boolean get() = active || restoring
-}
+)
 
 /** Raw HTTP response for [IptvSubTransport]. Status 0 means unreachable / timed out. */
 data class IptvSubHttp(
@@ -128,7 +126,7 @@ object IptvSubAvailability {
 
 /** Pure path, body, target, clamping, and label rules matching `web-iptvSubtitles.ts.txt`. */
 object IptvSubRules {
-    private val SUB_ID_RE = Regex("^[0-9a-f]{16}$")
+    internal val SUB_ID_RE = Regex("^[0-9a-f]{16}$")
     private val FILE_PATH_RE = Regex("^/?(v1/iptv/subs/file/[0-9a-f]{16})$")
 
     /** Only films (`vodId`) and series episodes (`episodeId`); never live channels, catch-up, or recordings. */
@@ -239,8 +237,6 @@ object IptvSubRules {
 
 /** Parsers and error classifier for `/v1/iptv/subs/…` and `/v1/iptv/play`'s `subtitle` object. */
 object IptvSubParse {
-    private val SUB_ID_RE = Regex("^[0-9a-f]{16}$")
-
     private fun JSONObject.str(key: String): String =
         if (!has(key) || isNull(key)) "" else optString(key).trim()
 
@@ -248,7 +244,7 @@ object IptvSubParse {
     fun playSubtitle(o: JSONObject?): IptvPlaySubtitle? {
         o ?: return null
         val subId = o.str("subId")
-        if (!SUB_ID_RE.matches(subId)) return null
+        if (!IptvSubRules.SUB_ID_RE.matches(subId)) return null
         val rawUrl = o.str("url").ifEmpty { "v1/iptv/subs/file/$subId" }
         if (IptvSubRules.filePath(rawUrl) == null) return null
         val off = if (!o.has("offsetMs") || o.isNull("offsetMs")) 0L else o.optLong("offsetMs", 0L)
@@ -301,7 +297,7 @@ object IptvSubParse {
     fun getResult(json: String): IptvSubGetResult? {
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return null
         val subId = o.str("subId")
-        if (!SUB_ID_RE.matches(subId)) return null
+        if (!IptvSubRules.SUB_ID_RE.matches(subId)) return null
         val rawUrl = o.str("url").ifEmpty { "v1/iptv/subs/file/$subId" }
         if (IptvSubRules.filePath(rawUrl) == null) return null
         return IptvSubGetResult(
@@ -317,7 +313,7 @@ object IptvSubParse {
      * - `code == "unconfigured"` -> unavailable + server sentence (or plain fallback)
      * - `status == 404` without `code == "not_found"`, or `status == 501` -> unavailable + plain sentence
      * - `code == "timeout"` -> retryable timeout message
-     * - `status == 0` -> unreachable message
+     * - `status == 0` -> neutral retry message (covers both timeout and unreachable)
      * - every other error -> server's `error` sentence (or plain fallback)
      */
     fun classifyError(
@@ -348,7 +344,7 @@ object IptvSubParse {
         if (status == 0) {
             return IptvSubErrorInfo(
                 unavailable = false,
-                message = "Couldn't reach the server for subtitles. Check your connection and try again.",
+                message = IPTV_SUB_NO_REPLY_MESSAGE,
             )
         }
         val fallback =
@@ -376,52 +372,20 @@ object IptvSubExclusivity {
         val render: ActiveSource,
         /** True when ExoPlayer's own text tracks must be disabled via `IptvTracks.subtitlesOff`. */
         val disableEmbedded: Boolean,
-        /** True when the found subtitle must be deactivated (user chose Off or an embedded track). */
-        val deactivateExternal: Boolean = false,
     )
 
     fun resolve(
         externalActive: Boolean,
         externalRestoring: Boolean,
         embeddedSelected: Boolean,
-        userPickedEmbedded: Boolean = false,
-        userPickedOff: Boolean = false,
-    ): Decision {
-        if (userPickedOff) {
-            return Decision(
-                render = ActiveSource.NONE,
-                disableEmbedded = true,
-                deactivateExternal = externalActive || externalRestoring,
-            )
-        }
-        if (userPickedEmbedded) {
-            return Decision(
-                render = ActiveSource.EMBEDDED,
-                disableEmbedded = false,
-                deactivateExternal = externalActive || externalRestoring,
-            )
-        }
-        if (externalActive) {
-            return Decision(
-                render = ActiveSource.EXTERNAL,
-                disableEmbedded = embeddedSelected,
-                deactivateExternal = false,
-            )
-        }
-        if (externalRestoring) {
+    ): Decision =
+        when {
+            externalActive -> Decision(render = ActiveSource.EXTERNAL, disableEmbedded = embeddedSelected)
             // While a remembered found subtitle is loading, hold embedded off so a late track never adds a second one
-            return Decision(
-                render = ActiveSource.NONE,
-                disableEmbedded = embeddedSelected,
-                deactivateExternal = false,
-            )
+            externalRestoring -> Decision(render = ActiveSource.NONE, disableEmbedded = embeddedSelected)
+            embeddedSelected -> Decision(render = ActiveSource.EMBEDDED, disableEmbedded = false)
+            else -> Decision(render = ActiveSource.NONE, disableEmbedded = false)
         }
-        return Decision(
-            render = if (embeddedSelected) ActiveSource.EMBEDDED else ActiveSource.NONE,
-            disableEmbedded = false,
-            deactivateExternal = false,
-        )
-    }
 }
 
 /** Network transport for [IptvSubSession] (faked in unit tests; wired to [JellytipIptvService] in production). */
@@ -473,12 +437,11 @@ class IptvSubSession(
     private var gen: Long = 0L
     private var inFlightJob: Job? = null
     private var nudgeJob: Job? = null
+    private var saveTail: Job? = null
     private var pendingNudge: PendingNudge? = null
 
     private val _state = MutableStateFlow(snapshot())
     val state: StateFlow<IptvSubSnapshot> = _state
-
-    val currentTarget: IptvSubTarget? get() = target
 
     private fun snapshot(): IptvSubSnapshot =
         IptvSubSnapshot(
@@ -513,9 +476,17 @@ class IptvSubSession(
     }
 
     private fun persistState(body: String) {
-        persistScope.launch {
-            runCatching { transport.saveState(body) }
-        }
+        val prev = saveTail
+        saveTail =
+            persistScope.launch {
+                prev?.join()
+                try {
+                    transport.saveState(body)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
     }
 
     /** Switch to a new target (or null). Same film/episode is a no-op so remux seeks keep in-session state. */
@@ -576,6 +547,66 @@ class IptvSubSession(
             }
     }
 
+    private suspend fun safeCall(block: suspend () -> IptvSubHttp): IptvSubHttp =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            IptvSubHttp(0, null)
+        }
+
+    private suspend fun fetchAndActivate(
+        myTarget: IptvSubTarget,
+        myGen: Long,
+        language: String,
+        remoteId: String?,
+    ): IptvSubErrorInfo? {
+        fun stale() = myGen != gen || target?.item != myTarget.item
+
+        val res = safeCall { transport.get(IptvSubRules.getBody(myTarget, language, remoteId)) }
+        if (stale()) return null
+        if (res.status != 200) {
+            busy = false
+            val err = IptvSubParse.classifyError(res.status, res.body)
+            if (err.unavailable) markUnavailable()
+            emit()
+            return err
+        }
+        val got = res.body?.let { IptvSubParse.getResult(it) }
+        val filePath = got?.let { IptvSubRules.filePath(it.url) }
+        if (got == null || filePath == null) {
+            busy = false
+            emit()
+            return IptvSubErrorInfo(false, "Couldn't load subtitles right now.")
+        }
+        val vtt = safeCall { transport.fetchVtt(filePath) }
+        if (stale()) return null
+        if (vtt.status != 200 || vtt.body == null) {
+            busy = false
+            emit()
+            val msg =
+                if (vtt.status == 0) {
+                    IPTV_SUB_NO_REPLY_MESSAGE
+                } else {
+                    val err = IptvSubParse.classifyError(vtt.status, vtt.body)
+                    if (err.message == IPTV_SUB_TIMEOUT_MESSAGE || vtt.status == 504) err.message else "Couldn't load subtitle text."
+                }
+            return IptvSubErrorInfo(false, msg)
+        }
+        val index = withContext(parseDispatcher) { IptvCueIndex(IptvVttParser.parse(vtt.body)) }
+        if (stale()) return null
+        busy = false
+        track = ActiveExtSub(got.subId, got.label, got.language, index)
+        active = true
+        offsetMs = 0L
+        onDisableEmbedded()
+        emit()
+        persistState(IptvSubRules.stateBody(myTarget, got.subId, got.language, got.label, 0L))
+        onNote("Subtitles: ${IptvSubRules.trackLabel(got.label, got.language)}")
+        return null
+    }
+
     /** One-press "Get subtitles": immediate note, film keeps playing, cannot be started twice. */
     fun quickGet(language: String) {
         val myTarget = target ?: return
@@ -594,58 +625,8 @@ class IptvSubSession(
         onNote("Searching for subtitles…")
         inFlightJob =
             sessionScope.launch {
-                try {
-                    val res = transport.get(IptvSubRules.getBody(myTarget, language))
-                    if (myGen != gen || target?.item != myTarget.item) return@launch
-                    if (res.status != 200) {
-                        busy = false
-                        val err = IptvSubParse.classifyError(res.status, res.body)
-                        if (err.unavailable) markUnavailable()
-                        emit()
-                        onNote(err.message)
-                        return@launch
-                    }
-                    val got = res.body?.let { IptvSubParse.getResult(it) }
-                    val filePath = got?.let { IptvSubRules.filePath(it.url) }
-                    if (got == null || filePath == null) {
-                        busy = false
-                        emit()
-                        onNote("Couldn't load subtitles right now.")
-                        return@launch
-                    }
-                    val vtt = transport.fetchVtt(filePath)
-                    if (myGen != gen || target?.item != myTarget.item) return@launch
-                    if (vtt.status != 200 || vtt.body == null) {
-                        busy = false
-                        emit()
-                        val err = IptvSubParse.classifyError(vtt.status, vtt.body)
-                        val msg =
-                            if (vtt.status == 0 || err.message == IPTV_SUB_TIMEOUT_MESSAGE) {
-                                IPTV_SUB_TIMEOUT_MESSAGE
-                            } else {
-                                "Couldn't load subtitle text."
-                            }
-                        onNote(msg)
-                        return@launch
-                    }
-                    val index = withContext(parseDispatcher) { IptvCueIndex(IptvVttParser.parse(vtt.body)) }
-                    if (myGen != gen || target?.item != myTarget.item) return@launch
-                    busy = false
-                    track = ActiveExtSub(got.subId, got.label, got.language, index)
-                    active = true
-                    offsetMs = 0L
-                    onDisableEmbedded()
-                    emit()
-                    persistState(IptvSubRules.stateBody(myTarget, got.subId, got.language, got.label, 0L))
-                    onNote("Subtitles: ${IptvSubRules.trackLabel(got.label, got.language)}")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    if (myGen != gen || target?.item != myTarget.item) return@launch
-                    busy = false
-                    emit()
-                    onNote("Couldn't reach the server for subtitles. Check your connection and try again.")
-                }
+                val err = fetchAndActivate(myTarget, myGen, language, remoteId = null)
+                if (err != null) onNote(err.message)
             }
     }
 
@@ -653,14 +634,7 @@ class IptvSubSession(
     suspend fun search(language: String): Pair<List<RemoteSubtitleInfo>?, IptvSubErrorInfo?> {
         val myTarget = target ?: return null to IptvSubErrorInfo(false, "Subtitles are only available for films and episodes.")
         val myGen = gen
-        val res =
-            try {
-                transport.search(IptvSubRules.searchPath(myTarget, language))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                IptvSubHttp(0, null)
-            }
+        val res = safeCall { transport.search(IptvSubRules.searchPath(myTarget, language)) }
         if (myGen != gen || target?.item != myTarget.item) return null to null
         if (res.status != 200) {
             val err = IptvSubParse.classifyError(res.status, res.body)
@@ -690,55 +664,7 @@ class IptvSubSession(
         restoring = false
         busy = false
         emit()
-        val res =
-            try {
-                transport.get(IptvSubRules.getBody(myTarget, language, remoteId))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                IptvSubHttp(0, null)
-            }
-        if (myGen != gen || target?.item != myTarget.item) return null
-        if (res.status != 200) {
-            val err = IptvSubParse.classifyError(res.status, res.body)
-            if (err.unavailable) {
-                markUnavailable()
-                emit()
-            }
-            return err
-        }
-        val got = res.body?.let { IptvSubParse.getResult(it) }
-        val filePath = got?.let { IptvSubRules.filePath(it.url) }
-        if (got == null || filePath == null) return IptvSubErrorInfo(false, "Couldn't load subtitles right now.")
-        val vtt =
-            try {
-                transport.fetchVtt(filePath)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                IptvSubHttp(0, null)
-            }
-        if (myGen != gen || target?.item != myTarget.item) return null
-        if (vtt.status != 200 || vtt.body == null) {
-            val err = IptvSubParse.classifyError(vtt.status, vtt.body)
-            val msg =
-                if (vtt.status == 0 || err.message == IPTV_SUB_TIMEOUT_MESSAGE) {
-                    IPTV_SUB_TIMEOUT_MESSAGE
-                } else {
-                    "Couldn't load subtitle text."
-                }
-            return IptvSubErrorInfo(false, msg)
-        }
-        val index = withContext(parseDispatcher) { IptvCueIndex(IptvVttParser.parse(vtt.body)) }
-        if (myGen != gen || target?.item != myTarget.item) return null
-        track = ActiveExtSub(got.subId, got.label, got.language, index)
-        active = true
-        offsetMs = 0L
-        onDisableEmbedded()
-        emit()
-        persistState(IptvSubRules.stateBody(myTarget, got.subId, got.language, got.label, 0L))
-        onNote("Subtitles: ${IptvSubRules.trackLabel(got.label, got.language)}")
-        return null
+        return fetchAndActivate(myTarget, myGen, language, remoteId = remoteId)
     }
 
     /** User picked Off: turn external off, cancel in-flight restores/fetches, remember Off on the server. */
@@ -793,19 +719,10 @@ class IptvSubSession(
 
     /** Adjust timing by [deltaMs] (e.g. from `SubtitleDelay`); saves 1.5 s after the last press or on leaving. */
     fun shiftBy(deltaMs: Long) {
-        setOffsetMs(offsetMs + deltaMs)
-    }
-
-    /** Reset timing shift back to 0 ms (debounced save). */
-    fun resetOffset() {
-        setOffsetMs(0L)
-    }
-
-    fun setOffsetMs(nextMs: Long) {
         val myTarget = target ?: return
         val tr = track ?: return
         if (!active) return
-        val clamped = IptvSubRules.clampOffsetMs(nextMs)
+        val clamped = IptvSubRules.clampOffsetMs(offsetMs + deltaMs)
         if (clamped == offsetMs && pendingNudge == null) return
         offsetMs = clamped
         emit()

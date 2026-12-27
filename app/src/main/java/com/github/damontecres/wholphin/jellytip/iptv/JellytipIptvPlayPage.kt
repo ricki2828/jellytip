@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,17 +188,16 @@ fun JellytipIptvPlayPage(
     var subLayer by remember(target) { mutableStateOf(IptvSubLayer.NONE) }
     var subReturnKey by remember(target) { mutableStateOf<String?>(null) }
     val subToaster = remember(context) { IptvSubToaster(context) }
+    val latestTarget by rememberUpdatedState(target)
     val subSession =
         remember {
-            IptvSubSession(
+            createIptvSubSession(
+                target = { latestTarget },
+                playback = playback,
                 transport = viewModel.service.subtitleTransport(),
                 sessionScope = scope,
                 persistScope = viewModel.service.subPersistScope,
-                onDisableEmbedded = { playback.player?.let { IptvTracks.subtitlesOff(it) } },
-                onNote = { subToaster.show(it) },
-                onUnavailable = { IptvSubAvailability.markUnavailable() },
-                initialUnavailable = IptvSubAvailability.unavailable,
-                initialTarget = target,
+                showNote = { subToaster.show(it) },
             )
         }
     val extSub by subSession.state.collectAsState()
@@ -288,16 +288,17 @@ fun JellytipIptvPlayPage(
             overlay = false
         }
     }
-    LaunchedEffect(overlay) {
-        if (overlay) {
-            androidx.compose.runtime.withFrameNanos { }
-            playFocus.tryRequestFocus()
-        } else {
+    IptvOverlayFocusEffect(
+        overlay = overlay,
+        subLayer = subLayer,
+        failed = failed != null,
+        playFocus = playFocus,
+        pageFocus = focus,
+        onOverlayHidden = {
             scrubFocused = false
             swallowOkUp = false
-            if (failed == null) focus.tryRequestFocus() // (the failed-stream screen's buttons keep it)
-        }
-    }
+        },
+    )
     // A failed stream: hide the overlay so OK is "try again" again (the status card says so)
     LaunchedEffect(playState is IptvPlayState.Failed) {
         if (playState is IptvPlayState.Failed) {
@@ -829,10 +830,7 @@ fun JellytipIptvPlayPage(
             returnFocusKey = subReturnKey,
             onReturnFocusKey = { subReturnKey = it },
             onLayerChange = { subLayer = it },
-            onCloseToPlayer = {
-                overlayTick++
-                if (overlay) playFocus.tryRequestFocus() else if (failed == null) focus.tryRequestFocus()
-            },
+            onCloseToPlayer = { overlayTick++ },
         )
         if (failed == null && subLayer != IptvSubLayer.TIMING && (overlay || controlsVisible)) {
             val tp2 = playback.player

@@ -1,33 +1,58 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
 import androidx.media3.common.C
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.test.core.app.ApplicationProvider
+import com.github.damontecres.wholphin.jellytip.JellytipApi
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import org.jellyfin.sdk.model.api.RemoteSubtitleInfo
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * IPTV external subtitles (step 6 of design.md): WebVTT cue parsing, cue lookup with timing shift and remux start
- * offset, exact next-change scheduling, single-subtitle exclusivity in every order, menu rows, debounced save once,
- * episode change during pending answers, and /play restore.
+ * offset, exact next-change scheduling, single-subtitle exclusivity, menu rows, debounced save once, serialized
+ * saves, profile switch ownership, exiting-page player/toast guard, status-0 neutral error, session actions
+ * (pickOff/pickEmbedded/pickExternal/search/pickRemote), episode change during pending answers, and /play restore.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [34])
+@Config(sdk = [34])
 class IptvExternalSubtitlesTest {
+    @Before
+    fun resetAvailability() {
+        IptvSubAvailability.reset()
+    }
     private val film = IptvTarget("p1a2b3c4:m:401", "Harbour Mist", vodId = "p1a2b3c4:m:401")
     private val ep1 = IptvTarget("p1a2b3c4:e:811", "Lantern Cove S01E01", seriesId = "p1a2b3c4:s:77", episodeId = "p1a2b3c4:e:811")
     private val ep2 = IptvTarget("p1a2b3c4:e:812", "Lantern Cove S01E02", seriesId = "p1a2b3c4:s:77", episodeId = "p1a2b3c4:e:812")
@@ -164,7 +189,6 @@ class IptvExternalSubtitlesTest {
         val extOverEmb = IptvSubExclusivity.resolve(externalActive = true, externalRestoring = false, embeddedSelected = true)
         assertEquals(IptvSubExclusivity.ActiveSource.EXTERNAL, extOverEmb.render)
         assertTrue(extOverEmb.disableEmbedded)
-        assertFalse(extOverEmb.deactivateExternal)
 
         // 2. Found subtitle already on, no embedded -> render external, no redundant disable call
         val extAlone = IptvSubExclusivity.resolve(externalActive = true, externalRestoring = false, embeddedSelected = false)
@@ -176,30 +200,12 @@ class IptvExternalSubtitlesTest {
         assertEquals(IptvSubExclusivity.ActiveSource.NONE, lateDuringRestore.render)
         assertTrue(lateDuringRestore.disableEmbedded)
 
-        // 4. Found subtitle on -> user picks an embedded track -> deactivate external, render embedded
-        val userEmb = IptvSubExclusivity.resolve(externalActive = true, externalRestoring = false, embeddedSelected = false, userPickedEmbedded = true)
-        assertEquals(IptvSubExclusivity.ActiveSource.EMBEDDED, userEmb.render)
-        assertFalse(userEmb.disableEmbedded)
-        assertTrue(userEmb.deactivateExternal)
-
-        // 5. Found subtitle on -> user picks Off -> disable embedded & deactivate external, render nothing
-        val userOffFromExt = IptvSubExclusivity.resolve(externalActive = true, externalRestoring = false, embeddedSelected = false, userPickedOff = true)
-        assertEquals(IptvSubExclusivity.ActiveSource.NONE, userOffFromExt.render)
-        assertTrue(userOffFromExt.disableEmbedded)
-        assertTrue(userOffFromExt.deactivateExternal)
-
-        // 6. Embedded on -> user picks Off -> disable embedded, render nothing
-        val userOffFromEmb = IptvSubExclusivity.resolve(externalActive = false, externalRestoring = false, embeddedSelected = true, userPickedOff = true)
-        assertEquals(IptvSubExclusivity.ActiveSource.NONE, userOffFromEmb.render)
-        assertTrue(userOffFromEmb.disableEmbedded)
-        assertFalse(userOffFromEmb.deactivateExternal)
-
-        // 7. Embedded alone (no found sub) -> render embedded
+        // 4. Embedded alone (no found sub) -> render embedded
         val embAlone = IptvSubExclusivity.resolve(externalActive = false, externalRestoring = false, embeddedSelected = true)
         assertEquals(IptvSubExclusivity.ActiveSource.EMBEDDED, embAlone.render)
         assertFalse(embAlone.disableEmbedded)
 
-        // 8. Neither on -> render nothing
+        // 5. Neither on -> render nothing
         val none = IptvSubExclusivity.resolve(externalActive = false, externalRestoring = false, embeddedSelected = false)
         assertEquals(IptvSubExclusivity.ActiveSource.NONE, none.render)
         assertFalse(none.disableEmbedded)
@@ -289,6 +295,8 @@ class IptvExternalSubtitlesTest {
     fun quickGetAnnouncesSearchingCannotRunTwiceAndActivatesSubtitle() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
             val getDeferred = CompletableDeferred<IptvSubHttp>()
             var getCalls = 0
             val saved = mutableListOf<String>()
@@ -314,8 +322,8 @@ class IptvExternalSubtitlesTest {
             val session =
                 IptvSubSession(
                     transport = transport,
-                    sessionScope = backgroundScope,
-                    persistScope = backgroundScope,
+                    sessionScope = workScope,
+                    persistScope = workScope,
                     parseDispatcher = dispatcher,
                     onDisableEmbedded = { disabledEmbedded++ },
                     onNote = { notes += it },
@@ -369,6 +377,8 @@ class IptvExternalSubtitlesTest {
     fun nudgesDebounce1500msAndFlushOnceOnLeaveAndOffWritesExplicitNullSubId() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
             val saved = mutableListOf<String>()
             val transport =
                 object : IptvSubTransport {
@@ -390,8 +400,8 @@ class IptvExternalSubtitlesTest {
             val session =
                 IptvSubSession(
                     transport = transport,
-                    sessionScope = backgroundScope,
-                    persistScope = backgroundScope,
+                    sessionScope = workScope,
+                    persistScope = workScope,
                     parseDispatcher = dispatcher,
                     onDisableEmbedded = {},
                     onNote = {},
@@ -420,7 +430,7 @@ class IptvExternalSubtitlesTest {
             saved.clear()
 
             // Nudge then leave early -> flushes ONCE immediately; later timer or extra flush sends nothing
-            session.resetOffset()
+            session.shiftBy(-800L)
             assertEquals(0L, session.state.value.offsetMs)
             advanceTimeBy(200L)
             assertTrue(saved.isEmpty())
@@ -433,12 +443,6 @@ class IptvExternalSubtitlesTest {
             // Leaving also drops cues from RAM
             assertNull(session.state.value.track)
             assertFalse(session.state.value.active)
-
-            // Explicit `"subId": null` when turning subtitles Off (so server clears saved pref)
-            val offJson = JSONObject(IptvSubRules.stateBody(IptvSubTarget("p1a2b3c4:m:401"), subId = null, offsetMs = 0L))
-            assertTrue("subId key must be present", offJson.has("subId"))
-            assertTrue("subId must be JSON null", offJson.isNull("subId"))
-            assertEquals(0, offJson.getInt("offsetMs"))
         }
 
     // ---------- 8. Episode change during a pending answer ----------
@@ -447,6 +451,8 @@ class IptvExternalSubtitlesTest {
     fun nextEpisodeDuringPendingAnswerNeverShowsOldEpisodesText() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
             val pendingGet = CompletableDeferred<IptvSubHttp>()
             val saved = mutableListOf<String>()
             val notes = mutableListOf<String>()
@@ -467,8 +473,8 @@ class IptvExternalSubtitlesTest {
             val session =
                 IptvSubSession(
                     transport = transport,
-                    sessionScope = backgroundScope,
-                    persistScope = backgroundScope,
+                    sessionScope = workScope,
+                    persistScope = workScope,
                     parseDispatcher = dispatcher,
                     onDisableEmbedded = {},
                     onNote = { notes += it },
@@ -505,6 +511,8 @@ class IptvExternalSubtitlesTest {
     fun restoresRememberedSubtitleFromPlayAnswerOnceAndSurvivesRemuxReopen() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
             var vttFetches = 0
             var disabledEmbedded = 0
 
@@ -551,8 +559,8 @@ class IptvExternalSubtitlesTest {
             val session =
                 IptvSubSession(
                     transport = transport,
-                    sessionScope = backgroundScope,
-                    persistScope = backgroundScope,
+                    sessionScope = workScope,
+                    persistScope = workScope,
                     parseDispatcher = dispatcher,
                     onDisableEmbedded = { disabledEmbedded++ },
                     onNote = {},
@@ -569,10 +577,646 @@ class IptvExternalSubtitlesTest {
             assertEquals(1, disabledEmbedded)
 
             // User adjusts timing to +500 ms, then a remux seek replays /play -> restore must NOT overwrite it
-            session.setOffsetMs(500L)
+            session.shiftBy(2_000L)
             session.restoreFromPlay(playSub)
             advanceUntilIdle()
             assertEquals(1, vttFetches)
             assertEquals(500L, session.state.value.offsetMs)
+        }
+
+    // ---------- 10. Real session actions: pickOff, pickEmbedded, pickExternal, search, pickRemote ----------
+
+    @Test
+    fun pickOffPickEmbeddedAndPickExternalDriveRealSessionStateAndSaves() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val saved = mutableListOf<String>()
+            var disabledEmbedded = 0
+
+            val transport =
+                object : IptvSubTransport {
+                    override suspend fun search(path: String) = IptvSubHttp(200, """{"results":[]}""")
+
+                    override suspend fun get(body: String) =
+                        IptvSubHttp(
+                            200,
+                            """{"subId":"$subIdA","language":"eng","label":"Harbour.Mist","url":"v1/iptv/subs/file/$subIdA"}""",
+                        )
+
+                    override suspend fun fetchVtt(path: String) = IptvSubHttp(200, sampleVtt)
+
+                    override suspend fun saveState(body: String) {
+                        saved += body
+                    }
+                }
+
+            val session =
+                IptvSubSession(
+                    transport = transport,
+                    sessionScope = workScope,
+                    persistScope = workScope,
+                    parseDispatcher = dispatcher,
+                    onDisableEmbedded = { disabledEmbedded++ },
+                    onNote = {},
+                    initialTarget = film,
+                )
+
+            // Picking an embedded track when no external sub was loaded/active/restoring sends no save
+            session.pickEmbedded()
+            advanceUntilIdle()
+            assertTrue("pickEmbedded with no external sub must not save", saved.isEmpty())
+
+            // Activate external subtitle, nudge to +600 ms
+            session.quickGet("eng")
+            advanceUntilIdle()
+            assertEquals(1, disabledEmbedded)
+            session.shiftBy(600L)
+            saved.clear()
+
+            // pickOff() cancels pending nudge, turns external off, and persists explicit null subId
+            session.pickOff()
+            advanceTimeBy(3_000L)
+            advanceUntilIdle()
+            assertFalse(session.state.value.active)
+            assertNotNull("track remains available in menu to re-pick", session.state.value.track)
+            assertEquals(1, saved.size)
+            val offObj = JSONObject(saved[0])
+            assertTrue(offObj.has("subId"))
+            assertTrue(offObj.isNull("subId"))
+            assertEquals(0, offObj.getInt("offsetMs"))
+            saved.clear()
+
+            // pickExternal() re-activates loaded track, disables embedded, and saves preserved offsetMs
+            session.pickExternal()
+            advanceUntilIdle()
+            assertTrue(session.state.value.active)
+            assertEquals(2, disabledEmbedded)
+            assertEquals(1, saved.size)
+            val extObj = JSONObject(saved[0])
+            assertEquals(subIdA, extObj.getString("subId"))
+            assertEquals(600, extObj.getInt("offsetMs"))
+            saved.clear()
+
+            // pickEmbedded() while external is active turns external off and clears saved external sub on server
+            session.pickEmbedded()
+            advanceUntilIdle()
+            assertFalse(session.state.value.active)
+            assertEquals(1, saved.size)
+            assertTrue(JSONObject(saved[0]).isNull("subId"))
+        }
+
+    @Test
+    fun searchAndPickRemoteUseRealSessionHandleErrorsAndDropStaleReplies() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val searchPaths = mutableListOf<String>()
+            val getBodies = mutableListOf<String>()
+            val saved = mutableListOf<String>()
+            val notes = mutableListOf<String>()
+            var disabledEmbedded = 0
+            var searchReply =
+                IptvSubHttp(
+                    200,
+                    """{"language":"eng","results":[
+                        {"id":"rem-1","name":"Harbour.Mist.WEB-DL","provider":"OpenSubtitles","downloads":4200,"rating":9.1,"forced":false,"hearingImpaired":false},
+                        {"id":"rem-2","name":"Harbour.Mist.SDH","provider":"OpenSubtitles","downloads":900,"forced":false,"hearingImpaired":true}
+                    ]}""",
+                )
+            val pendingPickGet = CompletableDeferred<IptvSubHttp>()
+            var deferPickGet = false
+
+            val transport =
+                object : IptvSubTransport {
+                    override suspend fun search(path: String): IptvSubHttp {
+                        searchPaths += path
+                        return searchReply
+                    }
+
+                    override suspend fun get(body: String): IptvSubHttp {
+                        getBodies += body
+                        if (deferPickGet) return pendingPickGet.await()
+                        return IptvSubHttp(
+                            200,
+                            """{"subId":"$subIdB","language":"eng","label":"Harbour.Mist.SDH","url":"v1/iptv/subs/file/$subIdB"}""",
+                        )
+                    }
+
+                    override suspend fun fetchVtt(path: String) = IptvSubHttp(200, sampleVtt)
+
+                    override suspend fun saveState(body: String) {
+                        saved += body
+                    }
+                }
+
+            val session =
+                IptvSubSession(
+                    transport = transport,
+                    sessionScope = workScope,
+                    persistScope = workScope,
+                    parseDispatcher = dispatcher,
+                    onDisableEmbedded = { disabledEmbedded++ },
+                    onNote = { notes += it },
+                    initialTarget = ep1,
+                )
+
+            // search() normalizes language, sends item+series, and parses results in server order
+            val (results, err) = session.search("en-GB")
+            assertNull(err)
+            assertNotNull(results)
+            assertEquals(2, results!!.size)
+            assertEquals(listOf("rem-1", "rem-2"), results.map { it.id })
+            assertEquals(true, results[1].hearingImpaired)
+            assertTrue(searchPaths.single().contains("lang=eng"))
+            assertTrue(searchPaths.single().contains("series="))
+
+            // pickRemote() sends remoteId, activates subtitle, disables embedded, saves state, shows toast
+            val pickErr = session.pickRemote(results[1], "en-GB")
+            advanceUntilIdle()
+            assertNull(pickErr)
+            assertEquals("rem-2", JSONObject(getBodies.single()).getString("remoteId"))
+            assertTrue(session.state.value.active)
+            assertEquals(subIdB, session.state.value.track?.subId)
+            assertEquals(1, disabledEmbedded)
+            assertEquals(1, saved.size)
+            assertEquals(subIdB, JSONObject(saved.single()).getString("subId"))
+            assertEquals(listOf("Subtitles: Harbour.Mist.SDH"), notes)
+
+            // Stale pickRemote() across episode change is dropped cleanly
+            saved.clear()
+            notes.clear()
+            deferPickGet = true
+            var staleResult: IptvSubErrorInfo? = IptvSubErrorInfo(false, "sentinel")
+            val job = workScope.launch { staleResult = session.pickRemote(results[0], "eng") }
+            runCurrent()
+            session.setTarget(ep2)
+            pendingPickGet.complete(
+                IptvSubHttp(200, """{"subId":"$subIdA","language":"eng","label":"Old.Ep","url":"v1/iptv/subs/file/$subIdA"}"""),
+            )
+            job.join()
+            advanceUntilIdle()
+            assertNull("stale pickRemote must return null", staleResult)
+            assertNull("ep2 must not receive ep1 subtitle", session.state.value.track)
+            assertTrue(saved.isEmpty())
+            assertTrue(notes.isEmpty())
+
+            // search() returning 404 without code="not_found" marks session unavailable
+            searchReply = IptvSubHttp(404, "Not Found")
+            val (missingResults, missingErr) = session.search("eng")
+            assertNull(missingResults)
+            assertNotNull(missingErr)
+            assertTrue(missingErr!!.unavailable)
+            assertTrue(session.state.value.unavailable)
+        }
+
+    // ---------- 11. P3 status-0 neutral retry sentence across search / get / fetchVtt ----------
+
+    @Test
+    fun statusZeroUsesSameNeutralSentenceAcrossSearchGetAndFetchVtt() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            var getStatus = 0
+            var vttStatus = 0
+            val notes = mutableListOf<String>()
+
+            val transport =
+                object : IptvSubTransport {
+                    override suspend fun search(path: String) = IptvSubHttp(0, null)
+
+                    override suspend fun get(body: String) =
+                        if (getStatus == 200) {
+                            IptvSubHttp(200, """{"subId":"$subIdA","language":"eng","label":"Harbour.Mist","url":"v1/iptv/subs/file/$subIdA"}""")
+                        } else {
+                            IptvSubHttp(getStatus, null)
+                        }
+
+                    override suspend fun fetchVtt(path: String) = IptvSubHttp(vttStatus, null)
+
+                    override suspend fun saveState(body: String) {}
+                }
+
+            val session =
+                IptvSubSession(
+                    transport = transport,
+                    sessionScope = workScope,
+                    persistScope = workScope,
+                    parseDispatcher = dispatcher,
+                    onDisableEmbedded = {},
+                    onNote = { notes += it },
+                    initialTarget = film,
+                )
+
+            val (_, searchErr) = session.search("eng")
+            assertEquals(IPTV_SUB_NO_REPLY_MESSAGE, searchErr?.message)
+
+            // quickGet failing at get (status 0)
+            session.quickGet("eng")
+            advanceUntilIdle()
+            assertEquals(IPTV_SUB_NO_REPLY_MESSAGE, notes.last())
+
+            // quickGet failing at fetchVtt (status 0)
+            getStatus = 200
+            vttStatus = 0
+            notes.clear()
+            session.quickGet("eng")
+            advanceUntilIdle()
+            assertEquals(IPTV_SUB_NO_REPLY_MESSAGE, notes.last())
+
+            // pickRemote failing at fetchVtt (status 0)
+            val pickErr = session.pickRemote(RemoteSubtitleInfo(id = "r1"), "eng")
+            assertEquals(IPTV_SUB_NO_REPLY_MESSAGE, pickErr?.message)
+
+            // Neutral message does not falsely claim only timeout or only local connection
+            assertFalse(IPTV_SUB_NO_REPLY_MESSAGE.contains("took too long", ignoreCase = true))
+            assertFalse(IPTV_SUB_NO_REPLY_MESSAGE.contains("connection", ignoreCase = true))
+
+            // Explicit server timeout still surfaces timeout message
+            val timeoutErr = IptvSubParse.classifyError(504, """{"code":"timeout"}""")
+            assertEquals(IPTV_SUB_TIMEOUT_MESSAGE, timeoutErr.message)
+        }
+
+    // ---------- 12. P2 saves serialized one after another, newest last ----------
+
+    @Test
+    fun subtitleStateSavesRunOneAfterAnotherWithNewestLast() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val firstStarted = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            val releaseSecond = CompletableDeferred<Unit>()
+            val inFlight = AtomicInteger(0)
+            val maxInFlight = AtomicInteger(0)
+            val completed = mutableListOf<String>()
+            var callCount = 0
+
+            val transport =
+                object : IptvSubTransport {
+                    override suspend fun search(path: String) = IptvSubHttp(200, """{"results":[]}""")
+
+                    override suspend fun get(body: String) =
+                        IptvSubHttp(
+                            200,
+                            """{"subId":"$subIdA","language":"eng","label":"Harbour.Mist","url":"v1/iptv/subs/file/$subIdA"}""",
+                        )
+
+                    override suspend fun fetchVtt(path: String) = IptvSubHttp(200, sampleVtt)
+
+                    override suspend fun saveState(body: String) {
+                        val n = ++callCount
+                        val cur = inFlight.incrementAndGet()
+                        maxInFlight.updateAndGet { prev -> maxOf(prev, cur) }
+                        try {
+                            if (n == 1) {
+                                firstStarted.complete(Unit)
+                                releaseFirst.await()
+                            } else {
+                                releaseSecond.await()
+                            }
+                            completed += body
+                        } finally {
+                            inFlight.decrementAndGet()
+                        }
+                    }
+                }
+
+            val session =
+                IptvSubSession(
+                    transport = transport,
+                    sessionScope = workScope,
+                    persistScope = workScope,
+                    parseDispatcher = dispatcher,
+                    onDisableEmbedded = {},
+                    onNote = {},
+                    initialTarget = film,
+                )
+
+            // Pick sub A (starts Save 1, which suspends in flight), then immediately pick Off (Save 2)
+            session.quickGet("eng")
+            runCurrent()
+            firstStarted.await()
+            session.pickOff()
+            runCurrent()
+
+            // Save 2 must wait for Save 1 to finish before even entering transport.saveState
+            assertEquals(1, callCount)
+            assertEquals(1, maxInFlight.get())
+
+            releaseSecond.complete(Unit) // Even if Save 2 would finish fast, it cannot overtake Save 1
+            runCurrent()
+            assertEquals(1, callCount)
+
+            releaseFirst.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(2, callCount)
+            assertEquals(1, maxInFlight.get())
+            assertEquals(2, completed.size)
+            assertEquals(subIdA, JSONObject(completed[0]).getString("subId"))
+            assertTrue("newest state (Off) must land last", JSONObject(completed[1]).isNull("subId"))
+        }
+
+    @Test
+    fun serviceSubtitleTransportSerializesConcurrentSavesAcrossSessions() =
+        runBlocking {
+            val firstStarted = CompletableDeferred<Unit>()
+            val releaseFirst = CompletableDeferred<Unit>()
+            val inFlight = AtomicInteger(0)
+            val maxInFlight = AtomicInteger(0)
+            val completed = Collections.synchronizedList(mutableListOf<String>())
+
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    every { currentUserKey() } returns "token-A"
+                    coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
+                        val body = secondArg<String?>().orEmpty()
+                        val cur = inFlight.incrementAndGet()
+                        maxInFlight.updateAndGet { prev -> maxOf(prev, cur) }
+                        try {
+                            if (body.contains("first")) {
+                                firstStarted.complete(Unit)
+                                releaseFirst.await()
+                            }
+                            completed += body
+                            200 to "{}"
+                        } finally {
+                            inFlight.decrementAndGet()
+                        }
+                    }
+                }
+
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            val t1 = service.subtitleTransport()
+            val t2 = service.subtitleTransport()
+
+            val j1 = service.subPersistScope.launch { t1.saveState("""{"item":"f","subId":"$subIdA","label":"first","offsetMs":100}""") }
+            withTimeout(5_000L) { firstStarted.await() }
+            val j2 = service.subPersistScope.launch { t2.saveState("""{"item":"f","subId":null,"label":"second","offsetMs":0}""") }
+
+            releaseFirst.complete(Unit)
+            withTimeout(5_000L) {
+                j1.join()
+                j2.join()
+            }
+
+            assertEquals(1, maxInFlight.get())
+            assertEquals(2, completed.size)
+            assertTrue(completed[0].contains("first"))
+            assertTrue(completed[1].contains("second"))
+        }
+
+    // ---------- 13. P1 profile switch drops saves and cancels in-flight work ----------
+
+    @Test
+    fun profileSwitchDropsSavesForPreviousPersonCancelsInFlightAndDropsStaleReplies() =
+        runBlocking {
+            var token = "token-A"
+            val startedFirst = CompletableDeferred<Unit>()
+            val holdFirst = CompletableDeferred<Unit>()
+            val cancelledFirst = CompletableDeferred<Boolean>()
+            val getStarted = CompletableDeferred<Unit>()
+            val holdGet = CompletableDeferred<Unit>()
+            val sent = Collections.synchronizedList(mutableListOf<Pair<String, String>>())
+
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    every { currentUserKey() } answers { token }
+                    coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
+                        val path = firstArg<String>()
+                        val body = secondArg<String?>().orEmpty()
+                        when {
+                            path == "v1/iptv/subs/state" && body.contains("100") -> {
+                                startedFirst.complete(Unit)
+                                try {
+                                    holdFirst.await()
+                                } catch (e: CancellationException) {
+                                    cancelledFirst.complete(true)
+                                    throw e
+                                }
+                                sent += token to body
+                                200 to "{}"
+                            }
+
+                            path == "v1/iptv/subs/get" -> {
+                                getStarted.complete(Unit)
+                                holdGet.await()
+                                200 to """{"subId":"$subIdA","language":"eng","label":"Harbour.Mist","url":"v1/iptv/subs/file/$subIdA"}"""
+                            }
+
+                            else -> {
+                                sent += token to body
+                                200 to "{}"
+                            }
+                        }
+                    }
+                }
+
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            service.switchUser("user-A")
+            val transportA = service.subtitleTransport()
+
+            // 1. Token moves to B before switchUser runs (changeUser gap): A's save is dropped, never sent under B
+            val gapScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val gapSession =
+                IptvSubSession(
+                    transport = transportA,
+                    sessionScope = gapScope,
+                    persistScope = gapScope,
+                    parseDispatcher = Dispatchers.Unconfined,
+                    onDisableEmbedded = {},
+                    onNote = {},
+                    initialTarget = film,
+                )
+            token = "token-B"
+            gapSession.pickOff()
+            assertTrue("A's save must be dropped once token moved to B", sent.isEmpty())
+
+            // 2. A's in-flight get completes after token moved to B: result is dropped (no track, no toast, no save)
+            token = "token-A"
+            val notesA = mutableListOf<String>()
+            var disabledA = 0
+            val transportA2 = service.subtitleTransport()
+            val getScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val getSession =
+                IptvSubSession(
+                    transport = transportA2,
+                    sessionScope = getScope,
+                    persistScope = getScope,
+                    parseDispatcher = Dispatchers.Unconfined,
+                    onDisableEmbedded = { disabledA++ },
+                    onNote = { notesA += it },
+                    initialTarget = film,
+                )
+            getSession.quickGet("eng")
+            withTimeout(5_000L) { getStarted.await() }
+            token = "token-B"
+            holdGet.complete(Unit)
+            // Wait briefly for the unconfined continuation (already ran synchronously on complete)
+            assertNull("switched-away user must not activate track", getSession.state.value.track)
+            assertEquals(0, disabledA)
+            assertEquals(listOf("Searching for subtitles…"), notesA)
+            assertTrue(sent.isEmpty())
+
+            // 3. A's save is already in flight on subPersistScope with another queued; switchUser cancels both
+            token = "token-A"
+            val transportA3 = service.subtitleTransport()
+            IptvSubAvailability.markUnavailable()
+            val job1 = service.subPersistScope.launch { transportA3.saveState("""{"item":"f","subId":"$subIdA","offsetMs":100}""") }
+            val job2 = service.subPersistScope.launch { transportA3.saveState("""{"item":"f","subId":null,"offsetMs":0}""") }
+            withTimeout(5_000L) { startedFirst.await() }
+
+            token = "token-B"
+            service.switchUser("user-B")
+            assertTrue("in-flight save must be cancelled on switchUser", withTimeout(5_000L) { cancelledFirst.await() })
+            withTimeout(5_000L) {
+                job1.join()
+                job2.join()
+            }
+            assertFalse("switchUser must reset subtitle availability", IptvSubAvailability.unavailable)
+            assertTrue("neither A's in-flight nor queued save may land under B", sent.isEmpty())
+
+            // 4. B's own saves still work on subPersistScope after A's children were cancelled
+            val transportB = service.subtitleTransport()
+            val jobB = service.subPersistScope.launch { transportB.saveState("""{"item":"f","subId":"$subIdB","offsetMs":200}""") }
+            withTimeout(5_000L) { jobB.join() }
+            assertEquals(1, sent.size)
+            assertEquals("token-B", sent[0].first)
+            assertTrue(sent[0].second.contains(subIdB))
+        }
+
+    // ---------- 14. P2 exiting page never touches shared player or shows toast ----------
+
+    private fun Any.getField(name: String): Any? = javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
+
+    private fun Any.setField(
+        name: String,
+        value: Any?,
+    ) = javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
+
+    @Test
+    fun exitingPageNeverDisablesEmbeddedSubtitlesOrShowsToastOnIncomingEpisode() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            // Not backgroundScope: advanceUntilIdle() does not wait for work started there
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val exo =
+                mockk<ExoPlayer>(relaxed = true) {
+                    every { trackSelectionParameters } returns TrackSelectionParameters.Builder().build()
+                }
+            val api = mockk<JellytipApi>(relaxed = true)
+            val playback =
+                JellytipIptvPlayback(
+                    JellytipIptvService(api, ApplicationProvider.getApplicationContext()),
+                    ApplicationProvider.getApplicationContext(),
+                    mockk(relaxed = true),
+                )
+            @Suppress("UNCHECKED_CAST")
+            val stateFlow = playback.getField("_state") as MutableStateFlow<IptvPlayState>
+            @Suppress("UNCHECKED_CAST")
+            val playerState = playback.getField("player\$delegate") as androidx.compose.runtime.MutableState<ExoPlayer?>
+            playerState.value = exo
+            playback.setField("loadedTarget", ep1)
+            stateFlow.value = IptvPlayState.Playing(ep1)
+
+            val pendingVtt = CompletableDeferred<IptvSubHttp>()
+            val notes = mutableListOf<String>()
+            val transport =
+                object : IptvSubTransport {
+                    override suspend fun search(path: String) = IptvSubHttp(200, """{"results":[]}""")
+
+                    override suspend fun get(body: String) =
+                        IptvSubHttp(200, """{"subId":"$subIdA","language":"eng","label":"Lantern.S01E01","url":"v1/iptv/subs/file/$subIdA"}""")
+
+                    override suspend fun fetchVtt(path: String) = pendingVtt.await()
+
+                    override suspend fun saveState(body: String) {}
+                }
+
+            val session =
+                createIptvSubSession(
+                    target = { ep1 },
+                    playback = playback,
+                    transport = transport,
+                    sessionScope = workScope,
+                    persistScope = workScope,
+                    showNote = { notes += it },
+                    parseDispatcher = dispatcher,
+                )
+
+            // Episode 1 starts quickGet while it is still the shown title -> "Searching..." shows
+            session.quickGet("eng")
+            runCurrent()
+            assertEquals(listOf("Searching for subtitles…"), notes)
+
+            // Episode 2 starts opening (even before loadedTarget flips) and then takes over the shared player
+            stateFlow.value = IptvPlayState.Opening(ep2)
+            pendingVtt.complete(IptvSubHttp(200, sampleVtt))
+            advanceUntilIdle()
+
+            // Episode 1's late reply must NOT touch the shared player or show Episode 1's toast
+            verify(exactly = 0) { exo.trackSelectionParameters = any() }
+            assertEquals(listOf("Searching for subtitles…"), notes)
+
+            // Also verify when Episode 2 is fully Playing on the shared player
+            val pendingRestore = CompletableDeferred<IptvSubHttp>()
+            val restoreTransport =
+                object : IptvSubTransport {
+                    override suspend fun search(path: String) = IptvSubHttp(200, """{"results":[]}""")
+
+                    override suspend fun get(body: String) = IptvSubHttp(500, null)
+
+                    override suspend fun fetchVtt(path: String) = pendingRestore.await()
+
+                    override suspend fun saveState(body: String) {}
+                }
+            val sessionRestore =
+                createIptvSubSession(
+                    target = { ep1 },
+                    playback = playback,
+                    transport = restoreTransport,
+                    sessionScope = workScope,
+                    persistScope = workScope,
+                    showNote = { notes += it },
+                    parseDispatcher = dispatcher,
+                )
+            playback.setField("loadedTarget", ep2)
+            stateFlow.value = IptvPlayState.Playing(ep2)
+            sessionRestore.restoreFromPlay(IptvPlaySubtitle(subIdA, "Lantern.S01E01", "eng", 0L, "v1/iptv/subs/file/$subIdA"))
+            pendingRestore.complete(IptvSubHttp(200, sampleVtt))
+            advanceUntilIdle()
+            verify(exactly = 0) { exo.trackSelectionParameters = any() }
+
+            // Contrast: when ep2's own page is the shown title, it DOES disable embedded subtitles and show its toast
+            val ep2Notes = mutableListOf<String>()
+            val ep2Session =
+                createIptvSubSession(
+                    target = { ep2 },
+                    playback = playback,
+                    transport =
+                        object : IptvSubTransport {
+                            override suspend fun search(path: String) = IptvSubHttp(200, """{"results":[]}""")
+
+                            override suspend fun get(body: String) =
+                                IptvSubHttp(200, """{"subId":"$subIdB","language":"eng","label":"Lantern.S01E02","url":"v1/iptv/subs/file/$subIdB"}""")
+
+                            override suspend fun fetchVtt(path: String) = IptvSubHttp(200, sampleVtt)
+
+                            override suspend fun saveState(body: String) {}
+                        },
+                    sessionScope = workScope,
+                    persistScope = workScope,
+                    showNote = { ep2Notes += it },
+                    parseDispatcher = dispatcher,
+                )
+            ep2Session.quickGet("eng")
+            advanceUntilIdle()
+            verify(exactly = 1) { exo.trackSelectionParameters = any() }
+            assertEquals(listOf("Searching for subtitles…", "Subtitles: Lantern.S01E02"), ep2Notes)
         }
 }
