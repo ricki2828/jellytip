@@ -502,11 +502,11 @@ internal fun IptvTrackMenuBody(
         horizontalArrangement = Arrangement.spacedBy(24.dp),
         modifier =
             modifier
+                .testTag("iptv-track-menu-body")
                 .width(720.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF151515))
-                .padding(horizontal = 20.dp, vertical = 18.dp)
-                .testTag("iptv-track-menu-body"),
+                .padding(horizontal = 20.dp, vertical = 18.dp),
     ) {
         TrackColumn(
             title = "Audio",
