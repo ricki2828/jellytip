@@ -41,11 +41,15 @@ export type TrackMenuProps = {
   getSubtitlesBusy?: boolean;
   /** "Auto-match timing" + the earlier/later nudge for the SELECTED subtitle; omit for live/catch-up/recording and offline files */
   timing?: {
-    /** false = the selected track can't be matched (picture subtitles, or IPTV step 4): button hidden, nudge stays */
+    // false = the selected track can't be matched (picture subtitles, or auto-match unavailable): button hidden, nudge stays
     canMatch: boolean;
     status?: "idle" | "matching" | "failed";
-    /** progress text while matching, the failure message after */
+    // progress text while matching, the failure message after
     text?: string;
+    // small secondary line under "Auto-match timing" (e.g. "Pauses the film for up to a minute")
+    matchHint?: string;
+    // close the menu right before invoking onMatch (used when auto-match opens its own panel)
+    closeOnMatch?: boolean;
     onMatch?: () => void;
     nudge: number;
     onNudge: (dir: 1 | -1) => void;
@@ -216,8 +220,25 @@ export function TrackMenu(p: TrackMenuProps) {
                 <div role="group" aria-label="Subtitle timing" className="track-timing">
                   <span className="menu-head" aria-hidden="true">Timing<span className="track-timing-val"> · {nudgeLabel(p.timing.nudge)}</span></span>
                   {p.timing.canMatch && p.timing.onMatch && (
-                    <button type="button" role="menuitem" data-track-item data-nav className={BTN} aria-disabled={p.timing.status === "matching"} onClick={() => p.timing!.status !== "matching" && p.timing!.onMatch?.()}>
-                      {p.timing.status === "matching" ? (p.timing.text ?? "Matching…") : "Auto-match timing"}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-track-item
+                      data-nav
+                      className={`${BTN}${p.timing.matchHint ? " track-timing-match" : ""}`}
+                      aria-disabled={p.timing.status === "matching"}
+                      onClick={() => {
+                        if (p.timing!.status === "matching") return;
+                        if (p.timing!.closeOnMatch) close(false);
+                        p.timing!.onMatch?.();
+                      }}
+                    >
+                      <span className="track-timing-match-label">
+                        {p.timing.status === "matching" ? (p.timing.text ?? "Matching…") : "Auto-match timing"}
+                      </span>
+                      {p.timing.matchHint && p.timing.status !== "matching" && (
+                        <span className="track-timing-hint">{p.timing.matchHint}</span>
+                      )}
                     </button>
                   )}
                   {p.timing.status === "failed" && p.timing.text && <p role="status" className="track-timing-note">{p.timing.text}</p>}

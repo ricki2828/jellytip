@@ -282,13 +282,16 @@ export function applyIptvSubtitlePick(
   return makePick(choices, idx);
 }
 
-export type OverlayKeyOutcome = "dialog" | "close-delay" | "close-tracks" | "close-others" | "pass";
+export type OverlayKeyOutcome = "auto-match-cancel" | "auto-match-swallow" | "dialog" | "close-delay" | "close-tracks" | "close-others" | "pass";
 
-/** Key priority for IPTV player overlays: an open Find subtitles dialog owns every key so Esc never exits the player. */
+// Key priority for IPTV player overlays: an active auto-match panel or open Find subtitles dialog owns keys so Esc never exits the player.
 export function iptvOverlayKey(
   key: string,
-  open: { findSubs: boolean; delay: boolean; tracks: boolean; others: boolean; panel: boolean },
+  open: { autoMatch?: boolean; findSubs: boolean; delay: boolean; tracks: boolean; others: boolean; panel: boolean },
 ): OverlayKeyOutcome {
+  if (open.autoMatch) {
+    return key === "Escape" || key === "Backspace" ? "auto-match-cancel" : "auto-match-swallow";
+  }
   if (open.findSubs) return "dialog";
   if (key === "Escape" || key === "Backspace") {
     if (open.delay) return "close-delay";
@@ -649,6 +652,24 @@ export class IptvSubSession {
   /** Reset timing shift back to 0.0 s (uses the same debounced/on-leave save). */
   resetDelay() {
     this.applyDelay(0);
+  }
+
+  // Apply an auto-matched timing offset (ms) and save it immediately like a hand-made timing adjustment.
+  setMatchedOffset(offsetMs: number) {
+    if (!this.target || !this.track || !this.active) return;
+    const clampedMs = clampOffsetMs(offsetMs);
+    this.clearNudgeTimer();
+    this.delay = clampedMs / 1000;
+    this.emit();
+    if (this.unavailable) return;
+    void this.transport.saveState(
+      iptvSubStateBody(this.target, {
+        subId: this.track.subId,
+        language: this.track.language,
+        label: this.track.label,
+        offsetMs: clampedMs,
+      }),
+    );
   }
 
   /** Flush any pending debounced nudge immediately (at most once). */

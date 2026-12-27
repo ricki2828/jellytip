@@ -92,6 +92,7 @@ public class PlayerActivity extends AppCompatActivity {
     static final String EXTRA_SUB_LANGS = "subtitleLangs";
     static final String EXTRA_ALWAYS_SUBS = "alwaysSubs";
     static final String EXTRA_SUBTITLES_SUPPORTED = "subtitlesSupported";
+    static final String EXTRA_AUTO_MATCH_SUPPORTED = "autoMatchSupported";
     static final String EXTRA_EXT_SUB_RESTORING = "extSubRestoring";
     static final String EXTRA_START_OFFSET_MS = "startOffsetMs";
     /** Which open() this player answers (PlayerPlugin resolves that call when it closes). */
@@ -505,6 +506,7 @@ public class PlayerActivity extends AppCompatActivity {
             new OnBackPressedCallback(true) {
                 @Override
                 public void handleOnBackPressed() {
+                    if (iptvSubs != null && iptvSubs.handleBackPressed()) return;
                     if (tracksScroll != null && tracksScroll.getVisibility() == View.VISIBLE) closeTracksMenu();
                     else if (liveDrawer != null && liveDrawer.isOpen()) liveDrawer.close();
                     else close("back", null);
@@ -524,6 +526,7 @@ public class PlayerActivity extends AppCompatActivity {
                 catchUpTarget,
                 growing,
                 in.getBooleanExtra(EXTRA_SUBTITLES_SUPPORTED, false),
+                in.getBooleanExtra(EXTRA_AUTO_MATCH_SUPPORTED, false),
                 in.getBooleanExtra(EXTRA_EXT_SUB_RESTORING, false),
                 in.getLongExtra(EXTRA_START_OFFSET_MS, 0L)
             );
@@ -682,7 +685,7 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     private void toggleTracksMenu() {
-        if (tracksScroll == null || inPip()) return;
+        if (tracksScroll == null || inPip() || (iptvSubs != null && iptvSubs.isAutoMatchActive())) return;
         if (tracksScroll.getVisibility() == View.VISIBLE) { closeTracksMenu(); return; }
         rebuildTracksMenu();
         tracksControllerTimeout = view.getControllerShowTimeoutMs();
@@ -719,11 +722,110 @@ public class PlayerActivity extends AppCompatActivity {
         long shiftMs,
         boolean busy,
         boolean unavailable,
+        boolean autoMatchUnavailable,
         List<IptvSubCues.TimedCue> cues
     ) {
         if (iptvSubs != null) {
-            iptvSubs.applyState(subId, label, active, restoring, hasShift, shiftMs, busy, unavailable, cues);
+            iptvSubs.applyState(subId, label, active, restoring, hasShift, shiftMs, busy, unavailable, autoMatchUnavailable, cues);
         }
+    }
+
+    // Called by PlayerPlugin.setAutoMatch on the UI thread.
+    void setSubAutoMatch(
+        String phase,
+        double progress,
+        String etaText,
+        boolean canCancel,
+        boolean cancelling,
+        String url,
+        String mime,
+        long startOffsetMs,
+        String error
+    ) {
+        if (iptvSubs != null) {
+            iptvSubs.applyAutoMatch(phase, progress, etaText, canCancel, cancelling, url, mime, startOffsetMs, error);
+        }
+    }
+
+    boolean isInPipMode() {
+        return inPip();
+    }
+
+    FrameLayout getOverlayRoot() {
+        return root;
+    }
+
+    // Saves playback state and synchronously releases ExoPlayer (closing the HTTP stream) while keeping the last frame.
+    void suspendForAutoMatch(IptvSubController.SavedPlayback saved) {
+        handler.removeCallbacks(progressTick);
+        handler.removeCallbacks(skipTick);
+        handler.removeCallbacks(hidePauseFlash);
+        hideSkip();
+        closeTracksMenu();
+        if (centeredPlay != null) centeredPlay.setVisibility(View.GONE);
+        if (pauseFlash != null) pauseFlash.setVisibility(View.GONE);
+        if (spinner != null) spinner.setVisibility(View.GONE);
+        for (View o : overlays) o.setVisibility(View.GONE);
+        if (view != null) {
+            view.hideController();
+            view.setUseController(false);
+        }
+        if (player != null) {
+            saved.positionMs = Math.max(0L, player.getCurrentPosition());
+            long d = player.getDuration();
+            saved.durationMs = d == C.TIME_UNSET ? 0L : d;
+            saved.playWhenReady = player.getPlayWhenReady();
+            saved.trackParams = player.getTrackSelectionParameters();
+            saved.playbackParams = player.getPlaybackParameters();
+            saved.volume = player.getVolume();
+        }
+        if (view != null) view.setPlayer(null);
+        release();
+        updatePip();
+    }
+
+    // Rebuilds ExoPlayer and resumes from the saved playback state after server canReopen + reopenAfterMs.
+    void reopenAfterAutoMatch(String newUrl, String newMime, long newStartOffsetMs, IptvSubController.SavedPlayback saved) {
+        if (closing) return;
+        if (iptvSubs != null) iptvSubs.setStartOffsetMs(newStartOffsetMs);
+        player = buildPlayer();
+        if (!live) {
+            player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
+        }
+        if (saved.trackParams != null) {
+            player.setTrackSelectionParameters(saved.trackParams);
+        }
+        if (saved.playbackParams != null) {
+            player.setPlaybackParameters(saved.playbackParams);
+        }
+        player.setVolume(saved.volume);
+        if (view != null) {
+            view.setPlayer(player);
+            view.setUseController(true);
+        }
+        if (iptvSubs != null) iptvSubs.onPlayerAttached(player, view);
+        if (newUrl != null && !newUrl.isEmpty()) {
+            MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.parse(newUrl));
+            String type = mimeFor(newUrl, newMime);
+            if (type != null) b.setMimeType(type);
+            item = b.build();
+        }
+        long seekMs = Math.max(0L, saved.positionMs - Math.max(0L, newStartOffsetMs));
+        if (item != null) {
+            if (seekMs > 0L && !live) player.setMediaItem(item, seekMs);
+            else player.setMediaItem(item);
+            player.setPlayWhenReady(saved.playWhenReady);
+            player.prepare();
+        }
+        updateCenteredPlay();
+        updatePip();
+        if (!live) handler.postDelayed(progressTick, PROGRESS_MS);
+        if (!skipSegs.isEmpty()) handler.post(skipTick);
+    }
+
+    void closeFromAutoMatchError(String message) {
+        if (message != null && !message.isEmpty()) notice(message, false);
+        close("back", null);
     }
 
     /** Called by PlayerPlugin.subtitleSearchResults on the UI thread. */
@@ -1666,6 +1768,8 @@ public class PlayerActivity extends AppCompatActivity {
     private void close(String reason, PlaybackException error) {
         if (closing) return;
         closing = true;
+        long savedMatchPos = iptvSubs != null && iptvSubs.isAutoMatchActive() ? iptvSubs.getSavedPositionMs() : 0L;
+        long savedMatchDur = iptvSubs != null && iptvSubs.isAutoMatchActive() ? iptvSubs.getSavedDurationMs() : 0L;
         if (iptvSubs != null) iptvSubs.onClose();
         handler.removeCallbacksAndMessages(null);
         if (playLog != null && player != null) {
@@ -1683,6 +1787,9 @@ public class PlayerActivity extends AppCompatActivity {
             data.putExtra(RESULT_POSITION_MS, player.getCurrentPosition());
             long d = player.getDuration();
             data.putExtra(RESULT_DURATION_MS, d == C.TIME_UNSET ? 0 : d);
+        } else if (savedMatchPos > 0L || savedMatchDur > 0L) {
+            data.putExtra(RESULT_POSITION_MS, savedMatchPos);
+            data.putExtra(RESULT_DURATION_MS, savedMatchDur);
         }
         if (error != null) {
             HttpDataSource.InvalidResponseCodeException http = httpError(error);

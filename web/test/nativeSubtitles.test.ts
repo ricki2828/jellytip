@@ -12,10 +12,12 @@ import {
   NATIVE_MAX_TOTAL_CHARS,
   NATIVE_SUB_TOO_LARGE_MESSAGE,
   NativeIptvSubBridge,
+  probeNativeAutoMatchSupport,
   probeNativeSubtitleSupport,
   type NativeSubtitlePluginLike,
 } from "../src/lib/nativeSubtitles.ts";
-import type { NativeSubtitleSearchState, NativeSubtitleState } from "../src/lib/native.ts";
+import { SUBSYNC_POLL_MS, SubSyncReleaseGate, type IptvSubSyncTransport } from "../src/lib/iptvSubSync.ts";
+import type { NativeAutoMatchState, NativeSubtitleSearchState, NativeSubtitleState } from "../src/lib/native.ts";
 
 const FILM = { vod: "a1b2c3d4:m:301" };
 const EP1 = { series: "a1b2c3d4:s:88", episode: "a1b2c3d4:e:401" };
@@ -167,7 +169,7 @@ test("prepareOpen restores remembered subtitle and pushes cues once with openId,
     { subId: SUB1, label: "Harbour.Fog.2024", language: "eng", offsetMs: 1500, url: `v1/iptv/subs/file/${SUB1}` },
     600_000,
   );
-  assert.deepEqual(openOpts, { subtitlesSupported: true, extSubRestoring: true, startOffsetMs: 600_000 });
+  assert.deepEqual(openOpts, { subtitlesSupported: true, autoMatchSupported: false, extSubRestoring: true, startOffsetMs: 600_000 });
   await flush();
 
   // First push carries openId, shiftMs, active, and integer-ms cues
@@ -311,7 +313,7 @@ test("live channels, catch-up, and recordings never enable native subtitles or c
     const h = makeBridgeHarness(t, { target });
     const opts = await h.bridge.prepareOpen("oLive", { subId: SUB1, label: "Ignored", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB1}` });
     await flush();
-    assert.deepEqual(opts, { subtitlesSupported: false, extSubRestoring: false, startOffsetMs: 0 });
+    assert.deepEqual(opts, { subtitlesSupported: false, autoMatchSupported: false, extSubRestoring: false, startOffsetMs: 0 });
     assert.equal(h.setCalls.length, 0);
     assert.equal(h.apiCalls.length, 0);
   }
@@ -333,7 +335,7 @@ test("old APK without setSubtitles (Capacitor UNIMPLEMENTED or missing method) d
   const h1 = makeBridgeHarness(t, { target: FILM, plugin: unimplPlugin });
   const opts1 = await h1.bridge.prepareOpen("oOld1", { subId: SUB1, label: "Harbour.Fog", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB1}` });
   await flush();
-  assert.deepEqual(opts1, { subtitlesSupported: false, extSubRestoring: false, startOffsetMs: 0 });
+  assert.deepEqual(opts1, { subtitlesSupported: false, autoMatchSupported: false, extSubRestoring: false, startOffsetMs: 0 });
   assert.equal(h1.apiCalls.length, 0, "must not fetch VTT when old APK cannot draw external subtitles");
 
   // Stray events do nothing on unsupported old APK
@@ -610,4 +612,268 @@ test("oversized subtitle file is refused with one plain sentence while keeping w
   assert.equal(hRest.setCalls.length, 1);
   assert.equal(hRest.setCalls[0].active, false);
   assert.equal(hRest.setCalls[0].restoring, false);
+});
+
+// ---------- 7. Phone auto-match bridge: ordering, sleeping WebView tick, cancel, abort, old APK, unavailable ----------
+
+test("phone bridge auto-match saves progress, calls directStop before sync, ticks with frozen JS timers, applies offset, and reopens after canReopen", async () => {
+  let nowMs = 50_000;
+  const order: string[] = [];
+  const autoMatchCalls: NativeAutoMatchState[] = [];
+  const setCalls: NativeSubtitleState[] = [];
+  const notices: string[] = [];
+  const savedStates: Record<string, unknown>[] = [];
+  const savedProgress: Array<{ pos: number; dur: number }> = [];
+  let polls = 0;
+
+  // Timers that NEVER fire automatically (simulates sleeping WebView behind PlayerActivity).
+  const frozenTimers = {
+    set: () => 1,
+    clear: () => undefined,
+  };
+
+  const plugin: NativeSubtitlePluginLike = {
+    setSubtitles: async (o) => {
+      if (!o.openId) return { shown: false };
+      setCalls.push(o);
+      return { shown: true };
+    },
+    setAutoMatch: async (o) => {
+      if (!o.openId) return { shown: false };
+      autoMatchCalls.push(o);
+      if (o.phase === "reopen") order.push(`nativeReopen:${o.url ?? ""}`);
+      return { shown: true };
+    },
+    notice: async (o) => {
+      notices.push(o.text);
+      return { shown: true };
+    },
+  };
+
+  const syncTransport: IptvSubSyncTransport = {
+    directStop: async () => {
+      order.push("directStop");
+      return { status: 200, data: { ok: true } };
+    },
+    start: async (body) => {
+      order.push(`syncStart:${body.positionMs}`);
+      return { status: 200, data: { ok: true, jobId: "112233445566", state: "queued", canReopen: false, reopenAfterMs: null } };
+    },
+    status: async (jobId) => {
+      polls++;
+      order.push(`status:${polls}`);
+      if (polls === 1) {
+        return { status: 200, data: { jobId, state: "running", progress: 0.5, etaSec: 12, canReopen: false, reopenAfterMs: null } };
+      }
+      return {
+        status: 200,
+        data: {
+          jobId,
+          state: "done",
+          ok: true,
+          canReopen: true,
+          reopenAfterMs: 1000,
+          result: { ok: true, offsetMs: 1200, confidence: 0.99, alreadySynced: false, label: "Moved +1.2 s", subId: SUB1, saved: false },
+        },
+      };
+    },
+    cancel: async (jobId) => ({
+      status: 200,
+      data: { jobId, state: "cancelled", ok: false, error: "Auto-match was cancelled.", code: "cancelled", canReopen: true, reopenAfterMs: 0 },
+    }),
+  };
+
+  const gate = new SubSyncReleaseGate();
+  const bridge = new NativeIptvSubBridge(
+    plugin,
+    {
+      search: async () => ({ status: 200, data: { results: [] } }),
+      get: async () => ({ status: 200, data: {} }),
+      fetchVtt: async () => ({ status: 200, text: SAMPLE_VTT }),
+      saveState: async (body) => {
+        savedStates.push(body);
+        return { status: 200, data: body };
+      },
+    },
+    {
+      target: FILM,
+      getSubtitleLangs: () => ["en"],
+      syncTransport,
+      onSaveProgress: (pos, dur) => {
+        order.push(`saveProgress:${pos}`);
+        savedProgress.push({ pos, dur });
+      },
+      onFetchReopenLink: async () => {
+        order.push("fetchReopenLink");
+        return { url: "http://127.0.0.1/fresh.mp4", mime: "video/mp4", direct: true, startOffsetMs: 0 };
+      },
+      timers: frozenTimers,
+      now: () => nowMs,
+      gate,
+    },
+  );
+
+  const opts = await bridge.prepareOpen(
+    "oSync1",
+    { subId: SUB1, label: "Harbour.Fog.2024", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB1}` },
+    0,
+    true,
+  );
+  await flush();
+  assert.equal(opts.autoMatchSupported, true);
+
+  // Stale openId autoMatchStart is completely ignored
+  bridge.handleAction({ openId: "oOld", action: "autoMatchStart", positionMs: 5000, durationMs: 500_000 });
+  await flush();
+  assert.deepEqual(order, []);
+
+  // Real autoMatchStart from PlayerActivity (after ExoPlayer released)
+  bridge.handleAction({ openId: "oSync1", action: "autoMatchStart", positionMs: 95_000, durationMs: 5400_000 });
+  await flush();
+  assert.deepEqual(order, ["saveProgress:95000", "directStop", "syncStart:95000"]);
+  assert.deepEqual(savedProgress, [{ pos: 95_000, dur: 5400_000 }]);
+
+  // Native Handler sends autoMatchTick every 1 s -> drives polling even though JS timers never fire
+  nowMs += SUBSYNC_POLL_MS;
+  bridge.handleAction({ openId: "oSync1", action: "autoMatchTick" });
+  await flush();
+  assert.equal(polls, 1);
+  assert.equal(autoMatchCalls[autoMatchCalls.length - 1].etaText, "About 12 seconds left");
+
+  nowMs += SUBSYNC_POLL_MS;
+  bridge.handleAction({ openId: "oSync1", action: "autoMatchTick" });
+  await flush();
+  assert.equal(polls, 2);
+  // Server said reopenAfterMs: 1000 -> MUST NOT reopen yet!
+  assert.equal(order.includes("fetchReopenLink"), false);
+
+  nowMs += 1000;
+  bridge.handleAction({ openId: "oSync1", action: "autoMatchTick" });
+  await flush();
+  assert.deepEqual(order, [
+    "saveProgress:95000",
+    "directStop",
+    "syncStart:95000",
+    "status:1",
+    "status:2",
+    "fetchReopenLink",
+    "nativeReopen:http://127.0.0.1/fresh.mp4",
+  ]);
+  assert.equal(savedStates[savedStates.length - 1].offsetMs, 1200);
+  assert.equal(setCalls[setCalls.length - 1].shiftMs, 1200);
+  assert.equal(notices[notices.length - 1], "Subtitles moved 1.2 s later");
+});
+
+test("phone bridge old APK without setAutoMatch keeps subtitles working with autoMatchSupported: false", async () => {
+  const oldApk: NativeSubtitlePluginLike = {
+    setSubtitles: async (o) => ({ shown: !!o.openId }),
+    setAutoMatch: async () => {
+      const err = new Error('"JellytipPlayer.setAutoMatch()" is not implemented') as Error & { code?: string };
+      err.code = "UNIMPLEMENTED";
+      throw err;
+    },
+  };
+  assert.equal(await probeNativeAutoMatchSupport(oldApk), false);
+
+  const bridge = new NativeIptvSubBridge(
+    oldApk,
+    {
+      search: async () => ({ status: 200, data: { results: [] } }),
+      get: async () => ({ status: 200, data: {} }),
+      fetchVtt: async () => ({ status: 200, text: SAMPLE_VTT }),
+      saveState: async (b) => ({ status: 200, data: b }),
+    },
+    {
+      target: FILM,
+      getSubtitleLangs: () => ["en"],
+      syncTransport: {
+        start: async () => ({ status: 200, data: {} }),
+        status: async () => ({ status: 200, data: {} }),
+        cancel: async () => ({ status: 200, data: {} }),
+      },
+    },
+  );
+  const opts = await bridge.prepareOpen("oOldAuto", null);
+  assert.equal(opts.subtitlesSupported, true);
+  assert.equal(opts.autoMatchSupported, false);
+});
+
+test("phone bridge 503 unavailable hides auto-match row via setSubtitles and abort during match cancels without reopening", async () => {
+  const setCalls: NativeSubtitleState[] = [];
+  const autoMatchCalls: NativeAutoMatchState[] = [];
+  const cancelCalls: string[] = [];
+  let unavailableCount = 0;
+
+  const plugin: NativeSubtitlePluginLike = {
+    setSubtitles: async (o) => {
+      if (!o.openId) return { shown: false };
+      setCalls.push(o);
+      return { shown: true };
+    },
+    setAutoMatch: async (o) => {
+      if (!o.openId) return { shown: false };
+      autoMatchCalls.push(o);
+      return { shown: true };
+    },
+    notice: async () => ({ shown: true }),
+  };
+
+  // Case 1: 503 unavailable pushes autoMatchUnavailable: true
+  const b1 = new NativeIptvSubBridge(
+    plugin,
+    {
+      search: async () => ({ status: 200, data: { results: [] } }),
+      get: async () => ({ status: 200, data: {} }),
+      fetchVtt: async () => ({ status: 200, text: SAMPLE_VTT }),
+      saveState: async (b) => ({ status: 200, data: b }),
+    },
+    {
+      target: FILM,
+      getSubtitleLangs: () => ["en"],
+      onSyncUnavailable: () => unavailableCount++,
+      syncTransport: {
+        start: async () => ({ status: 503, data: { ok: false, code: "unavailable", error: "Auto-match isn't available on this server right now." } }),
+        status: async () => ({ status: 200, data: {} }),
+        cancel: async () => ({ status: 200, data: {} }),
+      },
+    },
+  );
+  await b1.prepareOpen("oU1", { subId: SUB1, label: "Harbour.Fog", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB1}` });
+  await flush();
+  b1.handleAction({ openId: "oU1", action: "autoMatchStart", positionMs: 20_000, durationMs: 1_000_000 });
+  await flush();
+  assert.equal(unavailableCount, 1);
+  assert.equal(setCalls[setCalls.length - 1].autoMatchUnavailable, true);
+
+  // Case 2: closing player during match (autoMatchAbort) cancels on server and never sends reopen
+  const b2 = new NativeIptvSubBridge(
+    plugin,
+    {
+      search: async () => ({ status: 200, data: { results: [] } }),
+      get: async () => ({ status: 200, data: {} }),
+      fetchVtt: async () => ({ status: 200, text: SAMPLE_VTT }),
+      saveState: async (b) => ({ status: 200, data: b }),
+    },
+    {
+      target: FILM,
+      getSubtitleLangs: () => ["en"],
+      syncTransport: {
+        start: async () => ({ status: 200, data: { ok: true, jobId: "fedcba987654", state: "queued", canReopen: false, reopenAfterMs: null } }),
+        status: async () => ({ status: 200, data: { jobId: "fedcba987654", state: "running", canReopen: false, reopenAfterMs: null } }),
+        cancel: async (jid) => {
+          cancelCalls.push(jid);
+          return { status: 200, data: { jobId: jid, state: "cancelled", ok: false, canReopen: true, reopenAfterMs: 0 } };
+        },
+      },
+    },
+  );
+  autoMatchCalls.length = 0;
+  await b2.prepareOpen("oAb1", { subId: SUB1, label: "Harbour.Fog", language: "eng", offsetMs: 0, url: `v1/iptv/subs/file/${SUB1}` });
+  await flush();
+  b2.handleAction({ openId: "oAb1", action: "autoMatchStart", positionMs: 20_000, durationMs: 1_000_000 });
+  await flush();
+  b2.handleAction({ openId: "oAb1", action: "autoMatchAbort" });
+  await flush();
+  assert.deepEqual(cancelCalls, ["fedcba987654"]);
+  assert.equal(autoMatchCalls.some((c) => c.phase === "reopen"), false);
 });

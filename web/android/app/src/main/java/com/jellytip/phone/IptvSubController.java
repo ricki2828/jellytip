@@ -3,6 +3,7 @@ package com.jellytip.phone;
 import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -12,8 +13,10 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
@@ -21,6 +24,7 @@ import androidx.annotation.OptIn;
 import androidx.appcompat.app.AlertDialog;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
@@ -48,6 +52,16 @@ import java.util.Set;
 final class IptvSubController {
 
     private static final long TIMING_FLUSH_MS = 1_500L;
+    private static final long AUTO_MATCH_TICK_MS = 1_000L;
+
+    static final class SavedPlayback {
+        long positionMs;
+        long durationMs;
+        boolean playWhenReady = true;
+        TrackSelectionParameters trackParams;
+        PlaybackParameters playbackParams = PlaybackParameters.DEFAULT;
+        float volume = 1f;
+    }
 
     static final class LangChoice {
         final String code;
@@ -75,7 +89,8 @@ final class IptvSubController {
     private final Handler handler;
     private final String openId;
     private final boolean supported;
-    private final long startOffsetMs;
+    private final boolean autoMatchSupported;
+    private long startOffsetMs;
 
     private ExoPlayer player;
     private PlayerView playerView;
@@ -91,7 +106,17 @@ final class IptvSubController {
     private long shiftMs;
     private boolean busy;
     private boolean unavailable;
+    private boolean autoMatchUnavailable;
     private int pendingLocalShifts;
+
+    // Pause-and-listen auto-match UI state (driven by the single state machine on the web side)
+    private boolean autoMatchActive;
+    private boolean autoMatchCancelling;
+    private SavedPlayback savedPlayback;
+    private FrameLayout autoMatchOverlay;
+    private ProgressBar autoMatchBar;
+    private TextView autoMatchEtaView;
+    private TextView autoMatchCancelBtn;
 
     private IptvSubCues.Index cueIndex = IptvSubCues.Index.EMPTY;
     private List<IptvSubCues.TimedCue> lastRenderedTimed;
@@ -123,6 +148,18 @@ final class IptvSubController {
             public void run() {
                 if (!closing && supported) {
                     emitAction("flushTiming", 0, null, null);
+                }
+            }
+        };
+
+    // Keeps the web state machine's clock ticking even when WebView JS timers are asleep behind PlayerActivity.
+    private final Runnable autoMatchTick =
+        new Runnable() {
+            @Override
+            public void run() {
+                if (!closing && autoMatchActive) {
+                    emitAction("autoMatchTick", 0, null, null);
+                    handler.postDelayed(this, AUTO_MATCH_TICK_MS);
                 }
             }
         };
@@ -167,6 +204,7 @@ final class IptvSubController {
         boolean catchUp,
         boolean growing,
         boolean bridgeSupported,
+        boolean autoMatchSupported,
         boolean initialRestoring,
         long startOffsetMs
     ) {
@@ -174,12 +212,35 @@ final class IptvSubController {
         this.handler = handler;
         this.openId = openId == null ? "" : openId;
         this.supported = IptvSubPolicy.isAllowedTitle(live, catchUp, growing, bridgeSupported);
+        this.autoMatchSupported = this.supported && autoMatchSupported;
         this.startOffsetMs = Math.max(0L, startOffsetMs);
         this.restoring = this.supported && initialRestoring;
     }
 
     boolean isSupported() {
         return supported;
+    }
+
+    boolean isAutoMatchActive() {
+        return autoMatchActive;
+    }
+
+    long getSavedPositionMs() {
+        return savedPlayback != null ? savedPlayback.positionMs : 0L;
+    }
+
+    long getSavedDurationMs() {
+        return savedPlayback != null ? savedPlayback.durationMs : 0L;
+    }
+
+    void setStartOffsetMs(long offsetMs) {
+        this.startOffsetMs = Math.max(0L, offsetMs);
+    }
+
+    boolean handleBackPressed() {
+        if (!autoMatchActive) return false;
+        onTapCancelAutoMatch();
+        return true;
     }
 
     /** True while a found subtitle is active or restoring so automatic language rules never enable embedded subs. */
@@ -228,15 +289,26 @@ final class IptvSubController {
     void onPipChanged(boolean pip) {
         if (pip) {
             dismissSearchDialog(true);
+            if (autoMatchActive) {
+                onTapCancelAutoMatch();
+            }
         }
         refreshCues(true);
     }
 
     void onClose() {
+        boolean wasMatching = autoMatchActive;
         closing = true;
+        autoMatchActive = false;
+        autoMatchCancelling = false;
         stopCueTimer();
         handler.removeCallbacks(timingFlushTick);
+        handler.removeCallbacks(autoMatchTick);
+        hideAutoMatchOverlay();
         dismissSearchDialog(false);
+        if (wasMatching) {
+            emitAction("autoMatchAbort", 0, null, null);
+        }
     }
 
     /** Applies subtitle state pushed from the web IptvSubSession via PlayerPlugin.setSubtitles. */
@@ -249,6 +321,7 @@ final class IptvSubController {
         long nextShiftMs,
         boolean nextBusy,
         boolean nextUnavailable,
+        boolean nextAutoMatchUnavailable,
         List<IptvSubCues.TimedCue> nextCues
     ) {
         if (!supported || closing) return;
@@ -267,6 +340,7 @@ final class IptvSubController {
                 || (nextSubId != null && !nextSubId.equals(this.subId));
 
         this.unavailable = nextUnavailable;
+        if (nextAutoMatchUnavailable) this.autoMatchUnavailable = true;
         this.busy = nextBusy;
         this.restoring = nextRestoring;
 
@@ -439,7 +513,10 @@ final class IptvSubController {
                 active,
                 shiftMs,
                 embeddedDisabled,
-                embedded
+                embedded,
+                autoMatchSupported,
+                autoMatchUnavailable,
+                activity.isInPipMode()
             );
         List<IptvSubPolicy.MenuRow> rows = IptvSubPolicy.buildMenuRows(state);
 
@@ -483,6 +560,10 @@ final class IptvSubController {
                     menu.addView(v, menuRowParams());
                     break;
                 }
+                case AUTO_MATCH: {
+                    menu.addView(createAutoMatchRow(), menuRowParams());
+                    break;
+                }
                 case TIMING_CONTROLS: {
                     addTimingControls(menu);
                     break;
@@ -490,6 +571,209 @@ final class IptvSubController {
             }
         }
         return !embedded.isEmpty() || (supported && extLabel != null && !extLabel.isEmpty());
+    }
+
+    private View createAutoMatchRow() {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xCC333333);
+        box.setPadding(dp(14), dp(9), dp(14), dp(9));
+        box.setMinimumHeight(dp(48));
+        box.setFocusable(true);
+        box.setClickable(true);
+        box.setContentDescription("Auto-match timing. Pauses the film for up to a minute");
+
+        TextView title = new TextView(activity);
+        title.setText("Auto-match timing");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(title);
+
+        TextView hint = new TextView(activity);
+        hint.setText("Pauses the film for up to a minute");
+        hint.setTextColor(0xB8F2F0EC);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        box.addView(hint);
+
+        box.setOnClickListener(v -> onTapAutoMatch());
+        return box;
+    }
+
+    private void onTapAutoMatch() {
+        if (!autoMatchSupported || autoMatchUnavailable || !active || autoMatchActive || closing || activity.isInPipMode()) return;
+        activity.closeTracksMenuForSubtitles();
+        SavedPlayback snap = new SavedPlayback();
+        // Synchronously closes ExoPlayer and its HTTP stream before notifying the web state machine.
+        activity.suspendForAutoMatch(snap);
+        savedPlayback = snap;
+        autoMatchActive = true;
+        autoMatchCancelling = false;
+        showAutoMatchOverlay(0, "Starting...", true, false);
+        handler.removeCallbacks(autoMatchTick);
+        handler.postDelayed(autoMatchTick, AUTO_MATCH_TICK_MS);
+        emitAutoMatchStart(snap.positionMs, snap.durationMs);
+    }
+
+    private void onTapCancelAutoMatch() {
+        if (!autoMatchActive || autoMatchCancelling || closing) return;
+        autoMatchCancelling = true;
+        updateAutoMatchOverlay(-1, "Cancelling...", false, true);
+        emitAction("autoMatchCancel", 0, null, null);
+    }
+
+    // Receives state updates and reopen/close commands from the web state machine via PlayerPlugin.setAutoMatch.
+    void applyAutoMatch(
+        String phase,
+        double progress,
+        String etaText,
+        boolean canCancel,
+        boolean cancelling,
+        String url,
+        String mime,
+        long newStartOffsetMs,
+        String error
+    ) {
+        if (!autoMatchSupported || closing) return;
+        if ("reopen".equals(phase)) {
+            handler.removeCallbacks(autoMatchTick);
+            autoMatchActive = false;
+            autoMatchCancelling = false;
+            hideAutoMatchOverlay();
+            SavedPlayback snap = savedPlayback;
+            savedPlayback = null;
+            if (snap != null) {
+                activity.reopenAfterAutoMatch(url, mime, newStartOffsetMs, snap);
+            }
+            return;
+        }
+        if ("close".equals(phase)) {
+            handler.removeCallbacks(autoMatchTick);
+            autoMatchActive = false;
+            autoMatchCancelling = false;
+            savedPlayback = null;
+            hideAutoMatchOverlay();
+            activity.closeFromAutoMatchError(error);
+            return;
+        }
+        if ("idle".equals(phase)) {
+            handler.removeCallbacks(autoMatchTick);
+            autoMatchActive = false;
+            autoMatchCancelling = false;
+            hideAutoMatchOverlay();
+            return;
+        }
+        if (!autoMatchActive) return;
+        autoMatchCancelling = cancelling;
+        int pct = (int) Math.round(Math.max(0.0, Math.min(1.0, progress)) * 100.0);
+        updateAutoMatchOverlay(pct, etaText, canCancel, cancelling);
+    }
+
+    private void showAutoMatchOverlay(int pct, String etaText, boolean canCancel, boolean cancelling) {
+        FrameLayout root = activity.getOverlayRoot();
+        if (root == null) return;
+        if (autoMatchOverlay == null) {
+            FrameLayout backdrop = new FrameLayout(activity);
+            backdrop.setBackgroundColor(0x9408080A);
+            backdrop.setClickable(true);
+            backdrop.setFocusable(false);
+
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xF016161C);
+            bg.setCornerRadius(dp(14));
+            bg.setStroke(dp(1), 0x24FFFFFF);
+            card.setBackground(bg);
+            card.setPadding(dp(22), dp(20), dp(22), dp(20));
+
+            TextView heading = new TextView(activity);
+            heading.setText("Matching subtitles to the sound...");
+            heading.setTextColor(0xFFF2F0EC);
+            heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            heading.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(heading);
+
+            autoMatchBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            autoMatchBar.setIndeterminate(false);
+            autoMatchBar.setMax(100);
+            autoMatchBar.setProgress(Math.max(4, pct));
+            autoMatchBar.setContentDescription("Auto-match progress");
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+            barLp.topMargin = dp(14);
+            card.addView(autoMatchBar, barLp);
+
+            autoMatchEtaView = new TextView(activity);
+            autoMatchEtaView.setTextColor(0xADF2F0EC);
+            autoMatchEtaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            autoMatchEtaView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            LinearLayout.LayoutParams etaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            etaLp.topMargin = dp(10);
+            card.addView(autoMatchEtaView, etaLp);
+
+            LinearLayout actions = new LinearLayout(activity);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END);
+            LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            actLp.topMargin = dp(16);
+
+            autoMatchCancelBtn = activity.createMenuPill("Cancel", 0xFFF2F0EC);
+            autoMatchCancelBtn.setTextColor(0xFF08080A);
+            autoMatchCancelBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            autoMatchCancelBtn.setGravity(Gravity.CENTER);
+            autoMatchCancelBtn.setMinWidth(dp(108));
+            autoMatchCancelBtn.setMinHeight(dp(44));
+            autoMatchCancelBtn.setFocusable(true);
+            autoMatchCancelBtn.setFocusableInTouchMode(true);
+            autoMatchCancelBtn.setContentDescription("Cancel auto-match");
+            autoMatchCancelBtn.setOnClickListener(v -> onTapCancelAutoMatch());
+            actions.addView(autoMatchCancelBtn);
+            card.addView(actions, actLp);
+
+            FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            cardLp.leftMargin = dp(20);
+            cardLp.rightMargin = dp(20);
+            backdrop.addView(card, cardLp);
+            root.addView(backdrop, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            autoMatchOverlay = backdrop;
+        }
+        updateAutoMatchOverlay(pct, etaText, canCancel, cancelling);
+        autoMatchOverlay.setVisibility(View.VISIBLE);
+        autoMatchOverlay.bringToFront();
+        if (autoMatchCancelBtn != null) {
+            autoMatchCancelBtn.requestFocus();
+        }
+    }
+
+    private void updateAutoMatchOverlay(int pct, String etaText, boolean canCancel, boolean cancelling) {
+        if (autoMatchBar != null && pct >= 0) {
+            autoMatchBar.setProgress(Math.max(4, Math.min(100, pct)));
+        }
+        if (autoMatchEtaView != null && etaText != null && !etaText.isEmpty()) {
+            autoMatchEtaView.setText(etaText);
+        }
+        if (autoMatchCancelBtn != null) {
+            autoMatchCancelBtn.setEnabled(canCancel);
+            autoMatchCancelBtn.setAlpha(canCancel ? 1f : 0.6f);
+            autoMatchCancelBtn.setText(cancelling ? "Cancelling..." : "Cancel");
+        }
+    }
+
+    private void hideAutoMatchOverlay() {
+        if (autoMatchOverlay != null) {
+            autoMatchOverlay.setVisibility(View.GONE);
+        }
+    }
+
+    private void emitAutoMatchStart(long positionMs, long durationMs) {
+        PlayerPlugin p = PlayerPlugin.current;
+        if (p == null) return;
+        JSObject o = new JSObject();
+        o.put("openId", openId);
+        o.put("action", "autoMatchStart");
+        o.put("positionMs", Math.max(0L, positionMs));
+        o.put("durationMs", Math.max(0L, durationMs));
+        p.emit("subtitleAction", o);
     }
 
     private void addTimingControls(LinearLayout menu) {

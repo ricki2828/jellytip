@@ -3,9 +3,10 @@
 // PlayerPlugin/PlayerActivity through openId-bound calls and events, degrading cleanly on older APKs without support.
 import type { PlayTarget } from "./iptvPlay.ts";
 import { extTrackLabel, IptvSubSession, iptvSubTarget, type IptvSubSnapshot, type IptvSubTransport } from "./iptvSubtitles.ts";
+import { IptvSubSyncController, type IptvSubSyncTransport, type SubSyncReleaseGate } from "./iptvSubSync.ts";
 import { defaultSearchLanguage, errorMessage, languageChoices, languageName, resultFlags, resultMeta, SubtitleError, toSearchLanguage, type RemoteSubtitle } from "./remoteSubtitles.ts";
 import { parseVtt, type Cue } from "./vtt.ts";
-import type { NativeSubtitleActionEvent, NativeSubtitleCue, NativeSubtitleSearchState, NativeSubtitleState } from "./native.ts";
+import type { NativeAutoMatchState, NativeSubtitleActionEvent, NativeSubtitleCue, NativeSubtitleSearchState, NativeSubtitleState } from "./native.ts";
 
 export const NATIVE_MAX_CUES = 10_000;
 export const NATIVE_MAX_TEXT_CHARS = 1_000;
@@ -23,6 +24,7 @@ export type NativeCuesResult =
 export interface NativeSubtitlePluginLike {
   setSubtitles?: (o: NativeSubtitleState) => Promise<{ shown: boolean }>;
   subtitleSearchResults?: (o: NativeSubtitleSearchState) => Promise<{ shown: boolean }>;
+  setAutoMatch?: (o: NativeAutoMatchState) => Promise<{ shown: boolean }>;
   notice?: (o: { text: string; spoiler?: boolean }) => Promise<{ shown: boolean }>;
 }
 
@@ -85,19 +87,42 @@ export async function probeNativeSubtitleSupport(plugin: NativeSubtitlePluginLik
   }
 }
 
+// Probes whether the installed phone APK implements PlayerPlugin.setAutoMatch (old APKs reject UNIMPLEMENTED).
+export async function probeNativeAutoMatchSupport(plugin: NativeSubtitlePluginLike): Promise<boolean> {
+  if (typeof plugin.setAutoMatch !== "function") return false;
+  try {
+    await plugin.setAutoMatch({ openId: "", phase: "idle" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface NativeOpenSubOptions {
   subtitlesSupported: boolean;
+  autoMatchSupported: boolean;
   extSubRestoring: boolean;
   startOffsetMs: number;
 }
+
+export type NativeReopenLinkResult =
+  | { url: string; mime?: string; direct?: boolean; startOffsetMs?: number }
+  | { error: string };
 
 export interface NativeSubBridgeOptions {
   target: PlayTarget | null | undefined;
   getSubtitleLangs: () => readonly string[] | null | undefined;
   initialUnavailable?: boolean;
+  initialSyncUnavailable?: boolean;
   onUnavailable?: () => void;
+  onSyncUnavailable?: () => void;
   onNote?: (msg: string) => void;
+  syncTransport?: IptvSubSyncTransport;
+  onSaveProgress?: (positionMs: number, durationMs: number) => void;
+  onFetchReopenLink?: (positionMs: number) => Promise<NativeReopenLinkResult>;
   timers?: NativeSubTimers;
+  now?: () => number;
+  gate?: SubSyncReleaseGate;
 }
 
 /**
@@ -108,12 +133,19 @@ export interface NativeSubBridgeOptions {
  */
 export class NativeIptvSubBridge {
   readonly session: IptvSubSession;
+  readonly sync: IptvSubSyncController | null;
   private readonly plugin: NativeSubtitlePluginLike;
   private readonly getSubtitleLangs: () => readonly string[] | null | undefined;
   private readonly timers: NativeSubTimers;
+  private readonly onSaveProgress?: (positionMs: number, durationMs: number) => void;
+  private readonly onFetchReopenLink?: (positionMs: number) => Promise<NativeReopenLinkResult>;
   private target: PlayTarget | null;
   private nativeSupported: boolean | null = null;
+  private autoMatchNativeSupported: boolean | null = null;
+  private syncUnavailable: boolean;
   private openId: string | null = null;
+  private direct = false;
+  private autoMatchPositionMs = 0;
   private pushedSubId: string | null = null;
   private pushRetryHandle: unknown = null;
   private pushGen = 0;
@@ -128,6 +160,15 @@ export class NativeIptvSubBridge {
     this.target = opts.target ?? null;
     this.getSubtitleLangs = opts.getSubtitleLangs;
     this.timers = opts.timers ?? defaultTimers;
+    this.onSaveProgress = opts.onSaveProgress;
+    this.onFetchReopenLink = opts.onFetchReopenLink;
+    this.syncUnavailable = !!opts.initialSyncUnavailable;
+    const sendNote = (msg: string) => {
+      if (opts.onNote) opts.onNote(msg);
+      else if (typeof this.plugin.notice === "function") {
+        void this.plugin.notice({ text: msg }).catch(() => undefined);
+      }
+    };
     const checkedTransport: IptvSubTransport = {
       ...transport,
       fetchVtt: async (path, signal) => {
@@ -150,16 +191,75 @@ export class NativeIptvSubBridge {
         onDisableEmbedded: () => {
           // Native enforces embedded disable on setSubtitles({ active: true }) and onTracksChanged.
         },
-        onNote: (msg) => {
-          if (opts.onNote) opts.onNote(msg);
-          else if (typeof this.plugin.notice === "function") {
-            void this.plugin.notice({ text: msg }).catch(() => undefined);
-          }
-        },
+        onNote: sendNote,
         onUnavailable: opts.onUnavailable,
       },
       { initialUnavailable: opts.initialUnavailable, initialTarget: opts.target },
     );
+    this.sync = opts.syncTransport
+      ? new IptvSubSyncController(
+          opts.syncTransport,
+          {
+            // Native synchronously releases ExoPlayer BEFORE emitting autoMatchStart; directStop runs next in controller.
+            closeStream: () => undefined,
+            reopenStream: async () => {
+              const myOpen = this.openId;
+              if (!myOpen || !this.autoMatchNativeSupported || typeof this.plugin.setAutoMatch !== "function") return;
+              if (!this.onFetchReopenLink) {
+                void this.plugin.setAutoMatch({ openId: myOpen, phase: "reopen" }).catch(() => undefined);
+                return;
+              }
+              const link = await this.onFetchReopenLink(this.autoMatchPositionMs);
+              if (this.openId !== myOpen) return;
+              if ("error" in link) {
+                void this.plugin.setAutoMatch({ openId: myOpen, phase: "close", error: link.error }).catch(() => undefined);
+                return;
+              }
+              this.direct = !!link.direct;
+              void this.plugin
+                .setAutoMatch({
+                  openId: myOpen,
+                  phase: "reopen",
+                  url: link.url,
+                  mime: link.mime,
+                  startOffsetMs: link.startOffsetMs ?? 0,
+                })
+                .catch(() => undefined);
+            },
+            applyOffset: (offsetMs) => {
+              this.session.setMatchedOffset(offsetMs);
+            },
+            onChange: (snap) => {
+              const myOpen = this.openId;
+              if (!myOpen || !this.autoMatchNativeSupported || typeof this.plugin.setAutoMatch !== "function") return;
+              if (snap.phase === "idle") return;
+              void this.plugin
+                .setAutoMatch({
+                  openId: myOpen,
+                  phase: snap.phase,
+                  progress: snap.progress,
+                  etaSec: snap.etaSec,
+                  etaText: snap.etaText,
+                  canCancel: snap.canCancel,
+                  cancelling: snap.cancelling,
+                })
+                .catch(() => undefined);
+            },
+            onNote: sendNote,
+            onUnavailable: () => {
+              this.syncUnavailable = true;
+              opts.onSyncUnavailable?.();
+              if (this.openId) this.pushState(false);
+            },
+          },
+          {
+            initialUnavailable: this.syncUnavailable,
+            timers: this.timers,
+            now: opts.now,
+            gate: opts.gate,
+          },
+        )
+      : null;
   }
 
   /** Films and episodes only; never live channels, catch-up, or recordings. */
@@ -177,6 +277,7 @@ export class NativeIptvSubBridge {
     const cur = iptvSubTarget(this.target);
     const nxt = iptvSubTarget(next);
     if (cur?.item === nxt?.item && cur?.series === nxt?.series) return;
+    if (this.sync?.snapshot.active) void this.sync.abandon(false);
     this.cancelSearch();
     this.target = next ?? null;
     this.pushedSubId = null;
@@ -187,20 +288,24 @@ export class NativeIptvSubBridge {
    * Prepares subtitle options for `NativePlayer.open()` and starts restoring any remembered `/play` subtitle.
    * Returns `{ subtitlesSupported: false, ... }` for live/catch-up/recordings or an old APK lacking support.
    */
-  async prepareOpen(openId: string, playSubtitle: unknown, startOffsetMs = 0): Promise<NativeOpenSubOptions> {
+  async prepareOpen(openId: string, playSubtitle: unknown, startOffsetMs = 0, direct = false): Promise<NativeOpenSubOptions> {
     this.clearPushRetry();
     this.cancelSearch();
     this.pushedSubId = null;
+    this.direct = direct;
     if (!this.isEligible() || !openId) {
       this.openId = null;
-      return { subtitlesSupported: false, extSubRestoring: false, startOffsetMs: 0 };
+      return { subtitlesSupported: false, autoMatchSupported: false, extSubRestoring: false, startOffsetMs: 0 };
     }
     if (this.nativeSupported === null) {
       this.nativeSupported = await probeNativeSubtitleSupport(this.plugin);
     }
     if (!this.nativeSupported) {
       this.openId = null;
-      return { subtitlesSupported: false, extSubRestoring: false, startOffsetMs: 0 };
+      return { subtitlesSupported: false, autoMatchSupported: false, extSubRestoring: false, startOffsetMs: 0 };
+    }
+    if (this.autoMatchNativeSupported === null) {
+      this.autoMatchNativeSupported = this.sync ? await probeNativeAutoMatchSupport(this.plugin) : false;
     }
     this.openId = openId;
     const restoreP = this.session.restoreFromPlay(playSubtitle);
@@ -214,8 +319,10 @@ export class NativeIptvSubBridge {
         }
       });
     }
+    const subtitlesSupported = !this.session.snapshot.unavailable;
     return {
-      subtitlesSupported: !this.session.snapshot.unavailable,
+      subtitlesSupported,
+      autoMatchSupported: subtitlesSupported && this.autoMatchNativeSupported && !this.syncUnavailable,
       extSubRestoring,
       startOffsetMs: Math.max(0, Math.round(startOffsetMs)),
     };
@@ -258,6 +365,31 @@ export class NativeIptvSubBridge {
       case "flushTiming":
         this.session.flushNudge(false);
         break;
+      case "autoMatchStart": {
+        if (!this.sync || !this.autoMatchNativeSupported || this.syncUnavailable) break;
+        const snap = this.session.snapshot;
+        if (!snap.active || !snap.track) break;
+        const posMs = typeof e.positionMs === "number" && Number.isFinite(e.positionMs) ? Math.max(0, Math.round(e.positionMs)) : 0;
+        const durMs = typeof e.durationMs === "number" && Number.isFinite(e.durationMs) ? Math.max(0, Math.round(e.durationMs)) : 0;
+        this.autoMatchPositionMs = posMs;
+        this.onSaveProgress?.(posMs, durMs);
+        void this.sync.start({
+          target: this.target,
+          subId: snap.track.subId,
+          positionMs: posMs,
+          direct: this.direct,
+        });
+        break;
+      }
+      case "autoMatchTick":
+        this.sync?.tick();
+        break;
+      case "autoMatchCancel":
+        this.sync?.cancel();
+        break;
+      case "autoMatchAbort":
+        if (this.sync?.snapshot.active) void this.sync.abandon(true);
+        break;
       default:
         // Unknown action from a newer APK: ignore cleanly.
         break;
@@ -273,6 +405,7 @@ export class NativeIptvSubBridge {
   onOpenFinished(willRetrySameTitle: boolean) {
     this.clearPushRetry();
     this.cancelSearch();
+    if (this.sync?.snapshot.active) void this.sync.abandon(true);
     this.openId = null;
     this.pushedSubId = null;
     if (willRetrySameTitle) {
@@ -291,6 +424,7 @@ export class NativeIptvSubBridge {
   leave(keepalive = true) {
     this.clearPushRetry();
     this.cancelSearch();
+    if (this.sync?.snapshot.active) void this.sync.abandon(keepalive);
     this.openId = null;
     this.pushedSubId = null;
     this.session.leave(keepalive);
@@ -322,6 +456,7 @@ export class NativeIptvSubBridge {
       shiftMs: Math.round(snap.delay * 1000),
       busy: snap.busy,
       unavailable: snap.unavailable,
+      autoMatchUnavailable: this.syncUnavailable,
       ...(nativeCues !== undefined ? { cues: nativeCues } : {}),
     };
   }

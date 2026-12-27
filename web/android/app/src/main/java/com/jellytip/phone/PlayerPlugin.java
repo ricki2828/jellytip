@@ -134,8 +134,9 @@ public class PlayerPlugin extends Plugin {
         i.putExtra(PlayerActivity.EXTRA_AUDIO_LANGS, strings(call.getArray("audioLangs", new JSArray())));
         i.putExtra(PlayerActivity.EXTRA_SUB_LANGS, strings(call.getArray("subtitleLangs", new JSArray())));
         i.putExtra(PlayerActivity.EXTRA_ALWAYS_SUBS, Boolean.TRUE.equals(call.getBoolean("alwaysSubs", false)));
-        // IPTV external subtitles (films & episodes only; old web omits subtitlesSupported -> stays false)
+        // IPTV external subtitles (films & episodes only; old web omits subtitlesSupported/autoMatchSupported -> stays false)
         i.putExtra(PlayerActivity.EXTRA_SUBTITLES_SUPPORTED, Boolean.TRUE.equals(call.getBoolean("subtitlesSupported", false)));
+        i.putExtra(PlayerActivity.EXTRA_AUTO_MATCH_SUPPORTED, Boolean.TRUE.equals(call.getBoolean("autoMatchSupported", false)));
         i.putExtra(PlayerActivity.EXTRA_EXT_SUB_RESTORING, Boolean.TRUE.equals(call.getBoolean("extSubRestoring", false)));
         i.putExtra(PlayerActivity.EXTRA_START_OFFSET_MS, num(call, "startOffsetMs"));
         if (call.getData().has("altChannels")) {
@@ -281,6 +282,7 @@ public class PlayerPlugin extends Plugin {
         final long shiftMs = hasShift ? num(call, "shiftMs") : 0L;
         final boolean busy = Boolean.TRUE.equals(call.getBoolean("busy", false));
         final boolean unavailable = Boolean.TRUE.equals(call.getBoolean("unavailable", false));
+        final boolean autoMatchUnavailable = Boolean.TRUE.equals(call.getBoolean("autoMatchUnavailable", false));
         final java.util.List<IptvSubCues.TimedCue> cues;
         if (call.getData().has("cues") && !call.getData().isNull("cues")) {
             JSArray arr = call.getArray("cues");
@@ -314,7 +316,33 @@ public class PlayerPlugin extends Plugin {
         } else {
             cues = null;
         }
-        a.runOnUiThread(() -> a.setExternalSubtitles(subId, label, active, restoring, hasShift, shiftMs, busy, unavailable, cues));
+        a.runOnUiThread(() -> a.setExternalSubtitles(subId, label, active, restoring, hasShift, shiftMs, busy, unavailable, autoMatchUnavailable, cues));
+        r.put("shown", true);
+        call.resolve(r);
+    }
+
+    // Updates the native calm auto-match panel or commands a safe reopen after canReopen + reopenAfterMs.
+    // Bound to openId; empty openId acts as a no-op support probe ({shown: false}).
+    @PluginMethod
+    public void setAutoMatch(PluginCall call) {
+        PlayerActivity a = PlayerActivity.instance.get();
+        JSObject r = new JSObject();
+        String want = call.getString("openId", "");
+        if (a == null || a.isFinishing() || want == null || want.isEmpty() || !want.equals(a.openId)) {
+            r.put("shown", false);
+            call.resolve(r);
+            return;
+        }
+        final String phase = clip(call.getString("phase", "idle"), 32);
+        final double progress = call.getData().optDouble("progress", 0.0);
+        final String etaText = clip(call.getString("etaText"), 120);
+        final boolean canCancel = Boolean.TRUE.equals(call.getBoolean("canCancel", false));
+        final boolean cancelling = Boolean.TRUE.equals(call.getBoolean("cancelling", false));
+        final String url = call.getString("url");
+        final String mime = clip(call.getString("mime"), 120);
+        final long startOffsetMs = num(call, "startOffsetMs");
+        final String error = clip(call.getString("error"), MAX_ERROR_CHARS);
+        a.runOnUiThread(() -> a.setSubAutoMatch(phase, progress, etaText, canCancel, cancelling, url, mime, startOffsetMs, error));
         r.put("shown", true);
         call.resolve(r);
     }

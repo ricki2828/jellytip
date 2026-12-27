@@ -226,4 +226,47 @@ public class IptvSubPolicyTest {
         assertTrue(embRows.get(1).checked);
         assertFalse(embRows.get(3).checked);
     }
+
+    @Test
+    public void autoMatchRowShownOnlyForAllowedActiveFoundSubtitleOutsidePipWhenSupportedAndAvailable() {
+        List<IptvSubPolicy.EmbeddedOption> own = Collections.singletonList(
+            new IptvSubPolicy.EmbeddedOption(0, 0, "English", false)
+        );
+
+        // Allowed film with active found subtitle, supported, available, not in PiP -> AUTO_MATCH row right under TIMING_HEADING
+        IptvSubPolicy.MenuState offered = new IptvSubPolicy.MenuState(
+            true, false, false, "Lantern.Bay.2024.WEB-DL", true, 0L, true, own, true, false, false
+        );
+        List<IptvSubPolicy.MenuRow> rows = IptvSubPolicy.buildMenuRows(offered);
+        assertEquals(IptvSubPolicy.RowKind.TIMING_HEADING, rows.get(5).kind);
+        assertEquals(IptvSubPolicy.RowKind.AUTO_MATCH, rows.get(6).kind);
+        assertEquals("Auto-match timing", rows.get(6).label);
+        assertTrue(rows.get(6).enabled);
+        assertEquals(IptvSubPolicy.RowKind.TIMING_CONTROLS, rows.get(7).kind);
+
+        // In Picture-in-Picture (small window) -> AUTO_MATCH row MUST NOT be offered
+        assertFalse(IptvSubPolicy.canOfferAutoMatch(true, true, true, false, true));
+        IptvSubPolicy.MenuState pip = new IptvSubPolicy.MenuState(
+            true, false, false, "Lantern.Bay.2024.WEB-DL", true, 0L, true, own, true, false, true
+        );
+        for (IptvSubPolicy.MenuRow r : IptvSubPolicy.buildMenuRows(pip)) {
+            assertFalse(r.kind == IptvSubPolicy.RowKind.AUTO_MATCH);
+        }
+
+        // Old web (autoMatchSupported = false) -> hidden
+        assertFalse(IptvSubPolicy.canOfferAutoMatch(true, true, false, false, false));
+
+        // Server 404/503 unavailable -> hidden for session
+        assertFalse(IptvSubPolicy.canOfferAutoMatch(true, true, true, true, false));
+        IptvSubPolicy.MenuState serverUnavail = new IptvSubPolicy.MenuState(
+            true, false, false, "Lantern.Bay.2024.WEB-DL", true, 0L, true, own, true, true, false
+        );
+        for (IptvSubPolicy.MenuRow r : IptvSubPolicy.buildMenuRows(serverUnavail)) {
+            assertFalse(r.kind == IptvSubPolicy.RowKind.AUTO_MATCH);
+        }
+
+        // Embedded subtitle active (extActive = false) or live/catch-up/recording (titleAllowed = false) -> hidden
+        assertFalse(IptvSubPolicy.canOfferAutoMatch(true, false, true, false, false));
+        assertFalse(IptvSubPolicy.canOfferAutoMatch(false, true, true, false, false));
+    }
 }

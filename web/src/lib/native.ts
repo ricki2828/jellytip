@@ -125,6 +125,8 @@ export interface JellytipPlayerPlugin {
     alwaysSubs?: boolean;
     /** IPTV external subtitles (films & episodes only): true when the web session and native app both support them. */
     subtitlesSupported?: boolean;
+    /** IPTV subtitle auto-match (films & episodes only): true when both web and native APK support it. */
+    autoMatchSupported?: boolean;
     /** True when /play returned a remembered external subtitle currently loading, so native holds embedded subs off. */
     extSubRestoring?: boolean;
     /** Start offset (ms) of a repackaged/remuxed stream so external cues align with the title clock. */
@@ -144,6 +146,9 @@ export interface JellytipPlayerPlugin {
   setSubtitles(o: NativeSubtitleState): Promise<{ shown: boolean }>;
   /** Feed the native "Find subtitles…" dialog from the web side. Bound to openId. */
   subtitleSearchResults(o: NativeSubtitleSearchState): Promise<{ shown: boolean }>;
+  // Update the native calm auto-match panel or command a safe reopen after canReopen + reopenAfterMs.
+  // Bound to openId; refuses mismatched or empty openId with {shown: false}. Absent on older APKs (rejects UNIMPLEMENTED).
+  setAutoMatch(o: NativeAutoMatchState): Promise<{ shown: boolean }>;
   /** Answer a "needUrl" event: the absolute link (from /play), or an error when there is none. */
   provideUrl(o: { requestId: number; url?: string; mime?: string; error?: string }): Promise<void>;
   addListener(event: "progress", cb: (e: { positionMs: number; durationMs: number }) => void): Promise<{ remove: () => Promise<void> }>;
@@ -195,8 +200,23 @@ export interface NativeSubtitleState {
   shiftMs?: number;
   busy?: boolean;
   unavailable?: boolean;
+  autoMatchUnavailable?: boolean;
   /** Sent when subId changes; omitted on shift/toggle/busy updates so native keeps its parsed cue index. */
   cues?: NativeSubtitleCue[];
+}
+
+export interface NativeAutoMatchState {
+  openId: string;
+  phase: "idle" | "closing" | "starting" | "matching" | "cancelling" | "settling_reopen" | "reopening" | "reopen" | "close";
+  progress?: number;
+  etaSec?: number | null;
+  etaText?: string;
+  canCancel?: boolean;
+  cancelling?: boolean;
+  url?: string;
+  mime?: string;
+  startOffsetMs?: number;
+  error?: string;
 }
 
 export interface NativeSubtitleSearchState {
@@ -212,10 +232,28 @@ export interface NativeSubtitleSearchState {
 
 export interface NativeSubtitleActionEvent {
   openId?: string;
-  action?: "ready" | "get" | "search" | "pick" | "cancelSearch" | "off" | "embedded" | "external" | "nudge" | "reset" | "flushTiming" | (string & {});
+  action?:
+    | "ready"
+    | "get"
+    | "search"
+    | "pick"
+    | "cancelSearch"
+    | "off"
+    | "embedded"
+    | "external"
+    | "nudge"
+    | "reset"
+    | "flushTiming"
+    | "autoMatchStart"
+    | "autoMatchCancel"
+    | "autoMatchTick"
+    | "autoMatchAbort"
+    | (string & {});
   delta?: number;
   language?: string;
   remoteId?: string;
+  positionMs?: number;
+  durationMs?: number;
 }
 
 /** The phone app plays all IPTV natively (mpegts.js can't pass AC-3 through MSE and dies on long live streams). */

@@ -1006,3 +1006,86 @@ test("switching episodes flushes any pending nudge under the OLD episode id, nev
   assert.equal(states[states.length - 1].body?.series, EP1.series);
   assert.equal(states[states.length - 1].body?.offsetMs, 500);
 });
+
+// ---------- 15. Auto-match timing save + hand adjustment + TrackMenu row + overlay keys ----------
+
+test("setMatchedOffset saves found timing like hand-made and remains adjustable by hand", async (t) => {
+  const h = makeHarness(t, {}, { initialTarget: FILM });
+  await h.session.quickGet("eng");
+  const baseStates = h.calls.filter((c) => c.kind === "state").length;
+
+  h.session.setMatchedOffset(1200);
+  assert.equal(h.snap().delay, 1.2);
+  const afterMatch = h.calls.filter((c) => c.kind === "state");
+  assert.equal(afterMatch.length, baseStates + 1);
+  assert.deepEqual(afterMatch[afterMatch.length - 1].body, {
+    item: FILM.vod,
+    subId: SUB1,
+    language: "eng",
+    label: "Lantern.Bay.2024.WEB-DL",
+    offsetMs: 1200,
+  });
+
+  // Still editable by hand afterwards
+  h.session.nudge(1);
+  assert.equal(h.snap().delay, 1.7);
+  await h.tick(NUDGE_DEBOUNCE_MS);
+  const afterHand = h.calls.filter((c) => c.kind === "state");
+  assert.equal(afterHand.length, baseStates + 2);
+  assert.equal(afterHand[afterHand.length - 1].body?.offsetMs, 1700);
+});
+
+test("TrackMenu renders Auto-match timing row with small hint line and hides it when canMatch is false", async () => {
+  const { TrackMenu } = await loadComponent("../src/components/TrackMenu.tsx");
+  const baseProps = {
+    open: true,
+    onOpenChange: () => undefined,
+    audio: [],
+    subtitles: [{ id: `ext:${SUB1}`, label: "Lantern.Bay.2024", active: true }],
+    subtitlesOff: false,
+    onPickAudio: () => undefined,
+    onPickSubtitle: () => undefined,
+    prefs: { size: "M" as const, background: "shadow" as const, offset: 0 },
+    onPrefs: () => undefined,
+    barClassName: "iptv-tracks-button",
+    menuClassName: "iptv-track-menu",
+  };
+  const withRow = renderToStaticMarkup(
+    createElement(TrackMenu, {
+      ...baseProps,
+      timing: {
+        canMatch: true,
+        matchHint: "Pauses the film for up to a minute",
+        closeOnMatch: true,
+        onMatch: () => undefined,
+        nudge: 0,
+        onNudge: () => undefined,
+      },
+    }),
+  );
+  assert.match(withRow, /Auto-match timing/);
+  assert.match(withRow, /Pauses the film for up to a minute/);
+
+  const hiddenRow = renderToStaticMarkup(
+    createElement(TrackMenu, {
+      ...baseProps,
+      timing: {
+        canMatch: false,
+        matchHint: "Pauses the film for up to a minute",
+        onMatch: () => undefined,
+        nudge: 0,
+        onNudge: () => undefined,
+      },
+    }),
+  );
+  assert.doesNotMatch(hiddenRow, /Auto-match timing/);
+});
+
+test("iptvOverlayKey cancels on Escape/Backspace and swallows playback keys while auto-match panel is open", () => {
+  const open = { autoMatch: true, findSubs: false, delay: false, tracks: false, others: false, panel: false };
+  assert.equal(iptvOverlayKey("Escape", open), "auto-match-cancel");
+  assert.equal(iptvOverlayKey("Backspace", open), "auto-match-cancel");
+  assert.equal(iptvOverlayKey(" ", open), "auto-match-swallow");
+  assert.equal(iptvOverlayKey("ArrowLeft", open), "auto-match-swallow");
+  assert.equal(iptvOverlayKey("Enter", open), "auto-match-swallow");
+});

@@ -114,6 +114,18 @@ final class IptvSubPolicy {
         return externalActive && hasCues && isPlaying && activityVisible && !closing;
     }
 
+    // Auto-match timing row is offered ONLY for allowed films/episodes with an active found subtitle,
+    // when both web and native APK support it, the server has not marked it unavailable, and not in PiP.
+    static boolean canOfferAutoMatch(
+        boolean titleAllowed,
+        boolean extActive,
+        boolean autoMatchSupported,
+        boolean autoMatchUnavailable,
+        boolean inPip
+    ) {
+        return titleAllowed && extActive && autoMatchSupported && !autoMatchUnavailable && !inPip;
+    }
+
     // ---- Subtitle picker menu rows ----
 
     enum RowKind {
@@ -124,6 +136,7 @@ final class IptvSubPolicy {
         GET_SUBTITLES,
         FIND_SUBTITLES,
         TIMING_HEADING,
+        AUTO_MATCH,
         TIMING_CONTROLS
     }
 
@@ -150,6 +163,9 @@ final class IptvSubPolicy {
         final long shiftMs;
         final boolean embeddedDisabled;
         final List<EmbeddedOption> embedded;
+        final boolean autoMatchSupported;
+        final boolean autoMatchUnavailable;
+        final boolean inPip;
 
         MenuState(
             boolean supported,
@@ -161,6 +177,22 @@ final class IptvSubPolicy {
             boolean embeddedDisabled,
             List<EmbeddedOption> embedded
         ) {
+            this(supported, unavailable, busy, extLabel, extActive, shiftMs, embeddedDisabled, embedded, false, false, false);
+        }
+
+        MenuState(
+            boolean supported,
+            boolean unavailable,
+            boolean busy,
+            String extLabel,
+            boolean extActive,
+            long shiftMs,
+            boolean embeddedDisabled,
+            List<EmbeddedOption> embedded,
+            boolean autoMatchSupported,
+            boolean autoMatchUnavailable,
+            boolean inPip
+        ) {
             this.supported = supported;
             this.unavailable = unavailable;
             this.busy = busy;
@@ -169,6 +201,9 @@ final class IptvSubPolicy {
             this.shiftMs = shiftMs;
             this.embeddedDisabled = embeddedDisabled;
             this.embedded = embedded == null ? Collections.<EmbeddedOption>emptyList() : embedded;
+            this.autoMatchSupported = autoMatchSupported;
+            this.autoMatchUnavailable = autoMatchUnavailable;
+            this.inPip = inPip;
         }
     }
 
@@ -246,6 +281,9 @@ final class IptvSubPolicy {
 
         if (extActive) {
             rows.add(MenuRow.of(RowKind.TIMING_HEADING, "Timing \u00b7 " + IptvSubCues.formatShift(s.shiftMs), false, false));
+            if (canOfferAutoMatch(showActions, true, s.autoMatchSupported, s.autoMatchUnavailable, s.inPip)) {
+                rows.add(MenuRow.of(RowKind.AUTO_MATCH, "Auto-match timing", false, true));
+            }
             rows.add(MenuRow.of(RowKind.TIMING_CONTROLS, "", false, true));
         }
 

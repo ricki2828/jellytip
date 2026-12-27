@@ -481,10 +481,34 @@ export async function sportTeams(q: string): Promise<TeamHit[] | null> {
 // ---------- IPTV external subtitles (films & episodes; design.md step 4) ----------
 
 let subsUnavailable = false;
-if (typeof window !== "undefined") window.addEventListener("jellytip-session", () => (subsUnavailable = false));
+let subSyncUnavailable = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("jellytip-session", () => {
+    subsUnavailable = false;
+    subSyncUnavailable = false;
+  });
+}
 
 export const isIptvSubsUnavailable = () => subsUnavailable;
 export const markIptvSubsUnavailable = () => { subsUnavailable = true; };
+export const isIptvSubSyncUnavailable = () => subSyncUnavailable;
+export const markIptvSubSyncUnavailable = () => { subSyncUnavailable = true; };
+
+// POST v1/iptv/direct/stop (direct-from-provider playback stop before auto-match)
+export const iptvDirectStop = (body: Record<string, unknown> = {}, keepalive = false) =>
+  call<unknown>("POST", "v1/iptv/direct/stop", body, 10_000, keepalive);
+
+// POST v1/iptv/subs/sync {item, series?, subId, positionMs}
+export const iptvSubSyncStart = (body: Record<string, unknown>) =>
+  call<unknown>("POST", "v1/iptv/subs/sync", body, 15_000);
+
+// GET v1/iptv/subs/sync/<jobId>
+export const iptvSubSyncStatus = (jobId: string) =>
+  call<unknown>("GET", `v1/iptv/subs/sync/${encodeURIComponent(jobId)}`, undefined, 10_000);
+
+// POST v1/iptv/subs/sync/<jobId>/cancel (supports keepalive on leave and CapacitorHttp on Android)
+export const iptvSubSyncCancel = (jobId: string, keepalive = false) =>
+  call<unknown>("POST", `v1/iptv/subs/sync/${encodeURIComponent(jobId)}/cancel`, {}, 10_000, keepalive);
 
 /** GET v1/iptv/subs/search?item=…[&series=…]&lang=… */
 export const iptvSubsSearch = (path: string, signal?: AbortSignal) =>
