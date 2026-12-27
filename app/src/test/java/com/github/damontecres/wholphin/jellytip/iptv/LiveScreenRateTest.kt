@@ -2,6 +2,8 @@ package com.github.damontecres.wholphin.jellytip.iptv
 
 import com.github.damontecres.wholphin.services.DisplayMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -18,11 +20,12 @@ class LiveScreenRateTest {
     private var now = uhd60
     private var modes = all
     private val asked = mutableListOf<Int>()
+    private val memory = ChannelRateMemory()
     private val rate =
-        LiveScreenRate({ now to modes }) { id ->
+        LiveScreenRate({ now to modes }, { id ->
             asked += id
             now = all.firstOrNull { it.modeId == id } ?: uhd60
-        }
+        }, memory)
 
     private fun FrameRateMeter.feed(
         gapUs: Long,
@@ -47,9 +50,13 @@ class LiveScreenRateTest {
 
     @Test
     fun otherRatesKeepTheScreensOwnChoice() {
-        rate.enter("a")
-        for (fps in listOf(59.94f, 60f, 29.97f, 30f, 23.976f, 24f)) rate.measured("a", fps)
-        assertEquals(List(6) { 0 }, asked)
+        for (fps in listOf(59.94f, 60f, 29.97f, 30f, 23.976f, 24f)) {
+            asked.clear()
+            rate.enter("a")
+            rate.measured("a", fps)
+            assertEquals(listOf(0), asked)
+            rate.leave("a")
+        }
     }
 
     @Test
@@ -163,8 +170,146 @@ class LiveScreenRateTest {
     }
 
     @Test
+    fun rememberedFiftyAsksBeforeAnyMeasurement() {
+        memory.put("ch-sport", LiveScreenRate.Kind.FIFTY)
+        rate.enter("a", "ch-sport")
+        assertEquals(listOf(uhd50.modeId), asked)
+    }
+
+    @Test
+    fun confirmationAsksNothing() {
+        memory.put("ch-sport", LiveScreenRate.Kind.FIFTY)
+        rate.enter("a", "ch-sport")
+        rate.measured("a", 50f)
+        rate.measured("a", 25f)
+        assertEquals(listOf(uhd50.modeId), asked)
+    }
+
+    @Test
+    fun wrongMemoryIsCorrectedAndStored() {
+        memory.put("ch-flip", LiveScreenRate.Kind.FIFTY)
+        rate.enter("a", "ch-flip")
+        assertEquals(listOf(uhd50.modeId), asked)
+        rate.measured("a", 59.94f)
+        assertEquals(listOf(uhd50.modeId, 0), asked)
+        assertEquals(LiveScreenRate.Kind.OTHER, memory.get("ch-flip"))
+        rate.leave("a")
+
+        // Next visit uses the corrected rate and updates back if it becomes 50 again
+        asked.clear()
+        rate.enter("b", "ch-flip")
+        assertEquals(listOf(0), asked)
+        rate.measured("b", 50f)
+        assertEquals(listOf(0, uhd50.modeId), asked)
+        assertEquals(LiveScreenRate.Kind.FIFTY, memory.get("ch-flip"))
+    }
+
+    @Test
+    fun channelAFiftyToBFiftyAsksNothing() {
+        memory.put("ch-a", LiveScreenRate.Kind.FIFTY)
+        memory.put("ch-b", LiveScreenRate.Kind.FIFTY)
+        rate.enter("a", "ch-a")
+        rate.channel("a", "ch-b")
+        rate.measured("a", 50f)
+        assertEquals(listOf(uhd50.modeId), asked)
+    }
+
+    @Test
+    fun channelAFiftyToCSixtyGivesTheScreenBack() {
+        memory.put("ch-a", LiveScreenRate.Kind.FIFTY)
+        memory.put("ch-c", LiveScreenRate.Kind.OTHER)
+        rate.enter("a", "ch-a")
+        rate.channel("a", "ch-c")
+        rate.measured("a", 59.94f)
+        assertEquals(listOf(uhd50.modeId, 0), asked)
+    }
+
+    @Test
+    fun reconnectOfTheSameChannelAsksNothing() {
+        rate.enter("a", "ch-a")
+        rate.measured("a", 50f)
+        rate.channel("a", "ch-a")
+        rate.measured("a", 50f)
+        assertEquals(listOf(uhd50.modeId), asked)
+    }
+
+    @Test
+    fun unknownChannelBehavesAsTodayAndIsRememberedNextTime() {
+        rate.enter("a", "ch-new")
+        assertEquals(emptyList<Int>(), asked)
+        rate.measured("a", 50f)
+        assertEquals(listOf(uhd50.modeId), asked)
+        assertEquals(LiveScreenRate.Kind.FIFTY, memory.get("ch-new"))
+        rate.leave("a")
+
+        asked.clear()
+        rate.enter("b", "ch-new")
+        assertEquals(listOf(uhd50.modeId), asked)
+        rate.measured("b", 50f)
+        assertEquals(listOf(uhd50.modeId), asked)
+    }
+
+    @Test
+    fun memoryCapsAtFourHundredAndEvictsLeastRecentlyUsed() {
+        for (i in 0 until ChannelRateMemory.MAX_ENTRIES) {
+            memory.put("ch-$i", LiveScreenRate.Kind.FIFTY)
+        }
+        assertEquals(400, memory.size)
+        // Touch ch-0 so ch-1 becomes the least recently used
+        assertEquals(LiveScreenRate.Kind.FIFTY, memory.get("ch-0"))
+        memory.put("ch-400", LiveScreenRate.Kind.OTHER)
+        assertEquals(400, memory.size)
+        assertNull(memory.get("ch-1"))
+        assertEquals(LiveScreenRate.Kind.FIFTY, memory.get("ch-0"))
+        assertEquals(LiveScreenRate.Kind.OTHER, memory.get("ch-400"))
+    }
+
+    @Test
+    fun strugglingRateIsNotStored() {
+        rate.enter("a", "ch-bad")
+        for (fps in listOf(16.7f, 33.3f, 12.5f, 40f)) rate.measured("a", fps)
+        assertEquals(emptyList<Int>(), asked)
+        assertNull(memory.get("ch-bad"))
+
+        // Nor does a struggling rate overwrite an existing memory
+        memory.put("ch-good", LiveScreenRate.Kind.FIFTY)
+        rate.channel("a", "ch-good")
+        rate.measured("a", 16.7f)
+        assertEquals(LiveScreenRate.Kind.FIFTY, memory.get("ch-good"))
+    }
+
+    @Test
+    fun catchUpUsesRememberedRateWithoutOverwritingMemory() {
+        memory.put("ch-live", LiveScreenRate.Kind.FIFTY)
+        rate.enter("a", "ch-live", remember = false)
+        assertEquals(listOf(uhd50.modeId), asked)
+        rate.measured("a", 59.94f)
+        assertEquals(listOf(uhd50.modeId, 0), asked)
+        assertEquals(LiveScreenRate.Kind.FIFTY, memory.get("ch-live"))
+    }
+
+    @Test
+    fun memoryPersistsOrderAndMergesInSessionWritesBeforeLoad() {
+        var saved: String? = null
+        val first = ChannelRateMemory(maxEntries = 3, writeBacking = { saved = it })
+        first.put("ch-1", LiveScreenRate.Kind.FIFTY)
+        first.put("ch-2", LiveScreenRate.Kind.OTHER)
+        first.put("ch-3", LiveScreenRate.Kind.FIFTY)
+
+        val second = ChannelRateMemory(maxEntries = 3, readBacking = { saved }, writeBacking = { saved = it })
+        assertFalse(second.loaded)
+        // A measurement before disk load finishes stays in RAM without clobbering disk
+        second.put("ch-2", LiveScreenRate.Kind.FIFTY)
+        second.loadFromBacking()
+        assertTrue(second.loaded)
+        assertEquals(LiveScreenRate.Kind.FIFTY, second.get("ch-2"))
+        assertEquals(LiveScreenRate.Kind.FIFTY, second.get("ch-1"))
+        assertEquals(LiveScreenRate.Kind.FIFTY, second.get("ch-3"))
+    }
+
+    @Test
     fun theFullScreenLivePageUsesIt() {
         val page = File("src/main/java/com/github/damontecres/wholphin/jellytip/iptv/JellytipLiveTvPlayerPage.kt").readText()
-        assertTrue(page.contains("LiveScreenRateEffect(playerOwner, playback.player)"))
+        assertTrue(page.contains("LiveScreenRateEffect(playerOwner, playback.player, "))
     }
 }
