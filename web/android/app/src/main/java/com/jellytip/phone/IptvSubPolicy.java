@@ -1,0 +1,214 @@
+package com.jellytip.phone;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Pure-Java rules for IPTV external subtitles in the phone player:
+ * title eligibility, one-subtitle-at-a-time exclusivity, wake scheduling gates, and subtitle picker menu rows.
+ */
+final class IptvSubPolicy {
+
+    private IptvSubPolicy() {}
+
+    /**
+     * External IPTV subtitles are ONLY for films and series episodes when the web side supports them.
+     * Never allowed for live channels, catch-up, recordings (growing), or old web versions without support.
+     */
+    static boolean isAllowedTitle(boolean live, boolean catchUp, boolean growing, boolean bridgeSupported) {
+        return !live && !catchUp && !growing && bridgeSupported;
+    }
+
+    enum RenderSource {
+        NONE,
+        EMBEDDED,
+        EXTERNAL
+    }
+
+    /** Single-subtitle decision across own (embedded) tracks and the found (external) track. */
+    static final class Exclusivity {
+        final RenderSource source;
+        /** True when ExoPlayer's own text tracks must be disabled (including tracks that arrive late). */
+        final boolean disableEmbedded;
+        /** True when automatic language/foreign-audio rules must not enable an embedded text track. */
+        final boolean blockAutoTracks;
+
+        Exclusivity(RenderSource source, boolean disableEmbedded, boolean blockAutoTracks) {
+            this.source = source;
+            this.disableEmbedded = disableEmbedded;
+            this.blockAutoTracks = blockAutoTracks;
+        }
+    }
+
+    /**
+     * Enforces at most one subtitle at a time in every arrival order.
+     * While a found subtitle is active or restoring from the server, own tracks must stay off.
+     */
+    static Exclusivity resolve(boolean externalActive, boolean externalRestoring, boolean embeddedSelected) {
+        if (externalActive) {
+            return new Exclusivity(RenderSource.EXTERNAL, embeddedSelected, true);
+        }
+        if (externalRestoring) {
+            return new Exclusivity(RenderSource.NONE, embeddedSelected, true);
+        }
+        if (embeddedSelected) {
+            return new Exclusivity(RenderSource.EMBEDDED, false, false);
+        }
+        return new Exclusivity(RenderSource.NONE, false, false);
+    }
+
+    /** True when the current paused/playing frame should render external cues (stops when hidden or closing). */
+    static boolean shouldRenderExternal(boolean externalActive, boolean hasCues, boolean activityVisible, boolean closing) {
+        return externalActive && hasCues && activityVisible && !closing;
+    }
+
+    /** True when a future wake-up timer may be scheduled (never while paused, hidden, or closing; works in PiP). */
+    static boolean shouldScheduleWake(
+        boolean externalActive,
+        boolean hasCues,
+        boolean isPlaying,
+        boolean activityVisible,
+        boolean closing
+    ) {
+        return externalActive && hasCues && isPlaying && activityVisible && !closing;
+    }
+
+    // ---- Subtitle picker menu rows ----
+
+    enum RowKind {
+        OFF,
+        EMBEDDED,
+        EXTERNAL,
+        EMPTY_MESSAGE,
+        GET_SUBTITLES,
+        FIND_SUBTITLES,
+        TIMING_HEADING,
+        TIMING_CONTROLS
+    }
+
+    static final class EmbeddedOption {
+        final int groupIndex;
+        final int trackIndex;
+        final String label;
+        final boolean selected;
+
+        EmbeddedOption(int groupIndex, int trackIndex, String label, boolean selected) {
+            this.groupIndex = groupIndex;
+            this.trackIndex = trackIndex;
+            this.label = label;
+            this.selected = selected;
+        }
+    }
+
+    static final class MenuState {
+        final boolean supported;
+        final boolean unavailable;
+        final boolean busy;
+        final String extLabel;
+        final boolean extActive;
+        final long shiftMs;
+        final boolean embeddedDisabled;
+        final List<EmbeddedOption> embedded;
+
+        MenuState(
+            boolean supported,
+            boolean unavailable,
+            boolean busy,
+            String extLabel,
+            boolean extActive,
+            long shiftMs,
+            boolean embeddedDisabled,
+            List<EmbeddedOption> embedded
+        ) {
+            this.supported = supported;
+            this.unavailable = unavailable;
+            this.busy = busy;
+            this.extLabel = extLabel;
+            this.extActive = extActive;
+            this.shiftMs = shiftMs;
+            this.embeddedDisabled = embeddedDisabled;
+            this.embedded = embedded == null ? Collections.<EmbeddedOption>emptyList() : embedded;
+        }
+    }
+
+    static final class MenuRow {
+        final RowKind kind;
+        final String label;
+        final boolean checked;
+        final boolean enabled;
+        final int groupIndex;
+        final int trackIndex;
+
+        MenuRow(RowKind kind, String label, boolean checked, boolean enabled, int groupIndex, int trackIndex) {
+            this.kind = kind;
+            this.label = label;
+            this.checked = checked;
+            this.enabled = enabled;
+            this.groupIndex = groupIndex;
+            this.trackIndex = trackIndex;
+        }
+
+        static MenuRow of(RowKind kind, String label, boolean checked, boolean enabled) {
+            return new MenuRow(kind, label, checked, enabled, -1, -1);
+        }
+    }
+
+    /**
+     * Builds the Subtitles section rows in the native picker's order:
+     * Off, own tracks, the found one (when loaded), Get subtitles (busy: "Searching for subtitles…"),
+     * Find subtitles…, and Timing while a found one is on.
+     */
+    static List<MenuRow> buildMenuRows(MenuState s) {
+        List<MenuRow> rows = new ArrayList<>();
+        boolean hasExtTrack = s.supported && s.extLabel != null && !s.extLabel.trim().isEmpty();
+        boolean extActive = hasExtTrack && s.extActive;
+
+        boolean anyEmbeddedSelected = false;
+        if (!s.embeddedDisabled && !extActive) {
+            for (int i = 0; i < s.embedded.size(); i++) {
+                if (s.embedded.get(i).selected) {
+                    anyEmbeddedSelected = true;
+                    break;
+                }
+            }
+        }
+
+        boolean offChecked = !extActive && !anyEmbeddedSelected;
+        rows.add(MenuRow.of(RowKind.OFF, "Off", offChecked, true));
+
+        for (int i = 0; i < s.embedded.size(); i++) {
+            EmbeddedOption opt = s.embedded.get(i);
+            boolean checked = !extActive && !s.embeddedDisabled && opt.selected;
+            rows.add(new MenuRow(RowKind.EMBEDDED, opt.label, checked, true, opt.groupIndex, opt.trackIndex));
+        }
+
+        if (hasExtTrack) {
+            rows.add(MenuRow.of(RowKind.EXTERNAL, s.extLabel.trim(), extActive, true));
+        }
+
+        boolean showActions = s.supported && !s.unavailable;
+        if (s.embedded.isEmpty() && !hasExtTrack && !showActions) {
+            rows.add(MenuRow.of(RowKind.EMPTY_MESSAGE, "No selectable subtitle tracks.", false, false));
+        }
+
+        if (showActions) {
+            rows.add(
+                MenuRow.of(
+                    RowKind.GET_SUBTITLES,
+                    s.busy ? "Searching for subtitles\u2026" : "Get subtitles",
+                    false,
+                    !s.busy
+                )
+            );
+            rows.add(MenuRow.of(RowKind.FIND_SUBTITLES, "Find subtitles\u2026", false, true));
+        }
+
+        if (extActive) {
+            rows.add(MenuRow.of(RowKind.TIMING_HEADING, "Timing \u00b7 " + IptvSubCues.formatShift(s.shiftMs), false, false));
+            rows.add(MenuRow.of(RowKind.TIMING_CONTROLS, "", false, true));
+        }
+
+        return Collections.unmodifiableList(rows);
+    }
+}

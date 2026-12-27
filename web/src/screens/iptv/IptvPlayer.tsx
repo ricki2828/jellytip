@@ -64,6 +64,7 @@ import { clampSeek, clockText, recordingLength, type RecMeta } from "../../lib/r
 import { heldAfterTick, keepHold, planSeek, progressFor, rangesOf, remuxOffset, reportPoint, resumeFrom, toTimeline, mediaErrorText, wantsRepackage, type HeldPos } from "../../lib/vodRemux";
 import { engineFor, failureText, fallbackFormat, linkFailure, nativeLink, playbackFailureText, answerText, refusedText, playQuery, livePath, liveExtrasQuery, shouldShowLiveExtras, targetPath, type LiveExtras, type Engine, type PlayTarget } from "../../lib/iptvPlay";
 import { NativePlayer, nativeIptvPlayer, type NativePlayerResult } from "../../lib/native";
+import { NativeIptvSubBridge } from "../../lib/nativeSubtitles";
 import { fullTimeNotice, NATIVE_STABLE_MS, nativeRetryDelayMs } from "../../lib/nativePhone";
 import { makeCoalescer, newResumeGuard, resumeGuardStep } from "../../lib/nativeProgress";
 import { StreamBusy } from "../../components/StreamBusy";
@@ -1885,6 +1886,31 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
   // Chapters + Skip intro / recap / credits in the native player (TV parity §5): asked here, drawn and acted on there
   const [openToken, setOpenToken] = useState<string | null>(null);
   useNativeChapters(target, !!(target.vod || target.episode), openToken, (p) => NativePlayer.chapters(p));
+  // External subtitles (films & episodes only): web keeps the one IptvSubSession; native draws cues and emits actions
+  const openInFlight = useRef(false);
+  const subBridgeRef = useRef<NativeIptvSubBridge | null>(null);
+  if (!subBridgeRef.current) {
+    subBridgeRef.current = new NativeIptvSubBridge(
+      NativePlayer,
+      { search: iptvSubsSearch, get: iptvSubsGet, fetchVtt: iptvSubsFile, saveState: iptvSubsSaveState },
+      {
+        target,
+        getSubtitleLangs: () => (playbackRef.current ?? prefsNow()?.playback)?.subtitleLangs,
+        initialUnavailable: isIptvSubsUnavailable(),
+        onUnavailable: () => markIptvSubsUnavailable(),
+      },
+    );
+  }
+  const subBridge = subBridgeRef.current;
+  useEffect(() => {
+    const onHide = () => subBridge.flushPending(true);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      // In PiP exit() unmounts this route while NativePlayer.open() stays alive; session() tears down when open() ends.
+      if (!openInFlight.current) subBridge.leave(true);
+    };
+  }, [subBridge]);
 
   // ---- Catch me up (web/TV port): joining 10+ min late, the choice and the recap come BEFORE the native player opens (it would cover them)
   const catchStartsAt = isLive ? extras?.startsAt ?? null : null;
@@ -2061,11 +2087,14 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
           debugEvent("iptv-player", "native failover", { from: e.from, to: e.to, why: e.why });
           void sendDebugReport();
         }),
+        await NativePlayer.addListener("subtitleAction", (e) => subBridge.handleAction(e)),
       ];
       let r: NativePlayerResult;
       openedAt.current = Date.now();
       const openId = `o${++nativeOpenSeq}`;
       setOpenToken(openId);
+      const subOpts = await subBridge.prepareOpen(openId, a.subtitle, remuxOffset(a) * 1000);
+      openInFlight.current = true;
       try {
         r = await NativePlayer.open({
           openId,
@@ -2088,6 +2117,8 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
           audioLangs: (playbackRef.current ?? prefsNow()?.playback)?.audioLangs ?? [],
           subtitleLangs: (playbackRef.current ?? prefsNow()?.playback)?.subtitleLangs ?? [],
           alwaysSubs: getAlwaysSubs(getSession()?.userId ?? ""),
+          ...(subOpts.subtitlesSupported ? { subtitlesSupported: true, extSubRestoring: subOpts.extSubRestoring } : {}),
+          ...(subOpts.startOffsetMs > 0 ? { startOffsetMs: subOpts.startOffsetMs } : {}),
           // Live: the channel, its event's other channels and the programme on now (kick-off); the player asks for links itself
           ...(live && target.channel
             ? {
@@ -2108,6 +2139,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       } catch (e) {
         r = { reason: "error", positionMs: 0, durationMs: 0, error: String((e as Error).message ?? e) };
       } finally {
+        openInFlight.current = false;
         subs.forEach((s) => void s.remove());
       }
       if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000 && maySave(r.positionMs, r.durationMs, r.reason === "ended")) {
@@ -2115,10 +2147,11 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         saveNow({ pos: r.positionMs, dur: r.durationMs });
       } else pending.flush();
       // Another open() took over this player (a new match, the mini player): that session carries on, so this one ends quietly
-      if (r.reason === "replaced") return;
-      if (!alive.current) return;
+      if (r.reason === "replaced") { subBridge.onOpenFinished(false); return; }
+      if (!alive.current) { subBridge.onOpenFinished(false); return; }
       // "Other channels" on the pre-game card: reopen on the one picked (the rest of the event's channels, and this one, stay as alternates)
       if (switchTo.current && target.channel) {
+        subBridge.onOpenFinished(false);
         const pick = extras?.alternates?.find((x) => x.id === switchTo.current);
         switchTo.current = null;
         if (pick) {
@@ -2130,18 +2163,21 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       const kickWhat = r.reason === "error" ? linkFailure(r.httpStatus ?? 0, r.iptvError) : null;
       // ended at once = never played; an error at any point = back to live ("stopped" once it had played a while)
       if (kickoffRun.current && ((r.reason === "ended" && r.positionMs < KICKOFF_PLAYED_MS) || r.reason === "error") && kickWhat !== "full" && !(kickWhat === "renew" && !renewed.current)) {
+        subBridge.onOpenFinished(false);
         kickoffFail(`${r.reason} ${r.errorCode ?? r.httpStatus ?? ""}`.trim(), r.positionMs >= KICKOFF_PLAYED_MS);
         return;
       }
       if (r.reason === "ended") watch.end(true);
       // From kick-off played to its end (it ends where the programme was when it opened): on to live, as the web player does
       if (r.reason === "ended" && kickoffRun.current && target.channel && !kickoffBack.current) {
+        subBridge.onOpenFinished(false);
         kickoffBack.current = true;
         flashNote("Back to live");
         go(livePath(target.channel, title, extrasIn), true);
         return;
       }
       if (r.reason === "ended" && channelId) {
+        subBridge.onOpenFinished(false);
         // The film finished: on to what the clock says is next on the channel
         void nextChannelPath(channelId, curId, (Date.now() - openedAt.current) / 1000, resume).then((path) => {
           if (path) go(path, true);
@@ -2153,6 +2189,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         return;
       }
       if (r.reason !== "error") {
+        subBridge.onOpenFinished(false);
         exit();
         // ⓘ was tapped in the player: show the match now that the web app is back
         const mid = infoFor.current;
@@ -2177,6 +2214,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       if (Date.now() - openedAt.current >= NATIVE_STABLE_MS) retries.current = 0;
       const wait = what === "fatal" ? nativeRetryDelayMs(r, retries.current) : null;
       if (wait != null) {
+        subBridge.onOpenFinished(true);
         retries.current++;
         debugEvent("iptv-player", "native retry", { attempt: retries.current, waitMs: wait, status: r.httpStatus ?? 0, errorCode: r.errorCode ?? null }, "info");
         setState({ kind: "loading" });
@@ -2192,11 +2230,13 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         if (why) outcome.fail(why, r.positionMs / 1000);
       }
       if (what === "renew" && !renewed.current) {
+        subBridge.onOpenFinished(true);
         renewed.current = true;
         // eslint-disable-next-line @typescript-eslint/no-use-before-define
         void start(false, live ? 0 : r.positionMs);
         return;
       }
+      subBridge.onOpenFinished(false);
       if (what === "full") setState({ kind: "full", text: "Every connection to this provider is in use." });
       else {
         debugEvent("iptv-player", "native failure", { errorCode: r.errorCode ?? null, httpStatus: r.httpStatus ?? null, error: r.error ?? null }, "info");

@@ -125,6 +125,10 @@ public class PlayerPlugin extends Plugin {
         i.putExtra(PlayerActivity.EXTRA_AUDIO_LANGS, strings(call.getArray("audioLangs", new JSArray())));
         i.putExtra(PlayerActivity.EXTRA_SUB_LANGS, strings(call.getArray("subtitleLangs", new JSArray())));
         i.putExtra(PlayerActivity.EXTRA_ALWAYS_SUBS, Boolean.TRUE.equals(call.getBoolean("alwaysSubs", false)));
+        // IPTV external subtitles (films & episodes only; old web omits subtitlesSupported -> stays false)
+        i.putExtra(PlayerActivity.EXTRA_SUBTITLES_SUPPORTED, Boolean.TRUE.equals(call.getBoolean("subtitlesSupported", false)));
+        i.putExtra(PlayerActivity.EXTRA_EXT_SUB_RESTORING, Boolean.TRUE.equals(call.getBoolean("extSubRestoring", false)));
+        i.putExtra(PlayerActivity.EXTRA_START_OFFSET_MS, num(call, "startOffsetMs"));
         if (call.getData().has("altChannels")) {
             JSArray pre = call.getArray("altChannels", new JSArray());
             java.util.List<String> pIds = new java.util.ArrayList<>();
@@ -242,6 +246,98 @@ public class PlayerPlugin extends Plugin {
         }
         final boolean hasNext = Boolean.TRUE.equals(call.getBoolean("hasNext", false));
         a.runOnUiThread(() -> a.setChapters(marksOut, segs, hasNext));
+        r.put("shown", true);
+        call.resolve(r);
+    }
+
+    /**
+     * {openId, subId?, label?, active?, restoring?, shiftMs?, busy?, unavailable?, cues?: [{startMs, endMs, text}]}:
+     * updates the open player's external subtitle state and cues. Refuses mismatched or empty openId ({shown: false}).
+     */
+    @PluginMethod
+    public void setSubtitles(PluginCall call) {
+        PlayerActivity a = PlayerActivity.instance.get();
+        JSObject r = new JSObject();
+        String want = call.getString("openId", "");
+        if (a == null || a.isFinishing() || want == null || want.isEmpty() || !want.equals(a.openId)) {
+            r.put("shown", false);
+            call.resolve(r);
+            return;
+        }
+        final String subId = call.getString("subId");
+        final String label = call.getString("label");
+        final boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
+        final boolean restoring = Boolean.TRUE.equals(call.getBoolean("restoring", false));
+        final boolean hasShift = call.getData().has("shiftMs") && !call.getData().isNull("shiftMs");
+        final long shiftMs = hasShift ? num(call, "shiftMs") : 0L;
+        final boolean busy = Boolean.TRUE.equals(call.getBoolean("busy", false));
+        final boolean unavailable = Boolean.TRUE.equals(call.getBoolean("unavailable", false));
+        final java.util.List<IptvSubCues.TimedCue> cues;
+        if (call.getData().has("cues") && !call.getData().isNull("cues")) {
+            JSArray arr = call.getArray("cues");
+            int count = arr == null ? 0 : Math.min(arr.length(), IptvSubCues.MAX_CUES);
+            java.util.List<IptvSubCues.TimedCue> parsed = new java.util.ArrayList<>(count);
+            for (int k = 0; k < count; k++) {
+                org.json.JSONObject o = arr.optJSONObject(k);
+                if (o == null) continue;
+                long s = o.optLong("startMs", -1L);
+                long e = o.optLong("endMs", -1L);
+                String text = o.optString("text", "");
+                IptvSubCues.TimedCue cue = IptvSubCues.TimedCue.fromRaw(s, e, text);
+                if (cue != null) parsed.add(cue);
+            }
+            cues = parsed;
+        } else {
+            cues = null;
+        }
+        a.runOnUiThread(() -> a.setExternalSubtitles(subId, label, active, restoring, hasShift, shiftMs, busy, unavailable, cues));
+        r.put("shown", true);
+        call.resolve(r);
+    }
+
+    /**
+     * {openId, seq, language, languages: [{code, label}], status, results?: [{id, name, meta}], error?, unavailable?}:
+     * feeds the native "Find subtitles" dialog from the web side. Bound to openId.
+     */
+    @PluginMethod
+    public void subtitleSearchResults(PluginCall call) {
+        PlayerActivity a = PlayerActivity.instance.get();
+        JSObject r = new JSObject();
+        String want = call.getString("openId", "");
+        if (a == null || a.isFinishing() || want == null || want.isEmpty() || !want.equals(a.openId)) {
+            r.put("shown", false);
+            call.resolve(r);
+            return;
+        }
+        Integer seqObj = call.getInt("seq", 0);
+        final int seq = seqObj == null ? 0 : seqObj.intValue();
+        final String language = call.getString("language", "eng");
+        final String status = call.getString("status", "error");
+        final String error = call.getString("error");
+        final boolean unavailable = Boolean.TRUE.equals(call.getBoolean("unavailable", false));
+
+        final java.util.List<IptvSubController.LangChoice> languages = new java.util.ArrayList<>();
+        JSArray langArr = call.getArray("languages");
+        for (int k = 0; langArr != null && k < langArr.length(); k++) {
+            org.json.JSONObject o = langArr.optJSONObject(k);
+            if (o == null) continue;
+            String code = o.optString("code", "");
+            String label = o.optString("label", code);
+            if (!code.isEmpty()) languages.add(new IptvSubController.LangChoice(code, label));
+        }
+
+        final java.util.List<IptvSubController.SearchItem> items = new java.util.ArrayList<>();
+        JSArray resArr = call.getArray("results");
+        for (int k = 0; resArr != null && k < resArr.length(); k++) {
+            org.json.JSONObject o = resArr.optJSONObject(k);
+            if (o == null) continue;
+            String id = o.optString("id", "");
+            String name = o.optString("name", "");
+            String meta = o.optString("meta", "");
+            if (!id.isEmpty() && !name.isEmpty()) items.add(new IptvSubController.SearchItem(id, name, meta));
+        }
+
+        a.runOnUiThread(() -> a.setSubtitleSearchResults(seq, language, languages, status, items, error, unavailable));
         r.put("shown", true);
         call.resolve(r);
     }

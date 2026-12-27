@@ -91,6 +91,9 @@ public class PlayerActivity extends AppCompatActivity {
     static final String EXTRA_AUDIO_LANGS = "audioLangs";
     static final String EXTRA_SUB_LANGS = "subtitleLangs";
     static final String EXTRA_ALWAYS_SUBS = "alwaysSubs";
+    static final String EXTRA_SUBTITLES_SUPPORTED = "subtitlesSupported";
+    static final String EXTRA_EXT_SUB_RESTORING = "extSubRestoring";
+    static final String EXTRA_START_OFFSET_MS = "startOffsetMs";
     /** Which open() this player answers (PlayerPlugin resolves that call when it closes). */
     static final String EXTRA_SESSION = "session";
     /** The web app's id for this open (PlayerPlugin.chapters only accepts its own). */
@@ -226,6 +229,7 @@ public class PlayerActivity extends AppCompatActivity {
     private android.widget.LinearLayout tracksMenu;
     private android.widget.ScrollView tracksScroll;
     private int tracksControllerTimeout;
+    private IptvSubController iptvSubs;
     private TextView centeredPlay;
     private TextView pauseFlash;
     private boolean wasPlaying;
@@ -511,8 +515,21 @@ public class PlayerActivity extends AppCompatActivity {
         if (live) {
             playLog = new PlayLog(android.os.SystemClock.elapsedRealtime());
         }
+        iptvSubs =
+            new IptvSubController(
+                this,
+                handler,
+                openId,
+                live,
+                catchUpTarget,
+                growing,
+                in.getBooleanExtra(EXTRA_SUBTITLES_SUPPORTED, false),
+                in.getBooleanExtra(EXTRA_EXT_SUB_RESTORING, false),
+                in.getLongExtra(EXTRA_START_OFFSET_MS, 0L)
+            );
         player = buildPlayer();
         view.setPlayer(player);
+        iptvSubs.onPlayerAttached(player, view);
         if (live) {
             handler.postDelayed(perfTick, PlayLog.BEAT_MS);
         }
@@ -545,6 +562,7 @@ public class PlayerActivity extends AppCompatActivity {
         else player.setMediaItem(item);
         player.setPlayWhenReady(true);
         player.prepare();
+        iptvSubs.notifyReady();
         if (!live) handler.postDelayed(progressTick, PROGRESS_MS);
         if (live || catchUpTarget) handler.postDelayed(stallTick, 1_000);
     }
@@ -659,6 +677,7 @@ public class PlayerActivity extends AppCompatActivity {
             player.setTrackSelectionParameters(keepTracks.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build());
         }
         if (view != null) view.setPlayer(player);
+        if (iptvSubs != null) iptvSubs.onPlayerAttached(player, view);
     }
 
     private void toggleTracksMenu() {
@@ -685,23 +704,66 @@ public class PlayerActivity extends AppCompatActivity {
         Tracks tracks = player.getCurrentTracks();
         boolean anyAudio = addTrackChoices(tracks, C.TRACK_TYPE_AUDIO, "Audio");
         addTrackMessage("Subtitles");
-        TextView off = pill("Off" + (player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || !hasSelectedText(tracks) ? " ✓" : ""), 0xCC333333);
-        off.setOnClickListener(v -> {
-            TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
-            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
-            langDone = true;
-            player.setTrackSelectionParameters(b.build());
-            rebuildTracksMenu();
-        });
-        tracksMenu.addView(off);
-        boolean anyText = addTrackChoices(tracks, C.TRACK_TYPE_TEXT, null);
-        if (!anyAudio && !anyText) addTrackMessage("No selectable tracks available yet.");
+        boolean anyText = iptvSubs.buildSubtitleMenu(tracksMenu, tracks, player.getTrackSelectionParameters());
+        if (!anyAudio && !anyText && !iptvSubs.isSupported()) addTrackMessage("No selectable tracks available yet.");
     }
 
-    private boolean hasSelectedText(Tracks tracks) {
-        for (Tracks.Group group : tracks.getGroups()) if (group.getType() == C.TRACK_TYPE_TEXT)
-            for (int i = 0; i < group.length; i++) if (group.isTrackSelected(i)) return true;
-        return false;
+    /** Called by PlayerPlugin.setSubtitles on the UI thread. */
+    void setExternalSubtitles(
+        String subId,
+        String label,
+        boolean active,
+        boolean restoring,
+        boolean hasShift,
+        long shiftMs,
+        boolean busy,
+        boolean unavailable,
+        List<IptvSubCues.TimedCue> cues
+    ) {
+        if (iptvSubs != null) {
+            iptvSubs.applyState(subId, label, active, restoring, hasShift, shiftMs, busy, unavailable, cues);
+        }
+    }
+
+    /** Called by PlayerPlugin.subtitleSearchResults on the UI thread. */
+    void setSubtitleSearchResults(
+        int seq,
+        String language,
+        List<IptvSubController.LangChoice> languages,
+        String status,
+        List<IptvSubController.SearchItem> results,
+        String error,
+        boolean unavailable
+    ) {
+        if (iptvSubs != null) {
+            iptvSubs.applySearchResults(seq, language, languages, status, results, error, unavailable);
+        }
+    }
+
+    void markLanguagePrefsDone() {
+        langDone = true;
+    }
+
+    void closeTracksMenuForSubtitles() {
+        closeTracksMenu();
+    }
+
+    void onSubtitleMenuStateChanged() {
+        if (tracksScroll != null && tracksScroll.getVisibility() == View.VISIBLE) {
+            rebuildTracksMenu();
+        }
+    }
+
+    TextView createMenuPill(String text, int background) {
+        return pill(text, background);
+    }
+
+    TextView createMenuLabel(String message) {
+        TextView label = new TextView(this);
+        label.setText(message);
+        label.setTextColor(Color.WHITE);
+        label.setPadding(dp(12), dp(7), dp(12), dp(7));
+        return label;
     }
 
     private boolean addTrackChoices(Tracks tracks, int type, String heading) {
@@ -1574,6 +1636,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void close(String reason, PlaybackException error) {
         if (closing) return;
         closing = true;
+        if (iptvSubs != null) iptvSubs.onClose();
         handler.removeCallbacksAndMessages(null);
         if (playLog != null && player != null) {
             long now = android.os.SystemClock.elapsedRealtime();
@@ -1610,6 +1673,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void release() {
         avcPolicy.reset();
+        if (iptvSubs != null) iptvSubs.detachPlayer();
         if (player != null) {
             player.removeListener(listener);
             player.removeAnalyticsListener(analyticsListener);
@@ -1619,8 +1683,15 @@ public class PlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (iptvSubs != null) iptvSubs.setVisible(true);
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        if (iptvSubs != null) iptvSubs.setVisible(false);
         // Leaving the app frees the provider's one connection at once (as the web player does on pagehide)
         if (!isChangingConfigurations()) close("back", null);
     }
@@ -1993,7 +2064,9 @@ public class PlayerActivity extends AppCompatActivity {
         TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
         if (audioLangs.length > 0) b.setPreferredAudioLanguages(audioLangs);
         alwaysSubsOn = in.getBooleanExtra(EXTRA_ALWAYS_SUBS, false);
-        if (alwaysSubsOn && subLangs.length > 0) {
+        if (iptvSubs != null && iptvSubs.shouldBlockAutoSubtitles()) {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+        } else if (alwaysSubsOn && subLangs.length > 0) {
             b.setPreferredTextLanguages(subLangs);
             langDone = true;
         }
@@ -2003,7 +2076,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** Once: the audio playing is in a known language he doesn't list, so subtitles in his languages come on. */
     private void foreignAudioSubtitles(Tracks tracks) {
-        if (langDone || player == null) return;
+        if (langDone || player == null || (iptvSubs != null && iptvSubs.shouldBlockAutoSubtitles())) return;
         String playing = null;
         boolean anyAudio = false;
         for (Tracks.Group g : tracks.getGroups()) {
@@ -2194,12 +2267,14 @@ public class PlayerActivity extends AppCompatActivity {
             if (noteView != null) noteView.setVisibility(View.GONE);
             if (stuckCard != null) stuckCard.setVisibility(View.GONE);
             if (liveDrawer != null) liveDrawer.hideNow();
+            if (iptvSubs != null) iptvSubs.onPipChanged(true);
         } else {
             view.setUseController(true);
             view.showController();
             if (stuckCard != null) stuckCard.setVisibility(View.VISIBLE);
             updateCenteredPlay();
             applyRotationRule();
+            if (iptvSubs != null) iptvSubs.onPipChanged(false);
         }
         root.post(this::applyLayout);
     }
@@ -2209,6 +2284,7 @@ public class PlayerActivity extends AppCompatActivity {
     protected void onDestroy() {
         // Gone without closing (the system finished it): still answer open()
         if (!closing && !isChangingConfigurations()) close("back", null);
+        if (iptvSubs != null) iptvSubs.onClose();
         if (liveFeed != null) liveFeed.release();
         if (matchPanel != null) matchPanel.release();
         if (liveAlerts != null) liveAlerts.release();
