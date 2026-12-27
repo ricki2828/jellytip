@@ -89,6 +89,14 @@ export function deniedFailReason(r: string | null | undefined): FailReason | nul
   return r === "missing" ? "open_failed" : r === "denied" ? "refused" : null;
 }
 
+/** Stream-health fail reason for a native player error close, or null when the fault isn't the stream's (e.g. auto-match). */
+export function nativeFailReason(r: { httpStatus?: number; errorCode?: string }, perm: string | null): FailReason | null {
+  if (r.errorCode === "AUTO_MATCH_FAILED") return null;
+  if (/DECOD|FORMAT_UNSUPPORTED|AUDIO_TRACK/.test(r.errorCode ?? "")) return "decode";
+  if (perm) return deniedFailReason(perm);
+  return !r.httpStatus ? "open_failed" : "unreachable";
+}
+
 /** Fail reason for a media element error on a link that connected (HTTP 2xx): decode / unsupported = this device only. */
 export const isDecodeFault = (status: number, mediaErrorCode: number | null | undefined): boolean => status >= 200 && status < 300 && (mediaErrorCode === 3 || mediaErrorCode === 4);
 

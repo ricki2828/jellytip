@@ -6,7 +6,12 @@ import { currentStreams, downloadSubtitle, refreshAfterDownload, searchSubtitles
 import type { Item } from "../api/jellyfin";
 import { SheetClose, useEscapeClose } from "./BackArrow";
 import { nextFocus, tabTarget } from "../lib/trackMenu.ts";
-import { NONE_FOUND, SEARCH_TIMEOUT_MS, addedMessage, pickBest, pickedLabel, classifyError, defaultSearchLanguage, errorMessage, initialPhase, languageChoices, languageName, reduce, resultFlags, resultMeta, type RemoteSubtitle } from "../lib/remoteSubtitles.ts";
+import { NONE_FOUND, SEARCH_TIMEOUT_MS, addedMessage, pickBest, pickedLabel, classifyError, defaultSearchLanguage, dialogControls, errorMessage, initialPhase, languageChoices, languageName, reduce, resultFlags, resultMeta, type RemoteSubtitle } from "../lib/remoteSubtitles.ts";
+
+export interface SubtitleSearchBackend {
+  search: (language: string, signal: AbortSignal) => Promise<RemoteSubtitle[]>;
+  download: (picked: RemoteSubtitle, language: string, signal: AbortSignal) => Promise<{ listed: boolean | null; turnedOn?: boolean }>;
+}
 
 export type SubtitleSearchDialogProps = {
   itemId: string;
@@ -20,6 +25,8 @@ export type SubtitleSearchDialogProps = {
   onAdded?: (item: Item) => boolean | void;
   /** One-press "Get subtitles": the best match (TV ranker) of the first answer is downloaded at once (the list stays visible). */
   quick?: { fileName: string | null };
+  /** Alternate search/download backend (IPTV films & episodes); omit for Jellyfin library items. */
+  backend?: SubtitleSearchBackend;
 };
 
 /** Back to where the dialog was opened from; if that control is gone (player controls re-rendered), the player's play button or its container. */
@@ -32,7 +39,7 @@ function restoreFocus(opener: HTMLElement | null) {
   }
 }
 
-export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, where, onClose, onAdded, quick }: SubtitleSearchDialogProps) {
+export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, where, onClose, onAdded, quick, backend }: SubtitleSearchDialogProps) {
   const [state, dispatch] = useReducer(reduce, initialPhase);
   const [language, setLanguage] = useState(() => defaultSearchLanguage(subtitleLangs));
   const box = useRef<HTMLDivElement>(null);
@@ -52,7 +59,7 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
     setLanguage(lang);
     const seq = ++seqs.current;
     dispatch({ type: "search", seq, language: lang });
-    searchSubtitles(itemId, lang, c.signal).then(
+    (backend ? backend.search(lang, c.signal) : searchSubtitles(itemId, lang, c.signal)).then(
       (results) => alive.current && dispatch({ type: "found", seq, results }),
       (e) => alive.current && dispatch({ type: "failed", seq, error: classifyError(e) }),
     );
@@ -63,6 +70,13 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
     const seq = ++seqs.current;
     dispatch({ type: "download", seq, picked });
     try {
+      if (backend) {
+        poll.current = new AbortController();
+        const r = await backend.download(picked, language, poll.current.signal);
+        turnedOn.current = r.turnedOn === true;
+        if (alive.current) dispatch({ type: "added", seq, listed: r.listed });
+        return;
+      }
       // null = the list before the download could not be read: a new track can't be told from an old one, so don't guess
       const before = await currentStreams(itemId, sourceId).catch(() => null);
       await downloadSubtitle(itemId, picked.id);
@@ -152,12 +166,12 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
   };
 
   const results = "results" in state ? state.results : [];
-  const showList = state.phase === "results" || state.phase === "downloading" || state.phase === "added" || (state.phase === "error" && state.action === "download");
+  const ctrl = dialogControls(state);
 
   let status: string | null = null;
   if (state.phase === "searching") status = `Searching subtitle providers for ${languageName(state.language)}. This can take up to a minute.`;
   else if (state.phase === "downloading") status = picked ? `${picked}. Downloading...` : `Downloading "${state.picked.name}"...`;
-  else if (state.phase === "added") status = quick && where === "player" && state.listed && turnedOn.current ? `Added "${state.picked.name}" and turned it on.` : addedMessage(state.listed, where, state.picked.name);
+  else if (state.phase === "added") status = where === "player" && state.listed && turnedOn.current ? `Added "${state.picked.name}" and turned it on.` : addedMessage(state.listed, where, state.picked.name);
   else if (state.phase === "empty") status = NONE_FOUND;
   else if (state.phase === "error") status = errorMessage(state.error, state.action);
   else if (state.phase === "idle" && state.note) status = state.note;
@@ -168,18 +182,20 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
         <SheetClose onClose={onClose} />
         <h2>{quick ? "Get subtitles" : "Find subtitles"}</h2>
         <p className="subs-title">{title}</p>
-        <div role="radiogroup" aria-label="Subtitle language" className="subs-langs">
-          {languageChoices(subtitleLangs, language).map((l) => (
-            <button key={l} type="button" role="radio" aria-checked={l === language} data-nav className={`chip${l === language ? " on" : ""}`} disabled={state.phase === "downloading"} onClick={() => l !== language && search(l)}>
-              {languageName(l)}
-            </button>
-          ))}
-        </div>
+        {ctrl.showLanguages && (
+          <div role="radiogroup" aria-label="Subtitle language" className="subs-langs">
+            {languageChoices(subtitleLangs, language).map((l) => (
+              <button key={l} type="button" role="radio" aria-checked={l === language} data-nav className={`chip${l === language ? " on" : ""}`} disabled={state.phase === "downloading"} onClick={() => l !== language && search(l)}>
+                {languageName(l)}
+              </button>
+            ))}
+          </div>
+        )}
         <p role="status" aria-live="polite" className={`subs-status${state.phase === "error" ? " err" : ""}`}>
           {status}
           {state.phase === "searching" && <span aria-hidden="true" className="subs-elapsed"> {elapsed} s of {SEARCH_TIMEOUT_MS / 1000} s</span>}
         </p>
-        {showList && (
+        {ctrl.showList && (
           <ul className="subs-list" aria-label="Subtitle results">
             {results.map((r) => {
               const flags = resultFlags(r);
@@ -201,12 +217,12 @@ export function SubtitleSearchDialog({ itemId, title, sourceId, subtitleLangs, w
               Cancel search
             </button>
           )}
-          {(state.phase === "error" || state.phase === "empty" || state.phase === "idle") && (
+          {ctrl.showRetry && (
             <button type="button" className="btn" data-nav data-autofocus onClick={() => search(language)}>
-              {state.phase === "error" && state.action === "search" ? "Try again" : "Search again"}
+              {ctrl.retryLabel}
             </button>
           )}
-          <button type="button" className="btn" data-nav data-autofocus={state.phase === "added" || undefined} onClick={onClose}>
+          <button type="button" className="btn" data-nav data-autofocus={state.phase === "added" || ctrl.unavailableError || undefined} onClick={onClose}>
             {state.phase === "added" ? "Done" : "Close"}
           </button>
         </div>

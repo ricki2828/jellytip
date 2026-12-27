@@ -25,9 +25,24 @@ export async function nativeGetJson<T>(url: string, headers: Record<string, stri
   return { status: res.status, data: data as T | null };
 }
 
-export async function nativePostJson<T>(url: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; data: T | null }> {
-  const res = await CapacitorHttp.post({ url, headers: { ...headers, "Content-Type": "application/json" }, data: body, responseType: "json" });
-  return { status: res.status, data: (typeof res.data === "string" ? null : res.data) as T | null };
+export async function nativePostJson<T>(url: string, headers: Record<string, string>, body: unknown, timeoutMs = 15_000): Promise<{ status: number; data: T | null }> {
+  const res = await CapacitorHttp.post({
+    url,
+    headers: { ...headers, "Content-Type": "application/json" },
+    data: body,
+    connectTimeout: timeoutMs,
+    readTimeout: timeoutMs,
+    responseType: "json",
+  });
+  let data = res.data as T | string | null;
+  if (typeof data === "string") {
+    try {
+      data = JSON.parse(data) as T;
+    } catch {
+      data = null;
+    }
+  }
+  return { status: res.status, data: data as T | null };
 }
 
 /** WebView URL for a local file (served by Capacitor's local server, with range support for <video>). */
@@ -123,6 +138,14 @@ export interface JellytipPlayerPlugin {
     audioLangs?: string[];
     subtitleLangs?: string[];
     alwaysSubs?: boolean;
+    /** IPTV external subtitles (films & episodes only): true when the web session and native app both support them. */
+    subtitlesSupported?: boolean;
+    /** IPTV subtitle auto-match (films & episodes only): true when both web and native APK support it. */
+    autoMatchSupported?: boolean;
+    /** True when /play returned a remembered external subtitle currently loading, so native holds embedded subs off. */
+    extSubRestoring?: boolean;
+    /** Start offset (ms) of a repackaged/remuxed stream so external cues align with the title clock. */
+    startOffsetMs?: number;
   }): Promise<NativePlayerResult>;
   /** A note over the open player (toast; a notification in the mini player): web cards it would hide. {shown: false} = no player. */
   notice(o: { text: string; spoiler?: boolean }): Promise<{ shown: boolean }>;
@@ -131,6 +154,16 @@ export interface JellytipPlayerPlugin {
    * Skip intro / recap / credits button. {shown: false} = no player open.
    */
   chapters(o: { openId?: string; marksMs: number[]; skip: { kind: string; s: number; e: number }[]; hasNext?: boolean }): Promise<{ shown: boolean }>;
+  /**
+   * IPTV external subtitles (films & episodes only): push state and (when subId changes) cues to the open player.
+   * Bound to openId; refuses mismatched or empty openId with {shown: false}. Absent on older APKs (rejects UNIMPLEMENTED).
+   */
+  setSubtitles(o: NativeSubtitleState): Promise<{ shown: boolean }>;
+  /** Feed the native "Find subtitles…" dialog from the web side. Bound to openId. */
+  subtitleSearchResults(o: NativeSubtitleSearchState): Promise<{ shown: boolean }>;
+  // Update the native calm auto-match panel or command a safe reopen after canReopen + reopenAfterMs.
+  // Bound to openId; refuses mismatched or empty openId with {shown: false}. Absent on older APKs (rejects UNIMPLEMENTED).
+  setAutoMatch(o: NativeAutoMatchState): Promise<{ shown: boolean }>;
   /** Answer a "needUrl" event: the absolute link (from /play), or an error when there is none. */
   provideUrl(o: { requestId: number; url?: string; mime?: string; error?: string }): Promise<void>;
   addListener(event: "progress", cb: (e: { positionMs: number; durationMs: number }) => void): Promise<{ remove: () => Promise<void> }>;
@@ -163,6 +196,79 @@ export interface JellytipPlayerPlugin {
   addListener(event: "skipNext", cb: (e: { kind: string }) => void): Promise<{ remove: () => Promise<void> }>;
   /** Diagnostic: the player switched channel ({from, to, why}). */
   addListener(event: "failover", cb: (e: { from: string; to: string; why: string }) => void): Promise<{ remove: () => Promise<void> }>;
+  /** IPTV external subtitle button presses and lifecycle signals from the native player, bound to openId. */
+  addListener(event: "subtitleAction", cb: (e: NativeSubtitleActionEvent) => void): Promise<{ remove: () => Promise<void> }>;
+}
+
+export interface NativeSubtitleCue {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export interface NativeSubtitleState {
+  openId: string;
+  subId?: string | null;
+  label?: string | null;
+  active?: boolean;
+  restoring?: boolean;
+  shiftMs?: number;
+  busy?: boolean;
+  unavailable?: boolean;
+  autoMatchUnavailable?: boolean;
+  /** Sent when subId changes; omitted on shift/toggle/busy updates so native keeps its parsed cue index. */
+  cues?: NativeSubtitleCue[];
+}
+
+export interface NativeAutoMatchState {
+  openId: string;
+  phase: "idle" | "closing" | "starting" | "matching" | "cancelling" | "settling_reopen" | "reopening" | "reopen" | "close";
+  progress?: number;
+  etaSec?: number | null;
+  etaText?: string;
+  canCancel?: boolean;
+  cancelling?: boolean;
+  url?: string;
+  mime?: string;
+  startOffsetMs?: number;
+  error?: string;
+}
+
+export interface NativeSubtitleSearchState {
+  openId: string;
+  seq: number;
+  language: string;
+  languages: { code: string; label: string }[];
+  status: "searching" | "results" | "empty" | "downloading" | "error";
+  results?: { id: string; name: string; meta: string }[];
+  error?: string;
+  unavailable?: boolean;
+}
+
+export interface NativeSubtitleActionEvent {
+  openId?: string;
+  action?:
+    | "ready"
+    | "get"
+    | "search"
+    | "pick"
+    | "cancelSearch"
+    | "off"
+    | "embedded"
+    | "external"
+    | "nudge"
+    | "reset"
+    | "flushTiming"
+    | "autoMatchStart"
+    | "autoMatchCancel"
+    | "autoMatchTick"
+    | "autoMatchAbort"
+    | (string & {});
+  delta?: number;
+  language?: string;
+  remoteId?: string;
+  positionMs?: number;
+  durationMs?: number;
 }
 
 /** The phone app plays all IPTV natively (mpegts.js can't pass AC-3 through MSE and dies on long live streams). */

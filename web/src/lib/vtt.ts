@@ -48,3 +48,31 @@ export function activeCues(cues: Cue[], t: number, delay: number): Cue[] {
   for (let k = idx; k >= 0 && k > idx - 8; k--) if (cues[k].end > at) out.unshift(cues[k]);
   return out;
 }
+
+/** Cues active for a video element at `elementTime`, shifted by `timeOffset` (remux.off) to the title's own clock. */
+export function cuesAt(cues: Cue[], elementTime: number, delay: number, timeOffset = 0): Cue[] {
+  return activeCues(cues, Math.max(0, elementTime) + timeOffset, delay);
+}
+
+export interface CueRun {
+  text: string;
+  italic: boolean;
+}
+
+/**
+ * Split untrusted cue text into lines of plain-text / italic runs so the overlay can render React text nodes + <i>
+ * without innerHTML. Only exact bare <i> and </i> toggle italics; all other angle brackets stay literal text.
+ */
+export function parseCueLines(text: string): CueRun[][] {
+  let italic = false;
+  return text.split("\n").map((line) => {
+    const runs: CueRun[] = [];
+    for (const part of line.split(/(<\/?i>)/g)) {
+      if (!part) continue;
+      if (part === "<i>") italic = true;
+      else if (part === "</i>") italic = false;
+      else runs.push({ text: part, italic });
+    }
+    return runs;
+  });
+}

@@ -150,10 +150,16 @@ export type SubtitleErrorKind = "forbidden" | "notfound" | "timeout" | "cancelle
 export class SubtitleError extends Error {
   kind: SubtitleErrorKind;
   status: number;
-  constructor(kind: SubtitleErrorKind, status = 0) {
-    super(kind);
+  /** Server-supplied plain sentence (e.g. IPTV subtitle routes) shown directly instead of the Jellyfin wording. */
+  detail?: string;
+  /** True when the server has no subtitle routes (404) or is unconfigured: hide retry controls. */
+  unavailable?: boolean;
+  constructor(kind: SubtitleErrorKind, status = 0, detail?: string, unavailable = false) {
+    super(detail || kind);
     this.kind = kind;
     this.status = status;
+    this.detail = detail;
+    this.unavailable = unavailable;
   }
 }
 
@@ -168,6 +174,7 @@ export function classifyError(e: unknown): SubtitleError {
 }
 
 export function errorMessage(e: SubtitleError, action: "search" | "download" = "search"): string {
+  if (e.detail) return e.detail;
   switch (e.kind) {
     case "forbidden":
       return "Your account can't manage subtitles. Ask an admin to turn on \"Allow subtitle management\" for you in Jellyfin.";
@@ -259,6 +266,28 @@ export function reduce(s: Phase, e: Event): Phase {
       // Only a search can be cancelled; a download already running on the server cannot be taken back
       return s.phase === "searching" ? { phase: "idle", seq: s.seq, note: "Search cancelled." } : s;
   }
+}
+
+/** Control visibility in SubtitleSearchDialog: unavailable errors (404 / unconfigured) hide languages, results, and retry. */
+export function dialogControls(state: Phase): {
+  unavailableError: boolean;
+  showLanguages: boolean;
+  showList: boolean;
+  showRetry: boolean;
+  retryLabel: "Try again" | "Search again";
+} {
+  const unavailableError = state.phase === "error" && state.error.unavailable === true;
+  return {
+    unavailableError,
+    showLanguages: !unavailableError,
+    showList:
+      state.phase === "results" ||
+      state.phase === "downloading" ||
+      state.phase === "added" ||
+      (state.phase === "error" && state.action === "download" && !unavailableError),
+    showRetry: !unavailableError && (state.phase === "error" || state.phase === "empty" || state.phase === "idle"),
+    retryLabel: state.phase === "error" && state.action === "search" ? "Try again" : "Search again",
+  };
 }
 
 // ---------- after a download: wait for the item's streams to show the new track ----------

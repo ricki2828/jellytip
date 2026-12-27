@@ -15,7 +15,7 @@ import { fxTitle, pickChannel, type FxItem } from "../../lib/gameCentre";
 import { fixturesNow, refreshFixtures, useFixtures } from "../../api/fixtures";
 import { CATCHUP_FAILED_TEXT, CATCHUP_STOPPED_TEXT, cards as catchCards_, choices as catchChoices, DECIDE_WAIT_MS, joiningLine, kickoffClockHeld, kickoffFailed, LATE_SEC, markOffered, offer, wasOffered, type CatchCard } from "../../lib/catchUp";
 import { useOutcome } from "./useOutcome";
-import { countsAsStall, deniedFailReason, isDecodeFault } from "../../lib/streamFail";
+import { countsAsStall, deniedFailReason, isDecodeFault, nativeFailReason } from "../../lib/streamFail";
 import { addReminderFor, removeReminder, useReminders } from "../../api/reminderStore";
 import { findReminder } from "../../lib/reminders";
 import { isPre, preGameCard } from "../../lib/preGame";
@@ -41,7 +41,12 @@ import { creditsStartAt, endedWatched, finalProgress, leavingDue, reportBlocked 
 import { iptvChapterMarks } from "../../lib/skipParts";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { TrackMenu } from "../../components/TrackMenu";
+import { SubtitleOverlay } from "../../components/SubtitleOverlay";
+import { SubtitleSearchDialog } from "../../components/SubtitleSearchDialog";
 import { useSubtitlePrefs } from "../../lib/useSubtitlePrefs";
+import { applyIptvSubtitlePick, extTrackLabel, flushIptvPlayerLeave, iptvOverlayKey, IptvSubSession, iptvSubTarget, resolveEmbeddedSubtitle, type IptvSubSnapshot } from "../../lib/iptvSubtitles";
+import { AUTO_MATCH_PANEL_TITLE, AUTO_MATCH_ROW_HINT, canOfferAutoMatch, IptvSubSyncController, sharedSubSyncGate, type AutoMatchSnapshot } from "../../lib/iptvSubSync";
+import { defaultSearchLanguage, type RemoteSubtitle } from "../../lib/remoteSubtitles";
 import { audioOptionLabel } from "../../lib/trackMenu";
 import { replayDone, replayTarget, startReplay, type Replay } from "../../lib/captionReplay";
 import type Hls from "hls.js";
@@ -54,12 +59,13 @@ import { scheduleRecording } from "../../api/recStore";
 import { matchupTitle } from "../../lib/matchInfo";
 import { nextChannelPath, rejoinPlan } from "../../api/channels";
 import { RecordingDelete } from "../../components/RecordingDelete";
-import { play, recordingById, saveProgress, streamUrl, type Connection, type PlayAnswer } from "../../api/iptv";
+import { iptvDirectStop, iptvSubSyncCancel, iptvSubSyncStart, iptvSubSyncStatus, iptvSubsFile, iptvSubsGet, iptvSubsSaveState, iptvSubsSearch, isIptvSubSyncUnavailable, isIptvSubsUnavailable, markIptvSubSyncUnavailable, markIptvSubsUnavailable, play, recordingById, saveProgress, streamUrl, type Connection, type PlayAnswer } from "../../api/iptv";
 import { FailNote } from "../../components/FailNote";
 import { clampSeek, clockText, recordingLength, type RecMeta } from "../../lib/recPlay";
 import { heldAfterTick, keepHold, planSeek, progressFor, rangesOf, remuxOffset, reportPoint, resumeFrom, toTimeline, mediaErrorText, wantsRepackage, type HeldPos } from "../../lib/vodRemux";
 import { engineFor, failureText, fallbackFormat, linkFailure, nativeLink, playbackFailureText, answerText, refusedText, playQuery, livePath, liveExtrasQuery, shouldShowLiveExtras, targetPath, type LiveExtras, type Engine, type PlayTarget } from "../../lib/iptvPlay";
 import { NativePlayer, nativeIptvPlayer, type NativePlayerResult } from "../../lib/native";
+import { NativeIptvSubBridge } from "../../lib/nativeSubtitles";
 import { fullTimeNotice, NATIVE_STABLE_MS, nativeRetryDelayMs } from "../../lib/nativePhone";
 import { makeCoalescer, newResumeGuard, resumeGuardStep } from "../../lib/nativeProgress";
 import { StreamBusy } from "../../components/StreamBusy";
@@ -199,6 +205,93 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const [audioChoices, setAudioChoices] = useState<TrackChoice[]>([]);
   const [subtitleChoices, setSubtitleChoices] = useState<TrackChoice[]>([]);
   const [subtitleOff, setSubtitleOff] = useState(true);
+  const subtitleOffRef = useRef(true);
+  subtitleOffRef.current = subtitleOff;
+  // IPTV external subtitles (films & episodes only; never live, catch-up, or recordings)
+  const subTarget = useMemo(() => iptvSubTarget(target), [target.channel, target.recording, target.start, target.vod, target.series, target.episode]);
+  const [findSubsOpen, setFindSubsOpen] = useState(false);
+  const findSubsRef = useRef(false);
+  findSubsRef.current = findSubsOpen;
+  const selectSubtitleRef = useRef<(index: number) => void>(() => undefined);
+  const onSubChangeRef = useRef<(snap: IptvSubSnapshot) => void>(() => undefined);
+  const subSessionRef = useRef<IptvSubSession | null>(null);
+  if (!subSessionRef.current) {
+    subSessionRef.current = new IptvSubSession(
+      { search: iptvSubsSearch, get: iptvSubsGet, fetchVtt: iptvSubsFile, saveState: iptvSubsSaveState },
+      {
+        onChange: (snap) => onSubChangeRef.current(snap),
+        onDisableEmbedded: () => {
+          manualPick.current.subtitle = { off: true };
+          replayRef.current = null;
+          selectSubtitleRef.current(-1);
+        },
+        onNote: (msg) => flashNote(msg),
+        onUnavailable: () => markIptvSubsUnavailable(),
+      },
+      { initialUnavailable: isIptvSubsUnavailable(), initialTarget: target },
+    );
+  }
+  const subSession = subSessionRef.current;
+  const [subSnap, setSubSnap] = useState<IptvSubSnapshot>(() => subSession.snapshot);
+  onSubChangeRef.current = setSubSnap;
+  // Pause-and-listen auto-match (films & episodes with an active found subtitle): one pure state machine owns all transitions.
+  const freezeCanvasRef = useRef<HTMLCanvasElement>(null);
+  const [hasFreezeFrame, setHasFreezeFrame] = useState(false);
+  const cancelMatchBtnRef = useRef<HTMLButtonElement>(null);
+  const autoMatchingRef = useRef(false);
+  const exactResumeRef = useRef(false);
+  const matchResumeRef = useRef<{ pos: number; paused: boolean; playbackRate: number; volume: number; muted: boolean } | null>(null);
+  const syncCloseRef = useRef<() => void>(() => undefined);
+  const syncReopenRef = useRef<() => Promise<void>>(async () => undefined);
+  const onSyncChangeRef = useRef<(snap: AutoMatchSnapshot) => void>(() => undefined);
+  const syncSessionRef = useRef<IptvSubSyncController | null>(null);
+  if (!syncSessionRef.current) {
+    syncSessionRef.current = new IptvSubSyncController(
+      {
+        directStop: (id, keepalive) => iptvDirectStop({ id }, keepalive),
+        start: iptvSubSyncStart,
+        status: iptvSubSyncStatus,
+        cancel: iptvSubSyncCancel,
+      },
+      {
+        closeStream: () => syncCloseRef.current(),
+        reopenStream: () => syncReopenRef.current(),
+        applyOffset: (offsetMs) => subSession.setMatchedOffset(offsetMs),
+        onChange: (snap) => onSyncChangeRef.current(snap),
+        onNote: (msg) => flashNote(msg),
+        onUnavailable: () => markIptvSubSyncUnavailable(),
+      },
+      { initialUnavailable: isIptvSubSyncUnavailable() },
+    );
+  }
+  const syncSession = syncSessionRef.current;
+  const [syncSnap, setSyncSnap] = useState<AutoMatchSnapshot>(() => syncSession.snapshot);
+  onSyncChangeRef.current = setSyncSnap;
+  const syncActiveRef = useRef(false);
+  syncActiveRef.current = syncSnap.active;
+  const wasSyncActiveRef = useRef(false);
+  const [inBrowserPip, setInBrowserPip] = useState(
+    () => typeof document !== "undefined" && Boolean(document.pictureInPictureElement),
+  );
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const onEnter = () => setInBrowserPip(true);
+    const onLeave = () => setInBrowserPip(false);
+    v.addEventListener("enterpictureinpicture", onEnter);
+    v.addEventListener("leavepictureinpicture", onLeave);
+    return () => {
+      v.removeEventListener("enterpictureinpicture", onEnter);
+      v.removeEventListener("leavepictureinpicture", onLeave);
+    };
+  }, []);
+  const subBackend = useMemo(
+    () => ({
+      search: (lang: string, signal: AbortSignal) => subSession.search(lang, signal),
+      download: (picked: RemoteSubtitle, lang: string, signal: AbortSignal) => subSession.pickRemote(picked, lang, signal),
+    }),
+    [subSession],
+  );
   // Start-of-playback language prefs: applied once per start, and never over a pick made in the track menu
   const autoTracks = useRef({ done: false, manual: false });
   // Manual picks outlive a recovery reconnect (matched by lang/name on the new engine's lists); cleared with a new target
@@ -255,7 +348,13 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const seekTo = useRef(resume);
 
   const refreshTracks = useCallback(() => {
+    const v = videoRef.current as (HTMLVideoElement & { audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }> }) | null;
     const h = hlsRef.current;
+    const showing = h ? h.subtitleTrack >= 0 || !nativeSubtitlesOff(v?.textTracks ?? []) : !nativeSubtitlesOff(v?.textTracks ?? []);
+    if (engineRef.current !== "mpegts" && resolveEmbeddedSubtitle({ externalActive: subSession.snapshot.active, holdsSubtitles: subSession.holdsSubtitles, embeddedShowing: showing }) === -1) {
+      if (h && h.subtitleTrack >= 0) h.subtitleTrack = -1;
+      Array.from(v?.textTracks ?? []).forEach((t) => { if ((t.kind === "subtitles" || t.kind === "captions") && t.mode === "showing") t.mode = "disabled"; });
+    }
     if (h) {
       setAudioChoices(hlsChoices(h.audioTracks, h.audioTrack));
       setSubtitleChoices(hlsChoices(h.subtitleTracks, h.subtitleTrack));
@@ -263,19 +362,19 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       return;
     }
     if (engineRef.current === "mpegts") { setAudioChoices([]); setSubtitleChoices([]); return; }
-    const v = videoRef.current as (HTMLVideoElement & { audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }> }) | null;
     setAudioChoices(nativeChoices(v?.audioTracks ?? [], false));
     setSubtitleChoices(nativeChoices(v?.textTracks ?? [], true));
     setSubtitleOff(nativeSubtitlesOff(v?.textTracks ?? []));
-  }, []);
+  }, [subSession]);
 
   /** Subtitle selection by track index (-1 = off): hls.js track, else the native text track. */
   const selectSubtitle = (index: number) => {
     const h = hlsRef.current;
     if (h) h.subtitleTrack = index;
-    else Array.from(videoRef.current?.textTracks ?? []).forEach((track, i) => { if (track.kind === "subtitles" || track.kind === "captions") track.mode = i === index ? "showing" : "disabled"; });
+    if (!h || index < 0) Array.from(videoRef.current?.textTracks ?? []).forEach((track, i) => { if (track.kind === "subtitles" || track.kind === "captions") track.mode = !h && i === index ? "showing" : "disabled"; });
     refreshTracks();
   };
+  selectSubtitleRef.current = selectSubtitle;
   const selectAudio = (index: number) => {
     const h = hlsRef.current;
     if (h) h.audioTrack = index;
@@ -288,7 +387,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const replayCaptions = () => {
     const v = videoRef.current;
     if (!v) return;
-    const r = startReplay(v.currentTime, currentSubtitle, subtitleChoices[0]?.index ?? null, seekableStart(), replayRef.current);
+    const r = startReplay(v.currentTime, subSession.snapshot.active ? 0 : currentSubtitle, subtitleChoices[0]?.index ?? null, seekableStart(), replayRef.current);
     if (!r) return;
     replayRef.current = r.replay;
     if (r.show != null) selectSubtitle(r.show);
@@ -402,6 +501,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const lastLeft = useRef<string | null>(null);
   // [leaving]: the page is hiding or closing, so the request must outlive it (keepalive), once per place
   const report = useCallback((leaving = false) => {
+    if (autoMatchingRef.current) return;
     const key = progressKey(target);
     if (reportBlocked(key, sentKey.current)) return; // the credits press already saved this episode as watched; teardown has reset the clock
     const v = videoRef.current;
@@ -421,6 +521,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   // A stream link failed: work out why, then renew once, show who holds the connection, or give up
   const onLinkError = useCallback(
     async (url: string, detail = "") => {
+      if (autoMatchingRef.current) return;
       if (!alive.current || linkRef.current !== url) return;
       if (failingUrl.current === url) return;
       failingUrl.current = url;
@@ -562,11 +663,21 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           if (data.fatal && hlsRef.current === h)
             void onLinkError(url, [data.type, data.details, data.response?.code, data.error?.message].filter((x) => x != null && x !== "").join(" "));
         });
-        for (const event of [H.Events.AUDIO_TRACKS_UPDATED, H.Events.AUDIO_TRACK_SWITCHED, H.Events.SUBTITLE_TRACKS_UPDATED, H.Events.SUBTITLE_TRACK_SWITCH]) h.on(event, refreshTracks);
+        for (const event of [H.Events.MANIFEST_PARSED, H.Events.AUDIO_TRACKS_UPDATED, H.Events.AUDIO_TRACK_SWITCHED, H.Events.SUBTITLE_TRACKS_UPDATED, H.Events.SUBTITLE_TRACK_SWITCH]) h.on(event, refreshTracks);
         refreshTracks();
         h.loadSource(url);
         h.attachMedia(v);
       } else { v.src = url; refreshTracks(); }
+      const mr = matchResumeRef.current;
+      if (mr) {
+        v.playbackRate = mr.playbackRate;
+        v.volume = mr.volume;
+        v.muted = mr.muted;
+        if (mr.paused) {
+          setPaused(true);
+          return;
+        }
+      }
       v.play().catch(() => setPaused(true));
     },
     [onLinkError, refreshTracks],
@@ -590,6 +701,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     }
     if (!retry && !recovering) setState({ kind: "loading" });
     if (!retry) attemptStarted.current = Date.now();
+    await sharedSubSyncGate.wait();
+    if (!alive.current || g !== gen.current) return false;
     try {
       if (isLive && fmtRef.current === "ts" && !(await loadMpegts()).default.getFeatureList().mseLivePlayback) fmtRef.current = "m3u8";
     } catch {
@@ -612,6 +725,10 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       }
       setAnswer(a.data);
       setState({ kind: "playing" });
+      if (iptvSubTarget(target)) {
+        subSession.setTarget(target);
+        void subSession.restoreFromPlay(a.data.subtitle);
+      }
       // Every (re)attach can be a new engine with default tracks: let the language prefs pick again on its fresh lists
       autoTracks.current.done = false;
       reapply.current = { audio: !!manualPick.current.audio, subtitle: !!manualPick.current.subtitle };
@@ -664,16 +781,17 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       if (i != null && !audioChoices.find((t) => t.index === i)?.active) selectAudio(i);
     }
     if (r.subtitle && p.subtitle) {
-      // gated on the new engine's lists (audio-less streams only report subtitles) so the pre-attach empty state never consumes the re-apply
-      if (p.subtitle.off) { if (!audioChoices.length && !subtitleChoices.length) return; r.subtitle = false; if (!subtitleOff) selectSubtitle(-1); }
+      // Wait for subtitle tracks so late-arriving default-on tracks never slip past a remembered Off pick
+      if (p.subtitle.off) { if (!subtitleChoices.length) return; r.subtitle = false; if (!subtitleOff) selectSubtitle(-1); }
       else if (subtitleChoices.length) {
         r.subtitle = false;
         const i = matchPick(subtitleChoices, p.subtitle);
         if (i != null && !(subtitleChoices.find((t) => t.index === i)?.active && !subtitleOff)) selectSubtitle(i);
       }
     }
+    if (resolveEmbeddedSubtitle({ externalActive: subSession.snapshot.active, holdsSubtitles: subSession.holdsSubtitles, embeddedShowing: !subtitleOff }) === -1) selectSubtitle(-1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioChoices, subtitleChoices, subtitleOff]);
+  }, [audioChoices, subtitleChoices, subtitleOff, subSnap.active]);
 
   useEffect(() => {
     const a = autoTracks.current;
@@ -685,7 +803,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       if (!langPrefs.audioLangs.length && !alwaysSubs) return;
       const r = pickIptvTracks(audioChoicesRef.current, subtitleChoicesRef.current, { ...langPrefs, alwaysSubs });
       if (r.audio != null) selectAudio(r.audio);
-      if (r.subtitle != null) selectSubtitle(r.subtitle);
+      const sub = resolveEmbeddedSubtitle({ externalActive: subSession.snapshot.active, holdsSubtitles: subSession.holdsSubtitles, embeddedShowing: !subtitleOffRef.current, autoPick: r.subtitle });
+      if (sub != null) selectSubtitle(sub);
     };
     // Latch once audio and text track lists are both there; text tracks can appear late, so wait up to 3 s for them
     if (subtitleChoices.length) { apply(); return; }
@@ -693,6 +812,91 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audioChoices, subtitleChoices, langPrefs]);
+
+  const subItemKey = subTarget?.item ?? null;
+  const subSeriesKey = subTarget?.series ?? null;
+  useEffect(() => {
+    if (syncSession.snapshot.active) {
+      autoMatchingRef.current = false;
+      matchResumeRef.current = null;
+      exactResumeRef.current = false;
+      setHasFreezeFrame(false);
+      void syncSession.abandon(false);
+    }
+    subSession.setTarget(target);
+    setFindSubsOpen(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subItemKey, subSeriesKey]);
+  useEffect(() => () => {
+    if (syncSession.snapshot.active) void syncSession.abandon(true);
+    subSession.leave(true);
+  }, [subSession, syncSession]);
+
+  syncCloseRef.current = () => {
+    const v = videoRef.current;
+    const rm = remuxRef.current;
+    const pt = reportPoint(progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm), heldPos.current);
+    const pos = pt.pos;
+    const dur = pt.dur;
+    // Capture last picture to canvas before clearing video src (falls back to black if unavailable or tainted).
+    let captured = false;
+    try {
+      const c = freezeCanvasRef.current;
+      if (c && v && v.videoWidth > 0 && v.videoHeight > 0) {
+        c.width = v.videoWidth;
+        c.height = v.videoHeight;
+        const ctx = c.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(v, 0, 0, c.width, c.height);
+          captured = true;
+        }
+      }
+    } catch {
+      captured = false;
+    }
+    setHasFreezeFrame(captured);
+    // Save watching progress before stopping (never marks watched).
+    const key = progressKey(target);
+    if (key && !channelId && !growRef.current && (dur > 0 || rm) && pos >= 5 && !reportBlocked(key, sentKey.current)) {
+      void saveProgress(key, Math.floor(pos), Math.floor(dur), target.episode ? target.series : undefined);
+    }
+    const activeAudio = audioChoicesRef.current.find((c) => c.active);
+    if (activeAudio) {
+      autoTracks.current.manual = true;
+      manualPick.current.audio = makePick(audioChoicesRef.current, activeAudio.index);
+      reapply.current.audio = true;
+    }
+    matchResumeRef.current = {
+      pos,
+      paused: !!v?.paused,
+      playbackRate: v?.playbackRate ?? 1,
+      volume: v?.volume ?? 1,
+      muted: !!v?.muted,
+    };
+    autoMatchingRef.current = true;
+    exactResumeRef.current = true;
+    heldPos.current = keepHold(heldPos.current, { pos, dur });
+    seekTo.current = pos;
+    window.clearTimeout(openTimer.current);
+    gen.current++;
+    finishBuffer();
+    teardown();
+  };
+
+  syncReopenRef.current = async () => {
+    autoMatchingRef.current = false;
+    const mr = matchResumeRef.current;
+    if (mr) {
+      seekTo.current = mr.pos;
+      exactResumeRef.current = true;
+    }
+    const ok = await startRef.current(false, false);
+    if (!ok) {
+      matchResumeRef.current = null;
+      exactResumeRef.current = false;
+      setHasFreezeFrame(false);
+    }
+  };
 
   useEffect(() => {
     alive.current = true;
@@ -711,7 +915,10 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     recRef.current = initialRecovery(isLive);
     setRec(recRef.current);
     void start();
-    const onHide = () => { report(true); finishBuffer(); teardown(); }; // report first: teardown resets the clock
+    const onHide = () => {
+      if (syncSession.snapshot.active) void syncSession.abandon(true);
+      flushIptvPlayerLeave(subSession, { report, finishBuffer, teardown }, true);
+    };
     window.addEventListener("pagehide", onHide);
     return () => {
       alive.current = false;
@@ -719,9 +926,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       window.clearTimeout(openTimer.current);
       window.clearTimeout(hiddenTimer.current);
       window.removeEventListener("pagehide", onHide);
-      report();
-      finishBuffer();
-      teardown();
+      if (syncSession.snapshot.active) void syncSession.abandon(true);
+      flushIptvPlayerLeave(subSession, { report, finishBuffer, teardown }, false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [start]);
@@ -730,7 +936,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   useEffect(() => {
     const v = videoRef.current as (HTMLVideoElement & { audioTracks?: EventTarget }) | null;
     if (!v) return;
-    const update = () => { if (!hlsRef.current && engineRef.current !== "mpegts") refreshTracks(); };
+    const update = () => { if (engineRef.current !== "mpegts" && (!hlsRef.current || subSession.snapshot.active)) refreshTracks(); };
     for (const list of [v.audioTracks, v.textTracks]) {
       list?.addEventListener("addtrack", update);
       list?.addEventListener("removetrack", update);
@@ -784,7 +990,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     setControls(true);
     controlsRef.current = true;
     if (hideTimer.current) window.clearTimeout(hideTimer.current);
-    if (!tracksOpenRef.current && !delayOpenRef.current) hideTimer.current = window.setTimeout(() => {
+    if (!tracksOpenRef.current && !delayOpenRef.current && !findSubsRef.current) hideTimer.current = window.setTimeout(() => {
       controlsRef.current = false;
       setControls(false);
       // A focused (now invisible) control must not keep eating keys: hand the arrows back to the companion scheme
@@ -795,6 +1001,23 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   useEffect(() => { if (!tracksOpen) poke(); }, [tracksOpen, poke]);
   // The delay popover closing restarts the timer too (it holds the controls while open)
   useEffect(() => { if (delayOpen) { if (hideTimer.current) window.clearTimeout(hideTimer.current); setControls(true); controlsRef.current = true; } else poke(); }, [delayOpen, poke]);
+  useEffect(() => { if (findSubsOpen) { if (hideTimer.current) window.clearTimeout(hideTimer.current); setControls(true); controlsRef.current = true; } else poke(); }, [findSubsOpen, poke]);
+  useEffect(() => {
+    if (syncSnap.active) {
+      wasSyncActiveRef.current = true;
+      if (hideTimer.current) window.clearTimeout(hideTimer.current);
+      cancelMatchBtnRef.current?.focus();
+      return;
+    }
+    if (wasSyncActiveRef.current) {
+      wasSyncActiveRef.current = false;
+      poke();
+      const targetBtn =
+        document.querySelector<HTMLElement>(".iptv-tracks-button button") ??
+        document.querySelector<HTMLElement>(".iptv-controls button");
+      targetBtn?.focus();
+    }
+  }, [syncSnap.active, poke]);
   useEffect(() => {
     poke();
     return () => {
@@ -882,6 +1105,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       frameId = v.requestVideoFrameCallback(frame);
     }
     const t = setInterval(() => {
+      if (autoMatchingRef.current) return;
       const v = videoRef.current;
       const now = Date.now();
       const thresh = isLive ? STALL_MS : VOD_STALL_MS;
@@ -1205,7 +1429,12 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const fsRef = useRef(fs);
   fsRef.current = fs;
   const exit = () => {
-    sendFinal(false); // before teardown: it resets the clock, and the unmount's report would save 0 / the remux offset
+    if (syncSession.snapshot.active) {
+      void syncSession.abandon(false);
+    } else {
+      sendFinal(false); // before teardown: it resets the clock, and the unmount's report would save 0 / the remux offset
+    }
+    subSession.leave(false);
     teardown();
     back(channelId ? "/channels" : target.recording ? "/recordings" : "/livetv");
   };
@@ -1292,9 +1521,21 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if ((e.key === "Escape" || e.key === "Backspace") && delayOpenRef.current) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setDelayOpen(false); document.querySelector<HTMLElement>(".delay-chip button")?.focus(); return; }
-      if ((e.key === "Escape" || e.key === "Backspace") && tracksOpen) { e.preventDefault(); e.stopPropagation(); setTracksOpen(false); return; }
-      if ((e.key === "Escape" || e.key === "Backspace") && othersRef.current.open && !keyState.current.open) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setOthers(false); return; }
+      const ov = iptvOverlayKey(e.key, { autoMatch: syncActiveRef.current, autoMatchCanCancel: syncSession.snapshot.canCancel, findSubs: findSubsRef.current, delay: delayOpenRef.current, tracks: tracksOpen, others: othersRef.current.open, panel: keyState.current.open });
+      if (ov === "auto-match-cancel") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); syncSession.cancel(); return; }
+      if (ov === "auto-match-exit") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); exitRef.current(); return; }
+      if (ov === "auto-match-swallow") {
+        if ((e.key === "Enter" || e.key === " " || e.key === "Spacebar") && document.activeElement === cancelMatchBtnRef.current) { e.stopPropagation(); return; }
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (e.key === "Tab") cancelMatchBtnRef.current?.focus();
+        return;
+      }
+      if (ov === "dialog") { poke(); return; }
+      if (ov === "close-delay") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setDelayOpen(false); document.querySelector<HTMLElement>(".delay-chip button")?.focus(); return; }
+      if (ov === "close-tracks") { e.preventDefault(); e.stopPropagation(); setTracksOpen(false); return; }
+      if (ov === "close-others") { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); setOthers(false); return; }
       // Companion keys (T2.1): Back closes the panel first; with the controls idle Up = panel, Down = channels, Left/Right = panel tabs
       {
         const ae = document.activeElement as HTMLElement | null;
@@ -1395,14 +1636,26 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLive, controls, length, growing, tracksOpen]);
 
-  // Where to start: the resume point (or, after a renewed link, where the old one stopped), once the player can take a seek
+  // Where to start: the resume point (or, after a renewed link / auto-match, where playback stopped), once the player can take a seek
   const applyResume = (v: HTMLVideoElement) => {
+    const mr = matchResumeRef.current;
+    if (mr) {
+      v.playbackRate = mr.playbackRate;
+      v.volume = mr.volume;
+      v.muted = mr.muted;
+    }
     const at = seekTo.current;
     if (!(at > 0) || isLive) return;
     if (v.readyState < 1) return;
     const total = isFinite(v.duration) && v.duration > 0 ? v.duration : lenRef.current;
+    const exact = exactResumeRef.current;
     seekTo.current = 0;
-    if (!total || at < total - 30) v.currentTime = at;
+    exactResumeRef.current = false;
+    if (exact) {
+      v.currentTime = total > 1 ? Math.min(at, total - 0.5) : at;
+    } else if (!total || at < total - 30) {
+      v.currentTime = at;
+    }
   };
   const seekable = !isLive && length > 0;
   // Chapters + Skip intro / recap / credits (TV parity §5): films and episodes only, on the title's timeline
@@ -1448,6 +1701,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onPointerUp={onVideoPointerUp}
         onPlay={() => setPaused(false)}
         onEnded={() => {
+          if (autoMatchingRef.current) return;
           const act = endedAction({ live: isLive, kickoff: kickoffRun.current, personalChannel: !!channelId, growing: growRef.current });
           if (act === "recover") {
             // Plain live stream closed cleanly: reopen via recovery, never mark it watched to the end
@@ -1460,7 +1714,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           if (act === "kickoff") { if (kickoffPlayed.current || firstFrame.current) backToLive(); else kickoffFail("ended, no picture"); }
           else if (act === "next") nextOnChannel();
         }}
-        onPause={() => { if (!liveBuf.handlePause() && linkRef.current) setPaused(true); }}
+        onPause={() => { if (!autoMatchingRef.current && !liveBuf.handlePause() && linkRef.current) setPaused(true); }}
         onTimeUpdate={(e) => {
           watch.tick(toTimeline(e.currentTarget.currentTime, remuxRef.current?.off ?? 0));
           heldPos.current = heldAfterTick(heldPos.current, curPosOf(e.currentTarget));
@@ -1484,13 +1738,30 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onLoadedMetadata={(e) => { applyResume(e.currentTarget); refreshTracks(); }}
         onCanPlay={(e) => applyResume(e.currentTarget)}
         onWaiting={() => { if (firstFrame.current && rebufferStarted.current == null) { rebufferStarted.current = Date.now(); rebufferCount.current++; liveBuf.noteRebuffer(); debugEvent("iptv-player", "rebuffer started", { count: rebufferCount.current, player: engineRef.current, format: fmtRef.current }, "info"); } }}
-        onPlaying={() => { setPaused(false); finishBuffer(); }}
+        onPlaying={() => { setPaused(false); setHasFreezeFrame(false); matchResumeRef.current = null; finishBuffer(); }}
         onProgress={() => { lastNet.current = Date.now(); }}
         onSeeking={() => { lastNet.current = lastSeek.current = Date.now(); }}
-        onSeeked={() => { watch.seeked(); lastNet.current = lastSeek.current = Date.now(); }}
-        onLoadedData={() => { lastNet.current = Date.now(); }}
-        onError={(e) => linkRef.current && !tsRef.current && !hlsRef.current && void onLinkError(linkRef.current, `MediaError ${e.currentTarget.error?.code ?? ""} ${e.currentTarget.error?.message ?? ""}`.trim())}
+        onSeeked={() => {
+          watch.seeked();
+          lastNet.current = lastSeek.current = Date.now();
+          if (matchResumeRef.current?.paused) {
+            setHasFreezeFrame(false);
+            matchResumeRef.current = null;
+          }
+        }}
+        onLoadedData={() => {
+          lastNet.current = Date.now();
+          if (!autoMatchingRef.current && matchResumeRef.current?.paused) {
+            setHasFreezeFrame(false);
+            if (seekTo.current <= 0) matchResumeRef.current = null;
+          }
+        }}
+        onError={(e) => !autoMatchingRef.current && linkRef.current && !tsRef.current && !hlsRef.current && void onLinkError(linkRef.current, `MediaError ${e.currentTarget.error?.code ?? ""} ${e.currentTarget.error?.message ?? ""}`.trim())}
       />
+      <canvas ref={freezeCanvasRef} className={`iptv-automatch-frame${hasFreezeFrame ? " visible" : ""}`} aria-hidden="true" />
+      {subTarget && subSnap.active && subSnap.track && subSnap.track.cues.length > 0 && !syncSnap.active && (
+        <SubtitleOverlay videoRef={videoRef} cues={subSnap.track.cues} delay={subSnap.delay} timeOffset={remux?.off ?? 0} />
+      )}
       {panelAvail && liveNow && !revealClock.replay && !catchHold && <Scorebug view={feed} panelOpen={drawer} />}
       </div>
       {panelAvail && extras?.matchId && (
@@ -1536,7 +1807,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         />
       )}
       {catchPhase === "recap" && catchCards.length > 0 && <CatchUpRecap fixture={feedSource.get().fixture} cards={catchCards} onDone={() => setCatchPhase("done")} />}
-      {state.kind === "loading" && <div className="spinner" role="status" aria-label={retrying ? "Retrying stream" : "Connecting to stream"} />}
+      {state.kind === "loading" && !syncSnap.active && <div className="spinner" role="status" aria-label={retrying ? "Retrying stream" : "Connecting to stream"} />}
       {state.kind === "full" && state.blocker && <StreamBusy blocker={state.blocker} onRetry={() => start(true)} onClose={exit} />}
       {(state.kind === "error" || (state.kind === "full" && !state.blocker)) && (
         <div className="player-error">
@@ -1592,15 +1863,23 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         </button>
         <span className="player-method">via IPTV</span>
       </div>
-      {state.kind === "playing" && !copy && <TrackMenu
+      {state.kind === "playing" && !copy && !syncSnap.active && <TrackMenu
         open={tracksOpen}
         onOpenChange={onTracksOpenChange}
         audio={audioChoices.map((c) => ({ id: String(c.index), label: audioOptionLabel(c.label), active: c.active }))}
-        subtitles={subtitleChoices.map((c) => ({ id: String(c.index), label: c.label, active: c.active }))}
-        subtitlesOff={subtitleOff}
+        subtitles={[
+          ...subtitleChoices.map((c) => ({ id: String(c.index), label: c.label, active: !subSnap.active && c.active })),
+          ...(subTarget && subSnap.track ? [{ id: `ext:${subSnap.track.subId}`, label: extTrackLabel(subSnap.track), active: subSnap.active }] : []),
+        ]}
+        subtitlesOff={!subSnap.active && subtitleOff}
         audioEmptyNote={remux ? "Audio was converted for this browser. Built-in subtitles aren't available with converted audio." : "No selectable audio tracks exposed."}
         onPickAudio={(v) => { autoTracks.current.manual = true; manualPick.current.audio = makePick(audioChoices, Number(v)); selectAudio(Number(v)); }}
-        onPickSubtitle={(v) => { autoTracks.current.manual = true; manualPick.current.subtitle = v == null ? { off: true } : makePick(subtitleChoices, Number(v)); replayRef.current = null; selectSubtitle(v == null ? -1 : Number(v)); }}
+        onPickSubtitle={(v) => {
+          autoTracks.current.manual = true;
+          reapply.current.subtitle = false;
+          replayRef.current = null;
+          manualPick.current.subtitle = applyIptvSubtitlePick(v, subtitleChoices, subSession, selectSubtitle);
+        }}
         unavailable={playerEngine === "mpegts" ? {
           note: "This stream format can’t expose track controls.",
           action: isLive ? { label: "Switch to HLS and choose tracks", run: () => { fmtRef.current = "m3u8"; setTracksOpen(false); setState({ kind: "loading" }); teardown(); void start(); } } : undefined,
@@ -1609,10 +1888,89 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onPrefs={setSubPrefs}
         liveBuffer={isLive && !extras?.replay ? { mode: liveBuf.mode, effective: liveBuf.effective, onPick: liveBuf.setMode } : undefined}
         replay={playerEngine !== "mpegts" && subtitleChoices.length ? { disabled: () => replayTarget(videoRef.current?.currentTime ?? 0, seekableStart()) == null, run: replayCaptions } : undefined}
+        getSubtitles={subTarget && !subSnap.unavailable ? () => void subSession.quickGet(defaultSearchLanguage(langPrefs?.subtitleLangs)) : undefined}
+        getSubtitlesBusy={subSnap.busy}
+        findSubtitles={subTarget && !subSnap.unavailable ? () => setFindSubsOpen(true) : undefined}
+        timing={subTarget && subSnap.active ? {
+          canMatch: canOfferAutoMatch({
+            target,
+            subActive: subSnap.active,
+            subId: subSnap.track?.subId,
+            subsUnavailable: subSnap.unavailable,
+            syncUnavailable: syncSnap.unavailable,
+            inPip: inBrowserPip || (typeof document !== "undefined" && Boolean(document.pictureInPictureElement)),
+          }),
+          matchHint: AUTO_MATCH_ROW_HINT,
+          closeOnMatch: true,
+          onMatch: () => {
+            if (!subSnap.track) return;
+            void syncSession.start({
+              target,
+              subId: subSnap.track.subId,
+              positionMs: Math.round(curPos() * 1000),
+              direct: !!answerRef.current?.direct,
+            });
+          },
+          nudge: subSnap.delay,
+          onNudge: (dir) => subSession.nudge(dir),
+        } : undefined}
+        extra={subTarget && subSnap.active ? (
+          <button type="button" role="menuitem" data-track-item data-nav className="btn small" onClick={() => subSession.resetDelay()}>
+            Reset delay ({subSnap.delay.toFixed(1)} s)
+          </button>
+        ) : undefined}
         barClassName="iptv-tracks-button"
         menuClassName="iptv-track-menu"
         onActivity={poke}
       />}
+      {syncSnap.active && (
+        <div
+          className="iptv-automatch-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="iptv-automatch-title"
+          aria-describedby="iptv-automatch-eta"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="iptv-automatch-panel">
+            <h2 id="iptv-automatch-title" className="iptv-automatch-title">
+              {AUTO_MATCH_PANEL_TITLE}
+            </h2>
+            <progress
+              className="iptv-automatch-progress"
+              aria-label="Auto-match progress"
+              max={100}
+              value={Math.max(4, Math.round(syncSnap.progress * 100))}
+            />
+            <p id="iptv-automatch-eta" className="iptv-automatch-eta" role="status" aria-live="polite">
+              {syncSnap.etaText}
+            </p>
+            <div className="iptv-automatch-actions">
+              <button
+                ref={cancelMatchBtnRef}
+                type="button"
+                className="btn primary"
+                data-nav
+                data-autofocus
+                disabled={!syncSnap.canCancel}
+                onClick={() => syncSession.cancel()}
+              >
+                {syncSnap.cancelling ? "Cancelling..." : "Cancel"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {findSubsOpen && subTarget && (
+        <SubtitleSearchDialog
+          itemId={subTarget.item}
+          title={title}
+          subtitleLangs={langPrefs?.subtitleLangs}
+          where="player"
+          backend={subBackend}
+          onClose={() => setFindSubsOpen(false)}
+        />
+      )}
       {flash && <div className="seek-flash iptv-flash">{flash}</div>}
       {liveBuf.holding && <div className="iptv-buffer-toast" role="status" aria-live="polite">Buffering…</div>}
       {liveBuf.toast && !liveBuf.holding && <div className="iptv-buffer-toast" role="status" aria-live="polite">{liveBuf.toast}</div>}
@@ -1674,10 +2032,10 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           <button className="btn small" data-nav onClick={reportStall}>Send diagnostics</button>
         </div>
       )}
-      {!isLive && state.kind === "playing" && chapters && seekable && (
-        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} hasNext={!!nextEpPath} onNext={() => { if (!nextEpPath) return; watch.end(sendFinal(true)); teardown(); go(nextEpPath, true); }} onSeek={seekTo_} blocked={tracksOpen} />
+      {!isLive && state.kind === "playing" && !syncSnap.active && chapters && seekable && (
+        <SkipPartButton segs={chapters.skip} videoRef={videoRef} offset={remux?.off ?? 0} duration={length} hasNext={!!nextEpPath} onNext={() => { if (!nextEpPath) return; watch.end(sendFinal(true)); subSession.leave(false); teardown(); go(nextEpPath, true); }} onSeek={seekTo_} blocked={tracksOpen || findSubsOpen} />
       )}
-      {!isLive && state.kind === "playing" && (
+      {!isLive && state.kind === "playing" && !syncSnap.active && (
         <div className="player-bottom" onClick={(e) => e.stopPropagation()}>
           {seekable && (
             <TimeBarScrubber offset={remux?.off ?? 0} videoRef={videoRef} max={length} fmt={fmt} onActivity={poke} onSeek={seekTo_} chapters={chapterMarks} />
@@ -1731,6 +2089,7 @@ const KICKOFF_PLAYED_MS = 5_000;
 
 function nativeFailureText(r: NativePlayerResult): string {
   if (r.httpStatus) return refusedText(r.httpStatus);
+  if (r.errorCode === "AUTO_MATCH_FAILED" && r.error) return r.error;
   switch (r.errorCode) {
     case "ERROR_CODE_DECODING_FORMAT_UNSUPPORTED":
     case "ERROR_CODE_DECODER_INIT_FAILED":
@@ -1783,11 +2142,63 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
   playbackRef.current = userPrefs?.playback;
   /** Fresh-link retries after a 5xx / lost connection (nativeRetryDelayMs), per player screen. */
   const retries = useRef(0);
+  const lastPosMs = useRef(0);
   const retryTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(retryTimer.current), []);
   // Chapters + Skip intro / recap / credits in the native player (TV parity §5): asked here, drawn and acted on there
   const [openToken, setOpenToken] = useState<string | null>(null);
   useNativeChapters(target, !!(target.vod || target.episode), openToken, (p) => NativePlayer.chapters(p));
+  // External subtitles (films & episodes only): web keeps the one IptvSubSession; native draws cues and emits actions
+  const openInFlight = useRef(false);
+  const subBridgeRef = useRef<NativeIptvSubBridge | null>(null);
+  if (!subBridgeRef.current) {
+    subBridgeRef.current = new NativeIptvSubBridge(
+      NativePlayer,
+      { search: iptvSubsSearch, get: iptvSubsGet, fetchVtt: iptvSubsFile, saveState: iptvSubsSaveState },
+      {
+        target,
+        getSubtitleLangs: () => (playbackRef.current ?? prefsNow()?.playback)?.subtitleLangs,
+        initialUnavailable: isIptvSubsUnavailable(),
+        initialSyncUnavailable: isIptvSubSyncUnavailable(),
+        onUnavailable: () => markIptvSubsUnavailable(),
+        onSyncUnavailable: () => markIptvSubSyncUnavailable(),
+        syncTransport: {
+          directStop: (id, keepalive) => iptvDirectStop({ id }, keepalive),
+          start: iptvSubSyncStart,
+          status: iptvSubSyncStatus,
+          cancel: iptvSubSyncCancel,
+        },
+        onSaveProgress: (posMs, durMs) => {
+          if (posMs > 0) lastPosMs.current = posMs;
+          if (key && !channelId && durMs > 0 && posMs > 5000) {
+            void saveProgress(key, Math.floor(posMs / 1000), Math.floor(durMs / 1000), target.episode ? target.series : undefined);
+          }
+        },
+        onFetchReopenLink: async () => {
+          await sharedSubSyncGate.wait();
+          const a = await play(playQuery(target, iptvDevice(), "ts", true));
+          if (a.status === 200 && a.data?.url) {
+            const lk = nativeLink(a.data, streamUrl);
+            return { url: lk.url, mime: a.data.mime, direct: lk.direct, startOffsetMs: remuxOffset(a.data) * 1000 };
+          }
+          return { error: answerText(a.status, a.data) };
+        },
+      },
+    );
+  }
+  const subBridge = subBridgeRef.current;
+  useEffect(() => {
+    subBridge.setTarget(target);
+  }, [subBridge, target.vod, target.episode, target.series, target.channel, target.recording, target.start]);
+  useEffect(() => {
+    const onHide = () => subBridge.flushPending(true);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      // In PiP exit() unmounts this route while NativePlayer.open() stays alive; session() tears down when open() ends.
+      if (!openInFlight.current) subBridge.leave(true);
+    };
+  }, [subBridge]);
 
   // ---- Catch me up (web/TV port): joining 10+ min late, the choice and the recap come BEFORE the native player opens (it would cover them)
   const catchStartsAt = isLive ? extras?.startsAt ?? null : null;
@@ -1901,6 +2312,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       const pending = makeCoalescer<{ pos: number; dur: number }>(saveNow, 300);
       const subs = [
         await NativePlayer.addListener("progress", (e) => {
+          if (e.positionMs > 0) lastPosMs.current = e.positionMs;
           if (e.durationMs > 0) nativeLen.current = e.durationMs / 1000;
           watch.tick(e.positionMs / 1000, 40); // the app reports every 30 s
           firstProgressAt.current ??= Date.now();
@@ -1964,11 +2376,14 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
           debugEvent("iptv-player", "native failover", { from: e.from, to: e.to, why: e.why });
           void sendDebugReport();
         }),
+        await NativePlayer.addListener("subtitleAction", (e) => subBridge.handleAction(e)),
       ];
       let r: NativePlayerResult;
       openedAt.current = Date.now();
       const openId = `o${++nativeOpenSeq}`;
       setOpenToken(openId);
+      const subOpts = await subBridge.prepareOpen(openId, a.subtitle, remuxOffset(a) * 1000, link.direct);
+      openInFlight.current = true;
       try {
         r = await NativePlayer.open({
           openId,
@@ -1991,6 +2406,9 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
           audioLangs: (playbackRef.current ?? prefsNow()?.playback)?.audioLangs ?? [],
           subtitleLangs: (playbackRef.current ?? prefsNow()?.playback)?.subtitleLangs ?? [],
           alwaysSubs: getAlwaysSubs(getSession()?.userId ?? ""),
+          ...(subOpts.subtitlesSupported ? { subtitlesSupported: true, extSubRestoring: subOpts.extSubRestoring } : {}),
+          ...(subOpts.autoMatchSupported ? { autoMatchSupported: true } : {}),
+          ...(subOpts.startOffsetMs > 0 ? { startOffsetMs: subOpts.startOffsetMs } : {}),
           // Live: the channel, its event's other channels and the programme on now (kick-off); the player asks for links itself
           ...(live && target.channel
             ? {
@@ -2011,17 +2429,20 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       } catch (e) {
         r = { reason: "error", positionMs: 0, durationMs: 0, error: String((e as Error).message ?? e) };
       } finally {
+        openInFlight.current = false;
         subs.forEach((s) => void s.remove());
       }
+      if (r.positionMs > 0) lastPosMs.current = r.positionMs;
       if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000 && maySave(r.positionMs, r.durationMs, r.reason === "ended")) {
         pending.cancel(); // the close result is newer than anything still waiting
         saveNow({ pos: r.positionMs, dur: r.durationMs });
       } else pending.flush();
       // Another open() took over this player (a new match, the mini player): that session carries on, so this one ends quietly
-      if (r.reason === "replaced") return;
-      if (!alive.current) return;
+      if (r.reason === "replaced") { subBridge.onOpenFinished(false); return; }
+      if (!alive.current) { subBridge.onOpenFinished(false); return; }
       // "Other channels" on the pre-game card: reopen on the one picked (the rest of the event's channels, and this one, stay as alternates)
       if (switchTo.current && target.channel) {
+        subBridge.onOpenFinished(false);
         const pick = extras?.alternates?.find((x) => x.id === switchTo.current);
         switchTo.current = null;
         if (pick) {
@@ -2033,18 +2454,21 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       const kickWhat = r.reason === "error" ? linkFailure(r.httpStatus ?? 0, r.iptvError) : null;
       // ended at once = never played; an error at any point = back to live ("stopped" once it had played a while)
       if (kickoffRun.current && ((r.reason === "ended" && r.positionMs < KICKOFF_PLAYED_MS) || r.reason === "error") && kickWhat !== "full" && !(kickWhat === "renew" && !renewed.current)) {
+        subBridge.onOpenFinished(false);
         kickoffFail(`${r.reason} ${r.errorCode ?? r.httpStatus ?? ""}`.trim(), r.positionMs >= KICKOFF_PLAYED_MS);
         return;
       }
       if (r.reason === "ended") watch.end(true);
       // From kick-off played to its end (it ends where the programme was when it opened): on to live, as the web player does
       if (r.reason === "ended" && kickoffRun.current && target.channel && !kickoffBack.current) {
+        subBridge.onOpenFinished(false);
         kickoffBack.current = true;
         flashNote("Back to live");
         go(livePath(target.channel, title, extrasIn), true);
         return;
       }
       if (r.reason === "ended" && channelId) {
+        subBridge.onOpenFinished(false);
         // The film finished: on to what the clock says is next on the channel
         void nextChannelPath(channelId, curId, (Date.now() - openedAt.current) / 1000, resume).then((path) => {
           if (path) go(path, true);
@@ -2056,6 +2480,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         return;
       }
       if (r.reason !== "error") {
+        subBridge.onOpenFinished(false);
         exit();
         // ⓘ was tapped in the player: show the match now that the web app is back
         const mid = infoFor.current;
@@ -2080,6 +2505,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       if (Date.now() - openedAt.current >= NATIVE_STABLE_MS) retries.current = 0;
       const wait = what === "fatal" ? nativeRetryDelayMs(r, retries.current) : null;
       if (wait != null) {
+        subBridge.onOpenFinished(true);
         retries.current++;
         debugEvent("iptv-player", "native retry", { attempt: retries.current, waitMs: wait, status: r.httpStatus ?? 0, errorCode: r.errorCode ?? null }, "info");
         setState({ kind: "loading" });
@@ -2091,15 +2517,17 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       }
       if (what !== "renew" && what !== "full") {
         const perm = permanentReason(r.httpStatus ?? 0, r.iptvError); // auth / link / rate / no-catch-up are never the stream's fault
-        const why = /DECOD|FORMAT_UNSUPPORTED|AUDIO_TRACK/.test(r.errorCode ?? "") ? "decode" : perm ? deniedFailReason(perm) : !r.httpStatus ? "open_failed" : "unreachable";
+        const why = nativeFailReason(r, perm);
         if (why) outcome.fail(why, r.positionMs / 1000);
       }
       if (what === "renew" && !renewed.current) {
+        subBridge.onOpenFinished(true);
         renewed.current = true;
         // eslint-disable-next-line @typescript-eslint/no-use-before-define
         void start(false, live ? 0 : r.positionMs);
         return;
       }
+      subBridge.onOpenFinished(false);
       if (what === "full") setState({ kind: "full", text: "Every connection to this provider is in use." });
       else {
         debugEvent("iptv-player", "native failure", { errorCode: r.errorCode ?? null, httpStatus: r.httpStatus ?? null, error: r.error ?? null }, "info");
@@ -2115,6 +2543,8 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
   const start = useCallback(
     async (retry = false, resumeMs = resume * 1000): Promise<boolean> => {
       if (!retry) setState({ kind: "loading" });
+      await sharedSubSyncGate.wait();
+      if (!alive.current) return false;
       const a = await play(playQuery(target, iptvDevice(), "ts", true));
       if (!alive.current) return false;
       if (a.status === 200 && a.data?.url) {
@@ -2198,7 +2628,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
             </ul>
           ) : null}
           <div className="buttons">
-            <button className="btn primary" data-nav data-autofocus onClick={() => void start()}>
+            <button className="btn primary" data-nav data-autofocus onClick={() => void start(false, isLive ? 0 : lastPosMs.current || resume * 1000)}>
               Try again
             </button>
             <button className="btn" data-nav onClick={exit}>

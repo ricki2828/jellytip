@@ -3332,3 +3332,104 @@
     left: max(var(--pad), env(safe-area-inset-left, 0px));
   }
 }
+
+.iptv-automatch-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.iptv-automatch-frame.visible {
+  opacity: 1;
+}
+.iptv-automatch-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 8, 10, 0.58);
+}
+.iptv-automatch-panel {
+  width: min(420px, 100%);
+  padding: 22px 24px;
+  border-radius: var(--r-lg, 14px);
+  background: var(--surface-glass-strong, rgba(22, 22, 28, 0.94));
+  box-shadow: var(--shadow-sheet, 0 24px 64px rgba(0, 0, 0, 0.72)), inset 0 0 0 1px var(--border-elevated, rgba(255, 255, 255, 0.14));
+  color: var(--ink-primary, #f2f0ec);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+.iptv-automatch-title {
+  margin: 0;
+  font-size: clamp(16px, 2vw, 19px);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink-primary, #f2f0ec);
+}
+.iptv-automatch-progress {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  accent-color: var(--ink-primary, #f2f0ec);
+}
+.iptv-automatch-progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.iptv-automatch-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--ink-primary, #f2f0ec);
+  transition: width 200ms ease;
+}
+.iptv-automatch-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--ink-primary, #f2f0ec);
+}
+.iptv-automatch-eta {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-secondary, rgba(242, 240, 236, 0.68));
+  font-variant-numeric: tabular-nums;
+}
+.iptv-automatch-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+.iptv-automatch-actions .btn {
+  min-width: 108px;
+  min-height: 44px;
+}
+.iptv-automatch-actions .btn:focus,
+.iptv-automatch-actions .btn:focus-visible {
+  outline: 2px solid var(--border-focus-rim, #f2f0ec);
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .iptv-automatch-panel {
+    padding: 18px 18px;
+  }
+  .iptv-automatch-actions .btn {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iptv-automatch-progress::-webkit-progress-value {
+    transition: none;
+  }
+}

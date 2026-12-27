@@ -1,5 +1,6 @@
 // IPTV (companion /v1/iptv/*; contract: ~/ai/plans/jellytip-iptv.md). Needs the person's own Jellyfin token; providers
 // are private to their owner. Credentials go up once and never come back (the server shows the host only).
+import { CapacitorHttp } from "@capacitor/core";
 import { parseMissing, type MissingTitles } from "../lib/personMissing";
 import { noteLogin } from "./loginHealth";
 import { failureMessage } from "../lib/loadError";
@@ -19,6 +20,8 @@ import { classifyStatus } from "../lib/retry";
 import { dashless, parseSeriesNext, type SeriesNextClaim } from "../lib/splitNext";
 import { parseOnNow, type OnNow } from "../lib/onNow";
 import { parseQualitySummary, parseSuggest, type Quality, type QualitySummary, type Suggestion } from "../lib/sport";
+import { SUB_FILE_TIMEOUT_MS, type IptvPlaySubtitle } from "../lib/iptvSubtitles";
+import { DOWNLOAD_TIMEOUT_MS, SEARCH_TIMEOUT_MS } from "../lib/remoteSubtitles";
 
 export interface IptvError {
   error?: string;
@@ -30,28 +33,39 @@ export interface Answer<T> {
   data: (T & IptvError) | null;
 }
 
-async function call<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 0, keepalive = false): Promise<Answer<T>> {
+async function call<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 0, keepalive = false, signal?: AbortSignal): Promise<Answer<T>> {
   const token = getSession()?.token;
   if (!token) return { status: 401, data: { code: "signed_out", error: "Signed out" } as T & IptvError };
   const url = `${COMPANION_BASE}/${path.replace(/^\//, "")}`;
   const headers = { Authorization: `MediaBrowser Token="${token}"` };
+  let timedOut = false;
   try {
     if (isNative) {
-      const r = method === "GET" ? await nativeGetJson<T & IptvError>(url, headers, 15000) : await nativePostJson<T & IptvError>(url, headers, body ?? {});
+      const r = method === "GET" ? await nativeGetJson<T & IptvError>(url, headers, timeoutMs || 15000) : await nativePostJson<T & IptvError>(url, headers, body ?? {}, timeoutMs || 15000);
       return { status: r.status, data: r.data };
     }
     const ctl = timeoutMs > 0 ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : undefined;
-    const res = await fetch(url, {
-      signal: ctl?.signal,
-      ...(keepalive ? { keepalive: true } : {}), // a request that outlives the page (a tab closing)
-      method,
-      headers: method === "POST" ? { ...headers, "Content-Type": "application/json" } : headers,
-      body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
-    });
-    clearTimeout(timer);
-    return { status: res.status, data: ((await res.json().catch(() => null)) as (T & IptvError) | null) ?? null };
+    const onOuter = ctl ? () => ctl.abort() : undefined;
+    if (ctl && signal) {
+      if (signal.aborted) ctl.abort();
+      else signal.addEventListener("abort", onOuter!, { once: true });
+    }
+    const timer = ctl && !ctl.signal.aborted ? setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs) : undefined;
+    try {
+      const res = await fetch(url, {
+        signal: ctl ? ctl.signal : signal,
+        ...(keepalive ? { keepalive: true } : {}), // a request that outlives the page (a tab closing)
+        method,
+        headers: method === "POST" ? { ...headers, "Content-Type": "application/json" } : headers,
+        body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+      });
+      return { status: res.status, data: ((await res.json().catch(() => null)) as (T & IptvError) | null) ?? null };
+    } finally {
+      clearTimeout(timer);
+      if (signal && onOuter) signal.removeEventListener("abort", onOuter);
+    }
   } catch (e) {
+    if (timedOut) return { status: 0, data: { code: "timeout", error: "Timed out" } as T & IptvError };
     return { status: 0, data: { code: "network", error: String((e as Error).message ?? e) } as T & IptvError };
   }
 }
@@ -278,6 +292,8 @@ export interface PlayAnswer {
   remux?: boolean;
   startAt?: number;
   duration?: number | null;
+  /** Remembered external subtitle for this film or episode (step 4 of design.md). */
+  subtitle?: IptvPlaySubtitle | null;
 }
 
 type GroupsAnswer = Answer<{ groups: LiveGroup[]; defaultGroup?: string }>;
@@ -460,4 +476,79 @@ export async function iptvChapters(q: string): Promise<{ status: number; data: u
 export async function sportTeams(q: string): Promise<TeamHit[] | null> {
   const a = await iptvGet<unknown>(`v1/sport/teams?q=${encodeURIComponent(q)}`);
   return a.status === 200 ? parseTeams(a.data) : null;
+}
+
+// ---------- IPTV external subtitles (films & episodes; design.md step 4) ----------
+
+let subsUnavailable = false;
+let subSyncUnavailable = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("jellytip-session", () => {
+    subsUnavailable = false;
+    subSyncUnavailable = false;
+  });
+}
+
+export const isIptvSubsUnavailable = () => subsUnavailable;
+export const markIptvSubsUnavailable = () => { subsUnavailable = true; };
+export const isIptvSubSyncUnavailable = () => subSyncUnavailable;
+export const markIptvSubSyncUnavailable = () => { subSyncUnavailable = true; };
+
+// POST v1/iptv/direct/stop {id} (direct-from-provider playback stop before auto-match)
+export const iptvDirectStop = (body: { id: string }, keepalive = false) =>
+  call<unknown>("POST", "v1/iptv/direct/stop", body, 10_000, keepalive);
+
+// POST v1/iptv/subs/sync {item, series?, subId, positionMs}
+export const iptvSubSyncStart = (body: Record<string, unknown>) =>
+  call<unknown>("POST", "v1/iptv/subs/sync", body, 15_000);
+
+// GET v1/iptv/subs/sync/<jobId>
+export const iptvSubSyncStatus = (jobId: string) =>
+  call<unknown>("GET", `v1/iptv/subs/sync/${encodeURIComponent(jobId)}`, undefined, 10_000);
+
+// POST v1/iptv/subs/sync/<jobId>/cancel (supports keepalive on leave and CapacitorHttp on Android)
+export const iptvSubSyncCancel = (jobId: string, keepalive = false) =>
+  call<unknown>("POST", `v1/iptv/subs/sync/${encodeURIComponent(jobId)}/cancel`, {}, 10_000, keepalive);
+
+/** GET v1/iptv/subs/search?item=…[&series=…]&lang=… */
+export const iptvSubsSearch = (path: string, signal?: AbortSignal) =>
+  call<unknown>("GET", path, undefined, SEARCH_TIMEOUT_MS, false, signal);
+
+/** POST v1/iptv/subs/get {item, series?, language, remoteId?} */
+export const iptvSubsGet = (body: Record<string, unknown>, signal?: AbortSignal) =>
+  call<unknown>("POST", "v1/iptv/subs/get", body, DOWNLOAD_TIMEOUT_MS, false, signal);
+
+/** POST v1/iptv/subs/state {item, series?, subId, language?, label?, offsetMs} */
+export const iptvSubsSaveState = (body: Record<string, unknown>, keepalive = false) =>
+  call<unknown>("POST", "v1/iptv/subs/state", body, 15_000, keepalive);
+
+/** GET v1/iptv/subs/file/<subId>?fmt=vtt as UTF-8 text (with Jellyfin token auth and a 15 s timeout). */
+export async function iptvSubsFile(path: string, signal?: AbortSignal): Promise<{ status: number; text: string | null; code?: string }> {
+  const token = getSession()?.token;
+  if (!token) return { status: 401, text: null };
+  const url = `${COMPANION_BASE}/${path.replace(/^\//, "")}`;
+  const headers = { Authorization: `MediaBrowser Token="${token}"` };
+  let timedOut = false;
+  try {
+    if (isNative) {
+      const r = await CapacitorHttp.get({ url, headers, responseType: "text", connectTimeout: SUB_FILE_TIMEOUT_MS, readTimeout: SUB_FILE_TIMEOUT_MS });
+      return { status: r.status, text: r.status === 200 && typeof r.data === "string" ? r.data : null };
+    }
+    const ctl = new AbortController();
+    const onOuter = () => ctl.abort();
+    if (signal) {
+      if (signal.aborted) ctl.abort();
+      else signal.addEventListener("abort", onOuter, { once: true });
+    }
+    const timer = !ctl.signal.aborted ? setTimeout(() => { timedOut = true; ctl.abort(); }, SUB_FILE_TIMEOUT_MS) : undefined;
+    try {
+      const res = await fetch(url, { method: "GET", headers, signal: ctl.signal });
+      return { status: res.status, text: res.ok ? await res.text() : null };
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onOuter);
+    }
+  } catch {
+    return { status: 0, text: null, code: timedOut ? "timeout" : "network" };
+  }
 }

@@ -22,6 +22,15 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "JellytipPlayer")
 public class PlayerPlugin extends Plugin {
 
+    private static final int MAX_SEARCH_RESULTS = 50;
+    private static final int MAX_SEARCH_LANGUAGES = 30;
+    private static final int MAX_LANG_CODE_CHARS = 16;
+    private static final int MAX_LANG_LABEL_CHARS = 64;
+    private static final int MAX_RESULT_ID_CHARS = 128;
+    private static final int MAX_RESULT_NAME_CHARS = 200;
+    private static final int MAX_RESULT_META_CHARS = 200;
+    private static final int MAX_ERROR_CHARS = 300;
+
     /** The plugin the open player reports to (one player at a time). */
     static volatile PlayerPlugin current;
 
@@ -125,6 +134,11 @@ public class PlayerPlugin extends Plugin {
         i.putExtra(PlayerActivity.EXTRA_AUDIO_LANGS, strings(call.getArray("audioLangs", new JSArray())));
         i.putExtra(PlayerActivity.EXTRA_SUB_LANGS, strings(call.getArray("subtitleLangs", new JSArray())));
         i.putExtra(PlayerActivity.EXTRA_ALWAYS_SUBS, Boolean.TRUE.equals(call.getBoolean("alwaysSubs", false)));
+        // IPTV external subtitles (films & episodes only; old web omits subtitlesSupported/autoMatchSupported -> stays false)
+        i.putExtra(PlayerActivity.EXTRA_SUBTITLES_SUPPORTED, Boolean.TRUE.equals(call.getBoolean("subtitlesSupported", false)));
+        i.putExtra(PlayerActivity.EXTRA_AUTO_MATCH_SUPPORTED, Boolean.TRUE.equals(call.getBoolean("autoMatchSupported", false)));
+        i.putExtra(PlayerActivity.EXTRA_EXT_SUB_RESTORING, Boolean.TRUE.equals(call.getBoolean("extSubRestoring", false)));
+        i.putExtra(PlayerActivity.EXTRA_START_OFFSET_MS, num(call, "startOffsetMs"));
         if (call.getData().has("altChannels")) {
             JSArray pre = call.getArray("altChannels", new JSArray());
             java.util.List<String> pIds = new java.util.ArrayList<>();
@@ -247,6 +261,140 @@ public class PlayerPlugin extends Plugin {
     }
 
     /**
+     * {openId, subId?, label?, active?, restoring?, shiftMs?, busy?, unavailable?, cues?: [{startMs, endMs, text}]}:
+     * updates the open player's external subtitle state and cues. Refuses mismatched or empty openId ({shown: false}).
+     */
+    @PluginMethod
+    public void setSubtitles(PluginCall call) {
+        PlayerActivity a = PlayerActivity.instance.get();
+        JSObject r = new JSObject();
+        String want = call.getString("openId", "");
+        if (a == null || a.isFinishing() || want == null || want.isEmpty() || !want.equals(a.openId)) {
+            r.put("shown", false);
+            call.resolve(r);
+            return;
+        }
+        final String subId = call.getString("subId");
+        final String label = call.getString("label");
+        final boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
+        final boolean restoring = Boolean.TRUE.equals(call.getBoolean("restoring", false));
+        final boolean hasShift = call.getData().has("shiftMs") && !call.getData().isNull("shiftMs");
+        final long shiftMs = hasShift ? num(call, "shiftMs") : 0L;
+        final boolean busy = Boolean.TRUE.equals(call.getBoolean("busy", false));
+        final boolean unavailable = Boolean.TRUE.equals(call.getBoolean("unavailable", false));
+        final boolean autoMatchUnavailable = Boolean.TRUE.equals(call.getBoolean("autoMatchUnavailable", false));
+        final java.util.List<IptvSubCues.TimedCue> cues;
+        if (call.getData().has("cues") && !call.getData().isNull("cues")) {
+            JSArray arr = call.getArray("cues");
+            if (arr != null && arr.length() > IptvSubCues.MAX_CUES) {
+                a.runOnUiThread(() -> a.refuseExternalSubtitles(IptvSubCues.TOO_LARGE_MESSAGE));
+                r.put("shown", true);
+                call.resolve(r);
+                return;
+            }
+            int count = arr == null ? 0 : arr.length();
+            java.util.List<IptvSubCues.TimedCue> parsed = new java.util.ArrayList<>(count);
+            int totalChars = 0;
+            for (int k = 0; k < count; k++) {
+                org.json.JSONObject o = arr.optJSONObject(k);
+                if (o == null) continue;
+                long s = o.optLong("startMs", -1L);
+                long e = o.optLong("endMs", -1L);
+                String text = o.optString("text", "");
+                IptvSubCues.TimedCue cue = IptvSubCues.TimedCue.fromRaw(s, e, text);
+                if (cue == null) continue;
+                totalChars += cue.text.length();
+                if (parsed.size() >= IptvSubCues.MAX_CUES || totalChars > IptvSubCues.MAX_TOTAL_TEXT_CHARS) {
+                    a.runOnUiThread(() -> a.refuseExternalSubtitles(IptvSubCues.TOO_LARGE_MESSAGE));
+                    r.put("shown", true);
+                    call.resolve(r);
+                    return;
+                }
+                parsed.add(cue);
+            }
+            cues = parsed;
+        } else {
+            cues = null;
+        }
+        a.runOnUiThread(() -> a.setExternalSubtitles(subId, label, active, restoring, hasShift, shiftMs, busy, unavailable, autoMatchUnavailable, cues));
+        r.put("shown", true);
+        call.resolve(r);
+    }
+
+    // Updates the native calm auto-match panel or commands a safe reopen after canReopen + reopenAfterMs.
+    // Bound to openId; empty openId acts as a no-op support probe ({shown: false}).
+    @PluginMethod
+    public void setAutoMatch(PluginCall call) {
+        PlayerActivity a = PlayerActivity.instance.get();
+        JSObject r = new JSObject();
+        String want = call.getString("openId", "");
+        if (a == null || a.isFinishing() || want == null || want.isEmpty() || !want.equals(a.openId)) {
+            r.put("shown", false);
+            call.resolve(r);
+            return;
+        }
+        final String phase = clip(call.getString("phase", "idle"), 32);
+        final double progress = call.getData().optDouble("progress", 0.0);
+        final String etaText = clip(call.getString("etaText"), 120);
+        final boolean canCancel = Boolean.TRUE.equals(call.getBoolean("canCancel", false));
+        final boolean cancelling = Boolean.TRUE.equals(call.getBoolean("cancelling", false));
+        final String url = call.getString("url");
+        final String mime = clip(call.getString("mime"), 120);
+        final long startOffsetMs = num(call, "startOffsetMs");
+        final String error = clip(call.getString("error"), MAX_ERROR_CHARS);
+        a.runOnUiThread(() -> a.setSubAutoMatch(phase, progress, etaText, canCancel, cancelling, url, mime, startOffsetMs, error));
+        r.put("shown", true);
+        call.resolve(r);
+    }
+
+    /**
+     * {openId, seq, language, languages: [{code, label}], status, results?: [{id, name, meta}], error?, unavailable?}:
+     * feeds the native "Find subtitles" dialog from the web side. Bound to openId.
+     */
+    @PluginMethod
+    public void subtitleSearchResults(PluginCall call) {
+        PlayerActivity a = PlayerActivity.instance.get();
+        JSObject r = new JSObject();
+        String want = call.getString("openId", "");
+        if (a == null || a.isFinishing() || want == null || want.isEmpty() || !want.equals(a.openId)) {
+            r.put("shown", false);
+            call.resolve(r);
+            return;
+        }
+        Integer seqObj = call.getInt("seq", 0);
+        final int seq = seqObj == null ? 0 : seqObj.intValue();
+        final String language = clip(call.getString("language", "eng"), MAX_LANG_CODE_CHARS);
+        final String status = clip(call.getString("status", "error"), 32);
+        final String error = clip(call.getString("error"), MAX_ERROR_CHARS);
+        final boolean unavailable = Boolean.TRUE.equals(call.getBoolean("unavailable", false));
+
+        final java.util.List<IptvSubController.LangChoice> languages = new java.util.ArrayList<>();
+        JSArray langArr = call.getArray("languages");
+        for (int k = 0; langArr != null && k < langArr.length() && languages.size() < MAX_SEARCH_LANGUAGES; k++) {
+            org.json.JSONObject o = langArr.optJSONObject(k);
+            if (o == null) continue;
+            String code = clip(o.optString("code", ""), MAX_LANG_CODE_CHARS);
+            String label = clip(o.optString("label", code), MAX_LANG_LABEL_CHARS);
+            if (!code.isEmpty()) languages.add(new IptvSubController.LangChoice(code, label));
+        }
+
+        final java.util.List<IptvSubController.SearchItem> items = new java.util.ArrayList<>();
+        JSArray resArr = call.getArray("results");
+        for (int k = 0; resArr != null && k < resArr.length() && items.size() < MAX_SEARCH_RESULTS; k++) {
+            org.json.JSONObject o = resArr.optJSONObject(k);
+            if (o == null) continue;
+            String id = clip(o.optString("id", ""), MAX_RESULT_ID_CHARS);
+            String name = clip(o.optString("name", ""), MAX_RESULT_NAME_CHARS);
+            String meta = clip(o.optString("meta", ""), MAX_RESULT_META_CHARS);
+            if (!id.isEmpty() && !name.isEmpty()) items.add(new IptvSubController.SearchItem(id, name, meta));
+        }
+
+        a.runOnUiThread(() -> a.setSubtitleSearchResults(seq, language, languages, status, items, error, unavailable));
+        r.put("shown", true);
+        call.resolve(r);
+    }
+
+    /**
      * A whole number from the call, whatever JSON number type arrived. PluginCall.getLong only accepts a java.lang.Long, but
      * org.json hands back an Integer for any whole number that fits 32 bits (and a Double for a fraction), so getLong silently
      * returned the default for every realistic resume position and programme time. JSONObject.optLong coerces Integer, Long,
@@ -286,6 +434,12 @@ public class PlayerPlugin extends Plugin {
         } catch (java.text.ParseException e) {
             return 0L;
         }
+    }
+
+    private static String clip(String s, int max) {
+        if (s == null) return null;
+        String trimmed = s.trim();
+        return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
     }
 
     private static String stringOr(String s, String fallback) {

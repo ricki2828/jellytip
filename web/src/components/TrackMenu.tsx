@@ -33,18 +33,24 @@ export type TrackMenuProps = {
   extra?: ReactNode;
   /** Live TV only: "Live buffer" row (Auto / Low / Normal / High / Max); shown whether or not the engine exposes tracks */
   liveBuffer?: { mode: Mode; effective: Profile; onPick: (m: Mode) => void };
-  /** "Find subtitles…": omit when the playing item can't be searched (IPTV) or the account may not manage subtitles */
+  /** "Find subtitles…": omit when the playing item can't be searched (live/catch-up/recording/offline) or the account may not manage subtitles */
   findSubtitles?: () => void;
   /** One-press "Get subtitles" (TV port): search, auto-pick the best match, download; same conditions as findSubtitles */
   getSubtitles?: () => void;
-  /** "Auto-match timing" + the earlier/later nudge for the SELECTED subtitle; omit for IPTV and offline files */
+  /** True while one-press "Get subtitles" is searching/downloading: row shows busy state and cannot be pressed twice. */
+  getSubtitlesBusy?: boolean;
+  /** "Auto-match timing" + the earlier/later nudge for the SELECTED subtitle; omit for live/catch-up/recording and offline files */
   timing?: {
-    /** false = the selected track can't be matched (picture subtitles): button hidden, nudge stays */
+    // false = the selected track can't be matched (picture subtitles, or auto-match unavailable): button hidden, nudge stays
     canMatch: boolean;
-    status: "idle" | "matching" | "failed";
-    /** progress text while matching, the failure message after */
+    status?: "idle" | "matching" | "failed";
+    // progress text while matching, the failure message after
     text?: string;
-    onMatch: () => void;
+    // small secondary line under "Auto-match timing" (e.g. "Pauses the film for up to a minute")
+    matchHint?: string;
+    // close the menu right before invoking onMatch (used when auto-match opens its own panel)
+    closeOnMatch?: boolean;
+    onMatch?: () => void;
     nudge: number;
     onNudge: (dir: 1 | -1) => void;
   };
@@ -191,8 +197,17 @@ export function TrackMenu(p: TrackMenuProps) {
                 {radio({ id: "off", label: "Off", active: p.subtitlesOff }, "s", () => { close(); p.onPickSubtitle(null); })}
                 {subtitles.map((o) => radio(o, "s", () => { close(); p.onPickSubtitle(o.id); }))}
                 {p.getSubtitles && (
-                  <button type="button" role="menuitem" data-track-item data-nav className={BTN} onClick={() => { close(); p.getSubtitles!(); }}>
-                    Get subtitles
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-track-item
+                    data-nav
+                    disabled={p.getSubtitlesBusy}
+                    aria-busy={p.getSubtitlesBusy || undefined}
+                    className={BTN}
+                    onClick={() => { if (p.getSubtitlesBusy) return; close(); p.getSubtitles!(); }}
+                  >
+                    {p.getSubtitlesBusy ? "Searching for subtitles…" : "Get subtitles"}
                   </button>
                 )}
                 {p.findSubtitles && (
@@ -204,9 +219,26 @@ export function TrackMenu(p: TrackMenuProps) {
               {p.timing && !p.subtitlesOff && (
                 <div role="group" aria-label="Subtitle timing" className="track-timing">
                   <span className="menu-head" aria-hidden="true">Timing<span className="track-timing-val"> · {nudgeLabel(p.timing.nudge)}</span></span>
-                  {p.timing.canMatch && (
-                    <button type="button" role="menuitem" data-track-item data-nav className={BTN} aria-disabled={p.timing.status === "matching"} onClick={() => p.timing!.status !== "matching" && p.timing!.onMatch()}>
-                      {p.timing.status === "matching" ? (p.timing.text ?? "Matching…") : "Auto-match timing"}
+                  {p.timing.canMatch && p.timing.onMatch && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-track-item
+                      data-nav
+                      className={`${BTN}${p.timing.matchHint ? " track-timing-match" : ""}`}
+                      aria-disabled={p.timing.status === "matching"}
+                      onClick={() => {
+                        if (p.timing!.status === "matching") return;
+                        if (p.timing!.closeOnMatch) close(false);
+                        p.timing!.onMatch?.();
+                      }}
+                    >
+                      <span className="track-timing-match-label">
+                        {p.timing.status === "matching" ? (p.timing.text ?? "Matching…") : "Auto-match timing"}
+                      </span>
+                      {p.timing.matchHint && p.timing.status !== "matching" && (
+                        <span className="track-timing-hint">{p.timing.matchHint}</span>
+                      )}
                     </button>
                   )}
                   {p.timing.status === "failed" && p.timing.text && <p role="status" className="track-timing-note">{p.timing.text}</p>}
