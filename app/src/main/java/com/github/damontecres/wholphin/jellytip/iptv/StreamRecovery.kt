@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -27,8 +28,14 @@ object StreamRecovery {
     const val LIVE_STALL_MS = 10_000L
     const val LIVE_FAULT_MS = 15_000L
 
-    /** VOD / catch-up: escalate only after this long without movement (it may just be loading). */
+    /** VOD / catch-up: show the calm "buffering" line after this long in STATE_BUFFERING. */
+    const val VOD_STALL_MS = 10_000L
+
+    /** VOD / catch-up: reconnect only after this long without buffered-position or byte growth. */
     const val VOD_IDLE_MS = 30_000L
+
+    /** Playback position jump during buffering that counts as a seek (ms). */
+    const val SEEK_JUMP_MS = 1_000L
     const val RETRY_DEBOUNCE_MS = 1_500L
 
     /** After releasing a stream, wait this long before opening another (provider-side grace). */
@@ -334,6 +341,111 @@ object StreamRecovery {
         paused: Boolean,
         quietUntilMs: Long,
     ): Boolean = !paused && nowMs - lastMoveMs >= thresholdMs && nowMs > quietUntilMs
+
+    /**
+     * State of the stall watchdog across 1 s polls ([watchStall]). Pure: the caller supplies the clock [nowMs],
+     * buffering state, and (for VOD / catch-up) position, buffered position and cumulative bytes loaded.
+     */
+    data class StallWatch(
+        /** When the current buffering spell began (ms); null while not buffering. */
+        val sinceMs: Long? = null,
+        /** Last time VOD / catch-up showed buffered-position or byte growth (ms); null while not buffering. */
+        val lastProgressMs: Long? = null,
+        /** Last observed buffered position (ms); tracks growth and re-baselines if a seek jumps it back. */
+        val lastBufferedMs: Long = 0L,
+        /** Last observed cumulative bytes loaded during this spell. */
+        val lastBytesLoaded: Long = 0L,
+        /** Playback position when this buffering spell began (ms), to spot a seek mid-buffer. */
+        val lastPositionMs: Long = 0L,
+        /** Whether the calm "Stream is buffering…" notice has been shown for this spell. */
+        val stallShown: Boolean = false,
+        /** Whether the server "stall" outcome has been reported for this spell. */
+        val stallReported: Boolean = false,
+    )
+
+    data class StallDecision(
+        val state: StallWatch,
+        val showStall: Boolean = false,
+        val clearStall: Boolean = false,
+        val reportStall: Boolean = false,
+        val fault: Boolean = false,
+    )
+
+    /**
+     * One tick of the stall watchdog.
+     * - Live: unchanged — calm "buffering" line at [LIVE_STALL_MS] (10 s), report + reconnect at [LIVE_FAULT_MS] (15 s).
+     * - Films / episodes / catch-up: calm "buffering" line at [VOD_STALL_MS] (10 s); report "stall" once per freeze at
+     *   [VOD_IDLE_MS] (30 s) even when data still arrives; reconnect only when neither [bufferedMs] nor [bytesLoaded] has
+     *   grown for [VOD_IDLE_MS] (30 s). Pause or a seek resets the spell; a backward jump in [bufferedMs] re-baselines so
+     *   subsequent growth from the lower position still counts.
+     */
+    fun watchStall(
+        prev: StallWatch,
+        nowMs: Long,
+        live: Boolean,
+        buffering: Boolean,
+        positionMs: Long = 0L,
+        bufferedMs: Long = 0L,
+        bytesLoaded: Long = 0L,
+    ): StallDecision {
+        if (!buffering) {
+            return StallDecision(state = StallWatch(), clearStall = prev.stallShown)
+        }
+        val since = prev.sinceMs
+        if (since == null) {
+            return StallDecision(
+                state =
+                    StallWatch(
+                        sinceMs = nowMs,
+                        lastProgressMs = nowMs,
+                        lastBufferedMs = bufferedMs,
+                        lastBytesLoaded = bytesLoaded,
+                        lastPositionMs = positionMs,
+                    ),
+            )
+        }
+        if (live) {
+            val held = (nowMs - since).coerceAtLeast(0L)
+            val fault = held >= LIVE_FAULT_MS
+            val showStall = !fault && !prev.stallShown && held >= LIVE_STALL_MS
+            val reportStall = fault && !prev.stallReported
+            val next = if (fault) StallWatch() else prev.copy(stallShown = prev.stallShown || showStall)
+            return StallDecision(state = next, showStall = showStall, reportStall = reportStall, fault = fault)
+        }
+        if (abs(positionMs - prev.lastPositionMs) >= SEEK_JUMP_MS) {
+            return StallDecision(
+                state =
+                    StallWatch(
+                        sinceMs = nowMs,
+                        lastProgressMs = nowMs,
+                        lastBufferedMs = bufferedMs,
+                        lastBytesLoaded = bytesLoaded,
+                        lastPositionMs = positionMs,
+                    ),
+                clearStall = prev.stallShown,
+            )
+        }
+        val progressed = bufferedMs > prev.lastBufferedMs || bytesLoaded > prev.lastBytesLoaded
+        val lastProgress = if (progressed) nowMs else (prev.lastProgressMs ?: since)
+        val held = (nowMs - since).coerceAtLeast(0L)
+        val idle = (nowMs - lastProgress).coerceAtLeast(0L)
+        val fault = idle >= VOD_IDLE_MS
+        val showStall = !fault && !prev.stallShown && held >= VOD_STALL_MS
+        val reportStall = !prev.stallReported && (fault || held >= VOD_IDLE_MS)
+        val next =
+            if (fault) {
+                StallWatch()
+            } else {
+                prev.copy(
+                    lastProgressMs = lastProgress,
+                    lastBufferedMs = bufferedMs,
+                    lastBytesLoaded = bytesLoaded,
+                    stallShown = prev.stallShown || showStall,
+                    stallReported = prev.stallReported || reportStall,
+                )
+            }
+        return StallDecision(state = next, showStall = showStall, reportStall = reportStall, fault = fault)
+    }
 
     /**
      * A live stream that reaches STATE_ENDED while opening or playing and meant to play is a fault (the provider closed
