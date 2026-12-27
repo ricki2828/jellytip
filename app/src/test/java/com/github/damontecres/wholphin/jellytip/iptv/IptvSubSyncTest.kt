@@ -2,9 +2,11 @@ package com.github.damontecres.wholphin.jellytip.iptv
 
 import androidx.media3.common.C
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -21,6 +23,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Pure virtual-time tests for [IptvSubSyncController], [IptvSubSyncRules], [SubSyncReleaseGate], and menu rows.
@@ -28,10 +31,12 @@ import org.junit.Test
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class IptvSubSyncTest {
-    private val filmSubTarget = IptvSubTarget(item = "p1a2b3c4:m:401")
-    private val epSubTarget = IptvSubTarget(item = "p1a2b3c4:e:811", series = "p1a2b3c4:s:77")
-    private val subIdA = "a1b2c3d4e5f60718"
-    private val jobIdA = "def5577bf025"
+    companion object {
+        private val filmSubTarget = IptvSubTarget(item = "p1a2b3c4:m:401")
+        private val epSubTarget = IptvSubTarget(item = "p1a2b3c4:e:811", series = "p1a2b3c4:s:77")
+        private const val subIdA = "a1b2c3d4e5f60718"
+        private const val jobIdA = "def5577bf025"
+    }
 
     @Before
     fun resetAvailability() {
@@ -47,7 +52,9 @@ class IptvSubSyncTest {
         val reopenedOutcomes: MutableList<AutoMatchOutcome> = mutableListOf(),
         var unavailableCallbacks: Int = 0,
         var closeGate: CompletableDeferred<Unit>? = null,
+        var closeError: Throwable? = null,
         var directStopGate: CompletableDeferred<Unit>? = null,
+        var reopenGate: CompletableDeferred<Unit>? = null,
         var startHandler: suspend (String) -> IptvSubSyncHttp = {
             IptvSubSyncHttp(200, """{"ok":true,"jobId":"$jobIdA","state":"queued","canReopen":false,"reopenAfterMs":null}""")
         },
@@ -96,11 +103,14 @@ class IptvSubSyncTest {
                 override suspend fun closeStream() {
                     events += "closeStream"
                     closeGate?.await()
+                    closeError?.let { throw it }
                     events += "closeStreamDone"
                 }
 
                 override suspend fun reopenStream(outcome: AutoMatchOutcome) {
                     events += "reopen:${outcome.kind}"
+                    reopenGate?.await()
+                    events += "reopenDone:${outcome.kind}"
                     reopenedOutcomes += outcome
                 }
 
@@ -207,7 +217,16 @@ class IptvSubSyncTest {
             advanceUntilIdle()
 
             assertEquals(
-                listOf("closeStream", "closeStreamDone", "directStop:p1a2b3c4:m:401", "start", "status:$jobIdA", "applyOffset:1200", "reopen:MATCHED"),
+                listOf(
+                    "closeStream",
+                    "closeStreamDone",
+                    "directStop:p1a2b3c4:m:401",
+                    "start",
+                    "status:$jobIdA",
+                    "applyOffset:1200",
+                    "reopen:MATCHED",
+                    "reopenDone:MATCHED",
+                ),
                 h.events,
             )
             assertEquals(listOf(1_200L), h.appliedOffsets)
@@ -240,7 +259,10 @@ class IptvSubSyncTest {
             advanceUntilIdle()
 
             assertTrue(h.directStopItems.isEmpty())
-            assertEquals(listOf("closeStream", "closeStreamDone", "start", "status:$jobIdA", "applyOffset:-1200", "reopen:MATCHED"), h.events)
+            assertEquals(
+                listOf("closeStream", "closeStreamDone", "start", "status:$jobIdA", "applyOffset:-1200", "reopen:MATCHED", "reopenDone:MATCHED"),
+                h.events,
+            )
             assertEquals(listOf("Subtitles moved 1.2 s earlier"), h.notes)
         }
 
@@ -663,4 +685,148 @@ class IptvSubSyncTest {
             ctrl.abandon()
             advanceUntilIdle()
         }
+
+    // ---------- 10. Regression tests for review.md P1 & P3 fixes ----------
+
+    @Test
+    fun closeStreamFailureAbortsWithoutCallingServerReleasesGateAndShowsErrorNote() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val h = Harness(closeError = IllegalStateException("ExoPlayer release failed"))
+            val gate = SubSyncReleaseGate()
+            val ctrl = IptvSubSyncController(h.transport, h.adapter, workScope, gate, nowMs = { testScheduler.currentTime })
+
+            ctrl.start(AutoMatchRequest(filmSubTarget, subIdA, positionMs = 60_000L, direct = true))
+            advanceUntilIdle()
+
+            assertTrue("server direct/stop must NOT be called when closeStream fails", h.directStopItems.isEmpty())
+            assertTrue("server /subs/sync must NOT be called when closeStream fails", h.startBodies.isEmpty())
+            assertTrue("reopenStream must NOT be called when closeStream failed", h.reopenedOutcomes.isEmpty())
+            assertEquals(AutoMatchPhase.IDLE, ctrl.state.value.phase)
+            assertFalse("release gate must not stay held after closeStream error", gate.isHeld)
+            assertEquals(1, h.notes.size)
+        }
+
+    @Test
+    fun cancelledActiveCoroutineOrScopeAlwaysReleasesGateAndResetsToIdle() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val waitScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val neverReturns = CompletableDeferred<IptvSubSyncHttp>()
+            val h = Harness()
+            h.startHandler = { neverReturns.await() }
+            val gate = SubSyncReleaseGate()
+            val ctrl = IptvSubSyncController(h.transport, h.adapter, workScope, gate, nowMs = { testScheduler.currentTime })
+
+            ctrl.start(AutoMatchRequest(filmSubTarget, subIdA, positionMs = 60_000L))
+            runCurrent()
+            assertEquals(AutoMatchPhase.STARTING, ctrl.state.value.phase)
+            assertTrue(gate.isHeld)
+
+            var otherStreamOpened = false
+            val waiter =
+                waitScope.launch {
+                    gate.await()
+                    otherStreamOpened = true
+                }
+            runCurrent()
+            assertFalse(otherStreamOpened)
+
+            // Cancelling the controller's coroutine scope must immediately release the gate and reset to IDLE
+            workScope.cancel()
+            runCurrent()
+            assertFalse("gate must never stay closed after cancelled coroutine", gate.isHeld)
+            assertEquals(AutoMatchPhase.IDLE, ctrl.state.value.phase)
+            assertTrue("other streams must unblock immediately when coroutine is cancelled", otherStreamOpened)
+            waiter.join()
+
+            // Even starting on an already-cancelled scope must never leave the gate held
+            val deadScope = CoroutineScope(SupervisorJob() + dispatcher).also { it.cancel() }
+            val ctrl2 = IptvSubSyncController(h.transport, h.adapter, deadScope, gate, nowMs = { testScheduler.currentTime })
+            ctrl2.start(AutoMatchRequest(filmSubTarget, subIdA, positionMs = 60_000L))
+            runCurrent()
+            assertFalse("gate must never stay closed on already-cancelled scope", gate.isHeld)
+            assertEquals(AutoMatchPhase.IDLE, ctrl2.state.value.phase)
+        }
+
+    @Test
+    fun watchdogTimeoutAllowsSuspendingReopenStreamToCompleteAndResetToIdle() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val neverReturns = CompletableDeferred<IptvSubSyncHttp>()
+            val reopenGate = CompletableDeferred<Unit>()
+            val h = Harness(reopenGate = reopenGate)
+            h.startHandler = { neverReturns.await() }
+            val gate = SubSyncReleaseGate()
+            val ctrl = IptvSubSyncController(h.transport, h.adapter, workScope, gate, nowMs = { testScheduler.currentTime })
+
+            ctrl.start(AutoMatchRequest(filmSubTarget, subIdA, positionMs = 60_000L))
+            runCurrent()
+
+            advanceTimeBy(75_000L)
+            runCurrent()
+            assertEquals(AutoMatchPhase.REOPENING, ctrl.state.value.phase)
+            assertFalse("gate must already be open before reopenStream", gate.isHeld)
+            assertTrue("reopenStream must be entered on watchdog timeout", "reopen:TIMEOUT" in h.events)
+            assertTrue(h.reopenedOutcomes.isEmpty())
+
+            // Completing the suspending reopenStream must succeed (not self-cancelled by watchdogJob.cancel())
+            reopenGate.complete(Unit)
+            runCurrent()
+            assertEquals(1, h.reopenedOutcomes.size)
+            assertEquals(AutoMatchOutcomeKind.TIMEOUT, h.reopenedOutcomes.first().kind)
+            assertEquals(AutoMatchPhase.IDLE, ctrl.state.value.phase)
+        }
+
+    @Test
+    fun startYieldsBeforeCloseStreamSoPanelCanPaintFirst() {
+        val queued = ArrayDeque<Runnable>()
+        val mainImmediate =
+            object : CoroutineDispatcher() {
+                override fun isDispatchNeeded(context: CoroutineContext): Boolean = false
+
+                override fun dispatch(
+                    context: CoroutineContext,
+                    block: Runnable,
+                ) {
+                    queued.addLast(block)
+                }
+            }
+        val workScope = CoroutineScope(SupervisorJob() + mainImmediate)
+        val h = Harness()
+        h.startHandler = {
+            IptvSubSyncHttp(
+                200,
+                """{"jobId":"$jobIdA","state":"done","ok":true,"canReopen":true,"reopenAfterMs":0,""" +
+                    """"result":{"ok":true,"offsetMs":500,"confidence":0.95,"alreadySynced":false,"label":"+0.5 s","subId":"$subIdA","saved":false}}""",
+            )
+        }
+        val gate = SubSyncReleaseGate()
+        val ctrl = IptvSubSyncController(h.transport, h.adapter, workScope, gate, nowMs = { 0L })
+
+        try {
+            ctrl.start(AutoMatchRequest(filmSubTarget, subIdA, positionMs = 60_000L, direct = true))
+
+            // Right after start() returns on Main.immediate, phase is CLOSING (panel can paint) and closeStream has NOT run yet
+            assertEquals(AutoMatchPhase.CLOSING, ctrl.state.value.phase)
+            assertTrue("closeStream must yield before running on Main.immediate", h.events.isEmpty())
+            assertTrue("continuation must be queued via yield()", queued.isNotEmpty())
+
+            // Draining queued Main runnables runs closeStream -> directStop -> start strictly in order
+            while (queued.isNotEmpty()) {
+                queued.removeFirst().run()
+            }
+            assertEquals(
+                listOf("closeStream", "closeStreamDone", "directStop:p1a2b3c4:m:401", "start", "applyOffset:500", "reopen:MATCHED", "reopenDone:MATCHED"),
+                h.events,
+            )
+            assertEquals(AutoMatchPhase.IDLE, ctrl.state.value.phase)
+            assertFalse(gate.isHeld)
+        } finally {
+            workScope.cancel()
+        }
+    }
 }

@@ -1,3 +1,5 @@
+@file:OptIn(markerClass = [UnstableApi::class])
+
 package com.github.damontecres.wholphin.jellytip.iptv
 
 import androidx.activity.OnBackPressedDispatcher
@@ -14,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -22,14 +25,21 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepHost
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer
 import com.github.damontecres.wholphin.ui.playback.SubtitleDelay
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import io.mockk.every
@@ -39,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -258,7 +269,9 @@ class IptvSubtitleUiTest {
             ),
         )
         var note by mutableStateOf<String?>(null)
-        var overlay by mutableStateOf(false)
+        // Keep overlay = true unchanged across snap.active: true -> false so the test specifically exercises
+        // autoMatchActive in IptvOverlayFocusEffect (and fails if autoMatchActive or playFocus.tryRequestFocus() is dropped).
+        val overlay = true
         var cancelCount = 0
         var leaveCount = 0
         lateinit var back: OnBackPressedDispatcher
@@ -331,59 +344,148 @@ class IptvSubtitleUiTest {
         compose.waitForIdle()
         assertEquals(1, leaveCount)
 
-        // When match finishes and returns to player, note shows at top and focus returns to player controls
+        // When match finishes and returns to player (overlay unchanged), note shows at top and Play/Pause button is focused
         compose.runOnIdle {
             snap = AutoMatchSnapshot(phase = AutoMatchPhase.IDLE)
             note = "Subtitles moved 1.2 s later"
-            overlay = true
         }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(100)
         compose.waitForIdle()
 
         compose.onNodeWithText("Subtitles moved 1.2 s later").assertIsDisplayed()
+        compose.onNodeWithTag("iptv-play-pause").assertIsFocused()
         compose.onNodeWithText("Pause").assertIsDisplayed()
         compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionRight) }
         compose.waitForIdle()
+        compose.onNodeWithTag("iptv-tracks").assertIsFocused()
         compose.onNodeWithText("Audio & subtitles").assertIsDisplayed()
     }
 
     @Test
+    fun sleepTimerDoesNotEatCancelOkDuringAutoMatchAndShiftsDeadlineOnResume() {
+        JellytipSleepTimer.reset()
+        JellytipSleepKeys.reset()
+        val baseMs = System.currentTimeMillis()
+        var clockMs = baseMs
+        // Arm a 30-min timer with 30 s remaining (inside the T-60 notice window)
+        JellytipSleepTimer.set(JellytipSleepTimer.Choice.Min(30), now = baseMs - 30 * 60_000L + 30_000L)
+        val initialDeadline = (JellytipSleepTimer.state.value.mode as JellytipSleepTimer.Mode.Minutes).deadlineMs
+
+        var snap by mutableStateOf(
+            AutoMatchSnapshot(
+                phase = AutoMatchPhase.MATCHING,
+                jobId = "def5577bf025",
+                serverState = AutoMatchServerState.RUNNING,
+                progress = 0.4f,
+                etaSec = 20,
+            ),
+        )
+        var cancelCount = 0
+        var sleepStopped = 0
+
+        try {
+            compose.setContent {
+                WholphinTheme {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .onPreviewKeyEvent { e ->
+                                    if (JellytipSleepKeys.consume(e)) return@onPreviewKeyEvent true
+                                    false
+                                },
+                    ) {
+                        JellytipSleepHost(
+                            onStop = { sleepStopped++ },
+                            paused = snap.active,
+                            nowMs = { clockMs },
+                        )
+                        IptvAutoMatchOverlay(
+                            snap = snap,
+                            note = null,
+                            onClearNote = {},
+                            onCancel = {
+                                cancelCount++
+                                snap = snap.copy(phase = AutoMatchPhase.CANCELLING)
+                            },
+                            onLeavePage = {},
+                        )
+                    }
+                }
+            }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(100)
+            compose.waitForIdle()
+
+            // Press OK on the focused Cancel button: sleep timer must NOT swallow OK or extend itself
+            compose.onNodeWithTag("iptv-automatch-cancel").assertIsFocused()
+            compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionCenter) }
+            compose.waitForIdle()
+            assertEquals("OK on Cancel must cancel auto-match, not be eaten by sleep timer", 1, cancelCount)
+            assertEquals(
+                "sleep timer must not have been extended by OK on Cancel",
+                initialDeadline,
+                (JellytipSleepTimer.state.value.mode as JellytipSleepTimer.Mode.Minutes).deadlineMs,
+            )
+
+            // 45 s pass during auto-match (past original 30 s deadline); reopening must shift deadline and show notice, not stop
+            clockMs = baseMs + 45_000L
+            compose.runOnIdle {
+                snap = AutoMatchSnapshot(phase = AutoMatchPhase.IDLE)
+            }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(1_500L)
+            compose.waitForIdle()
+
+            assertEquals("reopened film must not be killed immediately by sleep timer", 0, sleepStopped)
+            assertEquals(
+                initialDeadline + 45_000L,
+                (JellytipSleepTimer.state.value.mode as JellytipSleepTimer.Mode.Minutes).deadlineMs,
+            )
+            compose.onNodeWithText("Stopping in 30 seconds. Press OK to keep watching.").assertIsDisplayed()
+        } finally {
+            JellytipSleepTimer.reset()
+            JellytipSleepKeys.reset()
+        }
+    }
+
+    @Test
     fun longSubtitleListKeepsFocusedLastRowFullyVisibleAt1080p() {
-        val audio =
-            IptvTrackColumns.audio(
-                listOf(
-                    IptvTracks.Option(C.TRACK_TYPE_AUDIO, 0, 0, "English · 5.1", selected = true),
-                    IptvTracks.Option(C.TRACK_TYPE_AUDIO, 1, 0, "French", selected = false),
-                ),
-            )
-        val manyEmbedded =
+        val enAudio = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setLanguage("en").setChannelCount(6).build()
+        val frAudio = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setLanguage("fr").setChannelCount(2).build()
+        val subLangs = listOf("en", "es", "fr", "de", "it", "pt")
+        val groups =
             listOf(
-                IptvTracks.Option(C.TRACK_TYPE_TEXT, 2, 0, "English", selected = false),
-                IptvTracks.Option(C.TRACK_TYPE_TEXT, 3, 0, "Spanish", selected = false),
-                IptvTracks.Option(C.TRACK_TYPE_TEXT, 4, 0, "French", selected = false),
-                IptvTracks.Option(C.TRACK_TYPE_TEXT, 5, 0, "German", selected = false),
-                IptvTracks.Option(C.TRACK_TYPE_TEXT, 6, 0, "Italian", selected = false),
-                IptvTracks.Option(C.TRACK_TYPE_TEXT, 7, 0, "Portuguese", selected = false),
+                Tracks.Group(TrackGroup("aud-en", enAudio), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)),
+                Tracks.Group(TrackGroup("aud-fr", frAudio), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(false)),
+            ) +
+                subLangs.mapIndexed { idx, lang ->
+                    val fmt = Format.Builder().setSampleMimeType(MimeTypes.TEXT_VTT).setLanguage(lang).build()
+                    Tracks.Group(TrackGroup("sub-$idx", fmt), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(false))
+                }
+        val tracks = Tracks(groups)
+        val mockPlayer =
+            mockk<Player>(relaxed = true) {
+                every { currentTracks } returns tracks
+            }
+        val external =
+            IptvTrackColumns.ExternalState(
+                supported = true,
+                trackLabel = "Harbour.Mist.2024.WEB-DL",
+                active = true,
+                offsetMs = 1_200L,
             )
-        val subs =
-            IptvTrackColumns.subtitles(
-                manyEmbedded,
-                IptvTrackColumns.ExternalState(
-                    supported = true,
-                    trackLabel = "Harbour.Mist.2024.WEB-DL",
-                    active = true,
-                    offsetMs = 1_200L,
-                ),
-            )
+        val subs = IptvTrackColumns.subtitles(IptvTracks.options(tracks, C.TRACK_TYPE_TEXT), external)
+
+        // Test through IptvTrackMenu (with its real Dialog) so DialogProperties(usePlatformDefaultWidth = false) is exercised
         compose.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                IptvTrackMenuBody(
-                    audio = audio,
-                    subs = subs,
+                IptvTrackMenu(
+                    player = mockPlayer,
+                    onDismiss = {},
+                    external = external,
                     initialSubtitleFocusKey = IptvTrackColumns.KEY_OFF,
-                    onPickAudio = {},
-                    onPickSubtitle = {},
                 )
             }
         }
@@ -401,20 +503,27 @@ class IptvSubtitleUiTest {
         compose.onNodeWithText(AUTO_MATCH_ROW_TITLE).assertIsDisplayed()
         compose.onNodeWithText(AUTO_MATCH_ROW_HINT).assertIsDisplayed()
 
+        val bodyBounds = compose.onNodeWithTag("iptv-track-menu-body").getUnclippedBoundsInRoot()
+        val bodyWidth = bodyBounds.right - bodyBounds.left
+        val bodyHeight = bodyBounds.bottom - bodyBounds.top
+        assertTrue(
+            "IptvTrackMenu Dialog must allow full 720 dp width (got $bodyWidth; requires usePlatformDefaultWidth = false)",
+            bodyWidth >= 700.dp,
+        )
+        assertTrue(
+            "IptvTrackMenu height ($bodyHeight) must fit 1080p viewport (540 dp)",
+            bodyHeight <= 540.dp,
+        )
+
         val focusedBounds = compose.onNode(isFocused()).getUnclippedBoundsInRoot()
         val listBounds = compose.onNodeWithTag("iptv-track-col-Subtitles").getUnclippedBoundsInRoot()
-        val rootBounds = compose.onRoot().getUnclippedBoundsInRoot()
-        org.junit.Assert.assertTrue(
+        assertTrue(
             "focused last row top (${focusedBounds.top}) must be within list top (${listBounds.top})",
             focusedBounds.top >= listBounds.top,
         )
-        org.junit.Assert.assertTrue(
+        assertTrue(
             "focused last row bottom (${focusedBounds.bottom}) must not be cut off by list bottom (${listBounds.bottom})",
             focusedBounds.bottom <= listBounds.bottom,
-        )
-        org.junit.Assert.assertTrue(
-            "focused last row bottom (${focusedBounds.bottom}) must fit 1080p root (${rootBounds.bottom})",
-            focusedBounds.bottom <= rootBounds.bottom,
         )
     }
 }

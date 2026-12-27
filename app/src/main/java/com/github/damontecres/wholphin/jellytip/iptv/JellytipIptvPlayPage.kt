@@ -261,6 +261,7 @@ fun JellytipIptvPlayPage(
         val p = player0
         val me = com.github.damontecres.wholphin.jellytip.me.JellytipMe.prefs.value
         val before = p?.let { IptvTracks.applyPrefs(it, me?.audioLangs.orEmpty(), owner) }
+        if (p != null) playback.reapplyRestoredAudio(target, p)
         // Put back only while still this page's (a newer page, e.g. a copy swap, has set its own by then)
         onDispose {
             if (p != null && before != null && IptvTracks.appliedBy == owner) {
@@ -695,8 +696,8 @@ fun JellytipIptvPlayPage(
             .background(Color.Black)
             .focusRequester(focus)
             .onPreviewKeyEvent { e ->
-                // Sleep timer notice: OK keeps watching (the notice has no focus of its own)
-                if (com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(e)) return@onPreviewKeyEvent true
+                // Sleep timer notice: OK keeps watching (the notice has no focus of its own); skipped during auto-match
+                if (!autoMatchActive && com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepKeys.consume(e)) return@onPreviewKeyEvent true
                 val isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
                 // The Up next card's OK acts on its key-up (consumed here), so a library player opened by it never gets that key-up
                 if (e.type == KeyEventType.KeyUp && isOk && cardOkDown) {

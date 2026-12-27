@@ -2,11 +2,13 @@
 
 package com.github.damontecres.wholphin.jellytip.iptv
 
+import android.os.Looper
 import androidx.datastore.core.DataStore
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
@@ -15,6 +17,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.jellytip.JellytipApi
+import com.github.damontecres.wholphin.jellytip.sleep.JellytipSleepTimer
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import io.mockk.coEvery
 import io.mockk.every
@@ -54,6 +57,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -1375,25 +1379,108 @@ class IptvExternalSubtitlesTest {
             transport.start("""{"item":"p1a2b3c4:m:401","subId":"$subIdA","positionMs":90000}""")
             assertEquals("v1/iptv/subs/sync", ownerCalls.last().second)
 
-            // Profile switch resets availability, notifies hook, blocks new start(), and cancels job with token-A
+            // Profile switch resets availability, notifies hook, returns status 0 without calling server (never throws CancellationException),
+            // and cancels job with token-A
+            val ownerCallsBeforeSwitch = ownerCalls.size
             liveToken = "token-B"
             service.switchUser("user-B")
             assertFalse("switchUser must reset auto-match availability", IptvSubSyncAvailability.unavailable)
             assertEquals(1, switchedNotified)
 
-            var startCancelled = false
-            try {
-                transport.start("""{"item":"p1a2b3c4:m:401","subId":"$subIdA","positionMs":90000}""")
-            } catch (_: CancellationException) {
-                startCancelled = true
-            }
-            assertTrue("start must abort after profile switch", startCancelled)
+            val skippedStart = transport.start("""{"item":"p1a2b3c4:m:401","subId":"$subIdA","positionMs":90000}""")
+            assertEquals("start after profile switch must return status 0 instead of throwing CancellationException", 0, skippedStart.status)
+            assertNull(skippedStart.body)
+            assertEquals("no network call may be sent for wrong user", ownerCallsBeforeSwitch, ownerCalls.size)
 
             val cancelRes = transport.cancel("def5577bf025")
             assertEquals(200, cancelRes.status)
             assertEquals("token-A", capturedCalls.last().first)
             assertEquals("v1/iptv/subs/sync/def5577bf025/cancel", capturedCalls.last().second)
             assertEquals("{}", capturedCalls.last().third)
+        }
+
+    @Test
+    fun profileSwitchDuringStartingCancelsServerJobWithCapturedTokenAndUnblocksGate() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val workScope = CoroutineScope(SupervisorJob() + dispatcher)
+            var liveToken = "token-A"
+            val inFlightStart = CompletableDeferred<Pair<Int, String>>()
+            val capturedCancelCalls = Collections.synchronizedList(mutableListOf<Triple<String, String, String?>>())
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    every { currentUserKey() } answers { liveToken.hashCode().toString() }
+                    every { currentAccessToken() } answers { liveToken }
+                    coEvery { userCallForUser(any(), eq("v1/iptv/subs/sync"), any(), any(), any(), any()) } coAnswers {
+                        inFlightStart.await()
+                    }
+                    coEvery { userCallWithToken(any(), any(), any(), any(), any(), any()) } coAnswers {
+                        capturedCancelCalls += Triple(firstArg(), secondArg(), thirdArg())
+                        200 to """{"jobId":"def5577bf025","state":"cancelled","ok":false,"canReopen":true,"reopenAfterMs":200}"""
+                    }
+                }
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            service.switchUser("user-A")
+            val gate = SubSyncReleaseGate()
+            var reopenCalls = 0
+            val ctrl =
+                IptvSubSyncController(
+                    transport = service.subSyncTransport(),
+                    adapter =
+                        object : IptvSubSyncAdapter {
+                            override suspend fun closeStream() {}
+
+                            override suspend fun reopenStream(outcome: AutoMatchOutcome) {
+                                reopenCalls++
+                            }
+
+                            override fun applyOffset(offsetMs: Long) {}
+
+                            override fun onNote(message: String) {}
+                        },
+                    scope = workScope,
+                    gate = gate,
+                    nowMs = { testScheduler.currentTime },
+                )
+            service.onUserSwitched = { ctrl.abandon() }
+
+            ctrl.start(AutoMatchRequest(IptvSubTarget(item = "p1a2b3c4:m:401"), subIdA, positionMs = 90_000L))
+            runCurrent()
+            assertEquals(AutoMatchPhase.STARTING, ctrl.state.value.phase)
+            assertTrue(gate.isHeld)
+
+            // Exact ServerRepository.changeUser -> service.switchUser order: token flips FIRST, then abandon() runs
+            liveToken = "token-B"
+            service.switchUser("user-B")
+            assertEquals(AutoMatchPhase.CANCELLING, ctrl.state.value.phase)
+
+            var userBOpened = false
+            val userBJob =
+                workScope.launch {
+                    gate.await()
+                    userBOpened = true
+                }
+            runCurrent()
+            assertFalse("User B must wait while User A's job is still running", userBOpened)
+
+            // In-flight POST /subs/sync completes with User A's jobId -> must NOT throw CancellationException;
+            // controller must cancel jobId with User A's captured token and unblock User B once settled (not 75 s later)
+            inFlightStart.complete(
+                200 to """{"ok":true,"jobId":"def5577bf025","state":"queued","canReopen":false,"reopenAfterMs":null}""",
+            )
+            runCurrent()
+            assertEquals(1, capturedCancelCalls.size)
+            assertEquals("token-A", capturedCancelCalls.first().first)
+            assertEquals("v1/iptv/subs/sync/def5577bf025/cancel", capturedCancelCalls.first().second)
+            assertFalse("must still wait reopenAfterMs=200", userBOpened)
+
+            advanceTimeBy(200L)
+            runCurrent()
+            assertTrue("User B must unblock once cancelled job settles (well before 75 s)", userBOpened)
+            assertFalse(gate.isHeld)
+            assertEquals(AutoMatchPhase.IDLE, ctrl.state.value.phase)
+            assertEquals("User A's player must never reopen after profile switch", 0, reopenCalls)
+            userBJob.join()
         }
 
     @Test
@@ -1492,4 +1579,250 @@ class IptvExternalSubtitlesTest {
         assertEquals("French", matched!!.label)
         assertEquals(1, matched.groupIndex)
     }
+
+    @Test
+    fun suspendForAutoMatchClearsAutoMatchStateIfPlayerReleaseThrows() {
+        val api = mockk<JellytipApi>(relaxed = true)
+        val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+        val playback = JellytipIptvPlayback(service, ApplicationProvider.getApplicationContext(), mockk(relaxed = true))
+        val exo =
+            mockk<ExoPlayer>(relaxed = true) {
+                every { currentPosition } returns 60_000L
+                every { duration } returns 5_400_000L
+                every { currentTracks } returns Tracks.EMPTY
+                every { release() } throws IllegalStateException("release failed")
+            }
+        @Suppress("UNCHECKED_CAST")
+        val stateFlow = playback.getField("_state") as MutableStateFlow<IptvPlayState>
+        @Suppress("UNCHECKED_CAST")
+        val playerState = playback.getField("player\$delegate") as androidx.compose.runtime.MutableState<ExoPlayer?>
+        playerState.value = exo
+        playback.setField("loadedTarget", film)
+        stateFlow.value = IptvPlayState.Playing(film)
+
+        var threw = false
+        try {
+            playback.suspendForAutoMatch(film, fallbackPositionMs = 0L, onAbandon = {})
+        } catch (_: IllegalStateException) {
+            threw = true
+        }
+        assertTrue(threw)
+        assertFalse("autoMatchActive must not remain stuck true after suspendForAutoMatch throws", playback.isAutoMatchActive)
+    }
+
+    @Test
+    fun subSyncGateBlocksPlayAndStopRecordingAndPlayUntilReleased() =
+        runBlocking {
+            val playPaths = Collections.synchronizedList(mutableListOf<String>())
+            val cancelRecPaths = Collections.synchronizedList(mutableListOf<String>())
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    coEvery { companionBase() } returns "http://companion.local"
+                    coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
+                        val path = firstArg<String>()
+                        when {
+                            path.startsWith("v1/iptv/play?") -> {
+                                playPaths += path
+                                200 to """{"url":"v1/iptv/s/film.mkv","kind":"vod","remux":false,"direct":false}"""
+                            }
+
+                            path.startsWith("v1/iptv/recordings/") && path.endsWith("/cancel") -> {
+                                cancelRecPaths += path
+                                200 to """{"ok":true}"""
+                            }
+
+                            else -> 200 to "{}"
+                        }
+                    }
+                }
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            val playback = JellytipIptvPlayback(service, ApplicationProvider.getApplicationContext(), mockk(relaxed = true))
+            val exo = mockk<ExoPlayer>(relaxed = true)
+            @Suppress("UNCHECKED_CAST")
+            val playerState = playback.getField("player\$delegate") as androidx.compose.runtime.MutableState<ExoPlayer?>
+            playerState.value = exo
+            playback.setField("builtProfile", LiveBuffer.Profile.FILM)
+            playback.attach("page-1")
+
+            try {
+                // 1. launchOpen (via play) must wait on subSyncGate before calling v1/iptv/play
+                val token1 = playback.subSyncGate.acquire()
+                playback.play(film, "gate test")
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue("play must not open stream while subSyncGate is held", playPaths.isEmpty())
+
+                token1.complete(Unit)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals("play must proceed once subSyncGate releases", 1, playPaths.size)
+
+                // 2. stopRecordingAndPlay must wait on subSyncGate before cancelling the recording
+                val token2 = playback.subSyncGate.acquire()
+                playback.stopRecordingAndPlay(film, "rec-99")
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue("stopRecordingAndPlay must wait on subSyncGate", cancelRecPaths.isEmpty())
+
+                token2.complete(Unit)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(listOf("v1/iptv/recordings/rec-99/cancel"), cancelRecPaths)
+            } finally {
+                playback.stop("test cleanup")
+            }
+        }
+
+    @Test
+    fun reopenAfterAutoMatchRestoresPlaybackStateAndSkipsWhenUnownedOrSleepHeld() =
+        runBlocking {
+            val playPaths = Collections.synchronizedList(mutableListOf<String>())
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    coEvery { companionBase() } returns "http://companion.local"
+                    coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
+                        val path = firstArg<String>()
+                        if (path.startsWith("v1/iptv/play?")) playPaths += path
+                        200 to """{"url":"v1/iptv/s/film.mkv","kind":"vod","remux":false,"direct":false}"""
+                    }
+                }
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            val playback = JellytipIptvPlayback(service, ApplicationProvider.getApplicationContext(), mockk(relaxed = true))
+            val exo = mockk<ExoPlayer>(relaxed = true)
+            @Suppress("UNCHECKED_CAST")
+            val playerState = playback.getField("player\$delegate") as androidx.compose.runtime.MutableState<ExoPlayer?>
+            playerState.value = exo
+            playback.setField("builtProfile", LiveBuffer.Profile.FILM)
+
+            val saved =
+                IptvSavedPlayback(
+                    positionMs = 125_000L,
+                    playWhenReady = false,
+                    playbackSpeed = 1.25f,
+                    playbackPitch = 1.0f,
+                    remux = false,
+                    direct = false,
+                    audioTrack = IptvTracks.SavedAudio(label = "French", language = "fr", channels = 2, index = 1),
+                )
+
+            try {
+                // No owners attached -> must not open
+                playback.reopenAfterAutoMatch(film, saved)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue("reopenAfterAutoMatch must skip when no screen owns playback", playPaths.isEmpty())
+
+                // Sleep hold active -> must not open
+                playback.attach("page-1")
+                JellytipSleepTimer.stoppedBySleep()
+                playback.reopenAfterAutoMatch(film, saved)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue("reopenAfterAutoMatch must skip while sleep timer holds streams", playPaths.isEmpty())
+                JellytipSleepTimer.reset()
+
+                // Normal reopen -> restores seekMs, playWhenReady, playbackParameters, and calls prepare()
+                playback.reopenAfterAutoMatch(film, saved)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertFalse(playback.isAutoMatchActive)
+                assertEquals(1, playPaths.size)
+                verify(exactly = 1) { exo.setMediaItem(any(), 125_000L) }
+                verify(exactly = 1) { exo.playWhenReady = false }
+                verify(exactly = 1) { exo.playbackParameters = PlaybackParameters(1.25f, 1.0f) }
+                verify(exactly = 1) { exo.prepare() }
+            } finally {
+                JellytipSleepTimer.reset()
+                playback.stop("test cleanup")
+            }
+        }
+
+    @Test
+    fun reopenAfterAutoMatchPreservesPauseAndSpeedAcrossResumeViaRemuxAndReappliesAudioAfterApplyPrefs() =
+        runBlocking {
+            val playPaths = Collections.synchronizedList(mutableListOf<String>())
+            var callCount = 0
+            val api =
+                mockk<JellytipApi>(relaxed = true) {
+                    coEvery { companionBase() } returns "http://companion.local"
+                    coEvery { userCall(any(), any(), any(), any(), any()) } coAnswers {
+                        val path = firstArg<String>()
+                        if (path.startsWith("v1/iptv/play?")) {
+                            callCount++
+                            playPaths += path
+                            if (callCount == 1) {
+                                200 to """{"url":"v1/iptv/s/film.mkv","kind":"vod","remux":false,"direct":false}"""
+                            } else {
+                                200 to """{"url":"v1/iptv/s/film.mp4","kind":"vod","remux":true,"startAt":125,"direct":false}"""
+                            }
+                        } else {
+                            200 to "{}"
+                        }
+                    }
+                }
+            val service = JellytipIptvService(api, ApplicationProvider.getApplicationContext())
+            val playback = JellytipIptvPlayback(service, ApplicationProvider.getApplicationContext(), mockk(relaxed = true))
+            val enFormat = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setLanguage("en").setChannelCount(6).build()
+            val frFormat = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AAC).setLanguage("fr").setChannelCount(2).build()
+            val frGroup = TrackGroup("reopen-fr", frFormat)
+            val reopenedTracks =
+                Tracks(
+                    listOf(
+                        Tracks.Group(TrackGroup("reopen-en", enFormat), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true)),
+                        Tracks.Group(frGroup, false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(false)),
+                    ),
+                )
+            var currentParams = TrackSelectionParameters.Builder().build()
+            var seekable = false
+            val exo =
+                mockk<ExoPlayer>(relaxed = true) {
+                    every { isCurrentMediaItemSeekable } answers { seekable }
+                    every { currentTracks } returns reopenedTracks
+                    every { trackSelectionParameters } answers { currentParams }
+                    every { trackSelectionParameters = any() } answers { currentParams = firstArg() }
+                }
+            @Suppress("UNCHECKED_CAST")
+            val playerState = playback.getField("player\$delegate") as androidx.compose.runtime.MutableState<ExoPlayer?>
+            playerState.value = exo
+            playback.setField("builtProfile", LiveBuffer.Profile.FILM)
+            playback.attach("page-1")
+
+            val saved =
+                IptvSavedPlayback(
+                    positionMs = 125_000L,
+                    playWhenReady = false,
+                    playbackSpeed = 1.25f,
+                    playbackPitch = 1.0f,
+                    remux = false,
+                    direct = false,
+                    audioTrack = IptvTracks.SavedAudio(label = "French", language = "fr", channels = 2, index = 1),
+                )
+
+            try {
+                playback.reopenAfterAutoMatch(film, saved)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(1, playPaths.size)
+
+                // (a) Direct MKV is unseekable -> STATE_READY triggers skipViaRemux("resume via remux"),
+                // which MUST preserve playWhenReady = false and playbackParameters = 1.25x
+                val listener = playback.getField("listener") as Player.Listener
+                listener.onPlaybackStateChanged(Player.STATE_READY)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(2, playPaths.size)
+                assertTrue("second open must request remux at 125 s", playPaths[1].contains("remux=1") && playPaths[1].contains("start=125"))
+                verify(exactly = 2) { exo.playWhenReady = false }
+                verify(exactly = 2) { exo.playbackParameters = PlaybackParameters(1.25f, 1.0f) }
+                verify(exactly = 0) { exo.playWhenReady = true }
+
+                // (b) Remux reaches STATE_READY before DisposableEffect(target, player0) runs IptvTracks.applyPrefs:
+                // applyPendingAudio restores French and clears pendingAudioRestore; late applyPrefs clears audio overrides,
+                // and reapplyRestoredAudio MUST put French right back.
+                seekable = true
+                listener.onPlaybackStateChanged(Player.STATE_READY)
+                assertTrue("French override applied on STATE_READY", frGroup in currentParams.overrides)
+
+                IptvTracks.applyPrefs(exo, listOf("en"), owner = "test-owner")
+                assertFalse("applyPrefs clears audio overrides", frGroup in currentParams.overrides)
+
+                playback.reapplyRestoredAudio(film, exo)
+                assertTrue("reapplyRestoredAudio must restore French after late applyPrefs", frGroup in currentParams.overrides)
+            } finally {
+                IptvTracks.appliedBy = null
+                IptvStreamFail.forgetLocal(film.channelId)
+                playback.stop("test cleanup")
+            }
+        }
 }

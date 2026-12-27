@@ -647,9 +647,10 @@ class JellytipIptvService
                     body: String? = null,
                     timeoutMs: Long,
                 ): IptvSubSyncHttp {
-                    if (!own.still(who)) throw CancellationException("user switched")
+                    // Never throw CancellationException on profile switch: before sending, return 0 so no job starts
+                    // for the new user; after sending, pass the response back so IptvSubSyncController can cancel jobId.
+                    if (!own.still(who)) return IptvSubSyncHttp(0, null)
                     val res = api.userCallForUser(who, path, body, timeoutMs = timeoutMs)
-                    if (!own.still(who)) throw CancellationException("user switched")
                     return res?.let { IptvSubSyncHttp(it.first, it.second) } ?: IptvSubSyncHttp(0, null)
                 }
 

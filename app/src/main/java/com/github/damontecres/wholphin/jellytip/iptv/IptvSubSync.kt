@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -465,7 +467,9 @@ class IptvSubSyncController(
     private var cancelRequested = false
     private var abandoned = false
     private var activeJob: Job? = null
+    private var activeJobToken = 0L
     private var watchdogJob: Job? = null
+    private val gateLock = Any()
     private var releaseToken: CompletableDeferred<Unit>? = null
 
     private fun update(transform: (AutoMatchSnapshot) -> AutoMatchSnapshot) {
@@ -474,10 +478,55 @@ class IptvSubSyncController(
 
     private fun remainingMs(): Long = (giveUpMs - (nowMs() - startedAtMs)).coerceAtLeast(0L)
 
+    private fun hasGateToken(): Boolean = synchronized(gateLock) { releaseToken != null }
+
     private fun releaseGateToken() {
-        val token = releaseToken
-        releaseToken = null
+        val token =
+            synchronized(gateLock) {
+                val t = releaseToken
+                releaseToken = null
+                t
+            }
         token?.complete(Unit)
+    }
+
+    private fun cancelWatchdogIfNotCurrent(currentJob: Job?) {
+        val wd = watchdogJob
+        watchdogJob = null
+        if (wd != null && wd !== currentJob) {
+            wd.cancel()
+        }
+    }
+
+    private fun finishCancelledOrAborted(
+        myRun: Long,
+        currentJob: Job? = null,
+    ) {
+        if (myRun != runId) return
+        ++activeJobToken
+        activeJob = null
+        _state.value = AutoMatchSnapshot(phase = AutoMatchPhase.IDLE, unavailable = _state.value.unavailable)
+        releaseGateToken()
+        cancelWatchdogIfNotCurrent(currentJob)
+    }
+
+    private fun launchRunJob(
+        myRun: Long,
+        block: suspend () -> Unit,
+    ) {
+        val prev = activeJob
+        val token = ++activeJobToken
+        activeJob = null
+        val launched = scope.launch { block() }
+        if (myRun == runId && activeJobToken == token && launched.isActive) {
+            activeJob = launched
+        }
+        launched.invokeOnCompletion {
+            if (myRun == runId && activeJobToken == token && (_state.value.phase != AutoMatchPhase.IDLE || hasGateToken())) {
+                finishCancelledOrAborted(myRun)
+            }
+        }
+        prev?.cancel()
     }
 
     private fun markUnavailable() {
@@ -489,16 +538,25 @@ class IptvSubSyncController(
 
     private fun armWatchdog(myRun: Long) {
         watchdogJob?.cancel()
-        watchdogJob =
+        lateinit var wd: Job
+        wd =
             scope.launch {
                 delay(giveUpMs)
                 if (myRun != runId) return@launch
                 val phase = _state.value.phase
                 if (phase == AutoMatchPhase.IDLE || phase == AutoMatchPhase.REOPENING) return@launch
-                activeJob?.cancel()
+                val prev = activeJob
                 activeJob = null
+                ++activeJobToken
+                prev?.cancel()
                 handleGiveUp(myRun)
             }
+        watchdogJob = wd
+        wd.invokeOnCompletion {
+            if (myRun == runId && activeJob == null && (_state.value.phase != AutoMatchPhase.IDLE || hasGateToken())) {
+                finishCancelledOrAborted(myRun, currentJob = wd)
+            }
+        }
     }
 
     private suspend fun safeHttp(block: suspend () -> IptvSubSyncHttp): IptvSubSyncHttp =
@@ -516,12 +574,17 @@ class IptvSubSyncController(
         if (!IptvSubSyncRules.isValidSubId(req.subId)) return
 
         val myRun = ++runId
+        ++activeJobToken
         activeJob?.cancel()
+        activeJob = null
         watchdogJob?.cancel()
+        watchdogJob = null
         cancelRequested = false
         abandoned = false
         startedAtMs = nowMs()
-        releaseToken = gate.acquire()
+        synchronized(gateLock) {
+            releaseToken = gate.acquire()
+        }
 
         _state.value =
             AutoMatchSnapshot(
@@ -530,77 +593,91 @@ class IptvSubSyncController(
             )
         armWatchdog(myRun)
 
-        activeJob =
-            scope.launch {
-                try {
-                    adapter.closeStream()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                }
-                if (myRun != runId) return@launch
-
-                if (req.direct) {
-                    safeHttp { transport.directStop(req.target.item) }
-                }
-                if (myRun != runId) return@launch
-
-                if (abandoned) {
-                    finishAbandoned(myRun)
-                    return@launch
-                }
-                if (cancelRequested) {
-                    enterSettlingReopen(myRun, 0L, AutoMatchOutcome(AutoMatchOutcomeKind.CANCELLED, note = AUTO_MATCH_CANCELLED_MESSAGE))
-                    return@launch
-                }
-
-                update { it.copy(phase = AutoMatchPhase.STARTING) }
-                val res = safeHttp { transport.start(IptvSubSyncRules.startBody(req.target, req.subId, req.positionMs)) }
-                if (myRun != runId) return@launch
-
-                val view = IptvSubSyncRules.parseJobView(res.status, res.body)
-                if (res.status == 200 && view != null && IptvSubSyncRules.isValidJobId(view.jobId)) {
-                    update {
-                        it.copy(
-                            jobId = view.jobId,
-                            serverState = view.state,
-                            progress = view.progress ?: it.progress,
-                            etaSec = view.etaSec ?: it.etaSec,
-                        )
-                    }
-                    if (abandoned || cancelRequested) {
-                        runCancelLoop(myRun, view.jobId)
-                        return@launch
-                    }
-                    if (view.state.isTerminal) {
-                        if (view.canReopen) {
-                            handleTerminal(myRun, view)
-                        } else {
-                            val waitMs = maxOf(SUBSYNC_SETTLE_POLL_MIN_MS, view.reopenAfterMs ?: pollMs)
-                            update { it.copy(phase = AutoMatchPhase.MATCHING) }
-                            runPollLoop(myRun, view.jobId, initialDelayMs = waitMs)
-                        }
-                        return@launch
-                    }
-                    update { it.copy(phase = AutoMatchPhase.MATCHING) }
-                    runPollLoop(myRun, view.jobId, initialDelayMs = pollMs)
-                    return@launch
-                }
-
-                // Start failed (400/403/404/409/429/501/503/5xx/network): no jobId started.
-                val err = IptvSubSyncRules.classifyStartError(res.status, res.body)
-                if (err.unavailable) {
-                    markUnavailable()
-                }
-                val baseWait = (err.reopenAfterMs ?: 0L).coerceAtLeast(0L)
-                val waitMs = if (!err.canReopen) maxOf(baseWait, SUBSYNC_SAFE_FALLBACK_MS) else baseWait
-                if (abandoned) {
-                    waitAndFinishAbandoned(myRun, waitMs)
-                    return@launch
-                }
-                val kind = if (err.unavailable) AutoMatchOutcomeKind.UNAVAILABLE else AutoMatchOutcomeKind.ERROR
-                enterSettlingReopen(myRun, waitMs, AutoMatchOutcome(kind, note = err.message))
+        launchRunJob(myRun) {
+            // Yield once so the menu dismisses and the calm panel paints before closing ExoPlayer on Main.
+            yield()
+            if (myRun != runId) return@launchRunJob
+            if (abandoned) {
+                finishAbandoned(myRun)
+                return@launchRunJob
             }
+            if (cancelRequested) {
+                finishBeforeCloseCancelled(myRun)
+                return@launchRunJob
+            }
+
+            try {
+                adapter.closeStream()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (myRun != runId) return@launchRunJob
+                finishCloseFailed(myRun)
+                return@launchRunJob
+            }
+            if (myRun != runId) return@launchRunJob
+
+            if (req.direct) {
+                safeHttp { transport.directStop(req.target.item) }
+            }
+            if (myRun != runId) return@launchRunJob
+
+            if (abandoned) {
+                finishAbandoned(myRun)
+                return@launchRunJob
+            }
+            if (cancelRequested) {
+                enterSettlingReopen(myRun, 0L, AutoMatchOutcome(AutoMatchOutcomeKind.CANCELLED, note = AUTO_MATCH_CANCELLED_MESSAGE))
+                return@launchRunJob
+            }
+
+            update { it.copy(phase = AutoMatchPhase.STARTING) }
+            val res = safeHttp { transport.start(IptvSubSyncRules.startBody(req.target, req.subId, req.positionMs)) }
+            if (myRun != runId) return@launchRunJob
+
+            val view = IptvSubSyncRules.parseJobView(res.status, res.body)
+            if (res.status == 200 && view != null && IptvSubSyncRules.isValidJobId(view.jobId)) {
+                update {
+                    it.copy(
+                        jobId = view.jobId,
+                        serverState = view.state,
+                        progress = view.progress ?: it.progress,
+                        etaSec = view.etaSec ?: it.etaSec,
+                    )
+                }
+                if (abandoned || cancelRequested) {
+                    runCancelLoop(myRun, view.jobId)
+                    return@launchRunJob
+                }
+                if (view.state.isTerminal) {
+                    if (view.canReopen) {
+                        handleTerminal(myRun, view)
+                    } else {
+                        val waitMs = maxOf(SUBSYNC_SETTLE_POLL_MIN_MS, view.reopenAfterMs ?: pollMs)
+                        update { it.copy(phase = AutoMatchPhase.MATCHING) }
+                        runPollLoop(myRun, view.jobId, initialDelayMs = waitMs)
+                    }
+                    return@launchRunJob
+                }
+                update { it.copy(phase = AutoMatchPhase.MATCHING) }
+                runPollLoop(myRun, view.jobId, initialDelayMs = pollMs)
+                return@launchRunJob
+            }
+
+            // Start failed (400/403/404/409/429/501/503/5xx/network): no jobId started.
+            val err = IptvSubSyncRules.classifyStartError(res.status, res.body)
+            if (err.unavailable) {
+                markUnavailable()
+            }
+            val baseWait = (err.reopenAfterMs ?: 0L).coerceAtLeast(0L)
+            val waitMs = if (!err.canReopen) maxOf(baseWait, SUBSYNC_SAFE_FALLBACK_MS) else baseWait
+            if (abandoned) {
+                waitAndFinishAbandoned(myRun, waitMs)
+                return@launchRunJob
+            }
+            val kind = if (err.unavailable) AutoMatchOutcomeKind.UNAVAILABLE else AutoMatchOutcomeKind.ERROR
+            enterSettlingReopen(myRun, waitMs, AutoMatchOutcome(kind, note = err.message))
+        }
     }
 
     /** User pressed Cancel or Back once on the calm panel: cancels on server and resumes once settled. */
@@ -613,8 +690,7 @@ class IptvSubSyncController(
         val jid = _state.value.jobId
         update { it.copy(phase = AutoMatchPhase.CANCELLING) }
         if (phase == AutoMatchPhase.MATCHING && jid != null) {
-            activeJob?.cancel()
-            activeJob = scope.launch { runCancelLoop(myRun, jid) }
+            launchRunJob(myRun) { runCancelLoop(myRun, jid) }
         }
     }
 
@@ -638,8 +714,7 @@ class IptvSubSyncController(
             AutoMatchPhase.MATCHING -> {
                 update { it.copy(phase = AutoMatchPhase.CANCELLING) }
                 if (jid != null) {
-                    activeJob?.cancel()
-                    activeJob = scope.launch { runCancelLoop(myRun, jid) }
+                    launchRunJob(myRun) { runCancelLoop(myRun, jid) }
                 }
             }
 
@@ -835,13 +910,35 @@ class IptvSubSyncController(
         finishAbandoned(myRun)
     }
 
-    private fun finishAbandoned(myRun: Long) {
+    private suspend fun finishBeforeCloseCancelled(myRun: Long) {
         if (myRun != runId) return
-        watchdogJob?.cancel()
-        watchdogJob = null
+        ++activeJobToken
         activeJob = null
         _state.value = AutoMatchSnapshot(phase = AutoMatchPhase.IDLE, unavailable = _state.value.unavailable)
         releaseGateToken()
+        cancelWatchdogIfNotCurrent(coroutineContext[Job])
+        adapter.onNote(AUTO_MATCH_CANCELLED_MESSAGE)
+    }
+
+    private suspend fun finishCloseFailed(myRun: Long) {
+        if (myRun != runId) return
+        ++activeJobToken
+        activeJob = null
+        _state.value = AutoMatchSnapshot(phase = AutoMatchPhase.IDLE, unavailable = _state.value.unavailable)
+        releaseGateToken()
+        cancelWatchdogIfNotCurrent(coroutineContext[Job])
+        if (!abandoned) {
+            adapter.onNote("Couldn't pause the stream for auto-match.")
+        }
+    }
+
+    private suspend fun finishAbandoned(myRun: Long) {
+        if (myRun != runId) return
+        ++activeJobToken
+        activeJob = null
+        _state.value = AutoMatchSnapshot(phase = AutoMatchPhase.IDLE, unavailable = _state.value.unavailable)
+        releaseGateToken()
+        cancelWatchdogIfNotCurrent(coroutineContext[Job])
     }
 
     private suspend fun enterSettlingReopen(
@@ -873,8 +970,7 @@ class IptvSubSyncController(
             finishAbandoned(myRun)
             return
         }
-        watchdogJob?.cancel()
-        watchdogJob = null
+        cancelWatchdogIfNotCurrent(coroutineContext[Job])
         update { it.copy(phase = AutoMatchPhase.REOPENING) }
         // Release the shared gate before reopening so adapter.reopenStream can pass through it without deadlocking.
         releaseGateToken()
@@ -892,6 +988,7 @@ class IptvSubSyncController(
         } catch (_: Exception) {
         }
         if (myRun != runId) return
+        ++activeJobToken
         activeJob = null
         _state.value = AutoMatchSnapshot(phase = AutoMatchPhase.IDLE, unavailable = _state.value.unavailable)
     }

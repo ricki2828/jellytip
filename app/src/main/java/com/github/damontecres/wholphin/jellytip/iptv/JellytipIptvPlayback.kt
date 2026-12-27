@@ -191,6 +191,9 @@ class JellytipIptvPlayback
 
         private var pendingAudioRestore: IptvTracks.SavedAudio? = null
         private var pendingAudioTarget: IptvTarget? = null
+        private var lastRestoredAudio: Pair<Player, IptvTracks.SavedAudio>? = null
+        private var openPlayWhenReady: Boolean = true
+        private var openPlaybackParameters: PlaybackParameters? = null
 
         /** The ExoPlayer once created (Compose state so surfaces appear when it exists). */
         var player by mutableStateOf<ExoPlayer?>(null)
@@ -559,6 +562,7 @@ class JellytipIptvPlayback
             if (_autoMatchActive.value) abandonAutoMatch("play ${target.channelId} ($reason)")
             pendingAudioRestore = null
             pendingAudioTarget = null
+            lastRestoredAudio = null
             val s = _state.value
             if (s.target == target && (s is IptvPlayState.Opening || s is IptvPlayState.Playing)) {
                 JellytipTrace.player("iptv", "play ${target.channelId} skipped: already ${describe(s)} ($reason)")
@@ -697,7 +701,15 @@ class JellytipIptvPlayback
             // Mid-recovery (a skip's remux open failed and is backing off): the reopen counts as the recovery's own, so the
             // machine sees Opened then Recovered and doesn't leave "Reconnecting…" over a playing picture
             val recovering = recTarget == t && rec.phase in setOf(StreamRecovery.Phase.RECONNECTING, StreamRecovery.Phase.SWITCHED)
-            launchOpen(t, why, recovering = recovering, remux = true, seekMs = ms)
+            launchOpen(
+                t,
+                why,
+                recovering = recovering,
+                remux = true,
+                seekMs = ms,
+                playWhenReady = openPlayWhenReady,
+                playbackParameters = openPlaybackParameters,
+            )
         }
 
         /** The skip being converted right now (ms), null when none; [skipStartedAt] when it was asked for. */
@@ -760,6 +772,8 @@ class JellytipIptvPlayback
             remuxDurationMs = null
             pendingRemuxSeekMs = null
             skipDurMs = 0L
+            openPlayWhenReady = true
+            openPlaybackParameters = null
             _note.value = null
         }
 
@@ -832,7 +846,15 @@ class JellytipIptvPlayback
                             scope.launch {
                                 delay(fx.delayMs)
                                 if (recTarget != t) return@launch
-                                launchOpen(t, "recovery ${rec.attempt}/${rec.max} ${fx.format}", fx.format, recovering = true, seekMs = seek)
+                                launchOpen(
+                                    t,
+                                    "recovery ${rec.attempt}/${rec.max} ${fx.format}",
+                                    fx.format,
+                                    recovering = true,
+                                    seekMs = seek,
+                                    playWhenReady = openPlayWhenReady,
+                                    playbackParameters = openPlaybackParameters,
+                                )
                             }
                     }
                     StreamRecovery.Effect.Exit -> {}
@@ -990,6 +1012,8 @@ class JellytipIptvPlayback
         ) {
             val startMs = seekMs ?: target.resumeMs
             openStartMs = startMs
+            openPlayWhenReady = playWhenReady
+            openPlaybackParameters = playbackParameters
             job?.cancel()
             okJob?.cancel()
             val gen = ownerPolicy.bump()
@@ -1133,11 +1157,31 @@ class JellytipIptvPlayback
             val matched = IptvTracks.matchSavedAudio(tracks, saved)
             if (matched != null) {
                 IptvTracks.pick(p, matched)
+                if (clear) {
+                    lastRestoredAudio = p to saved
+                }
             }
             if (clear) {
                 pendingAudioRestore = null
                 pendingAudioTarget = null
             }
+        }
+
+        /**
+         * Re-applies the saved audio track right after the page's [IptvTracks.applyPrefs] runs on a newly built
+         * player, in case STATE_READY fired and cleared [pendingAudioRestore] before the DisposableEffect ran.
+         */
+        fun reapplyRestoredAudio(
+            target: IptvTarget,
+            targetPlayer: Player,
+        ) {
+            if (loadedTarget != target) return
+            val saved =
+                lastRestoredAudio?.takeIf { it.first === targetPlayer }?.also { lastRestoredAudio = null }?.second
+                    ?: pendingAudioRestore?.takeIf { pendingAudioTarget == target }
+                    ?: return
+            val matched = IptvTracks.matchSavedAudio(targetPlayer.currentTracks, saved) ?: return
+            IptvTracks.pick(targetPlayer, matched)
         }
 
         /**
@@ -1163,33 +1207,38 @@ class JellytipIptvPlayback
                 )
             // Save watching position BEFORE releasing ExoPlayer (progress is never 0 and never marks watched)
             saveProgress(target)
-            _autoMatchActive.value = true
-            autoMatchAbandon = onAbandon
-            ownerPolicy.bump()
-            job?.cancel()
-            okJob?.cancel()
-            orphanJob?.cancel()
-            recTimer?.cancel()
-            watchJob?.cancel()
-            stableJob?.cancel()
-            skipTicker?.cancel()
-            skipOpenMs = null
-            pendingRemuxSeekMs = null
-            recTarget = null
-            _note.value = null
-            loadedTarget = null
-            loadedContainer = null
-            isDirect = false
-            // Full stop + release guarantees ExoPlayer's playback thread closes the HTTP socket before returning
-            player?.let {
-                it.stop()
-                it.clearMediaItems()
-                it.removeListener(listener)
-                it.release()
+            try {
+                _autoMatchActive.value = true
+                autoMatchAbandon = onAbandon
+                ownerPolicy.bump()
+                job?.cancel()
+                okJob?.cancel()
+                orphanJob?.cancel()
+                recTimer?.cancel()
+                watchJob?.cancel()
+                stableJob?.cancel()
+                skipTicker?.cancel()
+                skipOpenMs = null
+                pendingRemuxSeekMs = null
+                recTarget = null
+                _note.value = null
+                loadedTarget = null
+                loadedContainer = null
+                isDirect = false
+                // Full stop + release guarantees ExoPlayer's playback thread closes the HTTP socket before returning
+                player?.let {
+                    it.stop()
+                    it.clearMediaItems()
+                    it.removeListener(listener)
+                    it.release()
+                }
+                player = null
+                setState(IptvPlayState.Idle, "auto-match suspend")
+                updateKeepScreenOn(null)
+            } catch (e: Exception) {
+                clearAutoMatchState()
+                throw e
             }
-            player = null
-            setState(IptvPlayState.Idle, "auto-match suspend")
-            updateKeepScreenOn(null)
             return saved
         }
 
@@ -1209,6 +1258,7 @@ class JellytipIptvPlayback
             remuxAsked = saved.remux
             pendingAudioRestore = saved.audioTrack
             pendingAudioTarget = target
+            lastRestoredAudio = null
             launchOpen(
                 target = target,
                 reason = "auto-match reopen",
@@ -1227,6 +1277,7 @@ class JellytipIptvPlayback
             autoMatchAbandon = null
             pendingAudioRestore = null
             pendingAudioTarget = null
+            lastRestoredAudio = null
             JellytipTrace.player("iptv", "auto-match abandon ($reason)")
             fn?.invoke()
             updateKeepScreenOn(player)
@@ -1238,6 +1289,7 @@ class JellytipIptvPlayback
             autoMatchAbandon = null
             pendingAudioRestore = null
             pendingAudioTarget = null
+            lastRestoredAudio = null
             updateKeepScreenOn(player)
         }
 
@@ -1286,6 +1338,7 @@ class JellytipIptvPlayback
             if (_autoMatchActive.value) abandonAutoMatch(reason)
             pendingAudioRestore = null
             pendingAudioTarget = null
+            lastRestoredAudio = null
             ownerPolicy.bump()
             job?.cancel()
             okJob?.cancel()
