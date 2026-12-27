@@ -1819,6 +1819,13 @@ class IptvExternalSubtitlesTest {
 
                 playback.reapplyRestoredAudio(film, exo)
                 assertTrue("reapplyRestoredAudio must restore French after late applyPrefs", frGroup in currentParams.overrides)
+
+                // (c) The film is back: the viewer presses Play and skips. The old pause must not come back.
+                playback.seekTo(300_000L)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(3, playPaths.size)
+                verify(exactly = 2) { exo.playWhenReady = false }
+                verify(exactly = 1) { exo.playWhenReady = true }
             } finally {
                 IptvTracks.appliedBy = null
                 IptvStreamFail.forgetLocal(film.channelId)

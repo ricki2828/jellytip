@@ -395,6 +395,9 @@ class JellytipIptvPlayback
                         player?.let { applyPendingAudio(t, it.currentTracks, clear = true) }
                         setState(IptvPlayState.Playing(t), "ready")
                         pendingRemuxSeekMs = null
+                        // The auto-match reopen is back as it was: a later skip or reconnect must not pause the film again
+                        openPlayWhenReady = true
+                        openPlaybackParameters = null
                         if (recTarget == t) {
                             dispatch(StreamRecovery.Event.Recovered)
                             watchStalls(t)
@@ -451,7 +454,14 @@ class JellytipIptvPlayback
                             JellytipTrace.player("iptv", "container unsupported ${t.channelId}: server remux from ${at / 1000} s")
                             stopPlayer()
                             _note.value = "Converting…"
-                            launchOpen(t, "server remux (container unsupported)", remux = true, seekMs = at)
+                            launchOpen(
+                                t,
+                                "server remux (container unsupported)",
+                                remux = true,
+                                seekMs = at,
+                                playWhenReady = openPlayWhenReady,
+                                playbackParameters = openPlaybackParameters,
+                            )
                         } else {
                             JellytipTrace.player("iptv", "container unsupported ${t.channelId} even after asking for the remux")
                             reportFail(t, "decode")
@@ -471,7 +481,15 @@ class JellytipIptvPlayback
                             // A film goes on where it was: once stopped the player has no position any more
                             val seek = if (t.isLive) null else positionMs().takeIf { it > 5_000L } ?: rec.resumeAt?.times(1000) ?: openStartMs
                             stopPlayer()
-                            launchOpen(t, "renew after ${http?.responseCode}", rec.format, recovering = recovering, seekMs = seek)
+                            launchOpen(
+                                t,
+                                "renew after ${http?.responseCode}",
+                                rec.format,
+                                recovering = recovering,
+                                seekMs = seek,
+                                playWhenReady = openPlayWhenReady,
+                                playbackParameters = openPlaybackParameters,
+                            )
                         }
                         link == IptvRules.LinkFailure.FULL -> dispatch(StreamRecovery.Event.Busy)
                         link == IptvRules.LinkFailure.RENEW -> dispatch(StreamRecovery.Event.Fatal(StreamRecovery.Denied.LINK))
