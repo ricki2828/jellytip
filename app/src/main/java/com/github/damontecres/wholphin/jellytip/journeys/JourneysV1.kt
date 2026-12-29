@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.jellytip.journeys
 
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodItem
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodParse
+import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -400,18 +401,9 @@ object JourneysV1 {
         total: Int,
     ): String = "$title · ${seenLine(done, total)}".uppercase()
 
-    fun runtime(min: Int?): String? =
-        min?.takeIf { it > 0 }?.let {
-            val h = it / 60
-            val m = it % 60
-            when {
-                h == 0 -> "$m m"
-                m == 0 -> "$h h"
-                else -> "$h h $m m"
-            }
-        }
+    fun runtime(min: Int?): String? = JellytipStageRules.runtime(min)
 
-    /** "2 h 2 m · ★ 7.4 · Library" (the year sits with the title): the source is a small fact, library and IPTV look the same. */
+    /** "2h 2m · ★ 7.4 · Library" (the year sits with the title): the source is a small fact, library and IPTV look the same. */
     fun meta(s: JvStep): String =
         listOfNotNull(
             runtime(s.runtimeMin),

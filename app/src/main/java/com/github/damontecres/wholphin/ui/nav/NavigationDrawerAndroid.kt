@@ -31,6 +31,13 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
@@ -323,7 +330,7 @@ private fun DrawerSheet(
                 }
             }.focusGroup()
 
-    // Collapsed: soft left gradient so rail icons stay legible over imagery; open: translucent panel
+    // Collapsed: soft left gradient so rail icons stay legible over imagery; open: the panel and its right line
     val panelAlpha by animateFloatAsState(if (drawerState.currentValue == DrawerValue.Open) 1f else 0f, label = "panelAlpha")
     Box(
         modifier =
@@ -340,7 +347,14 @@ private fun DrawerSheet(
                     )
                 }
                 if (panelAlpha > 0f) {
-                    drawRect(color = JellytipDrawerNight.copy(alpha = 0.92f), alpha = panelAlpha)
+                    drawRect(color = JellytipDrawerPanel, alpha = panelAlpha)
+                    val hairline = 1.dp.toPx()
+                    drawRect(
+                        color = JellytipDrawerHairline,
+                        topLeft = Offset(size.width - hairline, 0f),
+                        size = Size(hairline, size.height),
+                        alpha = panelAlpha,
+                    )
                 }
             },
     ) {
@@ -366,6 +380,10 @@ internal val CollapsedDrawerItemWidth = 64.dp
 internal val ExpandedDrawerItemWidth = 224.dp
 internal val DrawerIconSize = 24.dp
 internal val JellytipDrawerNight = Color(0xFF0A0A0A)
+
+/** The open drawer: nothing of the page reads through it, and a thin line ends it. */
+private val JellytipDrawerPanel = Color(0xFF0E0E12)
+private val JellytipDrawerHairline = Color(0x24FFFFFF)
 internal val JellytipDrawerText = Color(0xFFF2F2F0)
 internal val JellytipDrawerAccent = Color(0xFFE2264D)
 
@@ -378,11 +396,25 @@ internal val JellytipDrawerQuiet = Color(0xFFA1A19F)
 /** The closed rail lies over the page's picture, so its icons are lighter. */
 internal val JellytipDrawerQuietClosed = Color(0xFFB5B5B3)
 private val DrawerItemShape = RoundedCornerShape(10.dp)
+
+/** The focused row's cream: 12 dp off both edges of the panel. Only the fill is inset, so icons and labels stay where they are. */
+private val DrawerPillShape =
+    object : Shape {
+        override fun createOutline(
+            size: Size,
+            layoutDirection: LayoutDirection,
+            density: Density,
+        ): Outline =
+            with(density) {
+                val inset = 12.dp.toPx().coerceAtMost(size.width / 2)
+                Outline.Rounded(RoundRect(Rect(inset, 0f, size.width - inset, size.height), CornerRadius(10.dp.toPx())))
+            }
+    }
 internal val DrawerIconPadding = (ListItemDefaults.IconSize - DrawerIconSize) / 2
 internal val DrawerAnimationStiffness = Spring.StiffnessMedium
 
 /** Room kept free at the open drawer's right edge, so a long label or sub-line ends before it (and shows an ellipsis). */
-internal val DrawerItemEndPadding = 16.dp
+internal val DrawerItemEndPadding = 20.dp
 
 /** Open drawer: one-line labels end in an ellipsis. Closed rail: clipped as before (the label is hidden there, an ellipsis must not peek out). */
 internal fun drawerTextOverflow(drawerOpen: Boolean): TextOverflow = if (drawerOpen) TextOverflow.Ellipsis else TextOverflow.Clip
@@ -423,7 +455,7 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
 
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    // The same 16 dp at the end of the headline and the sub-line while the drawer is open
+    // The same room at the end of the headline and the sub-line while the drawer is open
     val endPad = if (hasFocus) DrawerItemEndPadding else 0.dp
     ListItem(
         selected = selected,
@@ -441,7 +473,7 @@ internal fun NavigationDrawerScope.NavigationDrawerItem(
         modifier =
             modifier
                 // Outside the list item, which would clip it. Only while open (hasFocus): on the closed rail focus is just passing
-                .jtFocusFill(focused && hasFocus, shape = DrawerItemShape)
+                .jtFocusFill(focused && hasFocus, shape = DrawerPillShape)
                 .layout { measurable, constraints ->
                     val width = animatedWidth.roundToPx()
                     val height = navDrawerItemHeight.roundToPx()

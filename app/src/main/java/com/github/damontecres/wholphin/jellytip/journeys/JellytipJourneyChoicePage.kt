@@ -109,7 +109,7 @@ internal object ChoiceTokens {
     val Quiet = Ivory.copy(alpha = 0.7f)
     val Jelly = Color(0xFFE2264D)
     val Gold = Color(0xFFE8B838)
-    val Green = Color(0xFF4ADE80)
+    val Ready = Ivory.copy(alpha = 0.6f)
     val Amber = Color(0xFFF59E0B)
     val Hairline = Color(0x24FFFFFF)
     val Panel = Color(0xFF111114)
@@ -813,7 +813,7 @@ private fun ReadyTile(
             val shade = if (isLarge) 0.30f else 0.40f
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to ChoiceTokens.Void.copy(alpha = 0.62f), 0.2f to Color.Transparent, shade to Color.Transparent, shade + 0.28f to ChoiceTokens.Void.copy(alpha = 0.82f), 1f to ChoiceTokens.Void.copy(alpha = 0.97f))))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.align(Alignment.TopStart).padding(14.dp)) {
-                Dot(ChoiceTokens.Green)
+                Dot(ChoiceTokens.Ready)
                 if (isLarge) {
                     Line(JourneyChoice.unseenFor(people), Modifier.testTag("jv-unseen"), color = ChoiceTokens.Ivory, weight = FontWeight.SemiBold)
                     JourneyChoice.others(st, people)?.let { Line(" · $it", Modifier.testTag("jv-others")) }
@@ -873,7 +873,7 @@ private fun facts(
         }
         rating?.let {
             dot()
-            withStyle(SpanStyle(color = ChoiceTokens.Gold)) { append("★ ") }
+            withStyle(SpanStyle(color = ChoiceTokens.Ink2)) { append("★ ") }
             withStyle(SpanStyle(color = ChoiceTokens.Ivory, fontWeight = FontWeight.SemiBold)) { append(it) }
         }
         last?.let {

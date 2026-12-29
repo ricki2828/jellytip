@@ -55,7 +55,7 @@ class JellytipDetailsHeroTest {
     fun runtimeEdges() {
         assertEquals("", buildDetailsHero(title = "X", runTimeTicks = 0L).infoText)
         assertEquals("", buildDetailsHero(title = "X", runTimeTicks = minutes(0) + 1).infoText)
-        assertEquals("1h 0m", buildDetailsHero(title = "X", runTimeTicks = minutes(60)).infoText)
+        assertEquals("1h", buildDetailsHero(title = "X", runTimeTicks = minutes(60)).infoText)
         assertEquals("59m", buildDetailsHero(title = "X", runTimeTicks = minutes(59)).infoText)
     }
 

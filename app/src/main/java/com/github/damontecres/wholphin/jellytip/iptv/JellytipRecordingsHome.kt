@@ -278,9 +278,7 @@ private fun Chip(
 }
 
 private fun durationLabel(r: IptvRecording): String? {
-    val min = ((r.stop - r.start) / 60).toInt()
-    if (min <= 0) return null
-    return if (min >= 60) "${min / 60}h ${min % 60}m".replace(" 0m", "") else "$min min"
+    return com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.runtime(((r.stop - r.start) / 60).toInt())
 }
 
 /** "Today 12:14 pm", "Tomorrow 8:00 am", or "Sat 7:30 pm" within the week, else "12 Nov 7:30 pm". */

@@ -81,7 +81,7 @@ fun CollectionButtons(
             item("favorite") {
                 val favorite = remember(state.collection) { state.collection?.favorite == true }
                 ExpandableFaButton(
-                    title = if (favorite) R.string.remove_favorite else R.string.add_favorite,
+                    title = if (favorite) R.string.jellytip_my_list_remove else R.string.jellytip_my_list_add,
                     iconStringRes = R.string.fa_heart,
                     onClick = favoriteOnClick,
                     iconColor = if (favorite) Color.Red else Color.Unspecified,

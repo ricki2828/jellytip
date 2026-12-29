@@ -40,7 +40,7 @@ import timber.log.Timber
 import java.io.File
 import java.time.Instant
 
-/** Human label for the delete dialogs: "Title (year)", or "Show - S1:E3 - Episode" for episodes. */
+/** Human label for the delete dialogs: "Title (year)", or "Show - S1 E3 - Episode" for episodes. */
 fun BaseItem.jellytipDeleteLabel(): String {
     val t = title ?: name ?: "this item"
     return when (type) {
@@ -56,7 +56,7 @@ fun BaseItem.jellytipDeleteLabel(): String {
 private fun org.jellyfin.sdk.model.api.BaseItemDto.seasonEpisodeLabel(): String? {
     val s = parentIndexNumber
     val e = indexNumber
-    return if (s != null && e != null) "S$s:E$e" else null
+    return if (s != null && e != null) "S$s E$e" else null
 }
 
 /** Records every delete (title, id, time) to the app log and to filesDir/jellytip-deletes.log. */

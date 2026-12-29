@@ -34,6 +34,7 @@ import com.github.damontecres.wholphin.jellytip.iptv.AutoMatchPhase
 import com.github.damontecres.wholphin.jellytip.iptv.AutoMatchServerState
 import com.github.damontecres.wholphin.jellytip.iptv.AutoMatchSnapshot
 import com.github.damontecres.wholphin.jellytip.iptv.IptvAutoMatchPanel
+import com.github.damontecres.wholphin.jellytip.iptv.IptvSubRules
 import com.github.damontecres.wholphin.jellytip.iptv.IptvSubtitleListBody
 import com.github.damontecres.wholphin.jellytip.iptv.IptvTrackColumns
 import com.github.damontecres.wholphin.jellytip.iptv.IptvTrackMenuBody
@@ -149,7 +150,8 @@ class IptvSubtitlesShotsTest {
                 embeddedSubs,
                 IptvTrackColumns.ExternalState(
                     supported = true,
-                    trackLabel = "Harbour.Mist.2024.WEB-DL",
+                    trackLabel = IptvSubRules.foundLabel("eng"),
+                    trackRelease = "Harbour.Mist.2024.WEB-DL",
                     active = true,
                     offsetMs = 500L,
                 ),
@@ -172,7 +174,7 @@ class IptvSubtitlesShotsTest {
         compose.waitForIdle()
 
         // Walk Down from the found subtitle through Get subtitles -> More subtitles… -> Subtitle timing
-        assertEquals("Harbour.Mist.2024.WEB-DL", focusedLabel())
+        assertEquals("English · Found", focusedLabel())
         val downLabels =
             List(3) {
                 compose.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
@@ -191,7 +193,7 @@ class IptvSubtitlesShotsTest {
                 compose.waitForIdle()
                 focusedLabel()
             }
-        assertEquals(listOf("More subtitles…", "Get subtitles", "Harbour.Mist.2024.WEB-DL", "Spanish", "Off"), upLabels)
+        assertEquals(listOf("More subtitles…", "Get subtitles", "English · Found", "Spanish", "Off"), upLabels)
     }
 
     @Test
@@ -258,7 +260,8 @@ class IptvSubtitlesShotsTest {
                 embeddedSubs,
                 IptvTrackColumns.ExternalState(
                     supported = true,
-                    trackLabel = "Harbour.Mist.2024.WEB-DL",
+                    trackLabel = IptvSubRules.foundLabel("eng"),
+                    trackRelease = "Harbour.Mist.2024.WEB-DL",
                     active = true,
                     offsetMs = 500L,
                 ),
@@ -335,7 +338,8 @@ class IptvSubtitlesShotsTest {
                 manyEmbedded,
                 IptvTrackColumns.ExternalState(
                     supported = true,
-                    trackLabel = "Harbour.Mist.2024.WEB-DL",
+                    trackLabel = IptvSubRules.foundLabel("eng"),
+                    trackRelease = "Harbour.Mist.2024.WEB-DL",
                     active = true,
                     offsetMs = 1_200L,
                 ),

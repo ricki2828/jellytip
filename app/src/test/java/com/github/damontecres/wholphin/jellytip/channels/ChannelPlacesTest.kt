@@ -163,7 +163,7 @@ class ChannelPlacesTest {
     @Test
     fun `words of the guide`() {
         assertEquals("7:20 pm to 9:08 pm", ChannelGuide.span(slots[0], utc))
-        assertEquals("1h 08m left", ChannelGuide.left(slots[0], at8))
+        assertEquals("1h 8m left", ChannelGuide.left(slots[0], at8))
         assertEquals("Ending", ChannelGuide.left(slots[0], at8 + 68 * min - 5_000))
         assertEquals("1996 · 1h 48m", ChannelGuide.facts(ferry))
         assertEquals("Next film · Until 11:02 pm", ChannelGuide.comingUp(slots.drop(1), ChanType.MOVIE, utc))

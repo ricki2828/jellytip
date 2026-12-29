@@ -135,14 +135,14 @@ class RoomTabsTest {
     @Test
     fun moviesTabsInOrder() {
         start()
-        assertEquals(listOf("Recommended", "Library", "Collections", "Favorites", "Journeys", "Box sets", "Genres"), strip())
+        assertEquals(listOf("Recommended", "Library", "Collections", "My list", "Journeys", "Box sets", "Genres"), strip())
     }
 
     @Test
     fun nothingEmptyForALimitedProfile() {
         extras = listOf(Tab.FAVORITES)
         start()
-        assertEquals(listOf("Recommended", "Library", "Favorites", "Box sets", "Genres"), strip())
+        assertEquals(listOf("Recommended", "Library", "My list", "Box sets", "Genres"), strip())
     }
 
     /** The tab remembered for a library is a number: it still means the same tab. */
@@ -164,26 +164,26 @@ class RoomTabsTest {
         val again = StateRestorationTester(compose)
         again.setContent { stage.Content { Page() } }
         compose.waitForIdle()
-        openTab("Favorites")
+        openTab("My list")
         extras = emptyList()
         again.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
         compose.onNodeWithTag("FAVORITES00").assertExists()
-        compose.onNode(hasText("Favorites") and hasClickAction()).assertExists()
+        compose.onNode(hasText("My list") and hasClickAction()).assertExists()
     }
 
     @Test
     fun aLateTabDoesNotMoveTheFocusOrRebuildThePage() {
         extras = listOf(Tab.FAVORITES)
         start()
-        focusTab("Favorites")
+        focusTab("My list")
         val before = built
         compose.runOnUiThread { extras = Tab.entries.toList() }
         compose.waitForIdle()
-        assertEquals("Favorites", compose.onWhat())
+        assertEquals("My list", compose.onWhat())
         assertEquals("the open page was not built again", before, built)
         assertEquals("Collections", compose.key(Key.DirectionLeft, 300))
-        assertEquals("Favorites", compose.key(Key.DirectionRight, 300))
+        assertEquals("My list", compose.key(Key.DirectionRight, 300))
         assertEquals("Journeys", compose.key(Key.DirectionRight, 300))
         // An answer that takes a tab away waits for the next visit
         compose.runOnUiThread { extras = listOf(Tab.FAVORITES) }

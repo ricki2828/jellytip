@@ -47,6 +47,7 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
+import com.github.damontecres.wholphin.jellytip.jellytipBottomFade
 import com.github.damontecres.wholphin.ui.playback.formatSubtitleDelay
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import java.util.Locale
@@ -257,7 +258,10 @@ object IptvTrackColumns {
     /** External-subtitle state for the Subtitles column (supported = films & episodes only). */
     data class ExternalState(
         val supported: Boolean,
+        /** What the row says: "English · Found". */
         val trackLabel: String? = null,
+        /** The release name, on the quiet line under it. */
+        val trackRelease: String? = null,
         val active: Boolean = false,
         val offsetMs: Long = 0L,
         val busy: Boolean = false,
@@ -331,6 +335,7 @@ object IptvTrackColumns {
             rows.add(
                 Entry(
                     label = extLabel,
+                    supporting = external.trackRelease?.takeIf { it.isNotBlank() },
                     selected = extActive,
                     key = KEY_EXTERNAL,
                     action = Action.EXTERNAL,
@@ -585,7 +590,7 @@ private fun TrackColumn(
             state = listState,
             contentPadding = PaddingValues(top = 4.dp, bottom = 14.dp, start = 4.dp, end = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.heightIn(max = 384.dp).testTag("iptv-track-col-$title"),
+            modifier = Modifier.heightIn(max = 460.dp).jellytipBottomFade(listState, 28.dp).testTag("iptv-track-col-$title"),
         ) {
             itemsIndexed(entries, key = { _, e -> e.key }) { _, e ->
                 val requester = requesters.getOrPut(e.key) { FocusRequester() }

@@ -73,7 +73,7 @@ data class JellytipTileModel(
     val cornerText: String? = null,
     /** 2:3 poster tile (the art is a poster that carries its own title) instead of the 16:9 titled tile. */
     val poster: Boolean = false,
-    /** Continue Watching / Next Up info line ("S2 E5 · 23 min left"); null = none. Landscape only. */
+    /** Continue Watching / Next Up info line ("S2 E5 · 23m left"); null = none. Landscape only. */
     val info: String? = null,
 )
 

@@ -133,6 +133,21 @@ class IptvExternalSubtitlesTest {
 
     // ---------- 2. Cue lookup with timing shift and remux start offset ----------
 
+    /** The menu says what a found track is; the release name is the quiet line under it. */
+    @Test
+    fun aFoundTrackIsNamedByItsLanguage() {
+        assertEquals("English · Found", IptvSubRules.foundLabel("eng"))
+        assertEquals("Found subtitles", IptvSubRules.foundLabel(" "))
+        val row =
+            IptvTrackColumns
+                .subtitles(
+                    emptyList(),
+                    IptvTrackColumns.ExternalState(supported = true, trackLabel = IptvSubRules.foundLabel("eng"), trackRelease = "Harbour.Mist.2024.WEB-DL", active = true),
+                ).first { it.key == IptvTrackColumns.KEY_EXTERNAL }
+        assertEquals("English · Found", row.label)
+        assertEquals("Harbour.Mist.2024.WEB-DL", row.supporting)
+    }
+
     @Test
     fun findsCorrectCuesWithShiftAndRemuxStartOffset() {
         val index =
