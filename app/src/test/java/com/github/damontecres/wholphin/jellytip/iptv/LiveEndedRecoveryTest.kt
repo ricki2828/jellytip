@@ -773,27 +773,6 @@ class LiveEndedRecoveryTest {
     }
 
     @Test
-    fun reconnectOfAFilmThatComesBackPausedIsWatchedTooAndRetryPlays() {
-        val h = harness(film, playState = IptvPlayState.Idle, loaded = null, recTarget = null)
-        startTargetPlaying(h, film)
-        h.playback.set("openPlayWhenReady", false) // (as left by an auto-match reopen that failed before it was ready)
-        h.state = Player.STATE_BUFFERING
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(32))
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(StreamRecovery.backoffMs(1) + 10L))
-        val first = h.playback.get("rec") as StreamRecovery.State
-        assertEquals(1, first.attempt)
-        assertEquals(StreamRecovery.Conn.HELD, first.conn)
-        assertFalse(h.playWhenReady)
-
-        // No data for 30 s on that paused reconnect: the next attempt follows, it does not say "Reconnecting…" for ever
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(32))
-        assertEquals(2, (h.playback.get("rec") as StreamRecovery.State).attempt)
-
-        h.playback.retry()
-        assertEquals(true, h.playback.get("openPlayWhenReady"))
-    }
-
-    @Test
     fun deadTrickleOnFilmExhaustsRecoveryAttemptsAndGivesUp() {
         val spec = DataSpec(Uri.parse("http://example.invalid/film.mkv"))
         val ds = mockk<DataSource>(relaxed = true)

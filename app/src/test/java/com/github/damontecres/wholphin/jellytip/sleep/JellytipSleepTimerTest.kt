@@ -225,20 +225,4 @@ class JellytipSleepTimerTest {
         t.detach() // the only host: grace starts (a leaked count would not)
         assertTrue(t.state.value.mode is Mode.Minutes)
     }
-
-    @Test
-    fun shiftPushesMinutesDeadlineForwardWithoutAffectingOtherModes() {
-        val m = t.arm(Choice.Min(30), 0) as Mode.Minutes
-        val shifted = t.shift(m, 45_000L) as Mode.Minutes
-        assertEquals(m.deadlineMs + 45_000L, shifted.deadlineMs)
-        assertEquals(m, t.shift(m, 0L))
-        assertEquals(m, t.shift(m, -5_000L))
-        assertEquals(Mode.Off, t.shift(Mode.Off, 45_000L))
-        assertEquals(Mode.EndOfItem, t.shift(Mode.EndOfItem, 45_000L))
-        assertEquals(Mode.Episodes(2), t.shift(Mode.Episodes(2), 45_000L))
-
-        t.set(Choice.Min(30), 0)
-        t.shiftBy(45_000L)
-        assertEquals(30 * 60_000L + 45_000L, (t.state.value.mode as Mode.Minutes).deadlineMs)
-    }
 }

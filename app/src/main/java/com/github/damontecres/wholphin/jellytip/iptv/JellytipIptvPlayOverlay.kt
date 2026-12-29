@@ -268,7 +268,7 @@ internal fun IptvPlayOverlay(
                     onClick = onPlayPause,
                     onControllerInteraction = onInteraction,
                     interactionSource = playSource,
-                    modifier = Modifier.focusRequester(playFocus).testTag("iptv-play-pause"),
+                    modifier = Modifier.focusRequester(playFocus),
                 )
                 PlaybackButton(
                     iconRes = R.drawable.jt_cc,
@@ -277,7 +277,6 @@ internal fun IptvPlayOverlay(
                     enabled = tracksEnabled,
                     badge = subtitlesOn,
                     interactionSource = tracksSource,
-                    modifier = Modifier.testTag("iptv-tracks"),
                 )
                 PlaybackButton(
                     iconRes = R.drawable.jt_settings,

@@ -7,13 +7,6 @@ import androidx.compose.runtime.collectAsState
 import com.github.damontecres.wholphin.jellytip.JellytipApi
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.net.URLEncoder
 import javax.inject.Inject
@@ -78,10 +71,6 @@ class JellytipIptvService
         /** The signed-in Jellyfin user id (null = nobody yet / signed out); per-person singletons reset when it changes. */
         val user: kotlinx.coroutines.flow.StateFlow<String?> = _user
 
-        /** Callback notified when [switchUser] runs so active IPTV playback / auto-match stops cleanly. */
-        @Volatile
-        var onUserSwitched: (() -> Unit)? = null
-
         /** The signed-in person changed: forget the last answer and start from the one saved for them (null = never asked). */
         fun switchUser(id: String?) {
             if (id == userKey) return
@@ -95,10 +84,6 @@ class JellytipIptvService
             lastSpace = null
             hasRecordings.value = false
             JellytipFantasy.switched()
-            IptvSubAvailability.reset()
-            IptvSubSyncAvailability.reset()
-            subPersistScope.coroutineContext.cancelChildren()
-            onUserSwitched?.invoke()
             _user.value = id
             SportBoardName.on = boardSeen()
             JellytipIptvState.hasIptv.value = id?.let { k -> prefs.takeIf { it.contains("has_$k") }?.getBoolean("has_$k", false) }
@@ -589,14 +574,6 @@ class JellytipIptvService
             api.userCall("v1/iptv/progress", body)
         }
 
-        fun currentUserKey(): String = api.currentUserKey()
-
-        /** What the player measured ([StreamMeter]), only for the person who watched -> the server's answer code, null = not reached. */
-        suspend fun sendSamples(
-            m: StreamMeter,
-            samples: List<StreamMeter.Sample>,
-        ): Int? = api.userCallForUser(m.user, "v1/iptv/play/samples", m.body(samples, android.os.SystemClock.elapsedRealtime()))?.first
-
         /** A Direct film / episode is still playing: renews its hold on the connection like [saveProgress], and saves nothing. */
         suspend fun keepAlive(item: String) {
             api.userCall("v1/iptv/direct/ping", JSONObject().put("id", item).toString())
@@ -605,95 +582,6 @@ class JellytipIptvService
         suspend fun play(query: String): IptvPlayResult {
             val res = api.userCall(query) ?: return IptvPlayResult.Failed("network", "The server can't be reached.")
             return IptvParse.play(res.first, res.second)
-        }
-
-        /** Scope that outlives the player screen so flush-on-leave subtitle state saves complete in order. */
-        val subPersistScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-
-        /** Scope that outlives the player screen so auto-match cancel + release-gate settle finish on leave or user switch. */
-        val subSyncScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-        private val subSaveMutex = Mutex()
-
-        /** Transport for `/v1/iptv/subs/…` (films and series episodes only). */
-        fun subtitleTransport(): IptvSubTransport {
-            val who = own.start()
-            return object : IptvSubTransport {
-                private suspend fun call(
-                    path: String,
-                    body: String? = null,
-                    timeoutMs: Long,
-                ): IptvSubHttp {
-                    if (!own.still(who)) throw CancellationException("user switched")
-                    val res = api.userCall(path, body, timeoutMs = timeoutMs)
-                    if (!own.still(who)) throw CancellationException("user switched")
-                    return res?.let { IptvSubHttp(it.first, it.second) } ?: IptvSubHttp(0, null)
-                }
-
-                override suspend fun search(path: String): IptvSubHttp = call(path, timeoutMs = SUB_SEARCH_TIMEOUT_MS)
-
-                override suspend fun get(body: String): IptvSubHttp = call("v1/iptv/subs/get", body, timeoutMs = SUB_GET_TIMEOUT_MS)
-
-                override suspend fun fetchVtt(path: String): IptvSubHttp = call(path, timeoutMs = IPTV_SUB_FILE_TIMEOUT_MS)
-
-                override suspend fun saveState(body: String) {
-                    subSaveMutex.withLock {
-                        if (!own.still(who)) return@withLock
-                        api.userCallForUser(who, "v1/iptv/subs/state", body, timeoutMs = SUB_STATE_TIMEOUT_MS)
-                    }
-                }
-            }
-        }
-
-        /** Transport for `/v1/iptv/subs/sync` and `/v1/iptv/direct/stop` (films and series episodes only). */
-        fun subSyncTransport(): IptvSubSyncTransport {
-            val who = own.start()
-            val capturedToken = api.currentAccessToken()
-            return object : IptvSubSyncTransport {
-                private suspend fun callForOwner(
-                    path: String,
-                    body: String? = null,
-                    timeoutMs: Long,
-                ): IptvSubSyncHttp {
-                    // Never throw CancellationException on profile switch: before sending, return 0 so no job starts
-                    // for the new user; after sending, pass the response back so IptvSubSyncController can cancel jobId.
-                    if (!own.still(who)) return IptvSubSyncHttp(0, null)
-                    val res = api.userCallForUser(who, path, body, timeoutMs = timeoutMs)
-                    return res?.let { IptvSubSyncHttp(it.first, it.second) } ?: IptvSubSyncHttp(0, null)
-                }
-
-                private suspend fun callForOwnerOrCaptured(
-                    path: String,
-                    body: String? = null,
-                    timeoutMs: Long,
-                ): IptvSubSyncHttp {
-                    val res =
-                        if (own.still(who)) {
-                            api.userCallForUser(who, path, body, timeoutMs = timeoutMs)
-                        } else if (!capturedToken.isNullOrBlank()) {
-                            api.userCallWithToken(capturedToken, path, body, timeoutMs = timeoutMs)
-                        } else {
-                            null
-                        }
-                    return res?.let { IptvSubSyncHttp(it.first, it.second) } ?: IptvSubSyncHttp(0, null)
-                }
-
-                override suspend fun directStop(item: String): IptvSubSyncHttp =
-                    callForOwner("v1/iptv/direct/stop", IptvSubSyncRules.directStopBody(item), timeoutMs = SUB_SYNC_DIRECT_STOP_TIMEOUT_MS)
-
-                override suspend fun start(body: String): IptvSubSyncHttp =
-                    callForOwner("v1/iptv/subs/sync", body, timeoutMs = SUB_SYNC_START_TIMEOUT_MS)
-
-                override suspend fun status(jobId: String): IptvSubSyncHttp {
-                    val path = IptvSubSyncRules.statusPath(jobId) ?: return IptvSubSyncHttp(400, null)
-                    return callForOwnerOrCaptured(path, timeoutMs = SUB_SYNC_POLL_TIMEOUT_MS)
-                }
-
-                override suspend fun cancel(jobId: String): IptvSubSyncHttp {
-                    val path = IptvSubSyncRules.cancelPath(jobId) ?: return IptvSubSyncHttp(400, null)
-                    return callForOwnerOrCaptured(path, "{}", timeoutMs = SUB_SYNC_CANCEL_TIMEOUT_MS)
-                }
-            }
         }
 
         companion object {
@@ -705,13 +593,6 @@ class JellytipIptvService
             private const val LIVE_CHECK_TTL_MS = 10 * 60_000L
             private const val ON_NOW_TTL_MS = 2 * 60_000L
             private const val UPCOMING_TTL_MS = 10 * 60_000L
-            private const val SUB_SEARCH_TIMEOUT_MS = 20_000L
-            private const val SUB_GET_TIMEOUT_MS = 25_000L
-            private const val SUB_STATE_TIMEOUT_MS = 10_000L
-            private const val SUB_SYNC_DIRECT_STOP_TIMEOUT_MS = 8_000L
-            private const val SUB_SYNC_START_TIMEOUT_MS = 15_000L
-            private const val SUB_SYNC_POLL_TIMEOUT_MS = 10_000L
-            private const val SUB_SYNC_CANCEL_TIMEOUT_MS = 10_000L
         }
     }
 

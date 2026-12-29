@@ -9,9 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -145,17 +143,6 @@ enum class FailCause {
     }
 }
 
-/** Snapshot of a film or episode's playback state captured before auto-match suspends the stream. */
-data class IptvSavedPlayback(
-    val positionMs: Long,
-    val playWhenReady: Boolean,
-    val playbackSpeed: Float,
-    val playbackPitch: Float,
-    val remux: Boolean,
-    val direct: Boolean,
-    val audioTrack: IptvTracks.SavedAudio?,
-)
-
 /**
  * The one IPTV player of the app (guide preview and full screen draw the same ExoPlayer, so going full screen never
  * reconnects). Each stream uses the provider's one connection, so: a new target replaces the old stream (same `device`
@@ -173,31 +160,6 @@ class JellytipIptvPlayback
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private val _state = MutableStateFlow<IptvPlayState>(IptvPlayState.Idle)
         val state: StateFlow<IptvPlayState> = _state
-
-        /** Remembered external subtitle from `/v1/iptv/play` for the current film / episode (null on Live TV). */
-        private val _playSubtitle = MutableStateFlow<Pair<IptvTarget, IptvPlaySubtitle?>?>(null)
-        val playSubtitle: StateFlow<Pair<IptvTarget, IptvPlaySubtitle?>?> = _playSubtitle
-
-        /** Shared release gate: no new stream opens while an auto-match job is active or settling on the server. */
-        val subSyncGate = SubSyncReleaseGate()
-
-        private val _autoMatchActive = MutableStateFlow(false)
-        val autoMatchActive: StateFlow<Boolean> = _autoMatchActive
-        val isAutoMatchActive: Boolean get() = _autoMatchActive.value
-
-        @Volatile
-        private var autoMatchAbandon: (() -> Unit)? = null
-
-        /** Whether the currently loaded stream is Direct from the provider (needs POST v1/iptv/direct/stop before sync). */
-        @Volatile
-        var isDirect: Boolean = false
-            private set
-
-        private var pendingAudioRestore: IptvTracks.SavedAudio? = null
-        private var pendingAudioTarget: IptvTarget? = null
-        private var lastRestoredAudio: Pair<Player, IptvTracks.SavedAudio>? = null
-        private var openPlayWhenReady: Boolean = true
-        private var openPlaybackParameters: PlaybackParameters? = null
 
         /** The ExoPlayer once created (Compose state so surfaces appear when it exists). */
         var player by mutableStateOf<ExoPlayer?>(null)
@@ -240,12 +202,6 @@ class JellytipIptvPlayback
         private var releaseJob: Job? = null
 
         init {
-            service.onUserSwitched = {
-                scope.launch {
-                    if (_autoMatchActive.value) abandonAutoMatch("profile switch")
-                    if (_state.value !is IptvPlayState.Idle) stop("profile switch")
-                }
-            }
             // Offline / online for stream recovery: a Wi-Fi drop waits for the network instead of spending attempts and
             // reporting a healthy channel as failing
             runCatching {
@@ -256,7 +212,7 @@ class JellytipIptvPlayback
                         override fun onAvailable(network: android.net.Network) {
                             scope.launch {
                                 _netDown.value = false
-                                if (!_autoMatchActive.value && rec.offline) dispatch(StreamRecovery.Event.Online)
+                                if (rec.offline) dispatch(StreamRecovery.Event.Online)
                             }
                         }
 
@@ -264,7 +220,7 @@ class JellytipIptvPlayback
                             scope.launch {
                                 JellytipTrace.player("iptv", "network lost")
                                 _netDown.value = true
-                                if (!_autoMatchActive.value) dispatch(StreamRecovery.Event.Offline)
+                                dispatch(StreamRecovery.Event.Offline)
                             }
                         }
                     },
@@ -275,9 +231,8 @@ class JellytipIptvPlayback
             (context.applicationContext as? android.app.Application)?.registerActivityLifecycleCallbacks(
                 object : android.app.Application.ActivityLifecycleCallbacks {
                     override fun onActivityStopped(activity: android.app.Activity) {
-                        if (!activity.isChangingConfigurations) {
-                            if (_autoMatchActive.value) abandonAutoMatch("app hidden (activity stopped)")
-                            if (_state.value !is IptvPlayState.Idle) stop("app hidden (activity stopped)")
+                        if (!activity.isChangingConfigurations && _state.value !is IptvPlayState.Idle) {
+                            stop("app hidden (activity stopped)")
                         }
                     }
 
@@ -322,8 +277,7 @@ class JellytipIptvPlayback
                     (rec.phase == StreamRecovery.Phase.RECONNECTING || rec.phase == StreamRecovery.Phase.SWITCHED)
             val active = p?.takeIf { !terminal && loadedTarget != null }
             val keep =
-                _autoMatchActive.value ||
-                    reconnecting ||
+                reconnecting ||
                     (active != null && active.playWhenReady && (active.playbackState == Player.STATE_READY || active.playbackState == Player.STATE_BUFFERING))
             if (keep == screenKept) return
             screenKept = keep
@@ -345,17 +299,7 @@ class JellytipIptvPlayback
                     }
                 }
 
-                override fun onTracksChanged(tracks: Tracks) {
-                    if (_autoMatchActive.value) return
-                    val t = _state.value.target ?: return
-                    if (loadedTarget != t) return
-                    applyPendingAudio(t, tracks, clear = false)
-                }
-
                 override fun onPlaybackStateChanged(playbackState: Int) {
-                    // (back into a film that was over: the measuring stopped there)
-                    if (playbackState == Player.STATE_READY && loadedTarget != null && meterJob?.isActive != true) measure()
-                    if (_autoMatchActive.value) return
                     val t = _state.value.target ?: return
                     JellytipTrace.player("iptv", "state=$playbackState ${t.channelId}")
                     // A live channel never really ends: the provider closed the connection -> recover like a stall
@@ -398,12 +342,8 @@ class JellytipIptvPlayback
                                 return
                             }
                         }
-                        player?.let { applyPendingAudio(t, it.currentTracks, clear = true) }
                         setState(IptvPlayState.Playing(t), "ready")
                         pendingRemuxSeekMs = null
-                        // The auto-match reopen is back as it was: a later skip or reconnect must not pause the film again
-                        openPlayWhenReady = true
-                        openPlaybackParameters = null
                         if (recTarget == t) {
                             dispatch(StreamRecovery.Event.Recovered)
                             watchStalls(t)
@@ -436,7 +376,6 @@ class JellytipIptvPlayback
                                 var lastPos = player?.currentPosition ?: 0L
                                 while (playedS < IptvStreamFail.GOOD_PLAY_S) {
                                     kotlinx.coroutines.delay(OK_TICK_MS)
-                                    if (_autoMatchActive.value) return@launch
                                     val now = _state.value
                                     if (now !is IptvPlayState.Playing || now.target != t || loadedTarget != t) return@launch
                                     val p = player ?: return@launch
@@ -452,7 +391,6 @@ class JellytipIptvPlayback
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
-                    if (_autoMatchActive.value) return
                     val t = _state.value.target ?: return
                     // A zap: the old stream's error arrives after the new target was asked for. It is not the new one failing.
                     if (loadedTarget != t) {
@@ -471,14 +409,7 @@ class JellytipIptvPlayback
                             JellytipTrace.player("iptv", "container unsupported ${t.channelId}: server remux from ${at / 1000} s")
                             stopPlayer()
                             _note.value = "Converting…"
-                            launchOpen(
-                                t,
-                                "server remux (container unsupported)",
-                                remux = true,
-                                seekMs = at,
-                                playWhenReady = openPlayWhenReady,
-                                playbackParameters = openPlaybackParameters,
-                            )
+                            launchOpen(t, "server remux (container unsupported)", remux = true, seekMs = at)
                         } else {
                             JellytipTrace.player("iptv", "container unsupported ${t.channelId} even after asking for the remux")
                             reportFail(t, "decode")
@@ -499,15 +430,7 @@ class JellytipIptvPlayback
                             val seek = if (t.isLive) null else positionMs().takeIf { it > 5_000L } ?: rec.resumeAt?.times(1000) ?: openStartMs
                             if (recTarget == t && rec.phase == StreamRecovery.Phase.STALLED) dispatch(StreamRecovery.Event.Recovered)
                             stopPlayer()
-                            launchOpen(
-                                t,
-                                "renew after ${http?.responseCode}",
-                                rec.format,
-                                recovering = recovering,
-                                seekMs = seek,
-                                playWhenReady = openPlayWhenReady,
-                                playbackParameters = openPlaybackParameters,
-                            )
+                            launchOpen(t, "renew after ${http?.responseCode}", rec.format, recovering = recovering, seekMs = seek)
                         }
                         link == IptvRules.LinkFailure.FULL -> dispatch(StreamRecovery.Event.Busy)
                         link == IptvRules.LinkFailure.RENEW -> dispatch(StreamRecovery.Event.Fatal(StreamRecovery.Denied.LINK))
@@ -545,114 +468,19 @@ class JellytipIptvPlayback
         /** Cumulative HTTP bytes received by the IPTV data sources (used by [watchStalls] to spot slow-but-alive VOD streams). */
         private val bytesLoaded = AtomicLong(0L)
 
-        /** How long each request of the player waited for its answer (loader threads write, [measure] reads; at most [MAX_OPENS]). */
-        private val openAt = java.util.Collections.synchronizedMap(java.util.WeakHashMap<DataSource, Long>())
-        private val openTimes = java.util.concurrent.ConcurrentLinkedQueue<Int>()
-        private var meterJob: Job? = null
-        private var loadSeq = 0
-        private var loadAtMs = 0L
-        private var loadBytes = 0L
-        private var loadUser = ""
-        private val homeNet by lazy { HomeNet(context) }
-        private val reporter by lazy { StreamReporter(scope, service::currentUserKey, service::sendSamples) }
-
-        /**
-         * A stream was just loaded. While it plays: a look at the player every second, a sample every 5 s ([StreamMeter]), sent to the
-         * person's own server every 30 s and at the end ([StreamReporter]). Ends with the stream. Only reads the player; every failure
-         * ends in "no figures", never in the stream.
-         */
-        private fun measure() {
-            if (reporter.off) return
-            loadSeq++
-            loadAtMs = android.os.SystemClock.elapsedRealtime()
-            loadBytes = bytesLoaded.get()
-            loadUser = service.currentUserKey()
-            openTimes.clear()
-            if (meterJob?.isActive == true) return // (it sees the new number)
-            meterJob =
-                scope.launch {
-                    var meter: StreamMeter? = null
-                    var seq = 0
-                    var net = StreamMeter.Net()
-                    var netJob: Job? = null
-                    var sentAt = loadAtMs
-                    try {
-                        while (true) {
-                            delay(1_000)
-                            val p = player ?: break
-                            val t = loadedTarget ?: break
-                            if (reporter.off) break
-                            val now = android.os.SystemClock.elapsedRealtime()
-                            val bytes = bytesLoaded.get()
-                            if (seq != loadSeq) {
-                                meter?.end(net)
-                                seq = loadSeq
-                                meter =
-                                    StreamMeter(t.progressItem ?: t.channelId, t.isLive, isDirect, loadUser, loadAtMs, loadBytes)
-                                        .also { reporter.add(it) }
-                                if (netJob?.isActive != true) netJob = scope.launch { net = homeNet.read() }
-                            }
-                            val m = meter ?: continue
-                            while (true) m.opened(openTimes.poll() ?: break)
-                            // (film over or fault: goes on when the player is READY again, or with the next load)
-                            if (p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE) break
-                            if (!p.playWhenReady && !p.isLoading) {
-                                m.skipTo(now, bytes, net)
-                            } else {
-                                val frames = p.videoDecoderCounters?.also { it.ensureUpdated() }
-                                val closed =
-                                    m.look(
-                                        StreamMeter.Look(
-                                            nowMs = now,
-                                            bytes = bytes,
-                                            reserveMs = p.totalBufferedDuration.coerceAtLeast(0L),
-                                            loading = p.isLoading,
-                                            state =
-                                                when {
-                                                    !p.playWhenReady -> StreamMeter.State.PAUSED
-                                                    p.playbackState == Player.STATE_READY -> StreamMeter.State.PLAYING
-                                                    else -> StreamMeter.State.WAITING
-                                                },
-                                            dropped = frames?.droppedBufferCount ?: 0,
-                                            decoder = System.identityHashCode(frames),
-                                        ),
-                                        net,
-                                    )
-                                if (closed && netJob?.isActive != true) netJob = scope.launch { net = homeNet.read() }
-                            }
-                            if (now - sentAt >= METER_SEND_MS) {
-                                sentAt = now
-                                reporter.send()
-                            }
-                        }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        JellytipTrace.player("iptv", "measuring stopped: ${e.javaClass.simpleName}")
-                    }
-                    meter?.end(net)
-                    reporter.send()
-                }
-        }
-
         private val transferListener =
             object : TransferListener {
                 override fun onTransferInitializing(
                     source: DataSource,
                     dataSpec: DataSpec,
                     isNetwork: Boolean,
-                ) {
-                    openAt[source] = android.os.SystemClock.elapsedRealtime()
-                }
+                ) {}
 
                 override fun onTransferStart(
                     source: DataSource,
                     dataSpec: DataSpec,
                     isNetwork: Boolean,
-                ) {
-                    val at = openAt.remove(source) ?: return
-                    if (openTimes.size < MAX_OPENS) openTimes.offer((android.os.SystemClock.elapsedRealtime() - at).toInt())
-                }
+                ) {}
 
                 override fun onBytesTransferred(
                     source: DataSource,
@@ -730,10 +558,6 @@ class JellytipIptvPlayback
                 JellytipTrace.player("iptv", "play ${target.channelId} refused: held after sleep stop ($reason)")
                 return
             }
-            if (_autoMatchActive.value) abandonAutoMatch("play ${target.channelId} ($reason)")
-            pendingAudioRestore = null
-            pendingAudioTarget = null
-            lastRestoredAudio = null
             val s = _state.value
             if (s.target == target && (s is IptvPlayState.Opening || s is IptvPlayState.Playing)) {
                 JellytipTrace.player("iptv", "play ${target.channelId} skipped: already ${describe(s)} ($reason)")
@@ -812,7 +636,6 @@ class JellytipIptvPlayback
 
         /** Seek a film / episode; a remux reopens from [ms] (the server starts the conversion there). */
         fun seekTo(ms: Long) {
-            if (_autoMatchActive.value) return
             val t = _state.value.target ?: return
             val p = player
             when {
@@ -879,15 +702,7 @@ class JellytipIptvPlayback
             // Mid-recovery (a skip's remux open failed and is backing off): the reopen counts as the recovery's own, so the
             // machine sees Opened then Recovered and doesn't leave "Reconnecting…" over a playing picture
             val recovering = recTarget == t && rec.phase in setOf(StreamRecovery.Phase.RECONNECTING, StreamRecovery.Phase.SWITCHED)
-            launchOpen(
-                t,
-                why,
-                recovering = recovering,
-                remux = true,
-                seekMs = ms,
-                playWhenReady = openPlayWhenReady,
-                playbackParameters = openPlaybackParameters,
-            )
+            launchOpen(t, why, recovering = recovering, remux = true, seekMs = ms)
         }
 
         /** The skip being converted right now (ms), null when none; [skipStartedAt] when it was asked for. */
@@ -950,8 +765,6 @@ class JellytipIptvPlayback
             remuxDurationMs = null
             pendingRemuxSeekMs = null
             skipDurMs = 0L
-            openPlayWhenReady = true
-            openPlaybackParameters = null
             _note.value = null
         }
 
@@ -993,7 +806,6 @@ class JellytipIptvPlayback
 
         /** Feed the recovery machine and run its effects (release before open, timers, the screen line). */
         private fun dispatch(e: StreamRecovery.Event) {
-            if (_autoMatchActive.value) return
             val t = recTarget ?: return
             val before = rec
             val r = StreamRecovery.step(rec, e)
@@ -1024,15 +836,7 @@ class JellytipIptvPlayback
                             scope.launch {
                                 delay(fx.delayMs)
                                 if (recTarget != t) return@launch
-                                launchOpen(
-                                    t,
-                                    "recovery ${rec.attempt}/${rec.max} ${fx.format}",
-                                    fx.format,
-                                    recovering = true,
-                                    seekMs = seek,
-                                    playWhenReady = openPlayWhenReady,
-                                    playbackParameters = openPlaybackParameters,
-                                )
+                                launchOpen(t, "recovery ${rec.attempt}/${rec.max} ${fx.format}", fx.format, recovering = true, seekMs = seek)
                             }
                     }
                     StreamRecovery.Effect.Exit -> {}
@@ -1096,12 +900,10 @@ class JellytipIptvPlayback
 
         /** OK on the failed screen: try again now (debounced; never while an open is in flight). */
         fun retry() {
-            if (_autoMatchActive.value) return
             val t = recTarget ?: return
             if (_state.value.target != t) return
             failReported = false
             renewed = false
-            openPlayWhenReady = true // (OK on the failed screen means: play)
             dispatch(StreamRecovery.Event.RetryNow(posSec(), System.currentTimeMillis()))
         }
 
@@ -1118,7 +920,6 @@ class JellytipIptvPlayback
                     var watch = StreamRecovery.StallWatch()
                     while (true) {
                         delay(1_000)
-                        if (_autoMatchActive.value) return@launch
                         val s = _state.value
                         if (s.target != t || recTarget != t) return@launch
                         val p = player ?: continue
@@ -1132,9 +933,9 @@ class JellytipIptvPlayback
                                 rec.phase == StreamRecovery.Phase.RECONNECTING &&
                                 rec.conn == StreamRecovery.Conn.HELD
                         val buffering =
-                            // (a film that comes back paused after an auto-match is still reopening: its reconnect may not hang either)
-                            ((s is IptvPlayState.Playing && p.playWhenReady) || recoveringOpen) &&
+                            (s is IptvPlayState.Playing || recoveringOpen) &&
                                 loadedTarget == t &&
+                                p.playWhenReady &&
                                 p.playbackState == Player.STATE_BUFFERING
                         val now = android.os.SystemClock.elapsedRealtime()
                         val prevWatch = watch
@@ -1190,7 +991,6 @@ class JellytipIptvPlayback
             orphanJob =
                 scope.launch {
                     delay(ORPHAN_MS)
-                    if (_autoMatchActive.value) return@launch
                     val s = _state.value
                     if (owners.isEmpty() && s.target == target && s !is IptvPlayState.Idle) {
                         JellytipTrace.player("iptv", "orphan stream ${target.channelId}: no screen showing it, stopping")
@@ -1209,28 +1009,16 @@ class JellytipIptvPlayback
             remux: Boolean = remuxAsked,
             /** Where to start (ms) instead of [IptvTarget.resumeMs]; the target itself is never copied (its identity matters). */
             seekMs: Long? = null,
-            /** Preserves paused vs playing on auto-match reopen. */
-            playWhenReady: Boolean = true,
-            /** Preserves playback speed/pitch on auto-match reopen. */
-            playbackParameters: PlaybackParameters? = null,
         ) {
             val startMs = seekMs ?: target.resumeMs
             openStartMs = startMs
-            openPlayWhenReady = playWhenReady
-            openPlaybackParameters = playbackParameters
             job?.cancel()
             okJob?.cancel()
             val gen = ownerPolicy.bump()
-            if (_playSubtitle.value?.first != target) _playSubtitle.value = null
             setState(IptvPlayState.Opening(target), reason)
             JellytipTrace.player("iptv", "open ${target.channelId} ${target.label} start=${target.start} format=$format ($reason)")
             job =
                 scope.launch {
-                    subSyncGate.await()
-                    if (!ownerPolicy.isCurrent(gen)) {
-                        JellytipTrace.player("iptv", "open ${target.channelId} skipped after subSyncGate: superseded")
-                        return@launch
-                    }
                     val res = service.playItem(target, format, remux = remux && !target.isLive, startSec = startMs / 1000)
                     // stop() / a newer open happened while the server call was out (playItem may swallow the cancel): drop the answer
                     if (!ownerPolicy.isCurrent(gen)) {
@@ -1269,7 +1057,6 @@ class JellytipIptvPlayback
                             swappingMedia = true
                             loadedTarget = null
                             loadedContainer = IptvStreamFail.containerOf(r.answer.url)
-                            isDirect = direct
                             isRemux = r.answer.remux
                             remuxStartMs = if (r.answer.remux) r.answer.startAt * 1000 else 0L
                             remuxDurationMs = if (r.answer.remux) r.answer.durationSec?.times(1000) else null
@@ -1281,15 +1068,10 @@ class JellytipIptvPlayback
                                 startMs > 0 && !r.answer.remux -> p.setMediaItem(item, startMs)
                                 else -> p.setMediaItem(item)
                             }
-                            playbackParameters?.let { p.playbackParameters = it }
-                            if (IptvSubRules.targetOf(target) != null) {
-                                _playSubtitle.value = target to r.answer.subtitle
-                            }
                             loadedTarget = target
-                            p.playWhenReady = playWhenReady
+                            p.playWhenReady = true
                             if (recovering && recTarget == target && rec.conn == StreamRecovery.Conn.OPENING) dispatch(StreamRecovery.Event.Opened)
                             swappingMedia = false
-                            measure()
                             p.prepare()
                             updateKeepScreenOn(p)
                             if (!target.isLive && recovering && _state.value is IptvPlayState.Opening) watchStalls(target)
@@ -1353,156 +1135,9 @@ class JellytipIptvPlayback
         /** Recovery is waiting for the network to come back (no stream is the stream's fault). */
         val offline: Boolean get() = rec.offline
 
-        private fun applyPendingAudio(
-            t: IptvTarget,
-            tracks: Tracks,
-            clear: Boolean,
-        ) {
-            val saved = pendingAudioRestore?.takeIf { pendingAudioTarget == t } ?: return
-            val p = player ?: return
-            val matched = IptvTracks.matchSavedAudio(tracks, saved)
-            if (matched != null) {
-                IptvTracks.pick(p, matched)
-                if (clear) {
-                    lastRestoredAudio = p to saved
-                }
-            }
-            if (clear) {
-                pendingAudioRestore = null
-                pendingAudioTarget = null
-            }
-        }
-
-        /**
-         * Re-applies the saved audio track right after the page's [IptvTracks.applyPrefs] runs on a newly built
-         * player, in case STATE_READY fired and cleared [pendingAudioRestore] before the DisposableEffect ran.
-         */
-        fun reapplyRestoredAudio(
-            target: IptvTarget,
-            targetPlayer: Player,
-        ) {
-            if (loadedTarget != target) return
-            val saved =
-                lastRestoredAudio?.takeIf { it.first === targetPlayer }?.also { lastRestoredAudio = null }?.second
-                    ?: pendingAudioRestore?.takeIf { pendingAudioTarget == target }
-                    ?: return
-            val matched = IptvTracks.matchSavedAudio(targetPlayer.currentTracks, saved) ?: return
-            IptvTracks.pick(targetPlayer, matched)
-        }
-
-        /**
-         * Capture playback state, save watching progress, stop ALL background jobs, and synchronously stop + release
-         * ExoPlayer so the single provider connection is closed BEFORE POST v1/iptv/subs/sync.
-         */
-        fun suspendForAutoMatch(
-            target: IptvTarget,
-            fallbackPositionMs: Long,
-            onAbandon: () -> Unit,
-        ): IptvSavedPlayback {
-            val p = player
-            val pos = positionMs().takeIf { it > 0L } ?: fallbackPositionMs.coerceAtLeast(0L)
-            val saved =
-                IptvSavedPlayback(
-                    positionMs = pos,
-                    playWhenReady = p?.playWhenReady ?: true,
-                    playbackSpeed = p?.playbackParameters?.speed ?: 1f,
-                    playbackPitch = p?.playbackParameters?.pitch ?: 1f,
-                    remux = isRemux,
-                    direct = isDirect,
-                    audioTrack = p?.currentTracks?.let { IptvTracks.captureSelectedAudio(it) },
-                )
-            // Save watching position BEFORE releasing ExoPlayer (progress is never 0 and never marks watched)
-            saveProgress(target)
-            try {
-                _autoMatchActive.value = true
-                autoMatchAbandon = onAbandon
-                ownerPolicy.bump()
-                job?.cancel()
-                okJob?.cancel()
-                orphanJob?.cancel()
-                recTimer?.cancel()
-                watchJob?.cancel()
-                stableJob?.cancel()
-                skipTicker?.cancel()
-                skipOpenMs = null
-                pendingRemuxSeekMs = null
-                recTarget = null
-                _note.value = null
-                loadedTarget = null
-                loadedContainer = null
-                isDirect = false
-                // Full stop + release guarantees ExoPlayer's playback thread closes the HTTP socket before returning
-                player?.let {
-                    it.stop()
-                    it.clearMediaItems()
-                    it.removeListener(listener)
-                    it.release()
-                }
-                player = null
-                setState(IptvPlayState.Idle, "auto-match suspend")
-                updateKeepScreenOn(null)
-            } catch (e: Exception) {
-                clearAutoMatchState()
-                throw e
-            }
-            return saved
-        }
-
-        /** Reopen playback after auto-match settles (same position, paused/playing, audio track, speed, remux). */
-        fun reopenAfterAutoMatch(
-            target: IptvTarget,
-            saved: IptvSavedPlayback,
-        ) {
-            _autoMatchActive.value = false
-            autoMatchAbandon = null
-            if (ownerPolicy.isEmpty || JellytipSleepTimer.streamsHeld) {
-                updateKeepScreenOn(player)
-                return
-            }
-            renewed = false
-            resetRecovery(target)
-            remuxAsked = saved.remux
-            pendingAudioRestore = saved.audioTrack
-            pendingAudioTarget = target
-            lastRestoredAudio = null
-            launchOpen(
-                target = target,
-                reason = "auto-match reopen",
-                remux = saved.remux,
-                seekMs = saved.positionMs,
-                playWhenReady = saved.playWhenReady,
-                playbackParameters = PlaybackParameters(saved.playbackSpeed, saved.playbackPitch),
-            )
-            guardOrphan(target)
-        }
-
-        /** Abandon any active auto-match (leaving, Home/screen-off, starting another title, profile switch). */
-        fun abandonAutoMatch(reason: String) {
-            val fn = autoMatchAbandon
-            _autoMatchActive.value = false
-            autoMatchAbandon = null
-            pendingAudioRestore = null
-            pendingAudioTarget = null
-            lastRestoredAudio = null
-            JellytipTrace.player("iptv", "auto-match abandon ($reason)")
-            fn?.invoke()
-            updateKeepScreenOn(player)
-        }
-
-        /** Clear local auto-match flag when the page leaves after calling controller.abandon() itself. */
-        fun clearAutoMatchState() {
-            _autoMatchActive.value = false
-            autoMatchAbandon = null
-            pendingAudioRestore = null
-            pendingAudioTarget = null
-            lastRestoredAudio = null
-            updateKeepScreenOn(player)
-        }
-
         private fun stopPlayer() {
             loadedTarget = null
             loadedContainer = null
-            isDirect = false
             player?.run {
                 stop()
                 clearMediaItems()
@@ -1518,13 +1153,11 @@ class JellytipIptvPlayback
             target: IptvTarget,
             recordingId: String,
         ) {
-            if (_autoMatchActive.value) abandonAutoMatch("stop recording $recordingId")
             ownerPolicy.bump()
             job?.cancel()
             setState(IptvPlayState.Opening(target), "stop recording $recordingId")
             job =
                 scope.launch {
-                    subSyncGate.await()
                     val ok = service.cancelRecording(recordingId)
                     JellytipTrace.player("iptv", "stop recording $recordingId for ${target.channelId} ok=$ok")
                     if (!ok) {
@@ -1541,10 +1174,6 @@ class JellytipIptvPlayback
 
         /** Stop now and free the provider connection (closing the HTTP stream releases the slot). */
         fun stop(reason: String) {
-            if (_autoMatchActive.value) abandonAutoMatch(reason)
-            pendingAudioRestore = null
-            pendingAudioTarget = null
-            lastRestoredAudio = null
             ownerPolicy.bump()
             job?.cancel()
             okJob?.cancel()
@@ -1552,12 +1181,10 @@ class JellytipIptvPlayback
             recTimer?.cancel()
             watchJob?.cancel()
             stableJob?.cancel()
-            skipTicker?.cancel()
             recTarget = null
-            _playSubtitle.value = null
             _note.value = null
             if (_state.value !is IptvPlayState.Idle) {
-                JellytipTrace.player("iptv", "stop ($reason) owners=$owners vol=$volume player=${player != null} ${describe(_state.value)}")
+    JellytipTrace.player("iptv", "stop ($reason) owners=$owners vol=$volume player=${player != null} ${describe(_state.value)}")
             }
             stopPlayer()
             setState(IptvPlayState.Idle, reason)
@@ -1623,7 +1250,6 @@ class JellytipIptvPlayback
 
         /** Save [target]'s resume point (recordings, films, episodes) from where the player is now. */
         fun saveProgress(target: IptvTarget) {
-            if (_autoMatchActive.value) return
             val item = target.progressItem ?: return
             player ?: return
             // Leaving mid-skip ("Skipping to 31:20…"): the target is where the person asked to be
@@ -1680,7 +1306,6 @@ class JellytipIptvPlayback
             releaseJob =
                 scope.launch {
                     delay(HANDOVER_MS)
-                    if (_autoMatchActive.value) return@launch
                     if (ownerPolicy.isEmpty) {
                         stop("left Live TV")
                         player?.let {
@@ -1704,8 +1329,6 @@ class JellytipIptvPlayback
             // Long enough for a cold first compose of the player page on the 32-bit GTV (else a from-kick-off launch
             // would be stopped and retuned as live)
             private const val ORPHAN_MS = 6_000L
-            private const val METER_SEND_MS = 30_000L
-            private const val MAX_OPENS = 200
             private const val SLOT_FREE_WAIT_MS = 3_000L
             private const val CONNECT_TIMEOUT_MS = 8_000
             private const val READ_TIMEOUT_MS = 15_000

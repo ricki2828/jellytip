@@ -29,7 +29,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-private val defaultMaxDelay = 60.seconds
+private val maxDelay = 60.seconds
 
 /** Step size for a held Left/Right key: 100 ms, then 500 ms after 1 s, then 1 s after 3 s. */
 private fun stepForHold(heldMs: Long): Duration =
@@ -54,7 +54,6 @@ fun SubtitleDelay(
     delay: Duration,
     onChangeDelay: (Duration) -> Unit,
     modifier: Modifier = Modifier,
-    maxDelay: Duration = defaultMaxDelay,
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
