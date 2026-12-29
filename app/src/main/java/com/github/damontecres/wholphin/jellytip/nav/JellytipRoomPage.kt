@@ -228,7 +228,7 @@ private val Tab.label: Int
     get() =
         when (this) {
             Tab.COLLECTIONS -> R.string.jellytip_collections
-            Tab.FAVORITES -> R.string.favorites
+            Tab.FAVORITES -> R.string.jellytip_my_list
             Tab.JOURNEYS -> R.string.jellytip_journeys
         }
 

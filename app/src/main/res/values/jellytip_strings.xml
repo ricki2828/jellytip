@@ -55,6 +55,7 @@
     <string name="jellytip_subtitles_download" translatable="false">Download subtitles…</string>
     <!-- A film's or show's place in the person's list. Rows of people, music and channels stay "Favorite ..." -->
     <string name="jellytip_my_list_items" translatable="false">My list · %s</string>
+    <string name="jellytip_my_list" translatable="false">My list</string>
     <string name="jellytip_my_list_add" translatable="false">Add to My list</string>
     <string name="jellytip_my_list_remove" translatable="false">Remove from My list</string>
     <string name="jellytip_best_match" translatable="false">Get best match</string>

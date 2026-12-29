@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="add_favorite">Favourite</string>
-    <string name="favorites">My list</string>
+    <string name="favorites">Favourites</string>
     <string name="license_info">Licence information</string>
     <string name="record_program">Record Programme</string>
     <string name="remove_favorite">Unfavourite</string>
