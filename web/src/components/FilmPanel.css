@@ -20,7 +20,7 @@
 }
 .film-star i {
   margin-right: 5px;
-  color: var(--accent-gold);
+  color: var(--ink-primary);
   font-style: normal;
 }
 .film-page .line.info {
@@ -98,16 +98,9 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--accent-positive);
+  color: var(--ink-primary);
   font-size: 0.9375rem;
   font-weight: 600;
-}
-.film-ready::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
 }
 .film-ready.off {
   color: var(--accent-warning);
@@ -229,12 +222,12 @@
   width: 19px;
   height: 19px;
   border-radius: 50%;
-  background: var(--accent-positive);
+  background: var(--ink-primary);
   box-shadow: 0 0 0 2px var(--surface-1);
   color: var(--bg-void);
 }
 .film-seen .seen .film-face {
-  box-shadow: 0 0 0 1.5px var(--accent-positive);
+  box-shadow: 0 0 0 1.5px var(--ink-primary);
 }
 .film-seen .me .film-face {
   box-shadow: 0 0 0 2px var(--accent-jelly);
@@ -253,7 +246,7 @@
   overflow-wrap: anywhere;
 }
 .film-seen .seen small {
-  color: var(--accent-positive);
+  color: var(--ink-primary);
 }
 .film-seen .part small {
   color: var(--accent-gold);

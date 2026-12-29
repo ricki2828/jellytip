@@ -43,7 +43,7 @@ test("lineup and poolOf do not mutate their input", () => {
   assert.deepEqual(pool.map((x) => x.Id), ["a", "b", "c"]);
 });
 
-// pool a(100) b(50) c(30): a 180 min pass whatever the order
+// pool a(100) b(50) c(30): a 180m pass whatever the order
 const POOL = poolOf([it("a", 100), it("b", 50), it("c", 30)]);
 const T = 180 * 60000;
 const orderAt = (c: number) => lineup(POOL, "ch", c).map((x) => x.Id);
@@ -81,7 +81,7 @@ test("schedule: the item playing across a pass boundary is not cut, and up-next 
   const o = orderAt(4);
   const last = o[2];
   const lastLen = POOL.find((x) => x.Id === last)!.RunTimeTicks! / MIN;
-  const now = EP + 5 * T - 60000; // one minute before pass 5 starts, inside the last item of pass 4 (min 30 min long)
+  const now = EP + 5 * T - 60000; // one minute before pass 5 starts, inside the last item of pass 4 (min 30m long)
   const s = schedule(POOL, "ch", now, 3);
   assert.equal(s.slots[0].item.Id, last);
   assert.equal(s.slots[0].endMs, EP + 5 * T);
@@ -159,8 +159,8 @@ test("channelById accepts built-ins only", () => {
 
 test("itemLabel: films show the year, episodes show series and code", () => {
   assert.deepEqual(itemLabel(it("a", 90, { ProductionYear: 1994 })), { title: "Item a", sub: "1994" });
-  assert.deepEqual(itemLabel({ Id: "e", Name: "Pilot", Type: "Episode", SeriesName: "Show", ParentIndexNumber: 1, IndexNumber: 2 }), { title: "Show", sub: "S1E2 · Pilot" });
-  assert.deepEqual(itemLabel({ Id: "e", Name: "Pilot", Type: "Episode", SeriesName: "Show", ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 42 * 600_000_000 }), { title: "Show", sub: "S1E2 · 42 min · Pilot" });
+  assert.deepEqual(itemLabel({ Id: "e", Name: "Pilot", Type: "Episode", SeriesName: "Show", ParentIndexNumber: 1, IndexNumber: 2 }), { title: "Show", sub: "S1 E2 · Pilot" });
+  assert.deepEqual(itemLabel({ Id: "e", Name: "Pilot", Type: "Episode", SeriesName: "Show", ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 42 * 600_000_000 }), { title: "Show", sub: "S1 E2 · 42m · Pilot" });
 });
 
 test("hidden list: tolerant parse and toggle", () => {
@@ -440,7 +440,7 @@ test("episode channels: mixed library + IPTV pool is viable and hides under 3 sc
   assert.equal(channelViable(mixEpisodes([], two), def), false);
   const three = iptvEpisodeItems({ items: [E(1, 1), E(1, 2), E(1, 3)] }).items;
   assert.equal(channelViable(mixEpisodes([], three), def), true);
-  // 22 min fits Classics (20-35) but not a 10 min bite channel floor of 15? it does; a 12 min episode is out of both
+  // 22m fits Classics (20-35) but not a 10m bite channel floor of 15? it does; a 12m episode is out of both
   assert.equal(channelViable(iptvEpisodeItems({ items: [E(1, 1, { runtime: 12 * 60 }), E(1, 2, { runtime: 12 * 60 }), E(1, 3, { runtime: 12 * 60 })] }).items, def), false);
 });
 

@@ -1,5 +1,6 @@
 // Search's tiles: the best match, posters with a line under them (no source badge: what you can do is the group's heading and the
 // button), and the rows for people, collections and lists.
+import { lengthText } from "../lib/epLength";
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { imageUrl, uid, type Item } from "../api/jellyfin";
 import { useIsPhone } from "../lib/device";
@@ -141,10 +142,7 @@ export function EpisodeTile({ ep, lib, onOpened }: { ep: EpisodeHit; lib: LibIte
 
 // ---------- the best match ----------
 
-const mins = (it?: Item) => {
-  const m = it?.RunTimeTicks ? Math.round(it.RunTimeTicks / 600_000_000) : 0;
-  return m ? `${m >= 60 ? `${Math.floor(m / 60)} h ` : ""}${m % 60} min` : null;
-};
+const mins = (it?: Item) => lengthText((it?.RunTimeTicks ?? 0) / 10_000_000);
 
 export function BestMatch({ e, itemKey, lib, onOpened }: { e: SearchEntry; itemKey: string; lib: LibItems; onOpened: () => void }) {
   const [starting, setStarting] = useState(false);

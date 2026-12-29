@@ -58,7 +58,6 @@ export function ShowSource({ from, words, other, onOther }: { from: string; word
   return (
     <div className="show-source">
       <span>
-        <em aria-hidden />
         {["Playing from ", <b key="b">{from}</b>]}
         {words.filter(Boolean).map((w) => ` · ${w}`)}
       </span>

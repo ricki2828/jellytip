@@ -823,7 +823,7 @@ export function Details({ id }: { id: string }) {
             <DetailsQuote item={item} phone />
           </div>
         )}
-        {item.Type === "Episode" && ways.length > 0 && <WaysToWatch quiet ways={ways} onAct={onWay} />}
+        {item.Type === "Episode" && ways.length > 0 && <WaysToWatch ways={ways} onAct={onWay} />}
         {item.Type === "Series" && seasonEntries.length > 0 && (
           <section className={phone ? "row" : "row show-season"}>
             <SeasonChips

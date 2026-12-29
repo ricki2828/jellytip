@@ -78,4 +78,4 @@ test("a removed request can be asked for again; an unreadable state is not a rem
   assert.equal(m.asked("sam", entry()), false);
 });
 
-test("running time in words", () => assert.deepEqual([null, 20, 2700, 7200, 7500].map(minutes), [null, null, "45 min", "2 h", "2 h 5 min"]));
+test("running time in words", () => assert.deepEqual([null, 20, 2700, 7200, 7500].map(minutes), [null, null, "45m", "2h", "2h 5m"]));

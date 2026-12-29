@@ -1,9 +1,9 @@
 // One coherent Continue Watching row (pure; tested in web/test/continueRow.test.ts): Jellyfin Resume + Next Up with IPTV
-// progress, one tile per series, labelled "S2 E5 · 42 min · 23 min left" / "Next: S2 E6 · 42 min", plus the optimistic hide/rollback helper
+// progress, one tile per series, labelled "S2 E5 · 42m · 23m left" / "Next: S2 E6 · 42m", plus the optimistic hide/rollback helper
 // and the per-user "removed" list. No Jellyfin/companion runtime imports here, so node can load it directly.
 import type { ContinueEntry } from "./continue.ts";
 import type { Item } from "../api/jellyfin.ts";
-import { lengthText } from "./epLength.ts";
+import { hoursMinutes, lengthText } from "./epLength.ts";
 
 const TICKS = 10_000_000;
 /** At or past this share watched, or with under this many seconds left, an in-progress title is finished. */
@@ -32,15 +32,14 @@ export interface RowEntry {
 
 const undash = (s: string) => s.replace(/-/g, "");
 
-/** "23 min left", "1h 5m left"; under a minute counts as 1 min. */
+/** "23m left", "1h 5m left"; under a minute counts as 1m. */
 export function leftText(seconds: number): string {
-  const m = Math.max(1, Math.ceil(seconds / 60));
-  return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""} left` : `${m} min left`;
+  return `${hoursMinutes(Math.max(1, Math.ceil(seconds / 60)))} left`;
 }
 
 const se = (s: number | null | undefined, e: number | null | undefined) => (s != null && e != null ? `S${s} E${e}` : e != null ? `E${e}` : null);
 
-/** The tile's line: "S2 E5 · 42 min · 23 min left", "23 min left" (film), "Next: S2 E6 · 42 min", or "In progress" when the
+/** The tile's line: "S2 E5 · 42m · 23m left", "23m left" (film), "Next: S2 E6 · 42m", or "In progress" when the
  *  length is unknown. An episode always says how long it is; the time left comes on top. */
 export function rowLabel(o: { next: boolean; episode: string | null; pos: number; dur: number; isEpisode?: boolean }): string {
   const length = o.episode || o.isEpisode ? lengthText(o.dur) : null;

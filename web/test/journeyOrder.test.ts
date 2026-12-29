@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyStepOrder, canMove, isPlayableStep, moveKey, partitionSteps, seenLast, stepStableKey } from "../src/lib/journeyOrder.ts";
+import { applyStepOrder, canMoveReady, choiceLine, groupCounts, journeyGroups, moveKey, nothingReady, orderAfterMove, orderNote, PICK_ANY, readyLine, seenLast, stepStableKey, totalTime } from "../src/lib/journeyOrder.ts";
 import type { JvStep } from "../src/lib/journeysV1.ts";
 
 const mk = (title: string, source: JvStep["source"], tmdbId: number): JvStep => ({
@@ -19,34 +19,6 @@ const mk = (title: string, source: JvStep["source"], tmdbId: number): JvStep => 
   rewatch: false,
   poster: null,
   backdrop: null,
-});
-
-test("partitionSteps separates playable (library + iptv) from missing/gettable so filmstrip stays uncluttered", () => {
-  const steps: JvStep[] = [
-    mk("Le Samourai", "library", 1),
-    mk("Manhunter", "gettable", 2),
-    mk("Thief", "iptv", 3),
-    mk("Missing Film", "missing", 4),
-    mk("Heat", "library", 5),
-  ];
-  assert.equal(isPlayableStep(steps[0]), true);
-  assert.equal(isPlayableStep(steps[1]), false);
-  assert.equal(isPlayableStep(steps[2]), true);
-  assert.equal(isPlayableStep(steps[3]), false);
-
-  const { playable, unavailable } = partitionSteps(steps, null);
-  assert.deepEqual(
-    playable.map((x) => x.step.title),
-    ["Le Samourai", "Thief", "Heat"],
-  );
-  assert.deepEqual(
-    playable.map((x) => x.origIndex),
-    [0, 2, 4],
-  );
-  assert.deepEqual(
-    unavailable.map((x) => x.step.title),
-    ["Manhunter", "Missing Film"],
-  );
 });
 
 test("applyStepOrder respects saved custom order, ignores removed keys, and appends newly added steps", () => {
@@ -69,29 +41,51 @@ test("moveKey shifts a step earlier/later cleanly and returns null at boundaries
 const seen = (st: JvStep): JvStep => ({ ...st, seen: true });
 const titles = (xs: { step: JvStep }[]) => xs.map((x) => x.step.title).join("");
 
-test("seen films go to the back of the strip, each group in its own order; the indices stay the server's", () => {
-  const steps = [seen(mk("A", "library", 1)), mk("B", "iptv", 2), seen(mk("C", "iptv", 3)), mk("D", "library", 4)];
-  const { playable } = partitionSteps(steps, null);
-  assert.equal(titles(playable), "BDAC");
-  assert.deepEqual(playable.map((x) => x.origIndex), [1, 3, 0, 2]);
-  assert.deepEqual(seenLast(steps), [1, 3, 0, 2]);
+test("every film is in one group: ready (skipped last), watched, not in the library", () => {
+  const steps = [seen(mk("A", "library", 1)), { ...mk("B", "iptv", 2), skipped: true }, mk("C", "gettable", 3), mk("D", "library", 4), seen(mk("E", "missing", 5)), mk("F", "missing", 6)];
+  const g = journeyGroups(steps, null);
+  assert.deepEqual([titles(g.ready), titles(g.watched), titles(g.missing)], ["DB", "AE", "CF"]);
+  assert.deepEqual(g.ready.map((x) => x.origIndex), [3, 1]); // the indices stay the server's
+  assert.equal(groupCounts(g), "6 films · 2 unseen ready · 2 watched · 2 not in library");
+  assert.equal(readyLine(g.ready), "2 unseen (3h 40m total)");
+  assert.equal(titles(journeyGroups([1, 2, 3].map((n) => mk("ABC"[n - 1], "library", n)), ["tmdb:3", "tmdb:1"]).ready), "CAB");
+  assert.deepEqual(seenLast(steps), [1, 2, 3, 5, 0, 4]);
 });
 
-test("also after his own order: that order holds within unseen and within seen", () => {
-  const steps = [seen(mk("A", "library", 1)), mk("B", "library", 2), seen(mk("C", "library", 3)), mk("D", "library", 4)];
-  assert.equal(titles(partitionSteps(steps, ["tmdb:3", "tmdb:4", "tmdb:1", "tmdb:2"]).playable), "DBCA");
+test("any unseen film may be picked, except in a real series, which says where it goes on", () => {
+  const two = journeyGroups([mk("A", "library", 1), mk("B", "library", 2)], null);
+  assert.equal(choiceLine("list", two), PICK_ANY);
+  assert.equal(choiceLine("franchise", two), null);
+  assert.equal(choiceLine("list", journeyGroups([mk("A", "library", 1)], null)), null);
+  assert.equal(orderNote("list", [mk("A", "library", 1), mk("B", "library", 2)]), null);
+  assert.equal(orderNote("franchise", [seen(mk("A", "library", 1)), mk("B", "library", 2), mk("C", "library", 3)]), "These films follow each other: start with B");
+  assert.equal(orderNote("franchise", [mk("A", "missing", 1), mk("B", "library", 2)]), "These films follow each other. A comes first, and it is not in the library.");
 });
 
-test("films not in the library: seen ones last too; a skipped film is not a seen one", () => {
-  const steps = [seen(mk("A", "missing", 1)), mk("B", "gettable", 2), { ...mk("C", "library", 3), skipped: true }, mk("D", "library", 4)];
-  const { playable, unavailable } = partitionSteps(steps, null);
-  assert.equal(titles(unavailable), "BA");
-  assert.equal(titles(playable), "CD");
+test("the total time counts a few unknown lengths as the average, and says nothing when too many are unknown", () => {
+  const films = (known: number, all: number) => journeyGroups(Array.from({ length: all }, (_, i) => ({ ...mk("x", "library", i + 1), runtimeMin: i < known ? 120 : null })), null).ready;
+  assert.equal(totalTime(films(4, 4)), "8h total");
+  assert.equal(totalTime(films(3, 4)), "about 8h total");
+  assert.equal(totalTime(films(2, 4)), null);
+  assert.equal(totalTime(films(1, 1)), "2h");
 });
 
-test("a film can't be moved across the line between unseen and seen, nor past the ends", () => {
-  const { playable } = partitionSteps([mk("A", "library", 1), mk("B", "library", 2), seen(mk("C", "library", 3)), seen(mk("D", "library", 4))], null);
-  assert.deepEqual(playable.map((_, i) => canMove(playable, i, 1)), [true, false, true, false]);
-  assert.deepEqual(playable.map((_, i) => canMove(playable, i, -1)), [false, true, false, true]);
-  assert.equal(canMove(playable, -1, 1), false);
+test("nothing ready: the page says why, and what to do", () => {
+  const say = (...s: JvStep[]) => nothingReady(journeyGroups(s, null))[0];
+  assert.equal(say(seen(mk("A", "library", 1))), "You have watched every film here");
+  assert.equal(say(), "This journey has no films");
+  assert.match(nothingReady(journeyGroups([mk("A", "gettable", 1)], null))[1], /Request one below/);
+  assert.match(nothingReady(journeyGroups([mk("A", "missing", 1)], null))[1], /when it is in the library/);
+});
+
+test("a ready film moves among its neighbours only, and every other film keeps its place", () => {
+  const steps = [mk("A", "library", 1), seen(mk("S", "library", 9)), mk("B", "library", 2), { ...mk("C", "library", 3), skipped: true }];
+  const { ready } = journeyGroups(steps, null);
+  assert.deepEqual(ready.map((_, i) => canMoveReady(ready, i, 1)), [true, false, false]);
+  assert.deepEqual(ready.map((_, i) => canMoveReady(ready, i, -1)), [false, true, false]);
+  assert.equal(canMoveReady(ready, -1, 1), false);
+  const moved = orderAfterMove(steps, null, ["tmdb:2", "tmdb:1", "tmdb:3"]);
+  assert.deepEqual(moved, ["tmdb:2", "tmdb:9", "tmdb:1", "tmdb:3"]);
+  assert.equal(titles(journeyGroups(steps, moved).ready), "BAC");
+  assert.equal(orderAfterMove(steps, moved, ["tmdb:1", "tmdb:2", "tmdb:3"]), null); // back to the journey's own order
 });

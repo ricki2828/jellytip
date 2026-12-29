@@ -1,3 +1,4 @@
+import { LIST_WORDS } from "./listWords.ts";
 // Navigation model (pure, no imports: tested in test/navModel.test.ts). The menu, which item a route lights up, and the tabs inside Movies, Shows and Live.
 
 export type LiveTabKey = "guide" | "channels" | "sport" | "fantasy" | "recordings";
@@ -129,12 +130,12 @@ export function pageTabs(p: Place, f: PageFlags): PageTab[] {
     return [
       { key: "shows", href: "#/shows", label: "Shows" },
       ...(collections ? [{ key: "collections" as const, href: "#/collections?from=shows", label: "Collections" }] : []),
-      { key: "favorites", href: "#/shows/mylist", label: "Favorites" },
+      { key: "favorites", href: "#/shows/mylist", label: LIST_WORDS.name },
     ];
   return [
     { key: "movies", href: "#/movies", label: "Movies" },
     ...(collections ? [{ key: "collections" as const, href: "#/collections", label: "Collections" }] : []),
-    { key: "favorites", href: "#/movies/mylist", label: "Favorites" },
+    { key: "favorites", href: "#/movies/mylist", label: LIST_WORDS.name },
     ...(f.journeys || on === "journeys" ? [{ key: "journeys" as const, href: "#/journeys", label: "Journeys" }] : []),
   ];
 }

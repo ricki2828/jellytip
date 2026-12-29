@@ -342,6 +342,7 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1.15;
+  white-space: nowrap;
   cursor: pointer;
 }
 .sr-act:last-child {
@@ -355,10 +356,11 @@
   opacity: 0.6;
 }
 @media (max-width: 480px) {
-  /* room for the title: two short lines in the button, up to two in the name */
+  /* room for the title: the name may take two lines, the button always has one */
   .sr-act {
-    width: 86px;
-    padding: 0 8px;
+    width: 92px;
+    padding: 0 6px;
+    font-size: 13px;
   }
   .sr-live .sr-line-text strong {
     display: -webkit-box;

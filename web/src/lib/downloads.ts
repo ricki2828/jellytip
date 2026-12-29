@@ -176,7 +176,7 @@ async function jobStatus(jobId: string): Promise<JobStatus | null> {
 // ---------- start / delete ----------
 
 const fileName = (r: DownloadRecord) => `${r.itemId}-${r.quality}-${r.source}.mp4`;
-const titleOf = (i: Item) => (i.Type === "Episode" ? `${i.SeriesName ?? ""} S${i.ParentIndexNumber}E${i.IndexNumber} ${i.Name}` : i.Name);
+const titleOf = (i: Item) => (i.Type === "Episode" ? `${i.SeriesName ?? ""} S${i.ParentIndexNumber} E${i.IndexNumber} ${i.Name}` : i.Name);
 
 /** File ready: it waits for a slot in the native queue. */
 function markWaiting(r: DownloadRecord, url: string) {

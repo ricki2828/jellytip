@@ -230,7 +230,7 @@ export const dueForRefresh = (s: Store, now: number) => now - s.lastRefresh >= T
 /** "<Title> is now in your library", "New episode: <Show> S2E5", … */
 export function eventText(e: InboxEvent): string {
   if (e.kind === "episode") {
-    const num = e.season != null && e.episode != null ? ` S${e.season}E${e.episode}` : "";
+    const num = e.season != null && e.episode != null ? ` S${e.season} E${e.episode}` : "";
     return `New episode: ${e.title}${num}`;
   }
   if (e.kind === "episodes") return `${e.title}: ${e.count} new episodes`;

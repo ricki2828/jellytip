@@ -1,8 +1,9 @@
 // Player: direct play when the browser can, else Jellyfin HLS via hls.js (one automatic retry as a plain H.264 transcode).
 // Reports start / progress (10 s) / stop so resume works with the TV; text subtitles with a delay control; next episode.
+import { chanItemOf, placeKeeper } from "../lib/channelPlaces";
 import { LoadError } from "../components/LoadError";
 import { describeError } from "../lib/loadError";
-import { TimeBarClock, TimeBarScrubber } from "../components/TimeBar";
+import { PlayPauseIcon, TimeBarClock, TimeBarScrubber } from "../components/TimeBar";
 import { getSeekMeta, trickplaySource, type SeekMeta } from "../api/seekMeta";
 import { stopPositionSec } from "../lib/retry";
 import { advanceSeek, commitDue, SETTLE_MS, type SeekRamp } from "../lib/seekRamp";
@@ -17,7 +18,7 @@ import { episodeLength, withLength } from "../lib/epLength";
 import { EpisodeEnd } from "../components/EpisodeEnd";
 import { countsDown, endCredits, inEndCredits, showEndCard, type EndState } from "../lib/episodeEnd";
 import { endAction, type NextTarget } from "../lib/playerNext";
-import { episodes, getItem, getSession, TICKS_PER_SECOND, type Item, type MediaStream } from "../api/jellyfin";
+import { episodes, getItem, getSession, TICKS_PER_SECOND, uid, type Item, type MediaStream } from "../api/jellyfin";
 import { fetchSubtitles, negotiate, reportProgress, reportStart, reportStopped, stopEncoding, type PlayPlan } from "../api/playback";
 import { parseVtt, type Cue } from "../lib/vtt";
 import { back, go } from "../lib/router";
@@ -43,7 +44,6 @@ import { addedSubtitle, remapActive } from "../lib/remoteSubtitles.ts";
 import { canOfferRotate, nextPlayerOrientation } from "../lib/playerOrientation";
 import { PlayerNote } from "../components/PlayerNote";
 import { SkipButton } from "../components/SkipButton";
-import { JtDipIcon } from "../kit/JtDipIcon.tsx";
 import { JtIcon } from "../kit/JtIcon.tsx";
 import { chainTarget, channelById, poolOf, schedule, tunePath, type ChanItem } from "../lib/channels.ts";
 import { channelItems, rejoinPlan, takeChainHop } from "../api/channels";
@@ -177,8 +177,15 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   // Downloaded copy being played: progress goes to the offline queue (synced to Jellyfin when online), no session
   const localRef = useRef<DownloadRecord | null>(null);
   const runtime = () => localRef.current?.item.RunTimeTicks ?? (videoRef.current?.duration ?? 0) * TICKS_PER_SECOND;
+  // A channel's own place: which title, and how far (lib/channelPlaces); the person's place in the title itself is not touched
+  const placeItem = useRef<Item | null>(null);
+  const place = useRef<((pos: number, run: number) => void) | null>(null);
+  useEffect(() => {
+    place.current = channel ? placeKeeper(uid() ?? "anon", channel.id, () => (placeItem.current ? chanItemOf(placeItem.current) : null)) : null;
+  }, [channel, id]);
+  const keepPlace = () => place.current?.(position() / TICKS_PER_SECOND, runtime() / TICKS_PER_SECOND);
   const progress = () => {
-    if (channel) return;
+    if (channel) return keepPlace();
     if (localRef.current) recordProgress(id, position(), runtime());
     else reportProgress(report());
   };
@@ -191,6 +198,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     if (!p || stoppedRef.current) return;
     stoppedRef.current = true;
     if (channel) {
+      keepPlace();
       stopEncoding(p); // free the transcode; nothing goes into the watch history
       return;
     }
@@ -385,6 +393,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           const online = navigator.onLine ? await getItem(id).catch(() => null) : null;
           if (!alive) return;
           const it = online ?? dl.item;
+          placeItem.current = it;
           setItem(it);
           memKeyRef.current = memoryKey(it);
           const pending = await localPosition(id);
@@ -412,6 +421,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         }
         const it = await getItem(id);
         if (!alive) return;
+        placeItem.current = it;
         setItem(it);
         memKeyRef.current = memoryKey(it);
         const saved = it.UserData?.Played ? 0 : it.UserData?.PlaybackPositionTicks ?? 0;
@@ -1104,17 +1114,18 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
       )}
 
       <div className="player-bottom" onClick={(e) => e.stopPropagation()}>
+        <TimeBarClock videoRef={videoRef} fmt={clock} length={duration} seekable={true} growing={false} />
         <TimeBarScrubber videoRef={videoRef} max={duration || 0} fmt={clock} onActivity={poke} thumbs={thumbs} chapters={marks} pending={pendingSeek} onHold={(h) => {
           dragging.current = h;
           if (!h) poke();
         }} onSeek={(t) => videoRef.current && (videoRef.current.currentTime = t)} />
         <div className="player-row">
-          <button className="btn ghost" data-nav onClick={togglePlay} aria-label={paused ? "Play" : "Pause"} title={paused ? "Play" : "Pause"}>
-            <JtDipIcon name={paused ? "play" : "pause"} on={false} />
+          <button className="btn primary player-play" data-nav onClick={togglePlay}>
+            <PlayPauseIcon paused={paused} />
+            {paused ? "Play" : "Pause"}
           </button>
           <SkipButton seconds={-10} onSkip={seekBy} />
           <SkipButton seconds={30} onSkip={seekBy} />
-          <TimeBarClock videoRef={videoRef} fmt={clock} length={duration} seekable={true} growing={false} />
           <span className="spacer" />
           {subIndex >= 0 && (
             <span className="delay">

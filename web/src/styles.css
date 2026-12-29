@@ -402,6 +402,13 @@ img {
   opacity: 0.35;
   cursor: default;
 }
+/* Not ready yet is not the brightest thing on the page */
+.btn.primary:disabled {
+  opacity: 1;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-2);
+  color: var(--ink-muted);
+}
 .btn.ghost {
   background: transparent;
 }
@@ -1240,11 +1247,19 @@ button.overview.open {
 .player-row .spacer {
   flex: 1;
 }
+/* Above the ends of the seek bar */
 .clock {
-  margin-left: 10px;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2px;
   font-variant-numeric: tabular-nums;
-  color: var(--dim);
+  color: var(--ink-primary);
   font-size: 13px;
+}
+.btn.player-play {
+  min-width: 104px;
+  min-height: 48px;
+  margin-right: 6px;
 }
 .delay {
   display: inline-flex;

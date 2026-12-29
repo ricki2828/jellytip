@@ -1,5 +1,6 @@
 // "Tonight" timeline row on Home (pure; tested in test/tonightTimeline.test.ts). Contract: jellytip-tonight-timeline-server-report.md.
 // Server text (titles, timeNote) is rendered as text only. Times are shown in the BROWSER's zone.
+import { hoursMinutes } from "./epLength.ts";
 import { clock } from "./clock.ts";
 
 export interface GameSlot {
@@ -79,12 +80,8 @@ export function parseTimeline(status: number, data: unknown): TimelineReply {
 export const S = { title: "Tonight", onNow: "On now", then: "Then:", or: "or" } as const;
 
 export { clock };
-/** "1 h 52 m", "2 h", "45 m". */
-export function runtimeText(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = Math.round(min % 60);
-  return h && m ? `${h} h ${m} m` : h ? `${h} h` : `${m} m`;
-}
+/** "1h 52m", "2h", "45m". */
+export const runtimeText = (min: number): string => hoursMinutes(Math.round(min));
 
 /** Where a game is said to start: "On now" when in progress, else the server's note as given, else the time itself. */
 export function gameWhen(g: GameSlot, zone = true): string | null {

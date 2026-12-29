@@ -25,7 +25,7 @@ test("new episode of a followed series; library arrival of a request; IPTV arriv
   assert.equal(by["lib:movie:1"].link, "/item/abc");
   assert.equal(eventText(by["iptv:tv:2"]), "Andor is now available via IPTV");
   assert.equal(by["iptv:tv:2"].link, "/iptv/item?id=7%3As%3A99");
-  assert.equal(eventText(by["ep:e2"]), "New episode: Show S2E2");
+  assert.equal(eventText(by["ep:e2"]), "New episode: Show S2 E2");
   assert.equal(by["ep:e2"].link, "/item/e2");
   assert.equal(s.events.length, 3);
   assert.equal(unreadCount(s, NOW + 5000), 3);
@@ -126,7 +126,7 @@ test("throttle and wording helpers", () => {
   assert.equal(dueForRefresh(s, NOW + THROTTLE_MS - 1), false);
   assert.equal(dueForRefresh(s, NOW + THROTTLE_MS), true);
   assert.equal(eventText({ id: "x", kind: "library", title: "Dune", link: "/", at: 0, read: false }), "Dune is now in your library");
-  assert.equal(eventText({ id: "x", kind: "episode", title: "Show", season: 2, episode: 5, link: "/", at: 0, read: false }), "New episode: Show S2E5");
+  assert.equal(eventText({ id: "x", kind: "episode", title: "Show", season: 2, episode: 5, link: "/", at: 0, read: false }), "New episode: Show S2 E5");
   assert.equal(ago(NOW - 2 * 3600_000, NOW), "2h ago");
 });
 

@@ -1,6 +1,7 @@
 // Jellyfin REST client. The token is only ever sent to the Jellyfin server and its companion API (same origin on the
 // website; the seedbox origin in the Android app).
 
+import { lengthText } from "../lib/epLength";
 import { limitedFromSignIn } from "../lib/splitNextFlow";
 import { SERVER_ORIGIN } from "../lib/native";
 import { versionString } from "../lib/buildInfo";
@@ -398,8 +399,5 @@ export function logoUrl(item: Item, maxWidth = 760): string | null {
 export const TICKS_PER_SECOND = 10_000_000;
 
 export function runtimeText(ticks?: number): string | null {
-  if (!ticks) return null;
-  const min = Math.round(ticks / TICKS_PER_SECOND / 60);
-  if (min < 60) return `${min}m`;
-  return `${Math.floor(min / 60)}h ${min % 60}m`;
+  return lengthText((ticks ?? 0) / TICKS_PER_SECOND);
 }

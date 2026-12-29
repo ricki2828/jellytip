@@ -1,5 +1,6 @@
 // The page of a title that isn't here (Ricki 25-Dec: a search result we don't have opens its details, and Get it lives there).
 // Pure; tested in web/test/missingTitle.test.ts. The server decides who may see it: GET /v1/titles/{movie|tv}/{id} refuses a kids profile.
+import { lengthText } from "./epLength.ts";
 import { requestState, type SearchEntry } from "./search.ts";
 
 export type Media = "movie" | "tv";
@@ -137,8 +138,5 @@ export type Answer = "loading" | "ok" | "denied" | "failed";
 /** Is Get it on the page? The server said this person may; while it can't say, only for a title their own search offered. */
 export const mayGet = (answer: Answer, offered: boolean): boolean => answer === "ok" || (answer !== "denied" && offered);
 
-/** "2 h 5 min". */
-export const minutes = (seconds: number | null): string | null => {
-  const m = seconds ? Math.round(seconds / 60) : 0;
-  return m < 1 ? null : m < 60 ? `${m} min` : [`${Math.floor(m / 60)} h`, m % 60 ? `${m % 60} min` : ""].filter(Boolean).join(" ");
-};
+/** "2h 5m". */
+export const minutes = (seconds: number | null): string | null => lengthText(seconds);

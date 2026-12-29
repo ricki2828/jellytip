@@ -145,9 +145,9 @@ test("a second tap: the item's first page goes to the top, its other pages open 
 const both = { collections: true, journeys: true };
 const tabs = (hash: string, f = both) => pageTabs(parseHash(hash), f);
 
-test("tabs: Movies has Movies, Collections, Favorites, Journeys; Shows has Shows, Collections, Favorites", () => {
-  for (const h of ["#/movies", "#/movies/all", "#/movies/mylist", "#/collections", "#/collections/x", "#/journeys"]) assert.deepEqual(tabs(h).map((t) => t.label), ["Movies", "Collections", "Favorites", "Journeys"], h);
-  for (const h of ["#/shows", "#/shows/all", "#/shows/mylist", "#/collections?from=shows", "#/collections/x?from=shows"]) assert.deepEqual(tabs(h).map((t) => t.label), ["Shows", "Collections", "Favorites"], h);
+test("tabs: Movies has Movies, Collections, My list, Journeys; Shows has Shows, Collections, My list", () => {
+  for (const h of ["#/movies", "#/movies/all", "#/movies/mylist", "#/collections", "#/collections/x", "#/journeys"]) assert.deepEqual(tabs(h).map((t) => t.label), ["Movies", "Collections", "My list", "Journeys"], h);
+  for (const h of ["#/shows", "#/shows/all", "#/shows/mylist", "#/collections?from=shows", "#/collections/x?from=shows"]) assert.deepEqual(tabs(h).map((t) => t.label), ["Shows", "Collections", "My list"], h);
   for (const h of ["#/home", "#/live", "#/search", "#/journeys/cur%3Aa", `#/item/${ID}`]) assert.deepEqual(tabs(h), [], h);
 });
 

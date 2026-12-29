@@ -57,7 +57,7 @@
   font-weight: 600;
 }
 .show-star i {
-  color: var(--accent-gold);
+  color: var(--ink-primary);
   font-style: normal;
 }
 .show-watchers {
@@ -153,14 +153,6 @@
 .show-source b {
   color: var(--ink-primary);
   font-weight: 600;
-}
-.show-source em {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 10px;
-  border-radius: 50%;
-  background: var(--accent-positive);
 }
 .show-source button {
   min-height: 44px;
@@ -279,10 +271,10 @@
 .show-ep-meta .jt-icon {
   display: inline-block;
   vertical-align: -2px;
-  color: var(--accent-positive);
+  color: var(--ink-primary);
 }
 .show-next {
-  color: var(--accent-gold);
+  color: var(--ink-primary);
   font-weight: 600;
 }
 .show-ep-story {

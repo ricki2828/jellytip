@@ -2,6 +2,8 @@
 // for a 4 h stream link, plays .ts through mpegts.js, .m3u8 through hls.js and files natively. A link answering 410
 // stale or 403 expired gets one fresh /play and a retry; 409 shows who holds the connection. Leaving tears the stream
 // down at once (the provider may allow a single connection).
+import { uid } from "../../api/jellyfin";
+import { iptvPlaceItem, placeKeeper } from "../../lib/channelPlaces";
 import { loginNow, useLoginHealth } from "../../api/loginHealth";
 import { cardText, explainsFailure, stopsAutoRetry } from "../../lib/loginHealth";
 import { failureMessage } from "../../lib/loadError";
@@ -33,7 +35,7 @@ import { prefsNow, prefsSoon, usePrefs } from "../../api/me";
 import { usePlayWatch } from "../../api/signals";
 import type { WatchMeta } from "../../lib/signals";
 import { MatchInfoButton } from "../../components/MatchInfo";
-import { TimeBarClock, TimeBarScrubber } from "../../components/TimeBar";
+import { PlayPauseIcon, TimeBarClock, TimeBarScrubber } from "../../components/TimeBar";
 import { SkipPartButton } from "../../components/SkipPartButton";
 import { useIptvChapters, useNativeChapters } from "../../lib/useIptvChapters";
 import { useIptvNextPath } from "../../lib/useIptvNext";
@@ -151,6 +153,15 @@ const VOD_STALL_MS = 15_000;
 /** Still no movement this long after a stall is shown: reconnect on our own. */
 const RECONNECT_AFTER_MS = 6_000;
 
+/** What a personal channel's play reports its place to (lib/channelPlaces); empty for everything else. */
+function useChannelPlace(channelId: string | null | undefined, itemId: string | undefined, title: string, seriesId?: string) {
+  const keep = useRef<((pos: number, run: number) => void) | null>(null);
+  useEffect(() => {
+    keep.current = channelId && itemId ? placeKeeper(uid() ?? "anon", channelId, () => iptvPlaceItem(itemId, title, seriesId)) : null;
+  }, [channelId, itemId, title, seriesId]);
+  return keep;
+}
+
 function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId, offSchedule = false }: { target: PlayTarget; title: string; resume?: number; extras?: LiveExtras; channelId?: string | null; offSchedule?: boolean }) {
   const login = useLoginHealth();
   // Channel opened directly (no matchId in the link): look the match up from the fixtures list. Links that carry a matchId are untouched.
@@ -158,6 +169,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
   const extras = useMemo<LiveExtras | undefined>(() => (detected && !extrasIn?.matchId ? { ...extrasIn, matchId: detected.matchId } : extrasIn), [extrasIn, detected]);
   const guessedMatch = !!detected && !extrasIn?.matchId && detected.maybe;
   const curId = target.vod ?? target.episode; // the channel item playing: a film, or an IPTV episode
+  const keepPlace = useChannelPlace(channelId, curId, title, target.series);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const tsRef = useRef<Mpegts.Player | null>(null);
@@ -509,7 +521,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     const { pos, dur } = reportPoint(progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm), heldPos.current);
     // An in-progress recording has no final length yet: don't save a half-length as if it were the whole
     // (a converted stream can come without a length: its place is saved all the same)
-    if (!key || !v || !(dur > 0 || rm) || pos < 5 || growRef.current || channelId) return; // a channel never writes watch history
+    if (channelId && v && key) return keepPlace.current?.(pos, dur); // a channel never writes watch history, only its own place
+    if (!key || !v || !(dur > 0 || rm) || pos < 5 || growRef.current) return;
     if (leaving) {
       const st = leavingDue(lastLeft.current, key, pos);
       if (!st) return;
@@ -2037,6 +2050,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       )}
       {!isLive && state.kind === "playing" && !syncSnap.active && (
         <div className="player-bottom" onClick={(e) => e.stopPropagation()}>
+          <TimeBarClock offset={remux?.off ?? 0} videoRef={videoRef} fmt={fmt} length={length} seekable={seekable} growing={growing} />
           {seekable && (
             <TimeBarScrubber offset={remux?.off ?? 0} videoRef={videoRef} max={length} fmt={fmt} onActivity={poke} onSeek={seekTo_} chapters={chapterMarks} />
           )}
@@ -2047,7 +2061,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
             <button className="btn ghost" data-nav onClick={() => seekBy(-10)} aria-label="Back 10 seconds">
               −10s
             </button>
-            <button className="btn ghost" data-nav data-autofocus={!copy || undefined} onClick={togglePlay}>
+            <button className="btn primary player-play" data-nav data-autofocus={!copy || undefined} onClick={togglePlay}>
+              <PlayPauseIcon paused={paused} />
               {paused ? "Play" : "Pause"}
             </button>
             <button className="btn ghost" data-nav onClick={() => seekBy(10)} aria-label="Forward 10 seconds">
@@ -2056,7 +2071,6 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
             <button className="btn ghost" data-nav onClick={() => seekBy(30)} aria-label="Forward 30 seconds">
               +30s
             </button>
-            <TimeBarClock offset={remux?.off ?? 0} videoRef={videoRef} fmt={fmt} length={length} seekable={seekable} growing={growing} />
             {channelId && seekable && (
               <>
                 <span className="spacer" />
@@ -2116,6 +2130,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
   const detected = useChannelMatch(target.channel, !!target.channel && target.start == null && !extrasIn?.matchId && !extrasIn?.nospoil && !extrasIn?.replay);
   const extras = useMemo<LiveExtras | undefined>(() => (detected && !detected.maybe && !extrasIn?.matchId ? { ...extrasIn, matchId: detected.matchId } : extrasIn), [extrasIn, detected]);
   const curId = target.vod ?? target.episode;
+  const keepPlace = useChannelPlace(channelId, curId, title, target.series);
   const nativeLen = useRef(0);
   const watch = usePlayWatch(signalMeta(target, channelId), () => nativeLen.current, curId ?? "");
   const outcome = useOutcome(target);
@@ -2317,6 +2332,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
           watch.tick(e.positionMs / 1000, 40); // the app reports every 30 s
           firstProgressAt.current ??= Date.now();
           outcome.played((Date.now() - firstProgressAt.current) / 1000); // a minute of playing = a good play (resets the failed-stream memory)
+          if (channelId) keepPlace.current?.(e.positionMs / 1000, e.durationMs / 1000);
           if (key && !channelId && e.durationMs > 0 && e.positionMs > 5000 && maySave(e.positionMs, e.durationMs)) pending.push({ pos: e.positionMs, dur: e.durationMs });
         }),
         await NativePlayer.addListener("playerError", (e) => {
@@ -2433,6 +2449,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         subs.forEach((s) => void s.remove());
       }
       if (r.positionMs > 0) lastPosMs.current = r.positionMs;
+      if (channelId && r.positionMs > 0) keepPlace.current?.(r.positionMs / 1000, r.durationMs / 1000);
       if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000 && maySave(r.positionMs, r.durationMs, r.reason === "ended")) {
         pending.cancel(); // the close result is newer than anything still waiting
         saveNow({ pos: r.positionMs, dur: r.durationMs });

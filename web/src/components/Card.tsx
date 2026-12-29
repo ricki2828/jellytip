@@ -156,7 +156,7 @@ function CardImpl({ item, onFocusItem, width: widthProp, autoFocus, onOpen, labe
         />
       )}
       {(caption ? !!layer : showText) && <span className={`card-title${baseReady || layer?.kind === "text" ? "" : " pending"}`}>{caption ?? name}</span>}
-      {!caption && item.Type === "Episode" && layer && !titledShown && (
+      {!caption && !lengthInTag && item.Type === "Episode" && layer && !titledShown && (
         <span className="card-ep">
           S{item.ParentIndexNumber} E{item.IndexNumber}
         </span>

@@ -420,7 +420,7 @@ export function playTitle(it: ChanItem): string {
   return [it.SeriesName ?? "", code, it.Name].filter(Boolean).join(" · ");
 }
 
-const targetFor = (it: ChanItem, startS: number, then: ChanItem | undefined): Target => ({
+export const targetFor = (it: ChanItem, startS: number, then: ChanItem | undefined): Target => ({
   id: it.Id,
   startS,
   thenId: then?.Id ?? null,
@@ -506,7 +506,7 @@ export const channelById = (id: string | null | undefined): ChannelDef | null =>
 
 export function itemLabel(it: ChanItem): { title: string; sub: string } {
   if (it.Type === "Episode" || it.SeriesName) {
-    const code = it.ParentIndexNumber != null && it.IndexNumber != null ? `S${it.ParentIndexNumber}E${it.IndexNumber}` : "";
+    const code = it.ParentIndexNumber != null && it.IndexNumber != null ? `S${it.ParentIndexNumber} E${it.IndexNumber}` : "";
     return { title: it.SeriesName || it.Name, sub: [code, lengthText((it.RunTimeTicks ?? 0) / 10_000_000), it.SeriesName ? it.Name : ""].filter(Boolean).join(" · ") };
   }
   return { title: it.Name, sub: it.ProductionYear ? String(it.ProductionYear) : "" };

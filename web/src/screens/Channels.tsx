@@ -6,6 +6,8 @@ import { useTasteProfileAnswer } from "../api/tasteProfile";
 import { channelNumber, orderByAffinity, orderForView, shouldCommitOrder } from "../lib/channelsRow";
 import { personalDefs, personalItems } from "../lib/personalChannels";
 import { CHANNELS, channelViable, fromStartTarget, itemLabel, poolOf, schedule, toggleHidden, tuneTarget, tunePath, type ChanItem, type ChannelDef } from "../lib/channels";
+import { uid } from "../api/jellyfin";
+import { comingUp, readPlace, resumeTarget, savedLine, savedPlace } from "../lib/channelPlaces";
 import { go } from "../lib/router";
 import "./Channels.css";
 import { clock } from "../lib/clock";
@@ -19,6 +21,8 @@ function Card({ def, items, now, onHide, hidden, number }: { def: ChannelDef; it
   const target = tuneTarget(slots, offsetS);
   if (!slots.length || !target) return null;
   const cur = itemLabel(slots[0].item);
+  const saved = savedPlace(readPlace(uid() ?? "anon", def.id), pool);
+  const savedText = saved ? savedLine(saved, slots[0].item.Id) : "";
   return (
     <li className={`ch-card${hidden ? " hidden" : ""}`}>
       <div className="ch-head">
@@ -39,6 +43,16 @@ function Card({ def, items, now, onHide, hidden, number }: { def: ChannelDef; it
           {clock(slots[0].startMs)} to {clock(slots[0].endMs)}
         </p>
       </div>
+      {saved && (
+        <p className="ch-saved">
+          <span className="ch-chip">Your place</span>
+          {savedText}
+        </p>
+      )}
+      <p className="ch-coming">
+        <span className="ch-chip">Coming up</span>
+        {comingUp(slots.slice(1), def.type === "Episode", clock)}
+      </p>
       <ul className="ch-next">
         {slots.slice(1).map((s) => (
           <li key={`${s.item.Id}-${s.startMs}`}>
@@ -51,6 +65,11 @@ function Card({ def, items, now, onHide, hidden, number }: { def: ChannelDef; it
         <button className="btn primary small" data-nav onClick={() => go(tunePath(target, def.id))}>
           Tune in
         </button>
+        {saved && (
+          <button className="btn small" data-nav onClick={() => go(tunePath(resumeTarget(saved, slots), def.id, true))} aria-label={`${def.name}: resume ${itemLabel(saved.item).title}, ${savedText}`}>
+            Resume
+          </button>
+        )}
         <button className="btn small" data-nav onClick={() => { const t = fromStartTarget(slots); if (t) go(tunePath(t, def.id, true)); }} aria-label={`${def.name}: play ${cur.title} from the start`}>
           From start
         </button>
@@ -159,7 +178,20 @@ export function Channels() {
         </p>
       )}
       {pending && shown.length === 0 && <p className="ask-sub" role="status">Looking…</p>}
-      {!pending && errored === 0 && viable.length === 0 && <p className="ask-sub" role="status">Not enough in your library yet to make a channel (each needs at least 3 titles).</p>}
+      {!pending && errored === 0 && viable.length === 0 && (
+        <div className="ch-empty" role="status">
+          <h2>No channels yet</h2>
+          <p>A channel needs at least 3 titles of one kind in your library. Add some films or shows and it starts by itself.</p>
+          <div className="buttons">
+            <button className="btn primary" data-nav data-autofocus onClick={() => go("/movies")}>
+              Browse Movies
+            </button>
+            <button className="btn" data-nav onClick={() => go("/games")}>
+              Open Sport
+            </button>
+          </div>
+        </div>
+      )}
       <ul className="ch-list">
         {shown.map((c) => {
           const items = itemsOf[c.id];

@@ -2,6 +2,7 @@
 // (components/DetailsScaffold) fed from the VOD detail (parity #7, "the same irrespective of source"). Same hero, button
 // order and sections; the source shows only in Ways to watch. Slots IPTV has no data for (age rating, IMDb/RT/Letterboxd,
 // reviews, chapters, extras) are left out. Plays go through the IPTV player, skipping a copy that failed lately.
+import { LIST_WORDS } from "../../lib/listWords";
 import { vodIdKind } from "../../lib/vodId";
 import { useEffect, useState } from "react";
 import { errorText, streamUrl, vodFavourite, vodItem } from "../../api/iptv";
@@ -199,7 +200,7 @@ export function IptvDetails({ id }: { id: string }) {
       setFav(now);
       if (now) emitSignal({ type: "mylist", at: Date.now(), kind: d.kind, iptvId: d.id, ...(d.tmdbId ? { tmdbId: d.tmdbId } : {}) });
       dropPersonalCaches(); // Home's My list rows change
-    } else flashNote("Couldn't update Favorites. Try again.");
+    } else flashNote(LIST_WORDS.failed);
   };
   const trailer = trailerTarget(d.trailer);
   const formats = detailBadges(vodTech(d));
@@ -397,9 +398,9 @@ export function IptvDetails({ id }: { id: string }) {
             </button>
           )}
           {fav !== null && (
-            <button className={`btn icon-btn${fav ? " is-active" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav} aria-label={fav ? "In Favorites" : "Add to Favorites"} title={fav ? "In Favorites" : "Add to Favorites"}>
+            <button className={`btn icon-btn${fav ? " is-active" : ""}`} data-nav disabled={favBusy} aria-pressed={fav} onClick={toggleFav} aria-label={fav ? LIST_WORDS.isIn : LIST_WORDS.addTo} title={fav ? LIST_WORDS.isIn : LIST_WORDS.addTo}>
               <svg viewBox="0 0 24 24" aria-hidden><path d={fav ? "M5 12.5 9.5 17 19 7.5" : "M12 5v14M5 12h14"} /></svg>
-              <span aria-hidden>Favorites</span>
+              <span aria-hidden>{LIST_WORDS.name}</span>
             </button>
           )}
           {trailer && (

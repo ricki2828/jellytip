@@ -15,8 +15,9 @@
   display: grid;
   gap: 12px;
   padding: 16px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
   align-content: start;
 }
 .ch-card.hidden {
@@ -103,6 +104,33 @@
 
 .ch-num {
   margin-right: 10px;
-  color: var(--jelly);
+  color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
+}
+.ch-saved,
+.ch-coming {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+.ch-saved {
+  color: var(--accent-gold);
+  font-weight: 600;
+}
+.ch-coming {
+  color: var(--ink-secondary);
+}
+.ch-empty {
+  display: grid;
+  gap: 12px;
+  max-width: 460px;
+  padding: 40px 0;
+}
+.ch-empty h2,
+.ch-empty p {
+  margin: 0;
+}
+.ch-empty p {
+  color: var(--ink-secondary);
 }
