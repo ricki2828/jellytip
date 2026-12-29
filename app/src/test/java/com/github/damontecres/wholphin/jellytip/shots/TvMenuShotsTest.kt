@@ -174,7 +174,7 @@ class TvMenuShotsTest {
                     Box(Modifier.fillMaxWidth().height(230.dp), contentAlignment = Alignment.BottomStart) {
                         Column(Modifier.padding(start = 24.dp, bottom = 16.dp)) {
                             Text(hero, color = JellytipPalette.Vanilla, fontSize = 34.sp)
-                            Text("2021 · 2 h 4 min", color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontSize = 15.sp)
+                            Text("2021 · 2h 4m", color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontSize = 15.sp)
                         }
                     }
                 },
@@ -503,6 +503,6 @@ class TvMenuShotsTest {
 
     private companion object {
         /** The widest it gets. */
-        const val CLOCK = "10:40 PM"
+        const val CLOCK = "10:40 pm"
     }
 }

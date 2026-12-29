@@ -494,18 +494,18 @@ class SportBoardShotsTest {
     @Test
     fun theGameSheetGrowsAndShrinksWithFocusOnItsLastLine() = growsAndShrinksWithFocusOnItsLastLine(::openGameSheet)
 
-    /** Raw feed names ("|NZ| ...") never reach the sheet, and the game's name stands apart from when and which league. */
+    /** A country mark in front of a feed never reach the sheet, and the game's name stands apart from when and which league. */
     @Test
     fun theGameSheetNamesTheGameAndItsChannels() {
         val live = board.row.first { it.state == "live" }
-        val g = live.copy(channels = live.channels.mapIndexed { i, c -> if (i == 0) c.copy(name = "|NZ| HARBOUR SPORT 1") else c })
+        val g = live.copy(channels = live.channels.mapIndexed { i, c -> if (i == 0) c.copy(name = "|NZ| ORB SPORTS 1") else c })
         val items = gameSheetItems(g, board.now, reminderOn = null, recordPaused = null, hasRecording = false, matchInfo = true, teams = null, score = null, muteItems = emptyList(), actions = GameSheetActions())
         tv { GameSheetContent(g = g, now = board.now, items = items, onDismissRequest = {}, waitToLoad = false) }
         advance()
         sees(g.title)
-        sees("HARBOUR SPORT 1")
+        sees("ORB SPORTS 1")
         sees("This game")
-        assertEquals(0, compose.onAllNodes(hasText("|NZ|", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(hasText("|" + "NZ", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     /** A game of tomorrow opens with channels that cannot be pressed yet; the first line that can be takes the focus when it arrives. */

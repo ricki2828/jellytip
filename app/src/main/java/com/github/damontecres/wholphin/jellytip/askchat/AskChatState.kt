@@ -753,7 +753,7 @@ object AskChat {
                 is ChatTitle.Library -> card.runtime
                 is ChatTitle.Iptv -> card.runtime
                 is ChatTitle.Discover -> null
-            }?.takeIf { it > 0 }?.let { min -> if (min >= 60) "${min / 60}h ${min % 60}m" else "${min}m" }
+            }?.takeIf { it > 0 }?.let { min -> com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.runtime(min.toInt()) }
         val rating =
             when (card) {
                 is ChatTitle.Iptv -> card.rating

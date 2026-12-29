@@ -382,7 +382,7 @@ internal val DrawerIconSize = 24.dp
 internal val JellytipDrawerNight = Color(0xFF0A0A0A)
 
 /** The open drawer: nothing of the page reads through it, and a thin line ends it. */
-private val JellytipDrawerPanel = Color(0xFF0E0E12).copy(alpha = 0.97f)
+private val JellytipDrawerPanel = Color(0xFF0E0E12)
 private val JellytipDrawerHairline = Color(0x24FFFFFF)
 internal val JellytipDrawerText = Color(0xFFF2F2F0)
 internal val JellytipDrawerAccent = Color(0xFFE2264D)

@@ -27,8 +27,11 @@ fun Modifier.jellytipBottomFade(
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
-            if (state.canScrollForward) {
-                val h = height.toPx().coerceAtMost(size.height)
+            // Only the row that is cut off fades: the last row, and a focused one (always whole), stay clear
+            val info = state.layoutInfo
+            val cut = info.visibleItemsInfo.lastOrNull()?.takeIf { it.offset + it.size > info.viewportEndOffset }
+            val h = cut?.let { height.toPx().coerceAtMost((info.viewportEndOffset - it.offset).toFloat()) } ?: 0f
+            if (h > 0f) {
                 val top = size.height - h
                 drawRect(
                     brush = Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = top, endY = size.height),

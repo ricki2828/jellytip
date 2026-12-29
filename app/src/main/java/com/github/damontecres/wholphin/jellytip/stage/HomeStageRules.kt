@@ -133,7 +133,7 @@ object HomeStageRules {
     /** "18m left", "1h 12m left"; a part of a minute counts as one. */
     fun left(ms: Long): String {
         val m = maxOf(1L, (ms + 59_999) / 60_000)
-        return if (m >= 60) "${m / 60}h ${m % 60}m left" else "${m}m left"
+        return "${JellytipStageRules.runtime(m.toInt())} left"
     }
 
     /** "Continue watching · 4 in progress"; null [count] = not loaded yet. */

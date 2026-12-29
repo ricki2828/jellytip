@@ -205,7 +205,7 @@ private fun channelItems(
             val lead = if (!on) "On " else if (i == 0) "Watch on " else "Also on "
             add(
                 DialogItem(
-                    headlineContent = { Text(lead + SportBoardRules.cleanChannel(c.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = { Text(lead + SportBoardRules.cleanChannel(c.name), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { QualityChips(quality) },
                     onClick = { if (on) actions.onWatch(c.id, false) },
                     enabled = on,
