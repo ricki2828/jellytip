@@ -219,6 +219,12 @@ object IptvSubRules {
         return o.toString()
     }
 
+    /** The found track's row in the menu: "English · Found" (its release name goes on the line below), "Found subtitles". */
+    fun foundLabel(language: String): String {
+        val name = trackLabel("", language)
+        return if (name == "Subtitles") "Found subtitles" else "$name · Found"
+    }
+
     fun trackLabel(
         label: String,
         language: String,

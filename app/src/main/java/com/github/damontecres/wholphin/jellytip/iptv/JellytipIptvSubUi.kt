@@ -269,7 +269,8 @@ internal fun IptvSubtitleDialogs(
         remember(supported, extSnap, syncUnavailable) {
             IptvTrackColumns.ExternalState(
                 supported = supported,
-                trackLabel = extSnap.track?.let { IptvSubRules.trackLabel(it.label, it.language) },
+                trackLabel = extSnap.track?.let { IptvSubRules.foundLabel(it.language) },
+                trackRelease = extSnap.track?.label?.trim(),
                 active = extSnap.active,
                 offsetMs = extSnap.offsetMs,
                 busy = extSnap.busy,
