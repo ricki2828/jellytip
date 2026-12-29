@@ -19,7 +19,8 @@
 .track-timing-val { text-transform: none; letter-spacing: 0; }
 
 /* The sheet: over the player's own bars, and never blurred or dark on a wide screen, so a new size is seen on the picture at once */
-.player .track-scrim { z-index: 40; }
+/* fixed: the internet TV player draws the menu inside its top bar, and the click-away layer must cover the whole player */
+.player .track-scrim { position: fixed; z-index: 40; }
 .track-sheet { z-index: 41; color: var(--ink-primary); text-shadow: none; cursor: default; }
 .track-sheet .cs-body { min-height: 0; overscroll-behavior: contain; gap: 14px; padding: 2px 2px 26px; outline: none; mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
 .track-sheet .cs-body > [role="group"] { display: flex; flex-direction: column; gap: 4px; }

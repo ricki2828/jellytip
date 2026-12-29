@@ -41,15 +41,15 @@ export function readPlace(user: string, channel: string, s: PlaceStore | null = 
   }
 }
 
-/** What a player reports to while a channel plays one title: one keeper per title opened. */
-export function placeKeeper(user: string, channel: string, title: () => ChanItem | null, now: () => number = Date.now, s: PlaceStore | null = store()): (pos: number, run: number) => void {
+/** What a player reports to while a channel plays one title: one keeper per title opened. [ended]: played out, also when its length is not known. */
+export function placeKeeper(user: string, channel: string, title: () => ChanItem | null, now: () => number = Date.now, s: PlaceStore | null = store()): (pos: number, run: number, ended?: boolean) => void {
   const since = now();
-  return (pos, run) => {
+  return (pos, run, ended = false) => {
     const item = title();
     if (!s || !item || !Number.isFinite(pos)) return;
     const len = Number.isFinite(run) && run > 0 ? run : 0;
     try {
-      if (len > 0 && pos >= len - Math.min(END_S, len / 20)) {
+      if (ended || (len > 0 && pos >= len - Math.min(END_S, len / 20))) {
         if (readPlace(user, channel, s)?.item.Id === item.Id) s.removeItem(key(user, channel));
         return;
       }

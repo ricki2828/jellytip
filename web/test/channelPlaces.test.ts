@@ -40,6 +40,18 @@ test("the end of the title clears its own place, never another title's", () => {
   assert.equal(readPlace("u", "noir", s), null);
 });
 
+test("a title that played out loses its place also when its length is not known, and never another title's", () => {
+  const s = mem();
+  let t = 0;
+  const keep = placeKeeper("u", "noir", () => film("a"), () => t, s);
+  t = 100_000;
+  keep(2000, 0);
+  placeKeeper("u", "noir", () => film("b"), () => t, s)(0, 0, true);
+  assert.equal(readPlace("u", "noir", s)?.item.Id, "a");
+  keep(0, 0, true);
+  assert.equal(readPlace("u", "noir", s), null);
+});
+
 test("nothing is written before the title is known, nor for a position that is no number; a broken store reads as none", () => {
   const s = mem();
   let t = 0;

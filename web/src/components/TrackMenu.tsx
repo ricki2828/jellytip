@@ -112,7 +112,7 @@ export function TrackMenu(p: TrackMenuProps) {
     else if (act.kind === "move") els[nextFocus(dis, cur < 0 ? 0 : cur, act.key)]?.focus();
     else if (act.kind === "tab") {
       // Tab also reaches Close; the arrows stay on the choices
-      const all = [...els, ...(closeBtn.current ? [closeBtn.current] : [])];
+      const all = [...els.filter((_, i) => !dis[i]), ...(closeBtn.current ? [closeBtn.current] : [])];
       all[tabTarget(all.length, all.indexOf(document.activeElement as HTMLElement), act.shift)]?.focus();
     }
     else {

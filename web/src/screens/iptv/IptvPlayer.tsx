@@ -155,7 +155,7 @@ const RECONNECT_AFTER_MS = 6_000;
 
 /** What a personal channel's play reports its place to (lib/channelPlaces); empty for everything else. */
 function useChannelPlace(channelId: string | null | undefined, itemId: string | undefined, title: string, seriesId?: string) {
-  const keep = useRef<((pos: number, run: number) => void) | null>(null);
+  const keep = useRef<((pos: number, run: number, ended?: boolean) => void) | null>(null);
   useEffect(() => {
     keep.current = channelId && itemId ? placeKeeper(uid() ?? "anon", channelId, () => iptvPlaceItem(itemId, title, seriesId)) : null;
   }, [channelId, itemId, title, seriesId]);
@@ -975,6 +975,13 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     };
   }, [target.recording]);
 
+  // Browser Back: the video is already gone when the page closes, so a channel's own place comes from the last tick
+  const lastPlace = useRef<HeldPos | null>(null);
+  useEffect(() => () => {
+    if (lastPlace.current) keepPlace.current?.(lastPlace.current.pos, lastPlace.current.dur);
+    lastPlace.current = null;
+  }, [target, keepPlace]);
+
   // Progress for films, episodes and recordings (live has none)
   useEffect(() => {
     if (!progressKey(target)) return;
@@ -1728,8 +1735,9 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           if (act === "kickoff") { if (kickoffPlayed.current || firstFrame.current) backToLive(); else kickoffFail("ended, no picture"); }
           else if (act === "next") {
             // Played to its end: its place on the channel goes, however long ago the last report was
-            const len = lenRef.current;
-            if (len > 0) keepPlace.current?.(len, len);
+            keepPlace.current?.(0, 0, true);
+            lastPlace.current = null;
+            sentKey.current = progressKey(target);
             nextOnChannel();
           }
         }}
@@ -1737,6 +1745,10 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
         onTimeUpdate={(e) => {
           watch.tick(toTimeline(e.currentTarget.currentTime, remuxRef.current?.off ?? 0));
           heldPos.current = heldAfterTick(heldPos.current, curPosOf(e.currentTarget));
+          if (channelId && !heldPos.current && linkRef.current && !reportBlocked(progressKey(target), sentKey.current)) {
+            const rm = remuxRef.current;
+            lastPlace.current = progressFor(e.currentTarget.currentTime, rm?.off ?? 0, e.currentTarget.duration, lenRef.current, !!rm);
+          }
           if (Math.abs(e.currentTarget.currentTime - lastTime.current) > 0.05) {
             stallReported.current = false;
             if (!isLive || !e.currentTarget.requestVideoFrameCallback) {
