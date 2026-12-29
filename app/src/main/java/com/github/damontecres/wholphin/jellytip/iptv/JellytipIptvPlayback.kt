@@ -543,19 +543,109 @@ class JellytipIptvPlayback
         /** Cumulative HTTP bytes received by the IPTV data sources (used by [watchStalls] to spot slow-but-alive VOD streams). */
         private val bytesLoaded = AtomicLong(0L)
 
+        /** How long each request of the player waited for its answer (loader thread writes, [measure] reads). */
+        @Volatile private var openAt = 0L
+        private val openTimes = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+        private var meterJob: Job? = null
+        private val homeNet by lazy { HomeNet(context) }
+
+        /**
+         * While something plays: a look at the player every second, a sample every 5 s, sent to the person's own server every 30 s
+         * ([StreamMeter]). Only reads the player; every failure ends in "no figures", never in the stream.
+         */
+        private fun measure() {
+            if (meterJob?.isActive == true) return
+            meterJob =
+                scope.launch {
+                    var meter: StreamMeter? = null
+                    var direct = false
+                    var net = StreamMeter.Net()
+                    var netJob: Job? = null
+                    var sendJob: Job? = null
+                    var sentAt = 0L
+                    var off = false
+
+                    fun send(m: StreamMeter) {
+                        val batch = m.pending()
+                        if (off || batch.isEmpty() || sendJob?.isActive == true) return
+                        val d = direct
+                        sendJob =
+                            scope.launch {
+                                val code = service.sendSamples(m.id, m.live, d, batch)
+                                if (code == 200) m.delivered(batch)
+                                if (code != null && code in 400..499 && code != 429) off = true // (an older server: not again until the next player)
+                            }
+                    }
+                    try {
+                        while (true) {
+                            delay(1_000)
+                            val p = player ?: break
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            val t = loadedTarget
+                            val id = t?.let { it.progressItem ?: it.channelId }
+                            if (meter != null && (id == null || id != meter.id)) {
+                                send(meter)
+                                meter = null
+                            }
+                            if (t == null || id == null || off) continue
+                            val m =
+                                meter ?: StreamMeter(id, t.isLive, now, bytesLoaded.get()).also {
+                                    meter = it
+                                    sentAt = now
+                                }
+                            direct = isDirect
+                            while (true) m.opened(openTimes.poll() ?: break)
+                            val frames = p.videoDecoderCounters?.also { it.ensureUpdated() }?.droppedBufferCount ?: 0
+                            val closed =
+                                m.look(
+                                    StreamMeter.Look(
+                                        nowMs = now,
+                                        bytes = bytesLoaded.get(),
+                                        reserveMs = p.totalBufferedDuration.coerceAtLeast(0L),
+                                        loading = p.isLoading,
+                                        state =
+                                            when {
+                                                !p.playWhenReady -> StreamMeter.State.PAUSED
+                                                p.playbackState == Player.STATE_READY -> StreamMeter.State.PLAYING
+                                                else -> StreamMeter.State.WAITING
+                                            },
+                                        dropped = frames,
+                                    ),
+                                    net,
+                                )
+                            if (closed && netJob?.isActive != true) netJob = scope.launch { net = homeNet.read() }
+                            if (now - sentAt >= METER_SEND_MS) {
+                                sentAt = now
+                                send(m)
+                            }
+                        }
+                        meter?.let { send(it) }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        JellytipTrace.player("iptv", "measuring stopped: ${e.javaClass.simpleName}")
+                    }
+                }
+        }
+
         private val transferListener =
             object : TransferListener {
                 override fun onTransferInitializing(
                     source: DataSource,
                     dataSpec: DataSpec,
                     isNetwork: Boolean,
-                ) {}
+                ) {
+                    openAt = android.os.SystemClock.elapsedRealtime()
+                }
 
                 override fun onTransferStart(
                     source: DataSource,
                     dataSpec: DataSpec,
                     isNetwork: Boolean,
-                ) {}
+                ) {
+                    val at = openAt
+                    if (at > 0L) openTimes.offer((android.os.SystemClock.elapsedRealtime() - at).toInt())
+                }
 
                 override fun onBytesTransferred(
                     source: DataSource,
@@ -620,6 +710,7 @@ class JellytipIptvPlayback
                         it.volume = volume
                         player = it
                         JellytipTrace.player("iptv", "player created")
+                        measure()
                     }
             }
 
@@ -1606,6 +1697,7 @@ class JellytipIptvPlayback
             // Long enough for a cold first compose of the player page on the 32-bit GTV (else a from-kick-off launch
             // would be stopped and retuned as live)
             private const val ORPHAN_MS = 6_000L
+            private const val METER_SEND_MS = 30_000L
             private const val SLOT_FREE_WAIT_MS = 3_000L
             private const val CONNECT_TIMEOUT_MS = 8_000
             private const val READ_TIMEOUT_MS = 15_000

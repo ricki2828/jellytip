@@ -589,6 +589,14 @@ class JellytipIptvService
             api.userCall("v1/iptv/progress", body)
         }
 
+        /** What the player measured ([StreamMeter]) -> the server's answer code, null = not reached. */
+        suspend fun sendSamples(
+            id: String,
+            live: Boolean,
+            direct: Boolean,
+            samples: List<StreamMeter.Sample>,
+        ): Int? = api.userCall("v1/iptv/play/samples", StreamMeter.body(id, live, direct, samples, android.os.SystemClock.elapsedRealtime()))?.first
+
         /** A Direct film / episode is still playing: renews its hold on the connection like [saveProgress], and saves nothing. */
         suspend fun keepAlive(item: String) {
             api.userCall("v1/iptv/direct/ping", JSONObject().put("id", item).toString())
