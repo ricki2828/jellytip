@@ -109,7 +109,9 @@
   font-size: 0.9375rem;
 }
 /* Phone: with an episode name the button has the whole line, so neither it nor the label is squeezed by the icon buttons */
+.film-page .details-text .buttons.action-cluster .btn.primary { min-width: auto; max-width: 100%; }
 .film-page .details-text .buttons.action-cluster .btn.primary:has(.show-play-name) { flex: 1 1 100%; max-width: 100%; }
+.film-page .action-cluster .show-ends { flex: 1 0 100%; margin-left: 0; }
 .film-page .btn.primary .show-play-name,
 .show-page .btn.primary .show-play-name {
   overflow: hidden;
