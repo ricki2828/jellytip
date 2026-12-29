@@ -36,9 +36,11 @@ object LiveBuffer {
          * Films and episodes (22-Nov, Celebrity Traitors S2E2: the provider serves that file at ~0.98x its bitrate; the remux
          * after a skip cycled 30 s play / 21 s buffering on the live Low buffers): a deep buffer, a quick start, and a 15 s
          * cushion after a rebuffer so slow streams resume without long waits while still playing long stretches between pauses.
+         * 29-Dec: topped up in small steps (115 to 120 s). With 60 to 180 s the TV stopped reading for 25-45 s each time it was full, and
+         * something between our server and the TV cuts a download that is not read for about 10 s: a new connection every 30 s.
          * Not a live mode (not in MODES).
          */
-        FILM("Film", 0, 60_000, 180_000, 3_000, 15_000, 96 * 1024 * 1024), // (96 MB ~ 128 s at 6 Mbps)
+        FILM("Film", 0, 115_000, 120_000, 3_000, 15_000, 96 * 1024 * 1024), // (96 MB ~ 128 s at 6 Mbps)
     }
 
     const val AUTO = "auto"
