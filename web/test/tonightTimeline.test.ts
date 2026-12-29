@@ -23,9 +23,9 @@ test("status mapping: 404/501 missing, 503/0 error, 401 signed out, junk error",
 test("game + two film alternatives: chips in order with 'or' between the films", () => {
   assert.deepEqual(texts(ok([GAME, F1, F2])), [
     "Home v Away · Guide says 7:40 pm (times can move)",
-    "Then: Example Film (2001) · 1 h 52 m · ends by 11:22 pm",
+    "Then: Example Film (2001) · 1h 52m · ends by 11:22 pm",
     "or",
-    "Then: <b>Other</b> · 1 h 30 m · ends by 11:00 pm",
+    "Then: <b>Other</b> · 1h 30m · ends by 11:00 pm",
   ]);
 });
 
@@ -38,7 +38,7 @@ test("a game in progress says 'On now'; the server's note is shown as given othe
 });
 
 test("films only; games only; unknown keys read defensively (no timeSource, no inProgress)", () => {
-  assert.deepEqual(texts(ok([F1])), ["Then: Example Film (2001) · 1 h 52 m · ends by 11:22 pm"]);
+  assert.deepEqual(texts(ok([F1])), ["Then: Example Film (2001) · 1h 52m · ends by 11:22 pm"]);
   const { timeSource, ...old } = GAME;
   void timeSource;
   assert.deepEqual(texts(ok([old])), ["Home v Away · Guide says 7:40 pm (times can move)"]);
@@ -46,7 +46,7 @@ test("films only; games only; unknown keys read defensively (no timeSource, no i
 });
 
 test("rows with no title, an unknown kind, or a film without an id are dropped", () => {
-  assert.deepEqual(texts(ok([{ kind: "game" }, { kind: "weird", title: "x" }, { kind: "film", title: "No id" }, F1])), ["Then: Example Film (2001) · 1 h 52 m · ends by 11:22 pm"]);
+  assert.deepEqual(texts(ok([{ kind: "game" }, { kind: "weird", title: "x" }, { kind: "film", title: "No id" }, F1])), ["Then: Example Film (2001) · 1h 52m · ends by 11:22 pm"]);
 });
 
 test("empty: true, or no usable slot, shows no row; a failure or missing shows no row", () => {
@@ -63,9 +63,9 @@ test("clock and runtime wording", () => {
   assert.equal(clock(new Date(2026, 11, 2, 19, 40).getTime()), "7:40 pm");
   assert.equal(clock(new Date(2026, 11, 2, 0, 5).getTime()), "12:05 am");
   assert.equal(clock(new Date(2026, 11, 2, 12, 0).getTime()), "12:00 pm");
-  assert.equal(runtimeText(112), "1 h 52 m");
-  assert.equal(runtimeText(120), "2 h");
-  assert.equal(runtimeText(45), "45 m");
+  assert.equal(runtimeText(112), "1h 52m");
+  assert.equal(runtimeText(120), "2h");
+  assert.equal(runtimeText(45), "45m");
   assert.equal(S.title, "Tonight");
 });
 
@@ -84,7 +84,7 @@ test("server text stays text: titles are never altered", () => {
 
 test("no browser zone: server note only, no client-computed clock, no 'ends by'", () => {
   const r = ok([GAME, { ...GAME, timeNote: "" }, F1]) as any;
-  assert.deepEqual(chips(r.t, false).map((c) => c.text), ["Home v Away · Guide says 7:40 pm (times can move)", "Home v Away", "Then: Example Film (2001) · 1 h 52 m"]);
+  assert.deepEqual(chips(r.t, false).map((c) => c.text), ["Home v Away · Guide says 7:40 pm (times can move)", "Home v Away", "Then: Example Film (2001) · 1h 52m"]);
   assert.equal(gameWhen(r.t.games[1], false), null);
   assert.equal(gameWhen({ ...r.t.games[1], inProgress: true }, false), "On now");
 });

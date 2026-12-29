@@ -57,7 +57,7 @@
   font-weight: 600;
 }
 .show-star i {
-  color: var(--accent-gold);
+  color: var(--ink-primary);
   font-style: normal;
 }
 .show-watchers {
@@ -108,6 +108,11 @@
   padding: 0 22px;
   font-size: 0.9375rem;
 }
+/* Phone: with an episode name the button has the whole line, so neither it nor the label is squeezed by the icon buttons */
+.film-page .details-text .buttons.action-cluster .btn.primary { min-width: auto; max-width: 100%; }
+.film-page .details-text .buttons.action-cluster .btn.primary:has(.show-play-name) { flex: 1 1 100%; max-width: 100%; }
+.film-page .action-cluster .show-ends { flex: 1 0 100%; margin-left: 0; }
+.film-page .btn.primary .show-play-name,
 .show-page .btn.primary .show-play-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -153,14 +158,6 @@
 .show-source b {
   color: var(--ink-primary);
   font-weight: 600;
-}
-.show-source em {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 10px;
-  border-radius: 50%;
-  background: var(--accent-positive);
 }
 .show-source button {
   min-height: 44px;
@@ -279,10 +276,10 @@
 .show-ep-meta .jt-icon {
   display: inline-block;
   vertical-align: -2px;
-  color: var(--accent-positive);
+  color: var(--ink-primary);
 }
 .show-next {
-  color: var(--accent-gold);
+  color: var(--ink-primary);
   font-weight: 600;
 }
 .show-ep-story {
@@ -352,4 +349,18 @@
 .show-page .film-after {
   padding: 18px var(--gutter);
   max-width: 900px;
+}
+/* A film on a wide screen: who has seen it, then who is in it */
+.film-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding-bottom: 26px;
+}
+/* A show on a phone: the source line has the page's margin and width */
+.film-page .show-source {
+  margin: 4px var(--gutter) 14px;
+}
+.film-page .show-source > span {
+  flex: 1 1 auto;
 }

@@ -1,6 +1,7 @@
 // Which accounts have seen a film (pure; tested in test/household.test.ts). An account may live elsewhere: the page never says
 // "at home". Two sources: each account's own fresh record in Jellyfin, and the companion's list per account, which also knows what was
 // played as internet TV, logged on Letterboxd or watched on Plex. The second only ever adds "seen". Where it cannot say, neither does the page.
+import { hoursMinutes } from "./epLength.ts";
 import type { UserData } from "../api/jellyfin.ts";
 
 export interface HomeUser {
@@ -79,8 +80,7 @@ export function viewers(users: readonly HomeUser[], elsewhere: SeenElsewhere, me
   return out.sort((a, b) => Number(b.me) - Number(a.me) || rank[a.state] - rank[b.state] || a.name.localeCompare(b.name));
 }
 
-const mins = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
-export const viewerNote = (v: Viewer): string => (v.state === "seen" ? "Seen" : v.state === "part" ? (v.leftMin ? `${mins(v.leftMin)} left` : "Started") : v.unsure ? "" : "Unseen");
+export const viewerNote = (v: Viewer): string => (v.state === "seen" ? "Seen" : v.state === "part" ? (v.leftMin ? `${hoursMinutes(v.leftMin)} left` : "Started") : v.unsure ? "" : "Unseen");
 /** Null = cannot be said: what somebody without a mark saw elsewhere is not known. */
 export const seenCount = (v: readonly Viewer[]): string | null => {
   if (v.some((x) => x.unsure)) return null;

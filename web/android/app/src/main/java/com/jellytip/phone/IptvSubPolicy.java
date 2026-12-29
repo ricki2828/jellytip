@@ -264,7 +264,7 @@ final class IptvSubPolicy {
 
         boolean showActions = s.supported && !s.unavailable;
         if (s.embedded.isEmpty() && !hasExtTrack && !showActions) {
-            rows.add(MenuRow.of(RowKind.EMPTY_MESSAGE, "No selectable subtitle tracks.", false, false));
+            rows.add(MenuRow.of(RowKind.EMPTY_MESSAGE, "No subtitles to choose", false, false));
         }
 
         if (showActions) {

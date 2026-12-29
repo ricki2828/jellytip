@@ -30,9 +30,18 @@ export function TimeBarScrubber({ videoRef, max, fmt, onActivity, onSeek, offset
 export function TimeBarClock({ videoRef, fmt, length, seekable, growing, offset = 0 }: { offset?: number; videoRef: RefObject<HTMLVideoElement | null>; fmt: (s: number) => string; length: number; seekable: boolean; growing: boolean }) {
   const time = useVideoTime(videoRef, true, offset);
   return (
-    <span className="clock">
-      {fmt(time)}
-      {seekable ? ` / ${fmt(length)}${growing ? "+" : ""}` : ""}
-    </span>
+    <div className="clock">
+      <span>{fmt(time)}</span>
+      {seekable && <span>{`${fmt(length)}${growing ? "+" : ""}`}</span>}
+    </div>
+  );
+}
+
+/** The mark on the one large button of a player's row. */
+export function PlayPauseIcon({ paused }: { paused: boolean }) {
+  return (
+    <svg className="btn-play-ic" viewBox="0 0 24 24" aria-hidden>
+      <path d={paused ? "M6.5 4.8v14.4L19 12Z" : "M6 5h4v14H6zM14 5h4v14h-4z"} />
+    </svg>
   );
 }

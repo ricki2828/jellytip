@@ -12,7 +12,7 @@ import { episodeLength, withLength } from "../lib/epLength";
 import { go } from "../lib/router";
 
 const asManage = (i: Item): ManageItem => i as unknown as ManageItem;
-const label = (i: Item) => (i.Type === "Episode" ? `${i.SeriesName ?? ""} S${i.ParentIndexNumber ?? "?"}E${i.IndexNumber ?? "?"} · ${withLength(i.Name, episodeLength(i))}` : `${i.Name}${i.ProductionYear ? ` (${i.ProductionYear})` : ""}`);
+const label = (i: Item) => (i.Type === "Episode" ? `${i.SeriesName ?? ""} S${i.ParentIndexNumber ?? "?"} E${i.IndexNumber ?? "?"} · ${withLength(i.Name, episodeLength(i))}` : `${i.Name}${i.ProductionYear ? ` (${i.ProductionYear})` : ""}`);
 
 function Tasks() {
   const [tasks, setTasks] = useState<Task[] | null>(null);

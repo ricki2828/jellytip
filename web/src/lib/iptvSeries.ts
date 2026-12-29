@@ -2,7 +2,7 @@
 // The series button names the episode through lib/splitNext with an empty library list (an IPTV-only series), as the
 // library series page does; IPTV has no server "next" claim (seriesNextFor only takes library ids).
 import type { VodEpisode, VodProgress } from "./iptvVod.ts";
-import { iptvEpisodeLength } from "./epLength.ts";
+import { iptvEpisodeLength, lengthText } from "./epLength.ts";
 import { iptvResumeAt, seriesPrimary, splitEpisodes, type SplitEp } from "./splitNext.ts";
 
 export type IptvSeasons = readonly { season: number; episodes: readonly VodEpisode[] }[] | null | undefined;
@@ -22,7 +22,7 @@ export const epPlayed = (e: VodEpisode): boolean => e.played ?? e.progress?.play
 export const resumeAt = (p?: VodProgress | null): number => (p && !p.played && p.position > 30 ? Math.floor(p.position) : 0);
 
 /** "1h 57m" / "48m"; null for none. */
-export const vodMins = (s?: number | null): string | null => (s ? (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : `${Math.round(s / 60)}m`) : null);
+export const vodMins = (s?: number | null): string | null => lengthText(s);
 
 /**
  * What the series' primary button plays. The merged-order rule (splitNext) over every numbered episode of a real season;

@@ -52,12 +52,12 @@ test("tile lines: number, time left, sub, next", () => {
   assert.equal(channelNumber(0), 101);
   assert.equal(channelNumber(4), 105);
   const now = new Date(2026, 10, 23, 20, 0).getTime();
-  assert.equal(leftText(now + 25 * 60_000 + 30_000, now), "25 min left");
+  assert.equal(leftText(now + 25 * 60_000 + 30_000, now), "25m left");
   assert.equal(leftText(now + 30_000, now), "ending");
   assert.equal(leftText(now - 60_000, now), "ending");
-  assert.equal(leftText(now + 65 * 60_000, now), "1 h 05 left");
-  assert.equal(subLine({ nowSub: "S2E4 · Pilot", nowEndMs: now + 10 * 60_000 }, now), "S2E4 · Pilot · 10 min left");
-  assert.equal(subLine({ nowSub: "", nowEndMs: now + 10 * 60_000 }, now), "10 min left");
+  assert.equal(leftText(now + 65 * 60_000, now), "1h 5m left");
+  assert.equal(subLine({ nowSub: "S2E4 · Pilot", nowEndMs: now + 10 * 60_000 }, now), "S2E4 · Pilot · 10m left");
+  assert.equal(subLine({ nowSub: "", nowEndMs: now + 10 * 60_000 }, now), "10m left");
   assert.equal(hhmm(new Date(2026, 10, 23, 9, 5).getTime()), "9:05 am");
   assert.equal(nextLine({ title: "Heat", atMs: new Date(2026, 10, 23, 21, 30).getTime() }), "Next 9:30 pm · Heat");
   assert.equal(nextLine(null), "");

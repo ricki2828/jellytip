@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  createWrites, shownHero, sayWhenSaved, unskipped, TOAST_FAILED, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome, pathInfo,
+  createWrites, shownHero, sayWhenSaved, unskipped, TOAST_FAILED, heroCandidates, pickHero, seedGone, shouldFetch, memoFresh, MEMO_TTL_MS, HERO_TRIES, isRouteMissing, listOutcome,
   activeSummary, art, heroJourneyAt, heroJourneyIds, activeRetryMs, heroJourneyKeep, heroJourneyOrder, heroJourneyPick, facts, heroSlideAt, insertJourneySlide, removeJourneySlide, btnLabel, canOpen, dot, getIndex, isHomeEmpty, isJourneyId, isNotFound, journeyPath,
-  kicker, loadOutcome, meta, missingReason, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
+  kicker, loadOutcome, meta, nowIndex, oneAtATime, parseHome, parseJourney, parseStep, pathButtons, pathWindow, progress, progressLabel, retryMs,
   runtime, stable, stepDetailsPath, stepPlayPath, stableHome, statusAfter, stepAction, withSkipped, yourJourneyLine, type JvStep,
 } from "../src/lib/journeysV1.ts";
 import { parseHash } from "../src/lib/routeParse.ts";
@@ -119,12 +119,12 @@ test("all seen has no tonight", () => {
 
 test("kicker, meta and progress", () => {
   assert.equal(kicker("The road to Heat", 2, 6), "THE ROAD TO HEAT · 2 OF 6 SEEN");
-  assert.equal(meta(journey().steps[2]), "2 h 2 m · ★ 7.4 · Library");
-  assert.equal(meta(journey().steps[1]), "2 h 20 m · ★ 7.9 · IPTV");
-  assert.equal(meta(journey().steps[4]), "2 h 50 m · ★ 7.9 · Library · Rewatch");
-  assert.equal(facts(journey().steps[2]), "2 h 2 m · ★ 7.4");
-  assert.equal(runtime(45), "45 m");
-  assert.equal(runtime(120), "2 h");
+  assert.equal(meta(journey().steps[2]), "2h 2m · ★ 7.4 · Library");
+  assert.equal(meta(journey().steps[1]), "2h 20m · ★ 7.9 · IPTV");
+  assert.equal(meta(journey().steps[4]), "2h 50m · ★ 7.9 · Library · Rewatch");
+  assert.equal(facts(journey().steps[2]), "2h 2m · ★ 7.4");
+  assert.equal(runtime(45), "45m");
+  assert.equal(runtime(120), "2h");
   assert.equal(runtime(null), null);
   const s = home().journeys["cur:road-to-heat"];
   assert.equal(progressLabel(s), "2/6");
@@ -216,8 +216,6 @@ test("kids home has only what the server sent", () => {
 test("what a tap does on each step", () => {
   const j = journey(); // Samouraï lib, Cercle iptv, Thief lib, Manhunter gettable, Heat lib, Collateral missing
   assert.deepEqual(j.steps.map(stepAction), ["play", "play", "play", "details", "play", "none"]);
-  assert.equal(missingReason(j.steps[5]), "Not in the library or on TV, and it can't be fetched");
-  assert.equal(missingReason(j.steps[0]), null);
   assert.equal(getIndex(j.steps), 3); // the next one that can be got, Manhunter
   const noNumber = { ...j.steps[3], tmdbId: null };
   assert.deepEqual([canOpen(j.steps[3]), canOpen(noNumber), stepAction(noNumber), canOpen(j.steps[5])], [true, false, "none", false]);
@@ -359,12 +357,6 @@ test("only the list route's own 404 (no route's body) is route-missing; a 404 wi
   assert.equal(listOutcome(404, { error: "x" }), "retry"); // a failure like any other
   assert.equal(listOutcome(200, {}), "ok");
   for (const st of [0, 401, 403, 429, 500, 503]) assert.equal(listOutcome(st, null), "retry", String(st));
-});
-
-test("path header facts: n/m seen, k ready to play only when k > 0, max rating", () => {
-  assert.equal(pathInfo({ done: 2, total: 6, playable: 5 }, 6, "R"), "Rated R · 6 films · 2/6 seen · 5 ready to play");
-  assert.equal(pathInfo({ done: 0, total: 3, playable: 0 }, 3, null), "3 films · 0/3 seen");
-  assert.equal(pathInfo(journey().summary, journey().steps.length, journey().maxRating), "Rated R · 6 films · 2/6 seen · 5 ready to play");
 });
 
 test("a gone journey (404 for its id) is never fresh: every visit asks again; a normal memo is fresh for the window, per person", () => {

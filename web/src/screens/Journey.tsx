@@ -1,6 +1,6 @@
 // #/journeys/<id> — System 2030 Journeys Monograph:
-// Full-bleed 2.39:1 active chapter stage + interactive playable-only Visual Filmstrip Scrubber.
-// Supports clicking into full film Details, reordering playable steps, and tucking unavailable films cleanly out of the way.
+// one journey as a choice of films ("Pick any unseen film", as on the TV): the chosen film large, then the ones ready to watch, the
+// watched ones and the ones not in the library. The words and groups are in lib/journeyOrder.
 import { LoadError } from "../components/LoadError";
 import { failureMessage } from "../lib/loadError";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,17 +13,15 @@ import { heroArt, openStep, stepAsked } from "../components/JourneyHero";
 import { back, go, isRestoring } from "../lib/router";
 import { focusFirst } from "../lib/spatial";
 import {
-  btnLabel, dot, facts, kicker, missingReason, pathButtons, pathInfo, stepAction, stepDetailsPath, TOAST_ADDED,
-  sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, yourJourneyLine, type JvBtn, type JvJourney, type JvStep,
+  btnLabel, facts, pathButtons, runtime, stepAction, stepDetailsPath, TOAST_ADDED,
+  sayWhenSaved, TOAST_DROPPED, TOAST_REMOVED, isPlayable, type JvBtn, type JvJourney, type JvStep,
 } from "../lib/journeysV1";
-import { canMove, moveKey, partitionSteps, readJourneyOrder, writeJourneyOrder } from "../lib/journeyOrder";
+import { canMoveReady, choiceLine, groupCounts, journeyGroups, moveKey, nothingReady, orderAfterMove, orderNote, READY_LEAD, readJourneyOrder, readyLine, writeJourneyOrder, type IndexedStep } from "../lib/journeyOrder";
 import { playStep, useResumable } from "./journeyPlay";
 import { playWord } from "../lib/playLabel";
 import "./Journeys.css";
 
 const KIND = { curated: "Curated journey", list: "From a list", director: "A director's films", franchise: "A series in order" } as Record<string, string>;
-
-const LIST_OPEN = "jtJourneyList";
 
 export function Journey({ id }: { id: string }) {
   const L = useJourney(id);
@@ -54,27 +52,17 @@ function Monograph({ j }: { j: JvJourney }) {
   const s = j.summary;
   const userId = uid() ?? "anon";
   const [customOrder, setCustomOrder] = useState<string[] | null>(() => readJourneyOrder(userId, id));
-  const { playable, unavailable } = useMemo(() => partitionSteps(j.steps, customOrder), [j.steps, customOrder]);
+  const g = useMemo(() => journeyGroups(j.steps, customOrder), [j.steps, customOrder]);
+  const { ready, watched, missing } = g;
 
-  // The film this visit offers (the same one Home and Play use; his own order when he made one)
+  // The film this visit offers (the same one Home and Play use), else the first that is ready
   const nowOrig = offeredIndex(j);
-  const tonightPos = useMemo(() => Math.max(0, nowOrig == null ? 0 : playable.findIndex((p) => p.origIndex === nowOrig)), [playable, nowOrig]);
-
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const activePos = useMemo(() => {
-    if (!playable.length) return -1;
-    if (selectedKey) {
-      const idx = playable.findIndex((p) => p.key === selectedKey);
-      if (idx >= 0) return idx;
-    }
-    return tonightPos;
-  }, [playable, selectedKey, tonightPos]);
-
-  const activeEntry = activePos >= 0 ? playable[activePos] : null;
-  const activeStep = activeEntry?.step ?? (nowOrig != null ? j.steps[nowOrig] : null);
-
-  // Kept in this history entry: Back from a film's details finds the list open
-  const [showUnavailable, setShowUnavailable] = useState(() => (history.state as Record<string, unknown> | null)?.[LIST_OPEN] === true);
+  const playableWatched = watched.filter((x) => isPlayable(x.step.source));
+  const activeEntry =
+    [...ready, ...playableWatched].find((x) => x.key === selectedKey) ?? ready.find((x) => x.origIndex === nowOrig) ?? ready[0] ?? null;
+  const readyPos = activeEntry ? ready.indexOf(activeEntry) : -1;
+  const activeStep = activeEntry?.step ?? null;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const resumes = useResumable(j.steps, nowOrig ?? 0);
@@ -122,14 +110,14 @@ function Monograph({ j }: { j: JvJourney }) {
   };
 
   const reorder = (delta: -1 | 1) => {
-    if (!canMove(playable, activePos, delta)) return;
-    const keys = playable.map((p) => p.key);
-    const nextKeys = moveKey(keys, activePos, delta);
-    if (!nextKeys) return;
-    setSelectedKey(keys[activePos]); // the page stays on the film that moved
-    setCustomOrder(nextKeys);
-    writeJourneyOrder(userId, id, nextKeys);
-    flashNote(delta < 0 ? `Moved ${activeEntry?.step.title} earlier` : `Moved ${activeEntry?.step.title} later`);
+    if (!activeEntry || !canMoveReady(ready, readyPos, delta)) return;
+    const moved = moveKey(ready.map((x) => x.key), readyPos, delta);
+    if (!moved) return;
+    const next = orderAfterMove(j.steps, customOrder, moved);
+    setSelectedKey(activeEntry.key); // the page stays on the film that moved
+    setCustomOrder(next);
+    writeJourneyOrder(userId, id, next);
+    flashNote(delta < 0 ? `Moved ${activeEntry.step.title} earlier` : `Moved ${activeEntry.step.title} later`);
   };
 
   const resetOrder = () => {
@@ -140,11 +128,37 @@ function Monograph({ j }: { j: JvJourney }) {
 
   const activeDetails = activeStep ? stepDetailsPath(activeStep) : null;
   const art = heroArt(s, activeStep);
-  const line =
-    activePos >= 0
-      ? `Chapter ${String(activePos + 1).padStart(2, "0")} of ${String(playable.length).padStart(2, "0")}${activePos === tonightPos ? " · Tonight" : activeStep?.seen ? " · Watched" : ""}`
-      : yourJourneyLine(s.title, s.status, nowOrig, s.done, j.steps.length) ?? kicker(KIND[s.kind] ?? "Journey", s.done, j.steps.length);
-  const info = pathInfo(s, playable.length, j.maxRating);
+  const info = [j.maxRating ? `Rated ${j.maxRating}` : null, groupCounts(g)].filter(Boolean).join(" · ");
+  const pickLine = choiceLine(s.kind, g) ?? orderNote(s.kind, j.steps);
+  const [emptyTitle, emptyText] = nothingReady(g);
+  const film = (x: IndexedStep) => {
+    const st = x.step;
+    const chosen = x === activeEntry;
+    const details = stepDetailsPath(st);
+    // A watched film that is no longer here can be asked for again
+    const ask = !isPlayable(st.source) && stepAction(st) === "details";
+    return (
+      <li key={x.key} className="jv-strip-li" data-fid={`jv:${x.origIndex}`}>
+        <button
+          type="button"
+          data-nav
+          className={`jv-strip-step${st.seen ? " done" : st.skipped ? " skipped" : ""}${chosen ? " active" : ""}`}
+          aria-pressed={ask ? undefined : chosen}
+          aria-label={ask ? `${st.title}: watched, ${stepAsked(st) ? "requested" : "request for library"}` : undefined}
+          disabled={!ask && !isPlayable(st.source)}
+          onClick={() => (ask ? openStep(st) : setSelectedKey(x.key))}
+          onDoubleClick={() => details && go(details)}
+        >
+          <div className="jv-strip-thumb">
+            {st.backdrop ?? st.poster ? <img src={(st.backdrop ?? st.poster)!} alt="" loading="lazy" draggable={false} /> : <span className="jv-strip-fallback">{st.title}</span>}
+            {st.seen ? <span className="jv-strip-badge seen" aria-label="Watched">✓</span> : st.skipped && <span className="jv-strip-badge">Skipped</span>}
+          </div>
+          <div className="jv-strip-name">{st.title}</div>
+          <div className="jv-strip-year tabular">{[st.year, runtime(st.runtimeMin)].filter(Boolean).join(" · ")}</div>
+        </button>
+      </li>
+    );
+  };
 
   return (
     <div className="jv-path jv-monograph-page">
@@ -156,6 +170,7 @@ function Monograph({ j }: { j: JvJourney }) {
           </div>
           <h1 className="jv-mono-h1">{s.title}</h1>
           {j.premise && <p className="jv-mono-premise">{j.premise}</p>}
+          {pickLine && <p className="jv-pick">{pickLine}</p>}
         </div>
         <div className="jv-mono-meta-right">
           <span className="jv-mono-count tabular">{info}</span>
@@ -180,7 +195,7 @@ function Monograph({ j }: { j: JvJourney }) {
           {art ? <Backdrop url={art} clearOnFail focal={null} /> : <div className="jv-hero-fallback" aria-hidden />}
           <div className="jv-mono-scrim" aria-hidden />
           <div className="jv-mono-content">
-            <span className="jv-chapter-tag tabular">{line}</span>
+            {activeStep?.seen && <span className="jv-chapter-tag">Watched</span>}
             <h2 className="jv-chapter-title">
               {activeStep ? (
                 <>
@@ -188,11 +203,11 @@ function Monograph({ j }: { j: JvJourney }) {
                   {activeStep.year ? <span className="jv-year"> ({activeStep.year})</span> : null}
                 </>
               ) : (
-                s.title
+                emptyTitle
               )}
             </h2>
             {activeStep && <div className="jv-chapter-facts tabular">{facts(activeStep)}</div>}
-            {(activeStep?.why || j.premise) && <p className="jv-liner-note">{activeStep?.why ?? j.premise}</p>}
+            {(!activeStep || activeStep.why) && <p className="jv-liner-note">{activeStep ? activeStep.why : emptyText}</p>}
 
             <div className="buttons action-cluster">
               {activeEntry && (
@@ -211,13 +226,13 @@ function Monograph({ j }: { j: JvJourney }) {
                   Details
                 </button>
               )}
-              {activeEntry && playable.length > 1 && (
+              {readyPos >= 0 && ready.length > 1 && (
                 <div className="jv-reorder-group" role="group" aria-label="Change film order">
                   <button
                     className="btn icon-btn"
                     type="button"
                     data-nav
-                    disabled={!canMove(playable, activePos, -1)}
+                    disabled={!canMoveReady(ready, readyPos, -1)}
                     onClick={() => reorder(-1)}
                     aria-label="Move earlier in journey"
                     title="Move earlier"
@@ -228,7 +243,7 @@ function Monograph({ j }: { j: JvJourney }) {
                     className="btn icon-btn"
                     type="button"
                     data-nav
-                    disabled={!canMove(playable, activePos, 1)}
+                    disabled={!canMoveReady(ready, readyPos, 1)}
                     onClick={() => reorder(1)}
                     aria-label="Move later in journey"
                     title="Move later"
@@ -237,7 +252,7 @@ function Monograph({ j }: { j: JvJourney }) {
                   </button>
                 </div>
               )}
-              {activeEntry && activePos === tonightPos && !activeEntry.step.seen && !!activeEntry.step.tmdbId && (
+              {activeEntry && readyPos >= 0 && !activeEntry.step.skipped && !!activeEntry.step.tmdbId && (
                 <button className="btn ghost" type="button" data-nav onClick={() => skip(activeEntry.step)}>
                   Skip
                 </button>
@@ -246,101 +261,51 @@ function Monograph({ j }: { j: JvJourney }) {
           </div>
         </div>
 
-        {/* Interactive Playable-Only Visual Filmstrip Scrubber (Zero Unavailable Clutter) */}
-        {playable.length > 0 ? (
-          <ol className="jv-filmstrip" aria-label="Playable films in this journey">
-            {playable.map((entry, idx) => {
-              const st = entry.step;
-              const isSelected = idx === activePos;
-              const isTonight = idx === tonightPos;
-              const d = st.seen ? "done" : st.skipped ? "skipped" : isTonight ? "now" : "next";
-              const details = stepDetailsPath(st);
-              return (
-                <li key={entry.key} className="jv-strip-li" data-fid={`jv:${entry.origIndex}`}>
-                  <button
-                    type="button"
-                    data-nav
-                    className={`jv-strip-step ${d}${isSelected ? " active" : ""}`}
-                    aria-pressed={isSelected}
-                    onClick={() => setSelectedKey(entry.key)}
-                    onDoubleClick={() => details && go(details)}
-                  >
-                    <div className="jv-strip-thumb">
-                      {st.poster ? (
-                        <img src={st.poster} alt="" loading="lazy" draggable={false} />
-                      ) : (
-                        <span className="jv-strip-fallback">{st.title}</span>
-                      )}
-                      <span className="jv-strip-num tabular">{String(idx + 1).padStart(2, "0")}</span>
-                      {d === "done" && <span className="jv-strip-badge seen">✓</span>}
-                      {d === "now" && <span className="jv-strip-badge now">TONIGHT</span>}
-                      {d === "skipped" && <span className="jv-strip-badge">SKIPPED</span>}
-                    </div>
-                    <div className="jv-strip-name">{st.title}</div>
-                    <div className="jv-strip-year tabular">{st.year ?? ""}</div>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <div className="jv-filmstrip-empty">
-            <p className="dim">None of the films in this journey are in your library yet.</p>
+        {ready.length > 0 && (
+          <div className="jv-group">
+            <h2 className="jv-group-head">
+              {READY_LEAD} <span className="tabular">{readyLine(ready)}</span>
+            </h2>
+            <ol className="jv-filmstrip" aria-label={READY_LEAD}>{ready.map(film)}</ol>
+          </div>
+        )}
+        {watched.length > 0 && (
+          <div className="jv-group">
+            <h2 className="jv-group-head">
+              Watched <span className="tabular">{watched.length}</span>
+            </h2>
+            <ol className="jv-filmstrip" aria-label="Watched">{watched.map(film)}</ol>
           </div>
         )}
       </section>
 
-      {/* Unavailable / Gettable Steps Tucked Cleanly Out of the Watch Order */}
-      {unavailable.length > 0 && (
-        <section className="jv-unavailable">
-          <button
-            className="jv-unavail-toggle"
-            type="button"
-            aria-expanded={showUnavailable}
-            onClick={() => {
-              setShowUnavailable(!showUnavailable);
-              try {
-                history.replaceState({ ...(history.state ?? {}), [LIST_OPEN]: !showUnavailable }, "");
-              } catch {
-                // Safari limits how often: Back then finds the list closed
-              }
-            }}
-          >
-            <span>
-              {unavailable.length} {unavailable.length === 1 ? "film" : "films"} not in your library
-            </span>
-            <span className="jv-unavail-hint">{showUnavailable ? "Hide" : "Show"}</span>
-          </button>
-          {showUnavailable && (
-            <ul className="jv-unavail-list">
-              {unavailable.map((entry) => {
-                const st = entry.step;
-                const act = stepAction(st);
-                const reason = missingReason(st);
-                const d = dot(j.steps, entry.origIndex, nowOrig);
-                return (
-                  <li key={entry.key} className={`jv-unavail-row ${d}`}>
-                    <div className="jv-unavail-info">
-                      <span className="jv-unavail-title">
-                        {st.title}
-                        {st.year ? <span className="jv-year"> ({st.year})</span> : null}
-                      </span>
-                      {st.why && <p className="jv-unavail-why">{st.why}</p>}
-                    </div>
-                    <div className="jv-unavail-act">
-                      {act === "details" ? (
-                        <button className="btn small" data-nav data-fkey={`jv-missing:${st.tmdbId}`} aria-label={`${st.title}, ${stepAsked(st) ? "requested" : "not here yet"}. Details`} onClick={() => openStep(st)}>
-                          {stepAsked(st) ? "Requested" : "Details"}
-                        </button>
-                      ) : (
-                        <span className="jv-ask">{reason ?? "Unavailable"}</span>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+      {missing.length > 0 && (
+        <section className="jv-group">
+          <h2 className="jv-group-head">
+            Not in library <span className="tabular">{missing.length}</span>
+          </h2>
+          <ul className="jv-unavail-list">
+            {missing.map(({ key, step: st }) => (
+              <li key={key} className="jv-unavail-row">
+                <div className="jv-unavail-info">
+                  <span className="jv-unavail-title">
+                    {st.title}
+                    {st.year ? <span className="jv-year"> ({st.year})</span> : null}
+                  </span>
+                  {st.why && <p className="jv-unavail-why">{st.why}</p>}
+                </div>
+                <div className="jv-unavail-act">
+                  {stepAction(st) === "details" ? (
+                    <button className="btn small" data-nav data-fkey={`jv-missing:${st.tmdbId}`} aria-label={`${st.title}: ${stepAsked(st) ? "requested" : "request for library"}`} onClick={() => openStep(st)}>
+                      {stepAsked(st) ? "Requested" : "Request for library"}
+                    </button>
+                  ) : (
+                    <span className="jv-ask">Not available</span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

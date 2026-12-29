@@ -1,5 +1,6 @@
 // Pure logic behind the shared audio / subtitle menu (keyboard navigation, labels, track-claim guard).
-export type TrackOption = { id: string; label: string; active: boolean; disabled?: boolean };
+/** [detail]: a quiet second line (the release a found subtitle was made for). */
+export type TrackOption = { id: string; label: string; detail?: string; active: boolean; disabled?: boolean };
 
 /** Provider tracks without metadata fall back to "Track N": an audio track must never imply a language we were not given. */
 export function audioOptionLabel(label: string | undefined | null): string {

@@ -716,7 +716,7 @@ public class PlayerActivity extends AppCompatActivity {
         boolean anyAudio = addTrackChoices(tracks, C.TRACK_TYPE_AUDIO, "Audio");
         addTrackMessage("Subtitles");
         boolean anyText = iptvSubs.buildSubtitleMenu(tracksMenu, tracks, player.getTrackSelectionParameters());
-        if (!anyAudio && !anyText && !iptvSubs.isSupported()) addTrackMessage("No selectable tracks available yet.");
+        if (!anyAudio && !anyText && !iptvSubs.isSupported()) addTrackMessage("Nothing to choose yet.");
     }
 
     /** Called by PlayerPlugin.setSubtitles on the UI thread. */
@@ -952,7 +952,7 @@ public class PlayerActivity extends AppCompatActivity {
                 tracksMenu.addView(choice);
             }
         }
-        if (!found) addTrackMessage("No selectable " + (type == C.TRACK_TYPE_TEXT ? "subtitle" : "audio") + " tracks.");
+        if (!found) addTrackMessage(type == C.TRACK_TYPE_TEXT ? "No subtitles to choose" : "No other audio to choose");
         return found;
     }
 

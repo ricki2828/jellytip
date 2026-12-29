@@ -3,6 +3,7 @@
 // tonight's step, the path strip, the See the path buttons, Get it feedback, row order that does not re-rank on Back, and the
 // load policy (only a 404 is "missing"). A port of the TV's JourneysV1.kt (41b3eb51); tested in web/test/journeysV1.test.ts.
 
+import { hoursMinutes } from "./epLength.ts";
 import { targetPath } from "./iptvPlay.ts";
 import { vodPath } from "./iptvVod.ts";
 import { playWord } from "./playLabel.ts";
@@ -343,16 +344,6 @@ export function stepAction(st: JvStep): JvStepAction {
   return "none";
 }
 
-/** The short line under a step nothing can be done with. */
-export function missingReason(st: JvStep): string | null {
-  return st.source === "missing" ? "Not in the library or on TV, and it can't be fetched" : null;
-}
-
-/** The path header's facts line (TV PathPage:273: "n of m seen · k ready to play · up to R", with the web's films count). */
-export function pathInfo(s: Pick<JvSummary, "done" | "total" | "playable">, films: number, maxRating: string | null): string {
-  return [maxRating ? `Rated ${maxRating}` : null, `${films} films`, `${s.done}/${s.total} seen`, s.playable > 0 ? `${s.playable} ready to play` : null].filter(Boolean).join(" · ");
-}
-
 // ---------- path strip + step facts ----------
 
 export function dot(steps: JvStep[], i: number, now: number | null = nowIndex(steps)): JvDot {
@@ -368,15 +359,12 @@ export function dot(steps: JvStep[], i: number, now: number | null = nowIndex(st
 export const kicker = (title: string, done: number, total: number): string => `${title.toUpperCase()} · ${done} OF ${total} SEEN`;
 
 export function runtime(min: number | null | undefined): string | null {
-  if (!min || min <= 0) return null;
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return h === 0 ? `${m} m` : m === 0 ? `${h} h` : `${h} h ${m} m`;
+  return min && min > 0 ? hoursMinutes(min) : null;
 }
 
 export const sourceBadge = (s: JvSource): string => (s === "library" ? "Library" : s === "iptv" ? "IPTV" : s === "gettable" ? "Not here yet" : "Not available");
 
-/** "2 h 2 m · ★ 7.4": runtime and rating only (the page draws the source as its own small badge). */
+/** "2h 2m · ★ 7.4": runtime and rating only (the page draws the source as its own small badge). */
 export const facts = (s: JvStep): string => [runtime(s.runtimeMin), s.rating ? `★ ${s.rating.toFixed(1)}` : null].filter(Boolean).join(" · ");
 
 /** "2 h 2 m · ★ 7.4 · Library" (the year sits with the title): the source is a small fact; library and IPTV look the same. */

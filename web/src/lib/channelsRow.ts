@@ -1,4 +1,5 @@
 // Home "My Channels" row: which channels show and what each card says (pure; tested in web/test/channelsRow.test.ts).
+import { hoursMinutes } from "./epLength.ts";
 import { CHANNELS, channelViable, isIptvId, itemLabel, meanAff, poolOf, schedule, tuneTarget, type ChanItem, type ChannelDef, type Target } from "./channels.ts";
 import { clock } from "./clock.ts";
 
@@ -6,7 +7,7 @@ export interface CardModel {
   def: ChannelDef;
   nowTitle: string;
   nowSub: string;
-  /** When what is on now ends (for "25 min left"). */
+  /** When what is on now ends (for "25m left"). */
   nowEndMs: number;
   progress: number;
   /** "Next: <title> at <time>"; null when the channel has only one slot to show. */
@@ -73,16 +74,13 @@ export const channelNumber = (index: number): number => 101 + index;
 /** "9:30 pm", local time. */
 export const hhmm = clock;
 
-const two = (n: number) => String(n).padStart(2, "0");
-/** "ending" / "25 min left" / "1 h 05 left" (the TV's leftText). */
+/** "ending" / "25m left" / "1h 5m left". */
 export function leftText(endMs: number, nowMs: number): string {
   const mins = Math.max(0, Math.floor((endMs - nowMs) / 60_000));
-  if (mins < 1) return "ending";
-  if (mins < 60) return `${mins} min left`;
-  return `${Math.floor(mins / 60)} h ${two(mins % 60)} left`;
+  return mins < 1 ? "ending" : `${hoursMinutes(mins)} left`;
 }
 
-/** The tile's second line: "S2E4 · The Episode · 25 min left" (or "1999 · 1 h 05 left"). */
+/** The tile's second line: "S2 E4 · The Episode · 25m left" (or "1999 · 1h 5m left"). */
 export const subLine = (m: Pick<CardModel, "nowSub" | "nowEndMs">, nowMs: number): string => [m.nowSub, leftText(m.nowEndMs, nowMs)].filter(Boolean).join(" · ");
 
 /** "Next 9:30 pm · Title"; "" when nothing follows. */

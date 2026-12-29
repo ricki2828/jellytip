@@ -176,7 +176,7 @@ test("prepareOpen restores remembered subtitle and pushes cues once with openId,
   assert.equal(h.setCalls.length, 1);
   assert.equal(h.setCalls[0].openId, "o1");
   assert.equal(h.setCalls[0].subId, SUB1);
-  assert.equal(h.setCalls[0].label, "Harbour.Fog.2024");
+  assert.equal(h.setCalls[0].label, "English · Found");
   assert.equal(h.setCalls[0].active, true);
   assert.equal(h.setCalls[0].restoring, false);
   assert.equal(h.setCalls[0].shiftMs, 1500);

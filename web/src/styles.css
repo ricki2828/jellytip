@@ -402,6 +402,13 @@ img {
   opacity: 0.35;
   cursor: default;
 }
+/* Not ready yet is not the brightest thing on the page */
+.btn.primary:disabled {
+  opacity: 1;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-2);
+  color: var(--ink-muted);
+}
 .btn.ghost {
   background: transparent;
 }
@@ -1240,11 +1247,19 @@ button.overview.open {
 .player-row .spacer {
   flex: 1;
 }
+/* Above the ends of the seek bar */
 .clock {
-  margin-left: 10px;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 2px;
   font-variant-numeric: tabular-nums;
-  color: var(--dim);
+  color: var(--ink-primary);
   font-size: 13px;
+}
+.btn.player-play {
+  min-width: 104px;
+  min-height: 48px;
+  margin-right: 6px;
 }
 .delay {
   display: inline-flex;
@@ -1416,20 +1431,6 @@ button.overview.open {
   right: var(--pad);
   bottom: 120px;
 }
-.sub-menu {
-  position: absolute;
-  z-index: 4;
-  right: var(--pad);
-  top: 60px;
-  min-width: 260px;
-  max-height: 60vh;
-  overflow-y: auto;
-  padding: 6px;
-  border-radius: 8px;
-  background: rgba(20, 20, 20, 0.96);
-  display: flex;
-  flex-direction: column;
-}
 .menu-head {
   padding: 8px 10px 4px;
   font-size: 11px;
@@ -1481,27 +1482,6 @@ button.overview.open {
 }
 .player-row .btn .jt-icon {
   margin: -2px 0;
-}
-.sub-menu button {
-  border: 0;
-  background: none;
-  text-align: left;
-  padding: 8px 10px;
-  border-radius: 5px;
-  cursor: pointer;
-  font-size: 13px;
-}
-.sub-menu button.on {
-  color: var(--jelly);
-  font-weight: 600;
-}
-.sub-menu button:hover,
-.sub-menu button:focus {
-  background: rgba(255, 255, 255, 0.12);
-}
-.sub-menu button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 @media (max-width: 720px) {
@@ -1934,7 +1914,6 @@ button.overview.open {
   .next-up {
     bottom: 110px;
   }
-  /* audio / subtitle menu as a bottom sheet */
   .sheet-scrim {
     display: block;
     position: absolute;
@@ -1943,29 +1922,6 @@ button.overview.open {
   }
   .track-scrim {
     background: rgba(0, 0, 0, 0.45);
-  }
-  .sub-menu {
-    left: 0;
-    right: 0;
-    top: auto;
-    bottom: 0;
-    min-width: 0;
-    max-height: 70svh;
-    border-radius: 14px 14px 0 0;
-    padding: 6px max(10px, env(safe-area-inset-right, 0px)) calc(12px + var(--safe-b)) max(10px, env(safe-area-inset-left, 0px));
-  }
-  .sub-menu::before {
-    content: "";
-    align-self: center;
-    width: 36px;
-    height: 4px;
-    margin: 4px 0 6px;
-    border-radius: 2px;
-    background: rgba(255, 255, 255, 0.25);
-  }
-  .sub-menu button {
-    padding: 13px 12px;
-    font-size: 14.5px;
   }
 }
 

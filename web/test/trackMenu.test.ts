@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { audioOptionLabel, audioSelectable, initialFocus, jellyfinAudioLabel, nextFocus } from "../src/lib/trackMenu.ts";
+import { extMenuLabel } from "../src/lib/iptvSubtitles.ts";
 
 test("audio labels come from exposed metadata, else Unknown", () => {
   assert.equal(audioOptionLabel("English · en"), "English · en");
@@ -70,4 +71,9 @@ test("Tab is trapped and Left/Right step along a row without wrapping", () => {
   assert.equal(rowTarget([false, false, false, false], 3, 1), 3);
   assert.equal(rowTarget([false, true, false], 0, 1), 2);
   assert.equal(rowTarget([false, false], 0, -1), 0);
+});
+
+test("a found subtitle is named by its language, never by its release name", () => {
+  assert.equal(extMenuLabel({ language: "eng" }), "English · Found");
+  assert.equal(extMenuLabel({ language: "" }), "Subtitles · Found");
 });

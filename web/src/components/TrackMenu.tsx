@@ -27,7 +27,6 @@ export type TrackMenuProps = {
   replay?: { disabled: boolean | (() => boolean); run: () => void };
   /** class of the bar holding trigger (+ replay); carries the positioning */
   barClassName: string;
-  menuClassName: string;
   triggerClassName?: string;
   onActivity?: () => void;
   extra?: ReactNode;
@@ -62,6 +61,7 @@ export function TrackMenu(p: TrackMenuProps) {
   const { open, onOpenChange, audio, subtitles } = p;
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const closeBtn = useRef<HTMLButtonElement>(null);
   const id = useId();
   const wasOpen = useRef(false);
   const replayBtn = useRef<HTMLButtonElement>(null);
@@ -109,8 +109,12 @@ export function TrackMenu(p: TrackMenuProps) {
     const cur = els.indexOf(document.activeElement as HTMLElement);
     const dis = els.map((el) => (el as HTMLButtonElement).disabled);
     if (act.kind === "close") close();
-    else if (act.kind === "move") els[nextFocus(dis, cur < 0 ? 0 : cur, act.key)]?.focus();
-    else if (act.kind === "tab") els[tabTarget(els.length, cur, act.shift)]?.focus();
+    else if (act.kind === "move") els[cur < 0 ? nextFocus(dis, 0, act.key === "ArrowUp" || act.key === "End" ? "End" : "Home") : nextFocus(dis, cur, act.key)]?.focus();
+    else if (act.kind === "tab") {
+      // Tab also reaches Close; the arrows stay on the choices
+      const all = [...els.filter((_, i) => !dis[i]), ...(closeBtn.current ? [closeBtn.current] : [])];
+      all[tabTarget(all.length, all.indexOf(document.activeElement as HTMLElement), act.shift)]?.focus();
+    }
     else {
       // Left/Right: along the S/M/L/XL, None/Shadow/Box or Lower/Higher row only
       const row = (document.activeElement as HTMLElement | null)?.closest(".track-appearance-row");
@@ -121,10 +125,14 @@ export function TrackMenu(p: TrackMenuProps) {
     }
   };
 
+  /** Every choice in here, whatever its group, is the same ivory fill when it is the one that counts. */
   const radio = (o: TrackOption, group: string, pick: () => void) => (
     <button key={`${group}${o.id}`} type="button" role="menuitemradio" aria-checked={o.active} data-track-item data-nav disabled={o.disabled} className={`${BTN}${o.active ? " on" : ""}`} onClick={pick}>
-      {o.label}
-      {o.active && <span aria-hidden="true"> ✓</span>}
+      <span className="track-label">
+        {o.label}
+        {o.detail && <span className="track-detail">{o.detail}</span>}
+      </span>
+      {o.active && <span className="track-check" aria-hidden="true">✓</span>}
     </button>
   );
   const appearance = (label: string, group: string, values: readonly string[], current: string, set: (v: string) => void, text: (v: string) => string = (v) => v) => (
@@ -172,7 +180,18 @@ export function TrackMenu(p: TrackMenuProps) {
       </div>
       {open && <div className="track-scrim" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.preventDefault(); e.stopPropagation(); close(); }} />}
       {open && (
-        <div ref={menu} id={`${id}-menu`} role="menu" aria-label="Audio and subtitles" tabIndex={-1} className={p.menuClassName} onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
+        // CinemaSheet's shape (slide-over, bottom sheet on a phone), but drawn inside the player: a sheet on <body> is invisible
+        // while the player is fullscreen. The list scrolls inside it, so no row is ever cut by the edge of a box.
+        <aside tabIndex={-1} data-modal className="cs-sheet open track-sheet" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
+        <div className="cs-head">
+          <h3 className="cs-title">Audio &amp; subtitles</h3>
+          <button ref={closeBtn} type="button" className="cs-close" aria-label="Close" onClick={() => close()}>
+            <svg viewBox="0 0 24 24" aria-hidden>
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+        <div ref={menu} id={`${id}-menu`} role="menu" aria-label="Audio and subtitles" tabIndex={-1} className="cs-body">
           {p.unavailable ? (
             <>
               <p role="presentation">{p.unavailable.note}</p>
@@ -270,6 +289,7 @@ export function TrackMenu(p: TrackMenuProps) {
             </div>
           )}
         </div>
+        </aside>
       )}
     </>
   );

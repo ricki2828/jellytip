@@ -2,7 +2,7 @@
 // Keeps the ONE IptvSubSession on the web side (network, rules, saving, restoring, episode change) and talks to
 // PlayerPlugin/PlayerActivity through openId-bound calls and events, degrading cleanly on older APKs without support.
 import type { PlayTarget } from "./iptvPlay.ts";
-import { extTrackLabel, IptvSubSession, iptvSubTarget, type IptvSubSnapshot, type IptvSubTransport } from "./iptvSubtitles.ts";
+import { extMenuLabel, extTrackLabel, IptvSubSession, iptvSubTarget, type IptvSubSnapshot, type IptvSubTransport } from "./iptvSubtitles.ts";
 import { IptvSubSyncController, type IptvSubSyncTransport, type SubSyncReleaseGate } from "./iptvSubSync.ts";
 import { defaultSearchLanguage, errorMessage, languageChoices, languageName, resultFlags, resultMeta, SubtitleError, toSearchLanguage, type RemoteSubtitle } from "./remoteSubtitles.ts";
 import { parseVtt, type Cue } from "./vtt.ts";
@@ -499,7 +499,7 @@ export class NativeIptvSubBridge {
     return {
       openId,
       subId,
-      label: snap.track ? extTrackLabel(snap.track) : null,
+      label: snap.track ? extMenuLabel(snap.track) : null,
       active: snap.active,
       restoring,
       shiftMs: Math.round(snap.delay * 1000),
