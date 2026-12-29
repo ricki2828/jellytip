@@ -106,7 +106,7 @@ fun JellytipBreadcrumb(
 /**
  * Horizontal season chips ("Season 1  Season 2 ... Specials"). Focus only moves along them: a season changes when OK is
  * pressed on its chip ([onSelect], then [onConfirm] to hand focus to the episodes). The selected season stays marked
- * (off-white with a jelly-red underline) wherever focus is.
+ * (off-white with a jelly-red underline) while focus is elsewhere; with focus the chip is filled ivory instead.
  */
 @Composable
 fun JellytipSeasonChips(

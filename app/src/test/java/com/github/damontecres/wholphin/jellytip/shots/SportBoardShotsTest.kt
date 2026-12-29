@@ -508,6 +508,22 @@ class SportBoardShotsTest {
         assertEquals(0, compose.onAllNodes(hasText("|NZ|", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
+    /** A game of tomorrow opens with channels that cannot be pressed yet; the first line that can be takes the focus when it arrives. */
+    @Test
+    fun theGameSheetFocusesTheFirstLineThatArrives() {
+        var more by mutableStateOf(false)
+        openGameSheet {
+            listOfNotNull(
+                DialogItem(headlineContent = { androidx.tv.material3.Text("Later channel") }, onClick = {}, enabled = false, key = "channel:1"),
+                if (more) DialogItem(headlineContent = { androidx.tv.material3.Text("Remind me") }, onClick = {}, key = "remind") else null,
+            )
+        }
+        advance()
+        more = true
+        advance()
+        onText("Remind me")
+    }
+
     private fun growsAndShrinksWithFocusOnItsLastLine(open: (() -> List<DialogItem>) -> Unit) {
         var on by mutableStateOf(false)
         open { game(on) }

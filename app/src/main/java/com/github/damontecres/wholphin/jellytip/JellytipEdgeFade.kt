@@ -39,7 +39,7 @@ fun Modifier.jellytipBottomFade(
             }
         }
 
-/** The one focus sign of a text field: the 1.5 dp ivory rim every focused tile has ([error] while what is typed cannot be used). */
+/** The one focus sign of a text field: the 1.5 dp ivory rim every focused tile has ([error] while what is typed cannot be used, thicker with focus). */
 fun Modifier.jellytipInputRim(
     focused: Boolean,
     invalid: Boolean,
@@ -47,7 +47,7 @@ fun Modifier.jellytipInputRim(
     shape: Shape,
 ): Modifier =
     when {
-        invalid -> border(1.5.dp, error, shape)
+        invalid -> border(if (focused) 3.dp else 1.5.dp, error, shape)
         focused -> border(1.5.dp, JellytipFocus.Cream, shape)
         else -> this
     }

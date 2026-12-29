@@ -328,7 +328,15 @@ internal fun JellytipCinemaSheetContent(
     val focus = remember { DialogFocus() }
     val requesters = remember { HashMap<Any, FocusRequester>() }
     val lostAt = remember(keys) { focus.lostAt(keys) }
+    // Opened with nothing to press (a game of tomorrow, before the answers arrive): the first line that arrives takes the focus
+    var nothingYet by remember { mutableStateOf(firstRow == null) }
     LaunchedEffect(keys) {
+        if (nothingYet && keys.isNotEmpty()) {
+            nothingYet = false
+            withFrameNanos { }
+            first.tryRequestFocus()
+            return@LaunchedEffect
+        }
         val at = lostAt ?: return@LaunchedEffect
         val to = keys.getOrNull(at.coerceAtMost(keys.lastIndex)) ?: return@LaunchedEffect
         withFrameNanos { }
@@ -421,7 +429,9 @@ internal fun JellytipCinemaSheetContent(
                                         .let { m -> if (row === lastRow && lastRow !== firstRow) m.focusRequester(last) else m }
                                         .let { m ->
                                             val k = row.key ?: return@let m
+                                            // A line that does nothing (a channel before its time) is no stop for the D-pad
                                             m
+                                                .focusProperties { canFocus = row.enabled }
                                                 .focusRequester(requesters.getOrPut(k) { FocusRequester() })
                                                 .onFocusChanged { if (it.hasFocus) focus.on(k, keys.indexOf(k)) }
                                         }
