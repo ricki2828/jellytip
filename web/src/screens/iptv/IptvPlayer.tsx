@@ -1691,7 +1691,8 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     const rm = remuxRef.current;
     const { pos, dur } = reportPoint(progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm), heldPos.current);
     const f = finalProgress({ key, pos, dur, creditsStart: credits ? creditsStartAt(chapters?.skip, pos) : null, skip: growRef.current || !!channelId || !(dur > 0 || rm) });
-    if (channelId && key) keepPlace.current?.(pos, dur); // the last word on the channel's own place: later reports are blocked
+    if (channelId && !reportBlocked(key, sentKey.current)) keepPlace.current?.(pos, dur); // the last word on the channel's own place
+    lastPlace.current = null; // nor may the page's closing write an older one over it
     if (key && f) void saveProgress(key, f.pos, f.dur, target.episode ? target.series : undefined, f.played || undefined);
     sentKey.current = key;
     return endedWatched(f);
