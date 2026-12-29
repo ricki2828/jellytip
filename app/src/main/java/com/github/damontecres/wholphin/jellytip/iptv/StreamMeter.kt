@@ -120,7 +120,7 @@ class StreamMeter(
         bytes: Long,
         net: Net,
     ) {
-        if (last - from >= SHORTEST_MS) close(net)
+        if (last - from >= SHORTEST_MS) close(net) else reset()
         from = nowMs
         last = nowMs
         fromBytes = bytes
@@ -154,6 +154,10 @@ class StreamMeter(
         while (kept.size > KEEP) kept.removeFirst()
         from = last
         fromBytes = lastBytes
+        reset()
+    }
+
+    private fun reset() {
         minReserve = Long.MAX_VALUE
         loading = 0
         empty = 0

@@ -140,6 +140,21 @@ class StreamMeterTest {
         assertEquals(0.0, b.pauseS, 0.0)
     }
 
+    /** Half a second before a pause belongs to no sample, so nothing of it may turn up in the next one. */
+    @Test
+    fun aPauseTakesNothingAlong() {
+        val m = meter()
+        m.opened(9_000)
+        m.look(StreamMeter.Look(500, 1_000L, 0, true, StreamMeter.State.WAITING, 0), net)
+        m.skipTo(60_000, 1_000L, net)
+        for (s in 61..65) m.look(look(s, 1_000L, loading = false), net)
+        val x = m.pending().single()
+        assertEquals(0.0, x.waitS, 0.0)
+        assertEquals(0.0, x.emptyS, 0.0)
+        assertEquals(20.0, x.reserveMinS, 0.0)
+        assertNull(x.openMs)
+    }
+
     /** The server's test reads this same text (jellytip-api tests/t_tvsamples.py). Change both or neither. */
     @Test
     fun theBodyTheServerReads() {

@@ -353,6 +353,8 @@ class JellytipIptvPlayback
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    // (back into a film that was over: the measuring stopped there)
+                    if (playbackState == Player.STATE_READY && loadedTarget != null && meterJob?.isActive != true) measure()
                     if (_autoMatchActive.value) return
                     val t = _state.value.target ?: return
                     JellytipTrace.player("iptv", "state=$playbackState ${t.channelId}")
@@ -550,6 +552,7 @@ class JellytipIptvPlayback
         private var loadSeq = 0
         private var loadAtMs = 0L
         private var loadBytes = 0L
+        private var loadUser = ""
         private val homeNet by lazy { HomeNet(context) }
         private val reporter by lazy { StreamReporter(scope, service::currentUserKey, service::sendSamples) }
 
@@ -563,6 +566,7 @@ class JellytipIptvPlayback
             loadSeq++
             loadAtMs = android.os.SystemClock.elapsedRealtime()
             loadBytes = bytesLoaded.get()
+            loadUser = service.currentUserKey()
             openTimes.clear()
             if (meterJob?.isActive == true) return // (it sees the new number)
             meterJob =
@@ -584,14 +588,15 @@ class JellytipIptvPlayback
                                 meter?.end(net)
                                 seq = loadSeq
                                 meter =
-                                    StreamMeter(t.progressItem ?: t.channelId, t.isLive, isDirect, service.currentUserKey(), loadAtMs, loadBytes)
+                                    StreamMeter(t.progressItem ?: t.channelId, t.isLive, isDirect, loadUser, loadAtMs, loadBytes)
                                         .also { reporter.add(it) }
                                 if (netJob?.isActive != true) netJob = scope.launch { net = homeNet.read() }
                             }
                             val m = meter ?: continue
                             while (true) m.opened(openTimes.poll() ?: break)
-                            val over = p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE
-                            if (over || (!p.playWhenReady && !p.isLoading)) {
+                            // (film over or fault: goes on when the player is READY again, or with the next load)
+                            if (p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE) break
+                            if (!p.playWhenReady && !p.isLoading) {
                                 m.skipTo(now, bytes, net)
                             } else {
                                 val frames = p.videoDecoderCounters?.also { it.ensureUpdated() }

@@ -7,7 +7,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.SystemClock
-import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
@@ -15,7 +14,6 @@ import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.FileDescriptor
-import java.io.IOException
 import java.net.Inet4Address
 
 /**
@@ -79,26 +77,27 @@ class HomeNet(
                 ?.routes
                 ?.firstOrNull { r -> r.isDefaultRoute && r.gateway.let { it is Inet4Address && !it.isAnyLocalAddress } }
                 ?.gateway ?: return null
-        var fd: FileDescriptor? = null
+        var socket: FileDescriptor? = null
         return try {
-            fd = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_ICMP)
-            n.bindSocket(fd)
+            val s = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_ICMP)
+            socket = s
+            n.bindSocket(s)
             // echo request, sequence 1 (0x0800 + 0x0001 -> checksum 0xf7fe); the system fills in its own id and corrects the checksum
             val ping = byteArrayOf(8, 0, 0xf7.toByte(), 0xfe.toByte(), 0, 0, 0, 1)
             val t = SystemClock.elapsedRealtime()
-            Os.sendto(fd, ping, 0, ping.size, 0, gw, 0)
-            val poll =
-                StructPollfd().apply {
-                    this.fd = fd
-                    events = OsConstants.POLLIN.toShort()
-                }
-            if (Os.poll(arrayOf(poll), ROUTER_TIMEOUT_MS) > 0) (SystemClock.elapsedRealtime() - t).toInt() else -1
-        } catch (_: ErrnoException) {
-            null
-        } catch (_: IOException) {
+            Os.sendto(s, ping, 0, ping.size, 0, gw, 0)
+            val poll = StructPollfd()
+            poll.fd = s
+            poll.events = OsConstants.POLLIN.toShort()
+            if (Os.poll(arrayOf(poll), ROUTER_TIMEOUT_MS) == 0) return -1
+            val ms = (SystemClock.elapsedRealtime() - t).toInt()
+            // (an error on the socket also ends the wait: only a real answer, type 0, counts)
+            val answer = ByteArray(64)
+            if (Os.read(s, answer, 0, answer.size) > 0 && answer[0].toInt() == 0) ms else null
+        } catch (_: Exception) {
             null
         } finally {
-            fd?.let { runCatching { Os.close(it) } }
+            socket?.let { runCatching { Os.close(it) } }
         }
     }
 
