@@ -328,10 +328,14 @@ internal fun JellytipCinemaSheetContent(
     val focus = remember { DialogFocus() }
     val requesters = remember { HashMap<Any, FocusRequester>() }
     val lostAt = remember(keys) { focus.lostAt(keys) }
-    // Opened with nothing to press (a game of tomorrow, before the answers arrive): the first line that arrives takes the focus
+    // Nothing to press (a game of tomorrow, before the answers arrive, or between two of them): the first line that arrives takes the focus
     var nothingYet by remember { mutableStateOf(firstRow == null) }
     LaunchedEffect(keys) {
-        if (nothingYet && keys.isNotEmpty()) {
+        if (keys.isEmpty()) {
+            if (rows.any { it.key != null }) nothingYet = true
+            return@LaunchedEffect
+        }
+        if (nothingYet) {
             nothingYet = false
             withFrameNanos { }
             first.tryRequestFocus()
