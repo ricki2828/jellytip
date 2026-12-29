@@ -332,7 +332,7 @@ internal fun JellytipCinemaSheetContent(
     var nothingYet by remember { mutableStateOf(firstRow == null) }
     LaunchedEffect(keys) {
         if (keys.isEmpty()) {
-            if (rows.any { it.key != null }) nothingYet = true
+            nothingYet = true
             return@LaunchedEffect
         }
         if (nothingYet) {
