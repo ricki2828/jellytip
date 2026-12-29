@@ -665,7 +665,7 @@ private fun buildContextMenuItems(
             ?.takeIf { !contextMenu.fromLongClick && (item.type == BaseItemKind.MOVIE || item.type == BaseItemKind.EPISODE) }
             ?.let { showSubtitles ->
                 add(
-                    JellytipSheetRow(id.FIND_SUBTITLES, resources.getString(R.string.jellytip_subtitles_menu)) {
+                    JellytipSheetRow(id.FIND_SUBTITLES, resources.getString(R.string.jellytip_subtitles_download)) {
                         showSubtitles.invoke(item)
                     },
                 )

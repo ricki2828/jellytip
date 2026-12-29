@@ -363,7 +363,7 @@ class TvMenuShotsTest {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), MenuStage.movies.destination))) { RoomPage(shows = false) }
         firstCard()
         shoot("movies-1-recommended")
-        for ((i, name) in listOf("Library", "Collections", "Favorites", "Journeys", "Box sets", "Genres").withIndex()) {
+        for ((i, name) in listOf("Library", "Collections", "My list", "Journeys", "Box sets", "Genres").withIndex()) {
             tab(name)
             shoot("movies-${i + 2}-${name.lowercase().replace(' ', '-')}")
         }
@@ -456,7 +456,7 @@ class TvMenuShotsTest {
         shoot("shows-1-recommended")
         tab("Collections")
         shoot("shows-2-collections")
-        tab("Favorites")
+        tab("My list")
         shoot("shows-3-favorites")
     }
 

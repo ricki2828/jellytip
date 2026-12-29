@@ -35,6 +35,16 @@ class JellytipStageRulesTest {
 
     private fun slots(vararg s: Slot) = JellytipStageRules.slots(Timeline(false, s.toList()), nz, now)
 
+    /** The one way a length is written, the same as the web's. */
+    @Test
+    fun oneLengthFormat() {
+        assertEquals("49m", JellytipStageRules.runtime(49))
+        assertEquals("1h 5m", JellytipStageRules.runtime(65))
+        assertEquals("2h", JellytipStageRules.runtime(120))
+        assertEquals(null, JellytipStageRules.runtime(0))
+        assertEquals(null, JellytipStageRules.runtime(null))
+    }
+
     @Test
     fun threeSlotsLiveFitsAlternate() {
         val out = slots(filmA, liveGame, filmB)
@@ -45,7 +55,7 @@ class JellytipStageRulesTest {
         assertEquals(Target.Game(liveGame.title, liveGame.startsAt), out[0].target)
         assertEquals("Film A (1981)", out[1].title)
         assertEquals("until 11:58 pm", out[1].time)
-        assertEquals("2h 02m", out[1].sub)
+        assertEquals("2h 2m", out[1].sub)
         assertEquals(Target.Film(filmA.itemId), out[1].target)
         assertEquals("no year: title alone", "Film B", out[2].title)
     }
@@ -136,7 +146,7 @@ class JellytipStageRulesTest {
     fun metaAndEyebrow() {
         assertEquals("TONIGHT'S PICK", JellytipStageRules.eyebrow(""))
         assertEquals("BECAUSE YOU LOVED HEAT", JellytipStageRules.eyebrow("Because you loved Heat"))
-        assertEquals(listOf("1981", "2h 02m"), JellytipStageRules.meta(1981, 122, null))
+        assertEquals(listOf("1981", "2h 2m"), JellytipStageRules.meta(1981, 122, null))
         assertEquals("48m", JellytipStageRules.runtime(48))
         assertNull(JellytipStageRules.runtime(0))
         assertEquals("Ends at 10:32 pm", JellytipStageRules.endsAt(now, 122 * 60_000L, nz))

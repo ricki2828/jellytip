@@ -52,6 +52,10 @@
     <string name="jellytip_trailer">Trailer</string>
     <string name="jellytip_subtitles_searching_long" translatable="false">Searching subtitle providers… this can take up to a minute</string>
     <string name="jellytip_subtitles_menu" translatable="false">Subtitles</string>
+    <string name="jellytip_subtitles_download" translatable="false">Download subtitles…</string>
+    <!-- A film's or show's place in the person's list. People, music and channels stay favorites. -->
+    <string name="jellytip_my_list_add" translatable="false">Add to My list</string>
+    <string name="jellytip_my_list_remove" translatable="false">Remove from My list</string>
     <string name="jellytip_best_match" translatable="false">Get best match</string>
     <string name="jellytip_subtitle_timing" translatable="false">Subtitle timing</string>
     <string name="jellytip_subtitle_timing_hint" translatable="false">Left / Right adjust, Up / Down 5 s, OK resets</string>

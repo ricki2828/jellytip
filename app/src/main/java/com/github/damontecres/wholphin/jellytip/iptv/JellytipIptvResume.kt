@@ -133,13 +133,13 @@ object IptvContinueRules {
     const val DONE_PCT = 95.0
     const val DONE_LEFT_S = 120.0
 
-    /** "23 min left", "1h 5m left"; under a minute counts as 1 min. */
+    /** "23m left", "1h 5m left"; under a minute counts as 1m. */
     fun leftText(seconds: Double): String {
         val m = maxOf(1, Math.ceil(seconds / 60.0).toInt())
-        return if (m >= 60) "${m / 60}h" + (if (m % 60 > 0) " ${m % 60}m" else "") + " left" else "$m min left"
+        return "${com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.runtime(m)} left"
     }
 
-    /** "S2 E5 · 42 min · 23 min left", "23 min left" (film), "Next: S2 E6 · 42 min", or "In progress" when the length is unknown. */
+    /** "S2 E5 · 42m · 23m left", "23m left" (film), "Next: S2 E6 · 42m", or "In progress" when the length is unknown. */
     fun rowLabel(r: IptvResume): String {
         val ep = if (r.kind == "episode" && r.season != null && r.episode != null) "S${r.season} E${r.episode}" else null
         val length = if (r.kind == "episode") com.github.damontecres.wholphin.jellytip.cards.JellytipEpisodeLength.text(r.dur) else null
@@ -460,7 +460,7 @@ fun JellytipResumeRow(
     menuFor?.let { r -> JellytipResumeMenu(r, viewModel, onClose = { menuFor = null }) }
     val tiles = remember(library, shownIptv) { resumeTiles(library, shownIptv) }
     val h = viewOptions.heightDp.dp
-    // The library tiles of this row draw the same info line the IPTV tiles do ("23 min left", "S2 E5 · 23 min left", "Next: S2 E6")
+    // The library tiles of this row draw the same info line the IPTV tiles do ("23m left", "S2 E5 · 23m left", "Next: S2 E6")
     androidx.compose.runtime.CompositionLocalProvider(
         com.github.damontecres.wholphin.jellytip.cards.LocalJellytipTileInfo provides com.github.damontecres.wholphin.jellytip.cards.JellytipContinueInfo::forLibrary,
     ) {

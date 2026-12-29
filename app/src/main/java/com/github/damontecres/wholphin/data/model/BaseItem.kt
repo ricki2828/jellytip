@@ -21,7 +21,6 @@ import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.playback.playable
 import com.github.damontecres.wholphin.ui.roundMinutes
 import com.github.damontecres.wholphin.ui.seasonEpisode
-import com.github.damontecres.wholphin.ui.seasonEpisodePadded
 import com.github.damontecres.wholphin.ui.seriesProductionYears
 import com.github.damontecres.wholphin.ui.timeRemaining
 import com.github.damontecres.wholphin.ui.toServerString
@@ -76,7 +75,7 @@ data class BaseItem(
     val subtitleLong: String? by lazy {
         if (type == BaseItemKind.EPISODE) {
             buildList {
-                add(data.seasonEpisodePadded)
+                add(data.seasonEpisode)
                 add(data.name)
                 add(data.premiereDate?.let { formatDateTime(it) })
             }.joinNotBlank(" - ")

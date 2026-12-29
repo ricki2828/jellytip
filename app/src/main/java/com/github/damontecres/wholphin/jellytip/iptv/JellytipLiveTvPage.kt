@@ -1356,7 +1356,7 @@ internal fun FocusInfo(
             overflow = TextOverflow.Ellipsis,
         )
         prog?.let { p ->
-            val left = if (p.isOn(now)) "  ·  ${(p.stop - now) / 60} min left" else ""
+            val left = if (p.isOn(now)) "  ·  ${(p.stop - now) / 60}m left" else ""
             Text(
                 text = "${hhmm(p.start)}–${hhmm(p.stop)}$left",
                 color = JellytipPalette.Vanilla.copy(alpha = 0.7f),

@@ -5,6 +5,7 @@ import com.github.damontecres.wholphin.jellytip.household.HouseholdPerson
 import com.github.damontecres.wholphin.jellytip.household.HouseholdPicks
 import com.github.damontecres.wholphin.jellytip.household.HouseholdSeen
 import com.github.damontecres.wholphin.jellytip.household.HouseholdWhyKind
+import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -651,12 +652,8 @@ object QuickNight {
             else -> "${names[0]} and ${names.size - 1} others"
         }
 
-    /** "2h 04m", "48m"; null when not known. */
-    fun runtime(ms: Long): String? {
-        val m = ms / 60_000
-        if (m <= 0) return null
-        return if (m < 60) "${m}m" else "${m / 60}h ${(m % 60).toString().padStart(2, '0')}m"
-    }
+    /** "2h 4m", "48m"; null when not known. */
+    fun runtime(ms: Long): String? = JellytipStageRules.runtime((ms / 60_000).toInt())
 
     fun rating(r: Float?): String? = r?.takeIf { it > 0f }?.let { String.format(Locale.US, "%.1f", it) }
 
@@ -760,6 +757,16 @@ object QuickNight {
             return "Strong match for $whom"
         }
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    /** The genres under a film, left out when its reason ([why]) already names one: "Crime, Thriller" twice says nothing new. */
+    fun genreLine(
+        genres: List<String>,
+        why: String?,
+    ): String? {
+        val shown = genres.take(3)
+        val named = why?.substringAfter(": ", "").orEmpty().split(", ", " · ").map { it.substringAfter(": ").trim() }
+        return shown.takeIf { it.isNotEmpty() && it.none { g -> named.any { n -> n.equals(g, ignoreCase = true) } } }?.joinToString(", ")
     }
 
     private fun possessive(name: String): String = "$name's"

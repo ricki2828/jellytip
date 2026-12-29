@@ -125,7 +125,7 @@ class Tv2030StageShotsTest {
         StageModel(
             eyebrow = "TONIGHT'S PICK",
             title = "Night Harbour",
-            meta = listOf("1981", "2h 02m", "Ends at 11:58 pm"),
+            meta = listOf("1981", "2h 2m", "Ends at 11:58 pm"),
             chips = listOf("4K DV", "ATMOS"),
             scores = listOf(JellytipStageRules.Score("IMDB", "7.4"), JellytipStageRules.Score("RT", "96%"), JellytipStageRules.Score("LB", "4.1"), JellytipStageRules.Score("MC", "78")),
             mine = "★ 4.5 You",
@@ -135,7 +135,7 @@ class Tv2030StageShotsTest {
         )
 
     private val game = Slot("g:1", SlotKind.LIVE_NOW, JellytipStageRules.label(SlotKind.LIVE_NOW), "8:15 – 10:05 pm", "Panthers v Warriors", null, Target.Game("Panthers v Warriors", null))
-    private val fits = Slot("f:1", SlotKind.FITS, JellytipStageRules.label(SlotKind.FITS), "until 11:58 pm", "Night Harbour (1981)", "2h 02m", Target.Film("1"))
+    private val fits = Slot("f:1", SlotKind.FITS, JellytipStageRules.label(SlotKind.FITS), "until 11:58 pm", "Night Harbour (1981)", "2h 2m", Target.Film("1"))
     private val alt = Slot("f:2", SlotKind.ALTERNATE, JellytipStageRules.label(SlotKind.ALTERNATE), "until 11:52 pm", "In the Mood (2000)", "1h 38m", Target.Film("2"))
     private val later = Slot("g:2", SlotKind.LATER, JellytipStageRules.label(SlotKind.LATER), "9:40 – 11:30 pm", "Storm v Titans", "Kick-off 9:40 pm", Target.Game("Storm v Titans", null))
 

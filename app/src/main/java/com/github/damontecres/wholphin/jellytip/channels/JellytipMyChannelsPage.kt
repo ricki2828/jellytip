@@ -63,6 +63,7 @@ import com.github.damontecres.wholphin.jellytip.jellytipBottomFade
 import com.github.damontecres.wholphin.jellytip.kit.JtIcon
 import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtIcons
+import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -225,11 +226,7 @@ internal fun leftText(
 ): String {
     slot ?: return ""
     val mins = ((slot.endMs - nowMs) / 60_000L).coerceAtLeast(0)
-    return when {
-        mins < 1 -> "ending"
-        mins < 60 -> "$mins min left"
-        else -> "${mins / 60} h ${"%02d".format(mins % 60)} left"
-    }
+    return JellytipStageRules.runtime(mins.toInt())?.let { "$it left" } ?: "ending"
 }
 
 internal fun hm(ms: Long) = JellytipClock.ofMs(ms)
