@@ -1059,7 +1059,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         onPrefs={setSubPrefs}
         replay={textSubs.length ? { disabled: !canReplay, run: replayCaptions } : undefined}
         barClassName="player-track-trigger"
-        menuClassName="sub-menu"
         onActivity={poke}
         findSubtitles={canFindSubs && item && !localRef.current ? () => setFindSubs("pick") : undefined}
         getSubtitles={canFindSubs && item && !localRef.current ? () => setFindSubs("quick") : undefined}

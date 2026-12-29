@@ -214,6 +214,9 @@ export function classifyIptvSubError(status: number, data: unknown): IptvSubErro
   return { unavailable: false, message: err || fallback, kind };
 }
 
+/** The menu's words for a subtitle that was found for this title: "English · Found". Its release name is the line under it, never the label. */
+export const extMenuLabel = (track: { language: string }): string => `${track.language ? languageName(track.language) : "Subtitles"} · Found`;
+
 export function extTrackLabel(track: { label: string; language: string }): string {
   return track.label || (track.language ? languageName(track.language) : "Subtitles");
 }

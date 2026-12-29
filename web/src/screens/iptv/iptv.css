@@ -3184,35 +3184,36 @@
   color: #ffc72c;
 }
 
+.iptv-top-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
 .iptv-tracks-button {
   display: flex;
-  gap: .5rem;
-  position: absolute;
-  z-index: 21;
-  top: 4.5rem;
-  right: 1.5rem;
-  cursor: pointer;
+  gap: 8px;
 }
-
-.iptv-track-menu {
-  position: absolute;
-  z-index: 20;
-  top: 7.5rem;
-  right: 1.5rem;
-  max-height: min(65vh, 30rem);
-  min-width: min(18rem, 85vw);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: .35rem;
-  padding: .75rem;
-  color: white;
-  background: rgba(18, 22, 30, .96);
-  border-radius: .7rem;
+/* The bar's words lie on any picture, also a white one */
+.iptv-player .player-top {
+  padding-bottom: 44px;
+  background: linear-gradient(rgba(8, 8, 10, 0.86), rgba(8, 8, 10, 0.55) 55%, transparent);
 }
-.iptv-track-menu strong { margin-top: .35rem; }
-.iptv-track-menu p { margin: .35rem 0; }
-.iptv-track-menu .btn { text-align: left; }
+.iptv-player .player-title {
+  min-width: 0;
+}
+/* Upright phone: the title goes on its own line under the buttons, so neither is squeezed */
+@media (max-width: 560px) {
+  .iptv-player .player-top {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+  .iptv-player .player-title {
+    order: 1;
+    flex: 0 0 100%;
+  }
+}
 .ld-yours { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.06); }
 .ld-yours h4 { margin: 0 0 4px; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; opacity: .8; }
 .ld-yours ul { list-style: none; margin: 0; padding: 0; }

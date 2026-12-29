@@ -44,7 +44,7 @@ import { TrackMenu } from "../../components/TrackMenu";
 import { SubtitleOverlay } from "../../components/SubtitleOverlay";
 import { SubtitleSearchDialog } from "../../components/SubtitleSearchDialog";
 import { useSubtitlePrefs } from "../../lib/useSubtitlePrefs";
-import { applyIptvSubtitlePick, extTrackLabel, flushIptvPlayerLeave, iptvOverlayKey, IptvSubSession, iptvSubTarget, resolveEmbeddedSubtitle, type IptvSubSnapshot } from "../../lib/iptvSubtitles";
+import { applyIptvSubtitlePick, extMenuLabel, flushIptvPlayerLeave, iptvOverlayKey, IptvSubSession, iptvSubTarget, resolveEmbeddedSubtitle, type IptvSubSnapshot } from "../../lib/iptvSubtitles";
 import { AUTO_MATCH_PANEL_TITLE, AUTO_MATCH_ROW_HINT, canOfferAutoMatch, IptvSubSyncController, sharedSubSyncGate, type AutoMatchSnapshot } from "../../lib/iptvSubSync";
 import { defaultSearchLanguage, type RemoteSubtitle } from "../../lib/remoteSubtitles";
 import { audioOptionLabel } from "../../lib/trackMenu";
@@ -1858,71 +1858,71 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           </button>
         )}
         {target.recording && meta?.state !== "recording" && <RecordingDelete id={String(target.recording)} />}
-        <button className="btn small" data-nav aria-pressed={fs.active} aria-label={fs.active ? "Exit fullscreen" : "Fullscreen"} onClick={fs.toggle}>
-          {fs.active ? "Exit fullscreen" : "Fullscreen"}
-        </button>
-        <span className="player-method">via IPTV</span>
-      </div>
-      {state.kind === "playing" && !copy && !syncSnap.active && <TrackMenu
-        open={tracksOpen}
-        onOpenChange={onTracksOpenChange}
-        audio={audioChoices.map((c) => ({ id: String(c.index), label: audioOptionLabel(c.label), active: c.active }))}
-        subtitles={[
-          ...subtitleChoices.map((c) => ({ id: String(c.index), label: c.label, active: !subSnap.active && c.active })),
-          ...(subTarget && subSnap.track ? [{ id: `ext:${subSnap.track.subId}`, label: extTrackLabel(subSnap.track), active: subSnap.active }] : []),
-        ]}
-        subtitlesOff={!subSnap.active && subtitleOff}
-        audioEmptyNote={remux ? "Audio was converted for this browser. Built-in subtitles aren't available with converted audio." : "No selectable audio tracks exposed."}
-        onPickAudio={(v) => { autoTracks.current.manual = true; manualPick.current.audio = makePick(audioChoices, Number(v)); selectAudio(Number(v)); }}
-        onPickSubtitle={(v) => {
-          autoTracks.current.manual = true;
-          reapply.current.subtitle = false;
-          replayRef.current = null;
-          manualPick.current.subtitle = applyIptvSubtitlePick(v, subtitleChoices, subSession, selectSubtitle);
-        }}
-        unavailable={playerEngine === "mpegts" ? {
-          note: "This stream format can’t expose track controls.",
-          action: isLive ? { label: "Switch to HLS and choose tracks", run: () => { fmtRef.current = "m3u8"; setTracksOpen(false); setState({ kind: "loading" }); teardown(); void start(); } } : undefined,
-        } : undefined}
-        prefs={subPrefs}
-        onPrefs={setSubPrefs}
-        liveBuffer={isLive && !extras?.replay ? { mode: liveBuf.mode, effective: liveBuf.effective, onPick: liveBuf.setMode } : undefined}
-        replay={playerEngine !== "mpegts" && subtitleChoices.length ? { disabled: () => replayTarget(videoRef.current?.currentTime ?? 0, seekableStart()) == null, run: replayCaptions } : undefined}
-        getSubtitles={subTarget && !subSnap.unavailable ? () => void subSession.quickGet(defaultSearchLanguage(langPrefs?.subtitleLangs)) : undefined}
-        getSubtitlesBusy={subSnap.busy}
-        findSubtitles={subTarget && !subSnap.unavailable ? () => setFindSubsOpen(true) : undefined}
-        timing={subTarget && subSnap.active ? {
-          canMatch: canOfferAutoMatch({
-            target,
-            subActive: subSnap.active,
-            subId: subSnap.track?.subId,
-            subsUnavailable: subSnap.unavailable,
-            syncUnavailable: syncSnap.unavailable,
-            inPip: inBrowserPip || (typeof document !== "undefined" && Boolean(document.pictureInPictureElement)),
-          }),
-          matchHint: AUTO_MATCH_ROW_HINT,
-          closeOnMatch: true,
-          onMatch: () => {
-            if (!subSnap.track) return;
-            void syncSession.start({
-              target,
-              subId: subSnap.track.subId,
-              positionMs: Math.round(curPos() * 1000),
-              direct: !!answerRef.current?.direct,
-            });
-          },
-          nudge: subSnap.delay,
-          onNudge: (dir) => subSession.nudge(dir),
-        } : undefined}
-        extra={subTarget && subSnap.active ? (
-          <button type="button" role="menuitem" data-track-item data-nav className="btn small" onClick={() => subSession.resetDelay()}>
-            Reset delay ({subSnap.delay.toFixed(1)} s)
+        <div className="iptv-top-end">
+          {state.kind === "playing" && !copy && !syncSnap.active && <TrackMenu
+            open={tracksOpen}
+            onOpenChange={onTracksOpenChange}
+            audio={audioChoices.map((c) => ({ id: String(c.index), label: audioOptionLabel(c.label), active: c.active }))}
+            subtitles={[
+              ...subtitleChoices.map((c) => ({ id: String(c.index), label: c.label, active: !subSnap.active && c.active })),
+              ...(subTarget && subSnap.track ? [{ id: `ext:${subSnap.track.subId}`, label: extMenuLabel(subSnap.track), detail: subSnap.track.label || undefined, active: subSnap.active }] : []),
+            ]}
+            subtitlesOff={!subSnap.active && subtitleOff}
+            audioEmptyNote={remux ? "Audio was converted for this browser. Built-in subtitles aren't available with converted audio." : "Single audio track"}
+            onPickAudio={(v) => { autoTracks.current.manual = true; manualPick.current.audio = makePick(audioChoices, Number(v)); selectAudio(Number(v)); }}
+            onPickSubtitle={(v) => {
+              autoTracks.current.manual = true;
+              reapply.current.subtitle = false;
+              replayRef.current = null;
+              manualPick.current.subtitle = applyIptvSubtitlePick(v, subtitleChoices, subSession, selectSubtitle);
+            }}
+            unavailable={playerEngine === "mpegts" ? {
+              note: "This stream format can’t expose track controls.",
+              action: isLive ? { label: "Switch to HLS and choose tracks", run: () => { fmtRef.current = "m3u8"; setTracksOpen(false); setState({ kind: "loading" }); teardown(); void start(); } } : undefined,
+            } : undefined}
+            prefs={subPrefs}
+            onPrefs={setSubPrefs}
+            liveBuffer={isLive && !extras?.replay ? { mode: liveBuf.mode, effective: liveBuf.effective, onPick: liveBuf.setMode } : undefined}
+            replay={playerEngine !== "mpegts" && subtitleChoices.length ? { disabled: () => replayTarget(videoRef.current?.currentTime ?? 0, seekableStart()) == null, run: replayCaptions } : undefined}
+            getSubtitles={subTarget && !subSnap.unavailable ? () => void subSession.quickGet(defaultSearchLanguage(langPrefs?.subtitleLangs)) : undefined}
+            getSubtitlesBusy={subSnap.busy}
+            findSubtitles={subTarget && !subSnap.unavailable ? () => setFindSubsOpen(true) : undefined}
+            timing={subTarget && subSnap.active ? {
+              canMatch: canOfferAutoMatch({
+                target,
+                subActive: subSnap.active,
+                subId: subSnap.track?.subId,
+                subsUnavailable: subSnap.unavailable,
+                syncUnavailable: syncSnap.unavailable,
+                inPip: inBrowserPip || (typeof document !== "undefined" && Boolean(document.pictureInPictureElement)),
+              }),
+              matchHint: AUTO_MATCH_ROW_HINT,
+              closeOnMatch: true,
+              onMatch: () => {
+                if (!subSnap.track) return;
+                void syncSession.start({
+                  target,
+                  subId: subSnap.track.subId,
+                  positionMs: Math.round(curPos() * 1000),
+                  direct: !!answerRef.current?.direct,
+                });
+              },
+              nudge: subSnap.delay,
+              onNudge: (dir) => subSession.nudge(dir),
+            } : undefined}
+            extra={subTarget && subSnap.active ? (
+              <button type="button" role="menuitem" data-track-item data-nav className="btn small" onClick={() => subSession.resetDelay()}>
+                Reset delay ({subSnap.delay.toFixed(1)} s)
+              </button>
+            ) : undefined}
+            barClassName="iptv-tracks-button"
+            onActivity={poke}
+          />}
+          <button className="btn small" data-nav aria-pressed={fs.active} aria-label={fs.active ? "Exit fullscreen" : "Fullscreen"} onClick={fs.toggle}>
+            {fs.active ? "Exit fullscreen" : "Fullscreen"}
           </button>
-        ) : undefined}
-        barClassName="iptv-tracks-button"
-        menuClassName="iptv-track-menu"
-        onActivity={poke}
-      />}
+        </div>
+      </div>
       {syncSnap.active && (
         <div
           className="iptv-automatch-backdrop"
@@ -2640,7 +2640,6 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       <div className="player-top">
         <BackArrow onClick={exit} />
         <span className="player-title">{title}</span>
-        <span className="player-method">via IPTV</span>
       </div>
     </div>
   );

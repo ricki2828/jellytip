@@ -353,3 +353,17 @@
   padding: 18px var(--gutter);
   max-width: 900px;
 }
+/* A film on a wide screen: who has seen it, then who is in it */
+.film-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding-bottom: 26px;
+}
+/* A show on a phone: the source line has the page's margin and width */
+.film-page .show-source {
+  margin: 4px var(--gutter) 14px;
+}
+.film-page .show-source > span {
+  flex: 1 1 auto;
+}
