@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -253,7 +255,8 @@ fun JellytipDetailsScaffold(
         overlay(this) { headerAlpha }
         LazyColumn(
             state = listState,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            // The rows bring room of their own; with more, the second row's last line fell into the TV's bottom 5%
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 8.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -292,6 +295,8 @@ fun JellytipDetailsScaffold(
                         }
                     }
                 }
+                // The last row clears the bottom 5%. An item, not content padding: that would make the full-screen hero smaller
+                item(key = "end-room") { Spacer(Modifier.height(24.dp)) }
             }
         }
         BoxScopeDownHint(

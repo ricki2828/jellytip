@@ -57,6 +57,7 @@ import com.github.damontecres.wholphin.jellytip.JellytipSurfaceFocus
 import com.github.damontecres.wholphin.jellytip.home.BakedGradient
 import com.github.damontecres.wholphin.jellytip.home.jellytipBakedGradients
 import com.github.damontecres.wholphin.jellytip.household.JellytipWatchingAs
+import com.github.damontecres.wholphin.jellytip.jellytipBottomFade
 import com.github.damontecres.wholphin.jellytip.kit.JtIcon
 import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtIcons
@@ -175,30 +176,33 @@ internal fun JellytipHomeStage(
             .testTag("home-stage-$id")
 
     Box(modifier.fillMaxSize().testTag("home-stage")) {
-        Text(
-            "Tonight",
-            color = StageTokens.Ivory,
-            fontFamily = JellytipFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 18.sp,
-            style = TextStyle(shadow = StageTokens.shadow),
-            modifier = Modifier.align(Alignment.TopStart).padding(start = start, top = 32.dp),
-        )
-        StageButton(
-            text = "Movie night",
-            icon = JtIcons.MovieNight,
-            onClick = actions.onMovieNight,
-            modifier =
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = end + HomeStageSizes.PanelW + 24.dp, top = 24.dp)
-                    .focusRequester(movieNight)
-                    .focusProperties {
-                        up = FocusRequester.Cancel
-                        down = playRequester
-                        right = if (model.canSwitch) switch else panel
-                    }.button(HomeStageRules.MOVIE_NIGHT),
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(start = start, top = 24.dp),
+        ) {
+            Text(
+                "Tonight",
+                color = StageTokens.Ivory,
+                fontFamily = JellytipFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                style = TextStyle(shadow = StageTokens.shadow),
+            )
+            StageButton(
+                text = "Movie night",
+                icon = JtIcons.MovieNight,
+                onClick = actions.onMovieNight,
+                modifier =
+                    Modifier
+                        .focusRequester(movieNight)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = playRequester
+                            right = if (model.canSwitch) switch else panel
+                        }.button(HomeStageRules.MOVIE_NIGHT),
+            )
+        }
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = start, bottom = HomeStageSizes.Bottom),
@@ -220,7 +224,7 @@ internal fun JellytipHomeStage(
                 StageButton(model.playLabel, JtIcons.Play, actions.onPlay, Modifier.focusRequester(playRequester).left(HomeStageRules.PLAY), onLongClick = actions.onDetails)
                 StageButton("Details", JtIcons.Info, actions.onDetails, Modifier.left(HomeStageRules.DETAILS))
                 model.myListOn?.let { on ->
-                    StageButton(if (on) "In my list" else "Add to list", if (on) JtIcons.Check else JtIcons.Add, actions.onMyList, Modifier.left(HomeStageRules.MYLIST))
+                    StageButton("My list", if (on) JtIcons.Check else JtIcons.Add, actions.onMyList, Modifier.left(HomeStageRules.MYLIST), description = if (on) "Remove from My list" else "Add to My list")
                 }
                 StageButton(null, JtIcons.More, actions.onMore, Modifier.left(HomeStageRules.MORE), description = "More picks for tonight")
                 // Last: it comes once a trailer is found, and nothing may shift under focus
@@ -272,7 +276,7 @@ internal fun JellytipHomeStage(
                 state = list,
                 verticalArrangement = Arrangement.spacedBy(HomeStageSizes.EntryGap),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp),
-                modifier = Modifier.fillMaxWidth().weight(1f).focusGroup(),
+                modifier = Modifier.fillMaxWidth().weight(1f).jellytipBottomFade(list).focusGroup(),
             ) {
                 itemsIndexed(entries, key = { _, e -> e.key }) { i, e ->
                     EntryCard(
@@ -364,7 +368,7 @@ private fun StageButton(
     description: String? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(10.dp)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -393,7 +397,7 @@ private fun EntryCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(10.dp)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,

@@ -53,7 +53,6 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
 import coil3.request.ErrorResult
-import com.github.damontecres.wholphin.jellytip.JellytipDialog
 import com.github.damontecres.wholphin.jellytip.JellytipLayout
 import com.github.damontecres.wholphin.jellytip.JellytipRowBleed
 import com.github.damontecres.wholphin.jellytip.LocalJellytipRowBleed
@@ -62,14 +61,15 @@ import com.github.damontecres.wholphin.jellytip.iptv.BoardGame
 import com.github.damontecres.wholphin.jellytip.iptv.BoardLine
 import com.github.damontecres.wholphin.jellytip.iptv.BoardPageSection
 import com.github.damontecres.wholphin.jellytip.iptv.BoardSectionId
+import com.github.damontecres.wholphin.jellytip.iptv.GameSheet
 import com.github.damontecres.wholphin.jellytip.iptv.GameSheetActions
+import com.github.damontecres.wholphin.jellytip.iptv.GameSheetContent
 import com.github.damontecres.wholphin.jellytip.iptv.SportBoard
 import com.github.damontecres.wholphin.jellytip.iptv.SportBoardFixtures
 import com.github.damontecres.wholphin.jellytip.iptv.SportBoardRowContent
 import com.github.damontecres.wholphin.jellytip.iptv.SportBoardRules
 import com.github.damontecres.wholphin.jellytip.iptv.SportPageContent
 import com.github.damontecres.wholphin.jellytip.iptv.gameSheetItems
-import com.github.damontecres.wholphin.jellytip.iptv.gameSheetTitle
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.components.DialogPopupContent
 import com.github.damontecres.wholphin.ui.nav.CollapsedDrawerItemWidth
@@ -394,10 +394,10 @@ class SportBoardShotsTest {
     ) {
         tv {
             Page(board)
-            JellytipDialog(
-                showDialog = true,
-                title = gameSheetTitle(g, now),
-                dialogItems =
+            GameSheet(
+                g = g,
+                now = now,
+                items =
                     gameSheetItems(
                         g = g,
                         now = now,
@@ -411,7 +411,6 @@ class SportBoardShotsTest {
                         actions = GameSheetActions(),
                     ),
                 onDismissRequest = {},
-                dismissOnClick = false,
             )
         }
         advance(1500)
@@ -446,6 +445,10 @@ class SportBoardShotsTest {
 
     // ---------- a sheet whose lines come and go while it is open (the same content as every dialog of the app) ----------
 
+    /** The sport sheet as the app shows it. */
+    private fun openGameSheet(items: () -> List<DialogItem>) =
+        tv { GameSheetContent(g = board.row.first { it.state == "live" }, now = board.now, items = items(), onDismissRequest = {}, waitToLoad = false) }
+
     private fun openSheet(items: () -> List<DialogItem>) = tv { DialogPopupContent(title = "Sheet", dialogItems = items(), waiting = false, onDismissRequest = {}) }
 
     private fun onText(text: String) {
@@ -462,9 +465,14 @@ class SportBoardShotsTest {
     }
 
     @Test
-    fun anOpenSheetGrowsWithFocusOnItsFirstLine() {
+    fun anOpenSheetGrowsWithFocusOnItsFirstLine() = growsWithFocusOnItsFirstLine(::openSheet)
+
+    @Test
+    fun theGameSheetGrowsWithFocusOnItsFirstLine() = growsWithFocusOnItsFirstLine(::openGameSheet)
+
+    private fun growsWithFocusOnItsFirstLine(open: (() -> List<DialogItem>) -> Unit) {
         var on by mutableStateOf(false)
-        openSheet { game(on) }
+        open { game(on) }
         compose.onNode(hasText("Turn it off", substring = true)).requestFocus()
         advance()
         onText("Turn it off")
@@ -481,9 +489,28 @@ class SportBoardShotsTest {
     }
 
     @Test
-    fun anOpenSheetGrowsAndShrinksWithFocusOnItsLastLine() {
+    fun anOpenSheetGrowsAndShrinksWithFocusOnItsLastLine() = growsAndShrinksWithFocusOnItsLastLine(::openSheet)
+
+    @Test
+    fun theGameSheetGrowsAndShrinksWithFocusOnItsLastLine() = growsAndShrinksWithFocusOnItsLastLine(::openGameSheet)
+
+    /** Raw feed names ("|NZ| ...") never reach the sheet, and the game's name stands apart from when and which league. */
+    @Test
+    fun theGameSheetNamesTheGameAndItsChannels() {
+        val live = board.row.first { it.state == "live" }
+        val g = live.copy(channels = live.channels.mapIndexed { i, c -> if (i == 0) c.copy(name = "|NZ| HARBOUR SPORT 1") else c })
+        val items = gameSheetItems(g, board.now, reminderOn = null, recordPaused = null, hasRecording = false, matchInfo = true, teams = null, score = null, muteItems = emptyList(), actions = GameSheetActions())
+        tv { GameSheetContent(g = g, now = board.now, items = items, onDismissRequest = {}, waitToLoad = false) }
+        advance()
+        sees(g.title)
+        sees("HARBOUR SPORT 1")
+        sees("This game")
+        assertEquals(0, compose.onAllNodes(hasText("|NZ|", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    private fun growsAndShrinksWithFocusOnItsLastLine(open: (() -> List<DialogItem>) -> Unit) {
         var on by mutableStateOf(false)
-        openSheet { game(on) }
+        open { game(on) }
         compose.onNode(hasText("Match info", substring = true)).requestFocus()
         advance()
         onText("Match info")

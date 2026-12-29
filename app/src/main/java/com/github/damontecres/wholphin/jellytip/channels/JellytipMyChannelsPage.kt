@@ -40,6 +40,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,7 @@ import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.jellytip.household.JellytipWatchingAs
+import com.github.damontecres.wholphin.jellytip.jellytipBottomFade
 import com.github.damontecres.wholphin.jellytip.kit.JtIcon
 import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtIcons
@@ -275,6 +277,7 @@ fun JellytipMyChannelsPage(
 
 private val Gold = Color(0xFFFFC145)
 private val Panel = Color(0xFF121215)
+private val PanelOn = Color(0xFF18181D)
 private val Soft = JellytipPalette.Vanilla.copy(alpha = 0.66f)
 private val ClockRoom = 88.dp
 
@@ -337,8 +340,9 @@ internal fun MyChannelsGuide(
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                modifier = Modifier.width(272.dp).fillMaxHeight(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
+                // Ends above the TV's bottom 5%, softly while there are more channels below
+                modifier = Modifier.width(272.dp).fillMaxHeight().padding(bottom = 28.dp).jellytipBottomFade(listState),
             ) {
                 itemsIndexed(rows, key = { _, r -> r.def.id }) { i, r ->
                     ChannelTile(
@@ -544,7 +548,7 @@ internal fun ChannelTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     saved: SavedPlace? = null,
-    /** The channel on the right: stays outlined while a button there has focus. */
+    /** The channel on the right: a red bar and a lighter fill while a button there has focus. Only focus itself draws a rim. */
     shown: Boolean = false,
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
@@ -556,15 +560,17 @@ internal fun ChannelTile(
         onLongClick = onLongClick,
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = JellytipSurfaceFocus.scale(row = true),
-        colors = JellytipSurfaceFocus.colors(container = Panel),
+        colors = JellytipSurfaceFocus.colors(container = if (shown) PanelOn else Panel),
         border = JellytipSurfaceFocus.border(shape),
         modifier =
             modifier
                 .fillMaxWidth()
                 .height(102.dp)
-                .onFocusChanged { focused = it.isFocused }
-                .then(if (shown && !focused) Modifier.border(1.5.dp, JellytipPalette.Vanilla.copy(alpha = 0.55f), shape) else Modifier),
+                .onFocusChanged { focused = it.isFocused },
     ) {
+        if (shown && !focused) {
+            Box(Modifier.align(Alignment.CenterStart).width(3.dp).fillMaxHeight().background(JellytipPalette.Jelly).testTag("channel-shown"))
+        }
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Words("${r.number}", 18, JellytipPalette.Jelly, FontWeight.Bold)

@@ -143,7 +143,7 @@ fun JellytipSeasonChips(
                     Modifier
                         .testTag("jellytip-season-chip-$index")
                         .then(if (selected) Modifier.focusRequester(selectedRequester) else Modifier)
-                        .clip(RoundedCornerShape(sizes.px(4f)))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(if (focused) JellytipSurfaceFocus.Pastel else Color.Transparent)
                         .clickable(
                             interactionSource = source,
@@ -152,7 +152,7 @@ fun JellytipSeasonChips(
                                 currentOnSelect(index)
                                 currentOnConfirm()
                             },
-                        ).padding(horizontal = sizes.px(10f), vertical = sizes.px(4f))
+                        ).padding(horizontal = sizes.px(16f), vertical = sizes.px(6f))
                         // As wide as the label: a LazyRow gives no width to fill, so the red line below was 0 wide
                         .width(IntrinsicSize.Max),
             ) {
@@ -172,7 +172,8 @@ fun JellytipSeasonChips(
                         .padding(top = sizes.px(3f))
                         .height(2.dp)
                         .fillMaxWidth()
-                        .background(if (selected) JellytipPalette.Jelly else Color.Transparent),
+                        // The ivory fill already says where he is: the red line only marks the season while focus is elsewhere
+                        .background(if (selected && !focused) JellytipPalette.Jelly else Color.Transparent),
                 )
             }
         }

@@ -34,16 +34,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import com.github.damontecres.wholphin.jellytip.JellytipDialog
+import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetContent
+import com.github.damontecres.wholphin.jellytip.JellytipCinemaSheetModel
+import com.github.damontecres.wholphin.jellytip.JellytipSheetRow
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.jellytip.kit.JtIcon
+import com.github.damontecres.wholphin.jellytip.kit.JtIconData
 import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.components.DialogItem
@@ -200,7 +205,7 @@ private fun channelItems(
             val lead = if (!on) "On " else if (i == 0) "Watch on " else "Also on "
             add(
                 DialogItem(
-                    headlineContent = { Text(lead + c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = { Text(lead + SportBoardRules.cleanChannel(c.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingContent = { QualityChips(quality) },
                     onClick = { if (on) actions.onWatch(c.id, false) },
                     enabled = on,
@@ -265,7 +270,7 @@ internal fun gameSheetItems(
         }
         if (on) remind()
         if (!on && !g.full) addAll(channelItems(g, now, on, actions))
-        if (matchInfo) add(DialogItem("ⓘ  Match info", dismissOnClick = false) { actions.onMatchInfo() }.copy(key = "info"))
+        if (matchInfo) add(DialogItem("Match info", dismissOnClick = false) { actions.onMatchInfo() }.copy(key = "info"))
         if (teams != null) {
             val sides = listOfNotNull(g.home, g.away).map { TeamSide(it.teamId, it.name, it.short, g.sportName ?: g.sport, g.league) }
             TeamReminderLogic.offerSides(sides).forEach { side ->
@@ -280,13 +285,73 @@ internal fun gameSheetItems(
         addAll(muteItems.mapIndexed { i, item -> item.copy(key = "mute:$i") })
     }
 
-internal fun gameSheetTitle(
+/** The quiet line under the game's name: "Live now · NBA". */
+internal fun gameSheetSubtitle(
     g: BoardGame,
     now: Long,
-): String {
-    val zone = java.time.ZoneId.systemDefault()
-    return listOfNotNull(g.title, SportBoardRules.tag(g, now, zone), g.stage ?: g.league).joinToString("  ·  ")
+): String = listOfNotNull(SportBoardRules.tag(g, now, java.time.ZoneId.systemDefault()), g.stage ?: g.league).joinToString(" · ")
+
+/** The icon in front of a line, by what the line does (its key). */
+private fun gameSheetIcon(key: String): JtIconData =
+    when (key.substringBefore(':')) {
+        "channel" -> JtIcons.Play
+        "start" -> JtIcons.Restart
+        "recording" -> JtIcons.Recordings
+        "record" -> JtIcons.Record
+        "remind", "team" -> JtIcons.Reminder
+        "score" -> JtIcons.Reveal
+        "mute" -> JtIcons.NotInterested
+        "none" -> JtIcons.Unavailable
+        else -> JtIcons.Info
+    }
+
+/** A game's menu as the app's one side sheet. Its lines come and go while it is open (a game starts, an answer arrives). */
+@Composable
+internal fun GameSheet(
+    g: BoardGame,
+    now: Long,
+    items: List<DialogItem>,
+    onDismissRequest: () -> Unit,
+    waitToLoad: Boolean = true,
+) {
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        GameSheetContent(g, now, items, onDismissRequest, waitToLoad)
+    }
 }
+
+/** The sheet without its window (tests). */
+@Composable
+internal fun GameSheetContent(
+    g: BoardGame,
+    now: Long,
+    items: List<DialogItem>,
+    onDismissRequest: () -> Unit,
+    waitToLoad: Boolean = true,
+) = JellytipCinemaSheetContent(
+    title = g.title,
+    subtitle = gameSheetSubtitle(g, now),
+    rows =
+        items.map { item ->
+            val key = item.key?.toString().orEmpty()
+            JellytipSheetRow(
+                id = JellytipCinemaSheetModel.Id.PAGE,
+                label = key,
+                enabled = item.enabled,
+                dismissOnClick = item.dismissOnClick,
+                content = item.headlineContent,
+                leading = { JtIcon(gameSheetIcon(key), size = 16.dp) },
+                trailing = item.trailingContent,
+                key = item.key,
+                onClick = item.onClick,
+            )
+        },
+    onDismissRequest = onDismissRequest,
+    // Nothing in this sheet is for an admin only
+    isAdmin = false,
+    waitToLoad = waitToLoad,
+    viewerTitle = "This game",
+    titleLines = 2,
+)
 
 /** On now or finished, and something the server can look the score up by. */
 private fun BoardGame.hasScore(now: Long): Boolean = !gone && (full || (!replay && SportBoardRules.isOn(this, now))) && (fid != null || matchId != null)
@@ -373,10 +438,10 @@ internal fun SportGameSheet(
         )
         return
     }
-    JellytipDialog(
-        showDialog = true,
-        title = gameSheetTitle(g, now),
-        dialogItems =
+    GameSheet(
+        g = g,
+        now = now,
+        items =
             gameSheetItems(
                 g = g,
                 now = now,
@@ -405,7 +470,6 @@ internal fun SportGameSheet(
                     ),
             ),
         onDismissRequest = onDismiss,
-        dismissOnClick = false,
     )
 }
 
