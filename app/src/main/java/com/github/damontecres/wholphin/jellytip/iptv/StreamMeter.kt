@@ -11,10 +11,13 @@ import org.json.JSONObject
 class StreamMeter(
     val id: String,
     val live: Boolean,
+    val direct: Boolean,
+    /** Whose stream it is ([StreamReporter] sends it for nobody else). */
+    val user: String,
     startMs: Long,
     startBytes: Long,
 ) {
-    /** One look at the player (about once a second). [bytes] only grows; [dropped] starts again at 0 with each decoder. */
+    /** One look at the player (about once a second). [bytes] only grows; [dropped] starts again at 0 with each [decoder]. */
     data class Look(
         val nowMs: Long,
         val bytes: Long,
@@ -22,6 +25,7 @@ class StreamMeter(
         val loading: Boolean,
         val state: State,
         val dropped: Int,
+        val decoder: Int = 0,
     )
 
     enum class State(
@@ -60,7 +64,9 @@ class StreamMeter(
     private var last = startMs
     private var lastBytes = startBytes
     private var lastDropped: Int? = null
+    private var lastDecoder = 0
     private var minReserve = Long.MAX_VALUE
+    private var lastReserve = 0L
     private var loading = 0L
     private var empty = 0L
     private var wait = 0L
@@ -70,6 +76,10 @@ class StreamMeter(
     private var openMs: Int? = null
 
     val size get() = kept.size
+
+    /** Its stream is over: no more looks. */
+    var ended = false
+        private set
 
     /** A request of the player was answered after [ms]. */
     fun opened(ms: Int) {
@@ -92,19 +102,45 @@ class StreamMeter(
             State.PLAYING -> {}
         }
         val before = lastDropped
-        if (before != null) dropped += if (l.dropped >= before) l.dropped - before else l.dropped
+        if (before != null) dropped += if (l.decoder == lastDecoder && l.dropped >= before) l.dropped - before else l.dropped
         lastDropped = l.dropped
+        lastDecoder = l.decoder
+        lastReserve = l.reserveMs
         minReserve = minOf(minReserve, l.reserveMs)
         last = l.nowMs
         lastBytes = l.bytes
         if (l.nowMs - from < WINDOW_MS) return false
-        val ms = l.nowMs - from
+        close(net)
+        return true
+    }
+
+    /** Paused with nothing coming in: that time is in no sample. Call once more when it goes on. */
+    fun skipTo(
+        nowMs: Long,
+        bytes: Long,
+        net: Net,
+    ) {
+        if (last - from >= SHORTEST_MS) close(net)
+        from = nowMs
+        last = nowMs
+        fromBytes = bytes
+        lastBytes = bytes
+    }
+
+    /** The stream is over (also: opened again after a fault): its last seconds count too. */
+    fun end(net: Net) {
+        if (!ended && last - from >= SHORTEST_MS) close(net)
+        ended = true
+    }
+
+    private fun close(net: Net) {
+        val ms = last - from
         kept +=
             Sample(
-                atMs = l.nowMs,
+                atMs = last,
                 secs = ms / 1000.0,
-                kbps = ((l.bytes - fromBytes).coerceAtLeast(0L) * 8 / ms).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                reserveS = l.reserveMs / 1000.0,
+                kbps = ((lastBytes - fromBytes).coerceAtLeast(0L) * 8 / ms).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                reserveS = lastReserve / 1000.0,
                 reserveMinS = minReserve / 1000.0,
                 loadingS = loading / 1000.0,
                 emptyS = empty / 1000.0,
@@ -116,8 +152,8 @@ class StreamMeter(
                 net = net,
             )
         while (kept.size > KEEP) kept.removeFirst()
-        from = l.nowMs
-        fromBytes = l.bytes
+        from = last
+        fromBytes = lastBytes
         minReserve = Long.MAX_VALUE
         loading = 0
         empty = 0
@@ -126,7 +162,6 @@ class StreamMeter(
         dropped = 0
         opens = 0
         openMs = null
-        return true
     }
 
     /** The oldest samples not yet delivered, at most [BATCH]; they stay until [delivered]. */
@@ -136,52 +171,50 @@ class StreamMeter(
         kept.removeAll(sent.toSet())
     }
 
+    /** The request body. Ages, not times: the TV's clock may be wrong. */
+    fun body(
+        samples: List<Sample>,
+        nowMs: Long,
+    ): String {
+        val a = JSONArray()
+        for (s in samples) {
+            a.put(
+                JSONObject()
+                    .put("ago", r1((nowMs - s.atMs).coerceAtLeast(0L) / 1000.0))
+                    .put("secs", r1(s.secs))
+                    .put("kbps", s.kbps)
+                    .put("reserve", r1(s.reserveS))
+                    .put("reserveMin", r1(s.reserveMinS))
+                    .put("loading", r1(s.loadingS))
+                    .put("empty", r1(s.emptyS))
+                    .put("wait", r1(s.waitS))
+                    .put("pause", r1(s.pauseS))
+                    .put("dropped", s.dropped)
+                    .put("opens", s.opens)
+                    .put("openMs", s.openMs)
+                    .put("net", s.net.kind)
+                    .put("rssi", s.net.rssi)
+                    .put("link", s.net.linkMbps)
+                    .put("mhz", s.net.mhz)
+                    .put("router", s.net.routerMs),
+            )
+        }
+        return JSONObject()
+            .put("id", id)
+            .put("live", live)
+            .put("direct", direct)
+            .put("samples", a)
+            .toString()
+    }
+
     companion object {
         const val WINDOW_MS = 5_000L
+        private const val SHORTEST_MS = 1_000L
 
         /** Ten minutes: a freeze can cut the way to the server too; what was measured then is sent afterwards. */
         const val KEEP = 120
         const val BATCH = 40
 
-        private fun r1(v: Double) = Math.round(v * 10) / 10.0
-
-        /** The request body. Ages, not times: the TV's clock may be wrong. */
-        fun body(
-            id: String,
-            live: Boolean,
-            direct: Boolean,
-            samples: List<Sample>,
-            nowMs: Long,
-        ): String {
-            val a = JSONArray()
-            for (s in samples) {
-                a.put(
-                    JSONObject()
-                        .put("ago", r1((nowMs - s.atMs).coerceAtLeast(0L) / 1000.0))
-                        .put("secs", r1(s.secs))
-                        .put("kbps", s.kbps)
-                        .put("reserve", r1(s.reserveS))
-                        .put("reserveMin", r1(s.reserveMinS))
-                        .put("loading", r1(s.loadingS))
-                        .put("empty", r1(s.emptyS))
-                        .put("wait", r1(s.waitS))
-                        .put("pause", r1(s.pauseS))
-                        .put("dropped", s.dropped)
-                        .put("opens", s.opens)
-                        .put("openMs", s.openMs)
-                        .put("net", s.net.kind)
-                        .put("rssi", s.net.rssi)
-                        .put("link", s.net.linkMbps)
-                        .put("mhz", s.net.mhz)
-                        .put("router", s.net.routerMs),
-                )
-            }
-            return JSONObject()
-                .put("id", id)
-                .put("live", live)
-                .put("direct", direct)
-                .put("samples", a)
-                .toString()
-        }
+        fun r1(v: Double) = Math.round(v * 10) / 10.0
     }
 }

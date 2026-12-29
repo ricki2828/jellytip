@@ -543,88 +543,90 @@ class JellytipIptvPlayback
         /** Cumulative HTTP bytes received by the IPTV data sources (used by [watchStalls] to spot slow-but-alive VOD streams). */
         private val bytesLoaded = AtomicLong(0L)
 
-        /** How long each request of the player waited for its answer (loader thread writes, [measure] reads). */
-        @Volatile private var openAt = 0L
+        /** How long each request of the player waited for its answer (loader threads write, [measure] reads; at most [MAX_OPENS]). */
+        private val openAt = java.util.Collections.synchronizedMap(java.util.WeakHashMap<DataSource, Long>())
         private val openTimes = java.util.concurrent.ConcurrentLinkedQueue<Int>()
         private var meterJob: Job? = null
+        private var loadSeq = 0
+        private var loadAtMs = 0L
+        private var loadBytes = 0L
         private val homeNet by lazy { HomeNet(context) }
+        private val reporter by lazy { StreamReporter(scope, service::currentUserKey, service::sendSamples) }
 
         /**
-         * While something plays: a look at the player every second, a sample every 5 s, sent to the person's own server every 30 s
-         * ([StreamMeter]). Only reads the player; every failure ends in "no figures", never in the stream.
+         * A stream was just loaded. While it plays: a look at the player every second, a sample every 5 s ([StreamMeter]), sent to the
+         * person's own server every 30 s and at the end ([StreamReporter]). Ends with the stream. Only reads the player; every failure
+         * ends in "no figures", never in the stream.
          */
         private fun measure() {
-            if (meterJob?.isActive == true) return
+            if (reporter.off) return
+            loadSeq++
+            loadAtMs = android.os.SystemClock.elapsedRealtime()
+            loadBytes = bytesLoaded.get()
+            openTimes.clear()
+            if (meterJob?.isActive == true) return // (it sees the new number)
             meterJob =
                 scope.launch {
                     var meter: StreamMeter? = null
-                    var direct = false
+                    var seq = 0
                     var net = StreamMeter.Net()
                     var netJob: Job? = null
-                    var sendJob: Job? = null
-                    var sentAt = 0L
-                    var off = false
-
-                    fun send(m: StreamMeter) {
-                        val batch = m.pending()
-                        if (off || batch.isEmpty() || sendJob?.isActive == true) return
-                        val d = direct
-                        sendJob =
-                            scope.launch {
-                                val code = service.sendSamples(m.id, m.live, d, batch)
-                                if (code == 200) m.delivered(batch)
-                                if (code != null && code in 400..499 && code != 429) off = true // (an older server: not again until the next player)
-                            }
-                    }
+                    var sentAt = loadAtMs
                     try {
                         while (true) {
                             delay(1_000)
                             val p = player ?: break
+                            val t = loadedTarget ?: break
+                            if (reporter.off) break
                             val now = android.os.SystemClock.elapsedRealtime()
-                            val t = loadedTarget
-                            val id = t?.let { it.progressItem ?: it.channelId }
-                            if (meter != null && (id == null || id != meter.id)) {
-                                send(meter)
-                                meter = null
+                            val bytes = bytesLoaded.get()
+                            if (seq != loadSeq) {
+                                meter?.end(net)
+                                seq = loadSeq
+                                meter =
+                                    StreamMeter(t.progressItem ?: t.channelId, t.isLive, isDirect, service.currentUserKey(), loadAtMs, loadBytes)
+                                        .also { reporter.add(it) }
+                                if (netJob?.isActive != true) netJob = scope.launch { net = homeNet.read() }
                             }
-                            if (t == null || id == null || off) continue
-                            val m =
-                                meter ?: StreamMeter(id, t.isLive, now, bytesLoaded.get()).also {
-                                    meter = it
-                                    sentAt = now
-                                }
-                            direct = isDirect
+                            val m = meter ?: continue
                             while (true) m.opened(openTimes.poll() ?: break)
-                            val frames = p.videoDecoderCounters?.also { it.ensureUpdated() }?.droppedBufferCount ?: 0
-                            val closed =
-                                m.look(
-                                    StreamMeter.Look(
-                                        nowMs = now,
-                                        bytes = bytesLoaded.get(),
-                                        reserveMs = p.totalBufferedDuration.coerceAtLeast(0L),
-                                        loading = p.isLoading,
-                                        state =
-                                            when {
-                                                !p.playWhenReady -> StreamMeter.State.PAUSED
-                                                p.playbackState == Player.STATE_READY -> StreamMeter.State.PLAYING
-                                                else -> StreamMeter.State.WAITING
-                                            },
-                                        dropped = frames,
-                                    ),
-                                    net,
-                                )
-                            if (closed && netJob?.isActive != true) netJob = scope.launch { net = homeNet.read() }
+                            val over = p.playbackState == Player.STATE_ENDED || p.playbackState == Player.STATE_IDLE
+                            if (over || (!p.playWhenReady && !p.isLoading)) {
+                                m.skipTo(now, bytes, net)
+                            } else {
+                                val frames = p.videoDecoderCounters?.also { it.ensureUpdated() }
+                                val closed =
+                                    m.look(
+                                        StreamMeter.Look(
+                                            nowMs = now,
+                                            bytes = bytes,
+                                            reserveMs = p.totalBufferedDuration.coerceAtLeast(0L),
+                                            loading = p.isLoading,
+                                            state =
+                                                when {
+                                                    !p.playWhenReady -> StreamMeter.State.PAUSED
+                                                    p.playbackState == Player.STATE_READY -> StreamMeter.State.PLAYING
+                                                    else -> StreamMeter.State.WAITING
+                                                },
+                                            dropped = frames?.droppedBufferCount ?: 0,
+                                            decoder = System.identityHashCode(frames),
+                                        ),
+                                        net,
+                                    )
+                                if (closed && netJob?.isActive != true) netJob = scope.launch { net = homeNet.read() }
+                            }
                             if (now - sentAt >= METER_SEND_MS) {
                                 sentAt = now
-                                send(m)
+                                reporter.send()
                             }
                         }
-                        meter?.let { send(it) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         JellytipTrace.player("iptv", "measuring stopped: ${e.javaClass.simpleName}")
                     }
+                    meter?.end(net)
+                    reporter.send()
                 }
         }
 
@@ -635,7 +637,7 @@ class JellytipIptvPlayback
                     dataSpec: DataSpec,
                     isNetwork: Boolean,
                 ) {
-                    openAt = android.os.SystemClock.elapsedRealtime()
+                    openAt[source] = android.os.SystemClock.elapsedRealtime()
                 }
 
                 override fun onTransferStart(
@@ -643,8 +645,8 @@ class JellytipIptvPlayback
                     dataSpec: DataSpec,
                     isNetwork: Boolean,
                 ) {
-                    val at = openAt
-                    if (at > 0L) openTimes.offer((android.os.SystemClock.elapsedRealtime() - at).toInt())
+                    val at = openAt.remove(source) ?: return
+                    if (openTimes.size < MAX_OPENS) openTimes.offer((android.os.SystemClock.elapsedRealtime() - at).toInt())
                 }
 
                 override fun onBytesTransferred(
@@ -710,7 +712,6 @@ class JellytipIptvPlayback
                         it.volume = volume
                         player = it
                         JellytipTrace.player("iptv", "player created")
-                        measure()
                     }
             }
 
@@ -1283,6 +1284,7 @@ class JellytipIptvPlayback
                             p.playWhenReady = playWhenReady
                             if (recovering && recTarget == target && rec.conn == StreamRecovery.Conn.OPENING) dispatch(StreamRecovery.Event.Opened)
                             swappingMedia = false
+                            measure()
                             p.prepare()
                             updateKeepScreenOn(p)
                             if (!target.isLive && recovering && _state.value is IptvPlayState.Opening) watchStalls(target)
@@ -1698,6 +1700,7 @@ class JellytipIptvPlayback
             // would be stopped and retuned as live)
             private const val ORPHAN_MS = 6_000L
             private const val METER_SEND_MS = 30_000L
+            private const val MAX_OPENS = 200
             private const val SLOT_FREE_WAIT_MS = 3_000L
             private const val CONNECT_TIMEOUT_MS = 8_000
             private const val READ_TIMEOUT_MS = 15_000
