@@ -8,7 +8,7 @@
     <string name="voice_error_no_match">No speech recognised</string>
     <string name="one_click_pause_summary_on">Press D-Pad centre to pause/play</string>
     <string name="italic_font">Italicise font</string>
-    <string name="favorite_items_title">My list · %s</string>
+    <string name="favorite_items_title">Favourite %s</string>
     <string name="nav_drawer_pins">Customise Navigation Drawer Items</string>
     <string name="skip_commercials_behavior">Skip commercials behaviour</string>
     <string name="skip_intro_behavior">Skip intro behaviour</string>

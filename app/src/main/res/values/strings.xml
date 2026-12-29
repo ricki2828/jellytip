@@ -212,7 +212,7 @@
     <string name="samples_title">Samples</string>
     <string name="featurettes_title">Featurettes</string>
     <string name="shorts_title">Shorts</string>
-    <string name="favorite_items_title">My list · %s</string>
+    <string name="favorite_items_title">Favorite %s</string>
 
     <plurals name="trailers">
         <item quantity="zero">Trailers</item>
@@ -944,7 +944,7 @@
     <string name="dim_percentage">Dim percentage</string>
     <string name="dim_screen">Dim screen</string>
     <string name="photo_albums">Photo albums</string>
-    <string name="no_favorites_found">Nothing in My list yet</string>
+    <string name="no_favorites_found">Nothing here yet</string>
     <string name="remove_from_playlist">Remove from playlist</string>
     <string name="login_credentials_expired">Credentials expired, please login in again</string>
     <string name="login_not_authorized">You are not authorized to access the server at this time</string>

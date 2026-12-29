@@ -266,10 +266,10 @@ fun LiveMatchHero(
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Each name has room by its length. Longer ones still give way (ellipsis) instead of squeezing "v" and the away side (design audit O1)
-                Cond(f.home, 34.sp, Broadcast.Text, modifier = Modifier.weight(f.home.length.coerceAtLeast(1).toFloat(), fill = false))
+                Cond(f.home, 34.sp, Broadcast.Text, modifier = Modifier.weight(f.home.length.coerceAtLeast(6).toFloat(), fill = false))
                 if (f.away.isNotBlank()) {
                     Cond("v", 34.sp, Broadcast.Gold)
-                    Cond(f.away, 34.sp, Broadcast.Text, modifier = Modifier.weight(f.away.length.toFloat(), fill = false))
+                    Cond(f.away, 34.sp, Broadcast.Text, modifier = Modifier.weight(f.away.length.coerceAtLeast(6).toFloat(), fill = false))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

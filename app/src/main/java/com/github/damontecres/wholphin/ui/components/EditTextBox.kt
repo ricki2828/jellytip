@@ -129,7 +129,7 @@ fun EditTextBox(
                             ).jellytipInputRim(
                                 focused = focused,
                                 invalid = !isInputValid(state.text.toString()),
-                                error = colors.errorTextColor,
+                                error = MaterialTheme.colorScheme.error,
                                 shape = if (maxLines > 1) RoundedCornerShape(8.dp) else CircleShape,
                             ).padding(8.dp),
                 ) {
@@ -320,7 +320,7 @@ fun EditTextBox(
                                 enabled = enabled,
                                 isError = !isInputValid.invoke(value),
                                 interactionSource = interactionSource,
-                                modifier = Modifier.jellytipInputRim(focused, !isInputValid.invoke(value), colors.errorTextColor, CircleShape),
+                                modifier = Modifier.jellytipInputRim(focused, !isInputValid.invoke(value), MaterialTheme.colorScheme.error, CircleShape),
                                 colors = colors,
                                 shape = CircleShape,
                                 focusedIndicatorLineThickness = 0.dp,

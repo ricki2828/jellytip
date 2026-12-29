@@ -22,6 +22,7 @@ import com.github.damontecres.wholphin.data.model.HomeRowConfig.TvChannels
 import com.github.damontecres.wholphin.data.model.HomeRowConfig.TvPrograms
 import com.github.damontecres.wholphin.data.model.HomeRowViewOptions
 import com.github.damontecres.wholphin.data.model.SUPPORTED_HOME_PAGE_SETTINGS_VERSION
+import com.github.damontecres.wholphin.jellytip.home.favoriteRowTitle
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.HomeDataService
@@ -421,7 +422,7 @@ class HomeSettingsViewModel
                         id = id,
                         title =
                             ResProviderStringProvider(
-                                R.string.favorite_items_title,
+                                favoriteRowTitle(type),
                                 ResStringProvider(formatTypeName(type)),
                             ),
                         config =

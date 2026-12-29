@@ -336,9 +336,9 @@ internal fun JellytipCinemaSheetContent(
             return@LaunchedEffect
         }
         if (nothingYet) {
-            nothingYet = false
+            // Answers can arrive one by one: only done once a line really has the focus
             withFrameNanos { }
-            first.tryRequestFocus()
+            if (first.tryRequestFocus()) nothingYet = false
             return@LaunchedEffect
         }
         val at = lostAt ?: return@LaunchedEffect
@@ -431,11 +431,11 @@ internal fun JellytipCinemaSheetContent(
                                     Modifier
                                         .let { m -> if (row === firstRow) m.focusRequester(first) else m }
                                         .let { m -> if (row === lastRow && lastRow !== firstRow) m.focusRequester(last) else m }
+                                        // A line that does nothing (a channel before its time) is no stop for the D-pad
+                                        .focusProperties { canFocus = row.enabled }
                                         .let { m ->
                                             val k = row.key ?: return@let m
-                                            // A line that does nothing (a channel before its time) is no stop for the D-pad
                                             m
-                                                .focusProperties { canFocus = row.enabled }
                                                 .focusRequester(requesters.getOrPut(k) { FocusRequester() })
                                                 .onFocusChanged { if (it.hasFocus) focus.on(k, keys.indexOf(k)) }
                                         }
