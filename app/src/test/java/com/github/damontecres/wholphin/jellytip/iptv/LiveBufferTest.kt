@@ -63,6 +63,15 @@ class LiveBufferTest {
         assertEquals("High (~15 s)", LiveBuffer.modeLabel("high"))
     }
 
+    /** The server gives up on the provider first (20 s silent, 25 s opening + up to 2 s for closing the old one), so the film waits longer. */
+    @Test
+    fun filmsWaitLongerThanTheServer() {
+        for (p in LiveBuffer.Profile.entries) {
+            val ms = LiveBuffer.readTimeoutMs(p)
+            if (p == LiveBuffer.Profile.FILM) assertTrue("$ms", ms in 28_000..StreamRecovery.VOD_IDLE_MS.toInt()) else assertEquals(p.name, 15_000, ms)
+        }
+    }
+
     @Test
     fun filmProfileIsDeepAndNotALiveMode() {
         val p = LiveBuffer.Profile.FILM

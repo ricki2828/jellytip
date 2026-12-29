@@ -58,6 +58,13 @@ object LiveBuffer {
     const val DEBOUNCE_MS = 3_000L
     const val GRACE_MS = 20_000L
 
+    /**
+     * How long the player waits for data that does not come. Films and episodes: longer than our server, which itself ends a silent
+     * provider after 20 s and an opening after 25 s (29-Dec: the TV gave up at 15 s, three times, and each attempt began again).
+     * Converted files have their own limit. Live and recordings: a quick new attempt is better.
+     */
+    fun readTimeoutMs(profile: Profile): Int = if (profile == Profile.FILM) 30_000 else 15_000
+
     fun profileOf(mode: String): Profile? = Profile.entries.firstOrNull { it.name.equals(mode, true) }
 
     fun modeLabel(mode: String): String = if (mode == AUTO) "Auto (Low)" else profileOf(mode)?.let { "${it.label} (~${it.behindMs / 1000} s)" } ?: "Auto"
