@@ -60,7 +60,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.jellytip.debug.JellytipNavGate
 import com.github.damontecres.wholphin.ui.FontAwesome
-import com.github.damontecres.wholphin.ui.components.DialogFocus
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import kotlinx.coroutines.delay
@@ -86,10 +85,6 @@ class JellytipSheetRow(
     val content: (@Composable () -> Unit)? = null,
     /** A page's own leading icon; null = the glyph for [id]. */
     val leading: (@Composable BoxScope.() -> Unit)? = null,
-    /** Drawn at the end of the line (a channel's quality), in place of [hint]. */
-    val trailing: (@Composable () -> Unit)? = null,
-    /** Set (and unique) in a sheet whose lines come and go while it is open: focus then stays on the line, not on its place. */
-    val key: Any? = null,
     val onClick: () -> Unit,
 ) {
     val group: JellytipSheetGroup get() = JellytipCinemaSheetModel.groupOf(id)
@@ -303,9 +298,6 @@ internal fun JellytipCinemaSheetContent(
     isAdmin: Boolean,
     subtitle: String? = null,
     waitToLoad: Boolean = false,
-    /** The heading over the lines everybody has. */
-    viewerTitle: String = JellytipCinemaSheetModel.VIEWER_TITLE,
-    titleLines: Int = 1,
 ) {
     var waiting by remember { mutableStateOf(waitToLoad) }
     if (waitToLoad) {
@@ -322,30 +314,6 @@ internal fun JellytipCinemaSheetContent(
     val ordered = sections.flatMap { it.rows }.filter { it.enabled }
     val firstRow = ordered.firstOrNull()
     val lastRow = ordered.lastOrNull()
-    // A sheet with keyed lines (the sport sheet) can change while it is open: when the focused line goes, the nearest one left
-    // takes the focus. The other sheets never change and keep out of this.
-    val keys = if (rows.any { it.key != null }) ordered.map { it.key ?: it.label } else emptyList()
-    val focus = remember { DialogFocus() }
-    val requesters = remember { HashMap<Any, FocusRequester>() }
-    val lostAt = remember(keys) { focus.lostAt(keys) }
-    // Nothing to press (a game of tomorrow, before the answers arrive, or between two of them): the first line that arrives takes the focus
-    var nothingYet by remember { mutableStateOf(firstRow == null) }
-    LaunchedEffect(keys) {
-        if (keys.isEmpty()) {
-            nothingYet = true
-            return@LaunchedEffect
-        }
-        if (nothingYet) {
-            // Answers can arrive one by one: only done once a line really has the focus
-            withFrameNanos { }
-            if (first.tryRequestFocus()) nothingYet = false
-            return@LaunchedEffect
-        }
-        val at = lostAt ?: return@LaunchedEffect
-        val to = keys.getOrNull(at.coerceAtMost(keys.lastIndex)) ?: return@LaunchedEffect
-        withFrameNanos { }
-        requesters[to]?.tryRequestFocus()
-    }
     LaunchedEffect(Unit) {
         withFrameNanos { }
         first.tryRequestFocus()
@@ -391,7 +359,7 @@ internal fun JellytipCinemaSheetContent(
                         fontFamily = JellytipFontFamily,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
-                        maxLines = titleLines,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     subtitle?.let {
@@ -408,15 +376,14 @@ internal fun JellytipCinemaSheetContent(
                 sections.forEach { section ->
                     Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         Text(
-                            text = if (section.group == JellytipSheetGroup.VIEWER) viewerTitle else section.title,
+                            text = section.title,
                             color = SheetTokens.Muted,
                             fontFamily = JellytipFontFamily,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
-                        section.rows.forEachIndexed { place, row ->
-                            androidx.compose.runtime.key(row.key ?: place) {
+                        section.rows.forEach { row ->
                             SheetRow(
                                 row = row,
                                 onClick = {
@@ -431,14 +398,6 @@ internal fun JellytipCinemaSheetContent(
                                     Modifier
                                         .let { m -> if (row === firstRow) m.focusRequester(first) else m }
                                         .let { m -> if (row === lastRow && lastRow !== firstRow) m.focusRequester(last) else m }
-                                        // A line that does nothing (a channel before its time) is no stop for the D-pad
-                                        .focusProperties { canFocus = row.enabled }
-                                        .let { m ->
-                                            val k = row.key ?: return@let m
-                                            m
-                                                .focusRequester(requesters.getOrPut(k) { FocusRequester() })
-                                                .onFocusChanged { if (it.hasFocus) focus.on(k, keys.indexOf(k)) }
-                                        }
                                         .onPreviewKeyEvent { e ->
                                             // Wrap at the ends, as the old popup did: Up on the first line -> last, Down on the last -> first
                                             if (e.type != KeyEventType.KeyDown || firstRow === lastRow) {
@@ -454,7 +413,6 @@ internal fun JellytipCinemaSheetContent(
                                             }
                                         },
                             )
-                            }
                         }
                     }
                 }
@@ -515,7 +473,7 @@ private fun SheetRow(
             }
             // The label is measured first and keeps its full width; the hint takes what is left and ellipsizes (a long hint,
             // e.g. a series name, once squeezed "Go to series" down to "...")
-            Box(if (row.trailing != null) Modifier.weight(1f) else Modifier) {
+            Box {
                 ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(fontFamily = JellytipFontFamily, fontSize = 14.sp, fontWeight = FontWeight.Medium)) {
                     val content = row.content
                     if (content != null) {
@@ -525,8 +483,7 @@ private fun SheetRow(
                     }
                 }
             }
-            row.trailing?.invoke()
-            row.hint?.takeIf { row.trailing == null }?.let {
+            row.hint?.let {
                 Text(
                     it,
                     color = if (focused && row.enabled) SheetTokens.HintOnFocus else SheetTokens.Muted,

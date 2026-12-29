@@ -59,7 +59,7 @@ import kotlinx.coroutines.delay
 import java.time.ZoneId
 
 private val Amber = Color(0xFFFFA726)
-private val Ready = Color(0xFFF2F0EC).copy(alpha = 0.6f)
+private val Ready = Color(0xFF4ADE80)
 private val Panel = Color(0xFF111114)
 private val Soft = JellytipPalette.Vanilla.copy(alpha = 0.66f)
 private const val CLOCK_EVERY_MS = 30_000L

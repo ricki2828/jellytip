@@ -6,7 +6,6 @@ import com.github.damontecres.wholphin.jellytip.cards.selectJellytipCardArt
 import com.github.damontecres.wholphin.jellytip.iptv.JellytipIptvVodService
 import com.github.damontecres.wholphin.jellytip.mylist.JellytipMyListEntry
 import com.github.damontecres.wholphin.jellytip.mylist.JellytipMyListService
-import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.ui.SlimItemFields
@@ -43,7 +42,7 @@ data class KidsEpisode(
     val imageUrl: String?,
     val progress: Float,
     val played: Boolean,
-    /** "42m"; null = not known. */
+    /** "42 min"; null = not known. */
     val length: String? = null,
 )
 
@@ -126,8 +125,13 @@ object KidsPlayPick {
     }
 }
 
-/** "1h 32m" / "11m" from a runtime in minutes. */
-fun kidsRuntime(minutes: Long): String? = JellytipStageRules.runtime(minutes.toInt())
+/** "1h 32m" / "11 min" from a runtime in minutes. */
+fun kidsRuntime(minutes: Long): String? =
+    when {
+        minutes <= 0 -> null
+        minutes >= 60 -> "${minutes / 60}h ${minutes % 60}m"
+        else -> "$minutes min"
+    }
 
 /**
  * The library side of the Kids shell: art-first Shows / Movies grids, My list, and the details page data. Every call goes with

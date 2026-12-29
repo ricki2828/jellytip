@@ -7,7 +7,7 @@ import com.github.damontecres.wholphin.jellytip.iptv.IptvResume
 import org.jellyfin.sdk.model.api.BaseItemKind
 
 /**
- * The Continue Watching / Next Up info line, the same text on library and IPTV tiles: "23m left", "S2 E5 · 23m left"
+ * The Continue Watching / Next Up info line, the same text on library and IPTV tiles: "23 min left", "S2 E5 · 23 min left"
  * (episode in progress), "Next: S2 E6" (episode not started). Unknown runtime = only the episode part; a film with nothing
  * to say = null. Pure (no Compose).
  */

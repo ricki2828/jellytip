@@ -358,14 +358,14 @@ class KidsModeShotsTest {
         title: String,
         played: Boolean = false,
         progress: Float = 0f,
-    ) = KidsEpisode(id = "ep$n", number = n, title = title, imageUrl = "fixture://ep$n", progress = progress, played = played, length = "11m")
+    ) = KidsEpisode(id = "ep$n", number = n, title = title, imageUrl = "fixture://ep$n", progress = progress, played = played, length = "11 min")
 
     private val details =
         KidsDetails(
             id = "rocket",
             isSeries = true,
             title = "Rocket Otters",
-            chips = listOf(KidsChip("G", rating = true), KidsChip("2 seasons"), KidsChip("11m")),
+            chips = listOf(KidsChip("G", rating = true), KidsChip("2 seasons"), KidsChip("11 min")),
             overview = "Otto and his crew of otters build a rocket from river junk and go looking for the moon.",
             imageUrl = "fixture://rocket-hero",
             playLabel = "Keep going!",

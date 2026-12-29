@@ -174,7 +174,7 @@ class TvMenuShotsTest {
                     Box(Modifier.fillMaxWidth().height(230.dp), contentAlignment = Alignment.BottomStart) {
                         Column(Modifier.padding(start = 24.dp, bottom = 16.dp)) {
                             Text(hero, color = JellytipPalette.Vanilla, fontSize = 34.sp)
-                            Text("2021 · 2h 4m", color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontSize = 15.sp)
+                            Text("2021 · 2 h 4 min", color = JellytipPalette.Vanilla.copy(alpha = 0.7f), fontSize = 15.sp)
                         }
                     }
                 },
@@ -363,7 +363,7 @@ class TvMenuShotsTest {
         show(MenuStage(MenuStage.full, listOf(Destination.Home(), MenuStage.movies.destination))) { RoomPage(shows = false) }
         firstCard()
         shoot("movies-1-recommended")
-        for ((i, name) in listOf("Library", "Collections", "My list", "Journeys", "Box sets", "Genres").withIndex()) {
+        for ((i, name) in listOf("Library", "Collections", "Favorites", "Journeys", "Box sets", "Genres").withIndex()) {
             tab(name)
             shoot("movies-${i + 2}-${name.lowercase().replace(' ', '-')}")
         }
@@ -456,7 +456,7 @@ class TvMenuShotsTest {
         shoot("shows-1-recommended")
         tab("Collections")
         shoot("shows-2-collections")
-        tab("My list")
+        tab("Favorites")
         shoot("shows-3-favorites")
     }
 
@@ -503,6 +503,6 @@ class TvMenuShotsTest {
 
     private companion object {
         /** The widest it gets. */
-        const val CLOCK = "10:40 pm"
+        const val CLOCK = "10:40 PM"
     }
 }

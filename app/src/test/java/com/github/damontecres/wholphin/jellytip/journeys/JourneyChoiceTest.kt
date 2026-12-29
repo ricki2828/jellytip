@@ -74,7 +74,7 @@ class JourneyChoiceTest {
 
     @Test
     fun `the total time never counts an unknown film as nothing`() {
-        assertEquals("3 unseen (6h 4m total)", JourneyChoice.readyLine(groups(noir).ready))
+        assertEquals("3 unseen (6h 04m total)", JourneyChoice.readyLine(groups(noir).ready))
         assertEquals("1 unseen (1h 40m)", JourneyChoice.readyLine(groups(listOf(film(1))).ready))
         // One of four unknown: the average stands in for it, and the line says "about" (3 x 100 known, 400 in all)
         val four = (1..4).map { film(it, minutes = if (it == 2) null else 100) }

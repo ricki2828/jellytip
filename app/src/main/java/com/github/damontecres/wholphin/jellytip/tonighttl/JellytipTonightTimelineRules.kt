@@ -1,7 +1,6 @@
 package com.github.damontecres.wholphin.jellytip.tonighttl
 
 import com.github.damontecres.wholphin.jellytip.JellytipClock
-import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import org.json.JSONObject
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -104,8 +103,14 @@ object JellytipTonightTimelineRules {
         return JellytipClock.text(t.atZoneSameInstant(zone).toLocalTime())
     }
 
-    /** "1h 52m", "45m", "2h"; null for an unknown length. */
-    fun runtimeText(min: Int?): String? = JellytipStageRules.runtime(min)
+    /** "1 h 52 m", "45 m", "2 h"; null for an unknown length. */
+    fun runtimeText(min: Int?): String? =
+        when {
+            min == null || min <= 0 -> null
+            min < 60 -> "$min m"
+            min % 60 == 0 -> "${min / 60} h"
+            else -> "${min / 60} h ${min % 60} m"
+        }
 
     /** "Home v Away · On now" / "... · Kick-off 7:40 pm" (the server's note as given) / "... · at 7:40 pm" / the title alone. */
     fun gameText(
@@ -124,7 +129,7 @@ object JellytipTonightTimelineRules {
         return if (tail == null) g.title else "${g.title} · $tail"
     }
 
-    /** "Then: Example Film (2001) · 1h 52m · ends by 10:40 pm" (missing parts are left out). */
+    /** "Then: Example Film (2001) · 1 h 52 m · ends by 10:40 pm" (missing parts are left out). */
     fun filmText(
         f: Slot.Film,
         zone: ZoneId,

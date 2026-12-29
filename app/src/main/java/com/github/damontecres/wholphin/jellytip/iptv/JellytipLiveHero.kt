@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Border
 import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
@@ -248,14 +247,14 @@ fun LiveMatchHero(
                 )
             }
         }
-        Box(Modifier.align(Alignment.CenterStart).padding(start = 28.dp)) { BigCrest(f.homeLogo, f.homeShort ?: f.home, pal.home, 76.dp, 26.sp) }
+        Box(Modifier.align(Alignment.CenterStart).padding(start = 28.dp)) { BigCrest(f.homeLogo, f.homeShort ?: f.home, pal.home, 104.dp, 34.sp) }
         if (f.away.isNotBlank()) {
-            Box(Modifier.align(Alignment.CenterEnd).padding(end = 28.dp)) { BigCrest(f.awayLogo, f.awayShort ?: f.away, pal.away, 76.dp, 26.sp) }
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 28.dp)) { BigCrest(f.awayLogo, f.awayShort ?: f.away, pal.away, 104.dp, 34.sp) }
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.align(Alignment.Center).padding(horizontal = 124.dp),
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 160.dp),
         ) {
             Cond(
                 heroTag(f, now),
@@ -265,11 +264,11 @@ fun LiveMatchHero(
                 tracking = 0.06f,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Each name has room by its length. Longer ones still give way (ellipsis) instead of squeezing "v" and the away side (design audit O1)
-                Cond(f.home, 34.sp, Broadcast.Text, modifier = Modifier.weight(f.home.length.coerceAtLeast(6).toFloat(), fill = false))
+                // Long names give way (ellipsis) instead of squeezing "v" and the away side (design audit O1)
+                Cond(f.home, 44.sp, Broadcast.Text, modifier = Modifier.weight(1f, fill = false))
                 if (f.away.isNotBlank()) {
-                    Cond("v", 34.sp, Broadcast.Gold)
-                    Cond(f.away, 34.sp, Broadcast.Text, modifier = Modifier.weight(f.away.length.coerceAtLeast(6).toFloat(), fill = false))
+                    Cond("v", 44.sp, Broadcast.Gold)
+                    Cond(f.away, 44.sp, Broadcast.Text, modifier = Modifier.weight(1f, fill = false))
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -304,7 +303,6 @@ fun LiveMatchHero(
                     androidx.compose.runtime.key(label) {
                         Button(
                             onClick = action,
-                            shape = ButtonDefaults.shape(RoundedCornerShape(10.dp)),
                             modifier =
                                 Modifier
                                     .onPreviewKeyEvent { e ->

@@ -6,7 +6,6 @@ import com.github.damontecres.wholphin.jellytip.JellytipExtras
 import com.github.damontecres.wholphin.jellytip.cards.JellytipPageLabels
 import com.github.damontecres.wholphin.jellytip.iptv.IptvVodDetail
 import com.github.damontecres.wholphin.jellytip.scoreLine
-import com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PersonKind
 import java.util.Locale
@@ -170,7 +169,12 @@ fun iptvHeroOf(
     )
 }
 
-internal fun runtimeText(ticks: Long?): String? = JellytipStageRules.runtime(ticks?.let { (it / 600_000_000L).toInt() })
+internal fun runtimeText(ticks: Long?): String? {
+    if (ticks == null || ticks <= 0) return null
+    val minutes = (ticks / 600_000_000L).toInt()
+    if (minutes <= 0) return null
+    return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
+}
 
 /** The picture size of the first media source, e.g. ["1080p"] (its codecs stay in Media information); empty when unknown. */
 internal fun fileBadges(item: BaseItem): List<String> =

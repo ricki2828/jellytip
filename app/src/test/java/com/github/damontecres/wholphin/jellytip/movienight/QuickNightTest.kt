@@ -274,17 +274,6 @@ class QuickNightTest {
     // ---- the cards ----
 
     @Test
-    fun `genres the reason already names are not said twice`() {
-        val genres = listOf("Crime", "Thriller", "Drama", "Mystery")
-        assertEquals("Crime, Thriller, Drama", QuickNight.genreLine(genres, null))
-        assertEquals("Crime, Thriller, Drama", QuickNight.genreLine(genres, "On Ana's list"))
-        assertEquals("Crime, Thriller, Drama", QuickNight.genreLine(genres, "Ana: Christopher Montclair · Bo: Comedy"))
-        assertNull(QuickNight.genreLine(genres, "Fits you both: Crime, Thriller"))
-        assertNull(QuickNight.genreLine(genres, "Ana: Science Fiction · Bo: Drama"))
-        assertNull(QuickNight.genreLine(emptyList(), null))
-    }
-
-    @Test
     fun `the order holds for a day and is another one on another day`() {
         val films = (1..40).map { film(it) }
         val today = QuickNight.rank(films, 100)
@@ -452,7 +441,7 @@ class QuickNightTest {
 
     @Test
     fun `runtime and rating`() {
-        assertEquals("2h 4m", QuickNight.runtime(124 * 60_000L))
+        assertEquals("2h 04m", QuickNight.runtime(124 * 60_000L))
         assertEquals("48m", QuickNight.runtime(48 * 60_000L))
         assertEquals("8.0", QuickNight.rating(8f))
         assertNull(QuickNight.rating(null))

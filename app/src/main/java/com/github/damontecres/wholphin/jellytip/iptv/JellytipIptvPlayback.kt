@@ -685,7 +685,7 @@ class JellytipIptvPlayback
                         .setUserAgent("Jellytip")
                         .setAllowCrossProtocolRedirects(true)
                         .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
-                        .setReadTimeoutMs(LiveBuffer.readTimeoutMs(profile))
+                        .setReadTimeoutMs(READ_TIMEOUT_MS)
                         .setTransferListener(transferListener)
                 // The server's remux sends nothing until ffmpeg has its first bytes: a seek on an mkv with no Cues took 23-38 s
                 // (Celebrity Traitors S2E2, 22-Nov); the 15 s read timeout would cut every skip and loop. Remux items only.
@@ -1708,6 +1708,7 @@ class JellytipIptvPlayback
             private const val MAX_OPENS = 200
             private const val SLOT_FREE_WAIT_MS = 3_000L
             private const val CONNECT_TIMEOUT_MS = 8_000
+            private const val READ_TIMEOUT_MS = 15_000
             private const val REMUX_READ_TIMEOUT_MS = 75_000
         }
     }

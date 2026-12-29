@@ -76,7 +76,7 @@ object JellytipTitleMenu {
     const val LIKED_UNDO = "Liked · undo"
     const val NOT_FOR_ME = "Not for me"
     const val NOT_FOR_ME_UNDO = "Not for me · undo"
-    const val NOT_INTERESTED = "Hide from rows"
+    const val NOT_INTERESTED = "Not interested (hide from rows)"
     const val NOT_INTERESTED_UNDO = "Show it in my rows again"
     const val PLAY_FROM_IPTV = "Play from IPTV"
     const val PLAY_FROM_LIBRARY = "Play from library"

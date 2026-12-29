@@ -260,7 +260,7 @@ class KidsContentTest {
     @Test
     fun runtimes() {
         assertEquals("1h 32m", kidsRuntime(92))
-        assertEquals("11m", kidsRuntime(11))
+        assertEquals("11 min", kidsRuntime(11))
         assertNull(kidsRuntime(0))
     }
 }

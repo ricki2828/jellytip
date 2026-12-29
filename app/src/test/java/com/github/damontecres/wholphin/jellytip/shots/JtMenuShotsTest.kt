@@ -71,7 +71,7 @@ class JtMenuShotsTest {
                 Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF35506B), Color(0xFF1B2433), JellytipPalette.Night)))) {
                     Column(Modifier.padding(start = 24.dp, top = 330.dp).testTag("page").focusable().size(400.dp, 120.dp)) {
                         Text("THE LONG HARBOUR", color = JellytipPalette.Vanilla, fontSize = 34.sp)
-                        Text("2h 4m", color = JellytipPalette.Vanilla, fontSize = 16.sp)
+                        Text("2 h 4 min", color = JellytipPalette.Vanilla, fontSize = 16.sp)
                     }
                 }
             }

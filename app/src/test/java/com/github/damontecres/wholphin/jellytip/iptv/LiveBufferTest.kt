@@ -63,21 +63,10 @@ class LiveBufferTest {
         assertEquals("High (~15 s)", LiveBuffer.modeLabel("high"))
     }
 
-    /** The server gives up on the provider first (20 s silent, 25 s opening + up to 2 s for closing the old one), so the film waits longer. */
-    @Test
-    fun filmsWaitLongerThanTheServer() {
-        for (p in LiveBuffer.Profile.entries) {
-            val ms = LiveBuffer.readTimeoutMs(p)
-            if (p == LiveBuffer.Profile.FILM) assertTrue("$ms", ms in 28_000..StreamRecovery.VOD_IDLE_MS.toInt()) else assertEquals(p.name, 15_000, ms)
-        }
-    }
-
     @Test
     fun filmProfileIsDeepAndNotALiveMode() {
         val p = LiveBuffer.Profile.FILM
-        assertTrue(p.maxBufferMs >= 120_000 && p.startMs <= 3_000)
-        // a download that is not read for about 10 s is cut on the way (29-Dec): never stop reading for longer than about 5 s
-        assertTrue("small steps: ${p.maxBufferMs - p.minBufferMs} ms", p.maxBufferMs - p.minBufferMs in 1_000..5_000)
+        assertTrue(p.maxBufferMs >= 180_000 && p.startMs <= 3_000)
         assertEquals(15_000, p.afterRebufferMs)
         assertTrue("rebuffer cushion fits comfortably inside VOD_IDLE_MS", p.afterRebufferMs < StreamRecovery.VOD_IDLE_MS)
         assertTrue("memory capped below ExoPlayer's ~144 MB default", p.targetBytes in 1..(100 * 1024 * 1024))

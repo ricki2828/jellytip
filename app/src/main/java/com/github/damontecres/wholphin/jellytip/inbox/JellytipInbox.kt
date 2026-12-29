@@ -197,10 +197,10 @@ object Inbox {
         )
     }
 
-    /** "<Title> is now in your library", "New episode: <Show> S2 E5", … */
+    /** "<Title> is now in your library", "New episode: <Show> S2E5", … */
     fun text(e: Event): String =
         when (e.kind) {
-            "episode" -> "New episode: ${e.title}" + (if (e.season != null && e.episode != null) " S${e.season} E${e.episode}" else "")
+            "episode" -> "New episode: ${e.title}" + (if (e.season != null && e.episode != null) " S${e.season}E${e.episode}" else "")
             "episodes" -> "${e.title}: ${e.count} new episodes"
             "summary" -> "${e.count} new arrivals for your shows and requests"
             "iptv" -> "${e.title} is now available via IPTV"

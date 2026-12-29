@@ -61,11 +61,11 @@ class JellytipTonightTimelineRulesTest {
         assertEquals("Home v Away · at 7:40 pm", R.gameText(R.games(t)[0].copy(timeNote = null), nz))
         assertEquals("Home v Away", R.gameText(R.games(t)[0].copy(timeNote = null, startsAt = null), nz))
         assertEquals("device zone: 19:40 +13:00 is 6:40 am in London", "Home v Away · at 6:40 am", R.gameText(R.games(t)[0].copy(timeNote = null), ZoneId.of("Europe/London")))
-        assertEquals("Then: Film A (2001) · 1h 52m · ends by 11:22 pm", R.filmText(R.films(t)[0], nz))
-        assertEquals("Then: Film B · 1h 30m · ends by 11:00 pm", R.filmText(R.films(t)[1], nz))
-        assertEquals("Then: Film C · 1h 20m", R.filmText(R.Slot.Film("a", "Film C", null, 80, null), nz))
-        assertEquals("2h", R.runtimeText(120))
-        assertEquals("45m", R.runtimeText(45))
+        assertEquals("Then: Film A (2001) · 1 h 52 m · ends by 11:22 pm", R.filmText(R.films(t)[0], nz))
+        assertEquals("Then: Film B · 1 h 30 m · ends by 11:00 pm", R.filmText(R.films(t)[1], nz))
+        assertEquals("Then: Film C · 1 h 20 m", R.filmText(R.Slot.Film("a", "Film C", null, 80, null), nz))
+        assertEquals("2 h", R.runtimeText(120))
+        assertEquals("45 m", R.runtimeText(45))
         assertNull(R.runtimeText(0))
     }
 

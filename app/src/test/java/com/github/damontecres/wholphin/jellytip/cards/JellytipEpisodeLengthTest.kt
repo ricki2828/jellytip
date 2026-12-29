@@ -44,8 +44,8 @@ class JellytipEpisodeLengthTest {
 
     @Test
     fun words() {
-        assertEquals("42m", JellytipEpisodeLength.text(42 * 60.0))
-        assertEquals("42m", JellytipEpisodeLength.text(41 * 60 + 50.0))
+        assertEquals("42 min", JellytipEpisodeLength.text(42 * 60.0))
+        assertEquals("42 min", JellytipEpisodeLength.text(41 * 60 + 50.0))
         assertEquals("1h", JellytipEpisodeLength.text(59 * 60 + 40.0))
         assertEquals("1h 5m", JellytipEpisodeLength.text(65 * 60.0))
     }
@@ -62,35 +62,35 @@ class JellytipEpisodeLengthTest {
 
     @Test
     fun libraryEpisodesOnly() {
-        assertEquals("42m", JellytipEpisodeLength.of(lib(BaseItemKind.EPISODE, 42.0)))
+        assertEquals("42 min", JellytipEpisodeLength.of(lib(BaseItemKind.EPISODE, 42.0)))
         assertNull(JellytipEpisodeLength.of(lib(BaseItemKind.MOVIE, 42.0)))
     }
 
     @Test
     fun iptvLengthElseTheMeasuredOne() {
         val at = IptvProgress(900.0, 2530.0, false)
-        assertEquals("44m", JellytipEpisodeLength.of(iptv(44, at)))
-        assertEquals("42m", JellytipEpisodeLength.of(iptv(null, at)))
+        assertEquals("44 min", JellytipEpisodeLength.of(iptv(44, at)))
+        assertEquals("42 min", JellytipEpisodeLength.of(iptv(null, at)))
     }
 
     @Test
     fun episodePageSaysTheSameAsItsTile() {
         val h = heroOf(lib(BaseItemKind.EPISODE, 41.9), null, emptyList(), { it }, null)
-        assertEquals("42m", h.infoText)
+        assertEquals("42 min", h.infoText)
         assertEquals("41m", heroOf(lib(BaseItemKind.MOVIE, 41.9), null, emptyList(), { it }, null).infoText)
     }
 
     @Test
     fun searchedEpisode() {
-        val e = SearchEpisode("p:s:9", "Slack Tide", "Tidewrack", 1, 1, null, "42m")
-        assertEquals("S1 E1 · 42m · Tidewrack", SearchWords.episodeLine(e))
+        val e = SearchEpisode("p:s:9", "Slack Tide", "Tidewrack", 1, 1, null, "42 min")
+        assertEquals("S1 E1 · 42 min · Tidewrack", SearchWords.episodeLine(e))
         assertEquals("S1 E1 · Tidewrack", SearchWords.episodeLine(e.copy(length = null)))
     }
 
     @Test
     fun underATileTheLengthComesFirst() {
-        assertEquals("42m · A long description", JellytipEpisodeLength.under(lib(BaseItemKind.EPISODE, 42.0), "A long description"))
-        assertEquals("42m", JellytipEpisodeLength.under(lib(BaseItemKind.EPISODE, 42.0), " "))
+        assertEquals("42 min · A long description", JellytipEpisodeLength.under(lib(BaseItemKind.EPISODE, 42.0), "A long description"))
+        assertEquals("42 min", JellytipEpisodeLength.under(lib(BaseItemKind.EPISODE, 42.0), " "))
         assertEquals("1994", JellytipEpisodeLength.under(lib(BaseItemKind.MOVIE, 90.0), "1994"))
         assertEquals("", JellytipEpisodeLength.under(null, null))
     }
@@ -98,8 +98,8 @@ class JellytipEpisodeLengthTest {
     @Test
     fun myChannels() {
         val e = ChanItem(id = "e", name = "Pilot", type = "Episode", seriesName = "Tidewrack", season = 1, episode = 2, runTimeTicks = 42 * 600_000_000L)
-        assertEquals("S1 E2 · 42m · Pilot", Channels.itemSub(e))
-        assertEquals("S1 E2 · Pilot", Channels.itemSub(e.copy(runTimeTicks = null)))
+        assertEquals("S1E2 · 42 min · Pilot", Channels.itemSub(e))
+        assertEquals("S1E2 · Pilot", Channels.itemSub(e.copy(runTimeTicks = null)))
         assertEquals("1994", Channels.itemSub(ChanItem(id = "m", name = "Heat Haze", type = "Movie", year = 1994, runTimeTicks = 90 * 600_000_000L)))
     }
 
@@ -107,12 +107,12 @@ class JellytipEpisodeLengthTest {
     fun theTileDrawsItAlsoWhenPartWatchedOrWatchedAndNothingWhenUnknown() {
         compose.setContent {
             Column {
-                JellytipEpisodeTile(null, 1, "A", null, played = false, progress = 0.4f, isNext = true, onClick = {}, onLongClick = {}, length = "42m")
+                JellytipEpisodeTile(null, 1, "A", null, played = false, progress = 0.4f, isNext = true, onClick = {}, onLongClick = {}, length = "42 min")
                 JellytipEpisodeTile(null, 2, "B", null, played = true, progress = 0f, isNext = false, onClick = {}, onLongClick = {}, length = "1h 5m")
                 JellytipEpisodeTile(null, 3, "C", null, played = false, progress = 0f, isNext = false, onClick = {}, onLongClick = {}, length = null)
             }
         }
-        compose.onAllNodesWithText("42m", useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodesWithText("42 min", useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodesWithText("1h 5m", useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodesWithTag("jellytip-episode-length", useUnmergedTree = true).assertCountEquals(2)
     }

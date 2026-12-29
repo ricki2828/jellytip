@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -47,8 +46,6 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import com.github.damontecres.wholphin.R
-import com.github.damontecres.wholphin.jellytip.JellytipFocus
-import com.github.damontecres.wholphin.jellytip.jellytipInputRim
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 
@@ -81,12 +78,6 @@ fun EditTextBox(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
             errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
             errorTextColor = MaterialTheme.colorScheme.onErrorContainer,
-            // The Material line under a text field is purple by default; focus is the ivory rim (jellytipInputRim)
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            errorIndicatorColor = Color.Transparent,
-            cursorColor = JellytipFocus.Cream,
         )
     val textColor =
         when {
@@ -125,11 +116,6 @@ fun EditTextBox(
                         Modifier
                             .background(
                                 containerColor,
-                                shape = if (maxLines > 1) RoundedCornerShape(8.dp) else CircleShape,
-                            ).jellytipInputRim(
-                                focused = focused,
-                                invalid = !isInputValid(state.text.toString()),
-                                error = MaterialTheme.colorScheme.error,
                                 shape = if (maxLines > 1) RoundedCornerShape(8.dp) else CircleShape,
                             ).padding(8.dp),
                 ) {
@@ -237,7 +223,6 @@ fun EditTextBox(
     placeholder: @Composable (() -> Unit)? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val focused by interactionSource.collectIsFocusedAsState()
     val colors =
         TextFieldDefaults.colors(
             unfocusedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -248,12 +233,6 @@ fun EditTextBox(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
             errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
             errorTextColor = MaterialTheme.colorScheme.onErrorContainer,
-            // The Material line under a text field is purple by default; focus is the ivory rim (jellytipInputRim)
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            errorIndicatorColor = Color.Transparent,
-            cursorColor = JellytipFocus.Cream,
         )
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
         BasicTextField(
@@ -320,10 +299,10 @@ fun EditTextBox(
                                 enabled = enabled,
                                 isError = !isInputValid.invoke(value),
                                 interactionSource = interactionSource,
-                                modifier = Modifier.jellytipInputRim(focused, !isInputValid.invoke(value), MaterialTheme.colorScheme.error, CircleShape),
+                                modifier = Modifier,
                                 colors = colors,
                                 shape = CircleShape,
-                                focusedIndicatorLineThickness = 0.dp,
+                                focusedIndicatorLineThickness = 4.dp,
                                 unfocusedIndicatorLineThickness = 0.dp,
                             )
                         },

@@ -221,7 +221,7 @@ fun JellytipTitledArt(
     cardWidth: Dp,
     cardHeight: Dp,
     modifier: Modifier = Modifier,
-    /** Continue Watching / Next Up info line ("23m left"), else an episode's length ("42m"); null = none. A pill bottom-end above the tech pills / progress bar. */
+    /** Continue Watching / Next Up info line ("23 min left"), else an episode's length ("42 min"); null = none. A pill bottom-end above the tech pills / progress bar. */
     info: String? = null,
 ) {
     val sizes = rememberJellytipSizes()

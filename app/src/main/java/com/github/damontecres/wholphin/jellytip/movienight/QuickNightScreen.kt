@@ -110,9 +110,7 @@ private class Held {
 }
 
 private val Gold = Color(0xFFE8B838)
-/** Critics' stars are ivory: gold is for the person's own stars, places and times. */
-private val CriticStar = Color(0xFFF2F0EC).copy(alpha = 0.85f)
-private val Ready = Color(0xFFF2F0EC).copy(alpha = 0.6f)
+private val Ready = Color(0xFF4ADE80)
 private val CardRest = Color(0xFF111114)
 private val CardOn = Color(0xFF18181D)
 private val Picked = Color(0xFF222229)
@@ -326,7 +324,7 @@ private fun Track(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(9.dp)
     Row(
         modifier
             .clip(shape)
@@ -497,7 +495,7 @@ private fun Place(
             if (label != null) {
                 Act(
                     label,
-                    if (film != null) JtIcons.Close else null,
+                    if (film != null) JtIcons.Next else null,
                     Modifier
                         .focusRequester(side)
                         .onFocusChanged { onFocus(false, it.isFocused) }
@@ -532,7 +530,7 @@ private fun Film(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Line(f.name, JellytipPalette.Vanilla, Modifier.weight(1f).padding(end = 8.dp), size = 19, weight = FontWeight.Bold)
                 QuickNight.rating(f.rating)?.let {
-                    JtIcon(JtIcons.Star, tint = CriticStar, size = 12.dp, on = true, accent = CriticStar)
+                    JtIcon(JtIcons.Star, tint = Gold, size = 12.dp, on = true, accent = Gold)
                     Line(it, JellytipPalette.Vanilla, Modifier.padding(start = 4.dp), weight = FontWeight.SemiBold)
                 }
             }
@@ -553,9 +551,8 @@ private fun Film(
                 overflow = TextOverflow.Ellipsis,
             )
             val late = QuickNight.late(f, q)
-            val why = QuickNight.why(f, q)
-            (late ?: QuickNight.genreLine(f.genres, why))?.let { Line(it, if (late != null) Gold else Soft) }
-            why?.let {
+            Line(late ?: f.genres.take(3).joinToString(", "), if (late != null) Gold else Soft)
+            QuickNight.why(f, q)?.let {
                 Line(it, JellytipPalette.Vanilla.copy(alpha = 0.88f), Modifier.testTag("$tag-why"), size = 12, weight = FontWeight.Medium)
             }
         }
@@ -572,7 +569,7 @@ private fun Act(
     wide: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(9.dp)
     Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(shape),

@@ -8,7 +8,6 @@ import com.github.damontecres.wholphin.data.model.HomeRowConfig
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.data.model.createGenreDestination
 import com.github.damontecres.wholphin.data.model.createStudioDestination
-import com.github.damontecres.wholphin.jellytip.home.favoriteRowTitle
 import com.github.damontecres.wholphin.preferences.HomePagePreferences
 import com.github.damontecres.wholphin.services.hilt.AuthOkHttpClient
 import com.github.damontecres.wholphin.ui.HomeItemFields
@@ -452,7 +451,7 @@ class HomeDataService
                 is HomeRowConfig.Favorite -> {
                     val title =
                         ResProviderStringProvider(
-                            favoriteRowTitle(row.kind),
+                            R.string.favorite_items_title,
                             ResStringProvider(formatTypeName(row.kind)),
                         )
                     val resultList =

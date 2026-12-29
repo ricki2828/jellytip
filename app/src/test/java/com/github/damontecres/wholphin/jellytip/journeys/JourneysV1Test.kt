@@ -133,10 +133,10 @@ class JourneysV1Test {
     fun kickerMetaAndProgress() {
         assertEquals("THE ROAD TO HEAT · 2 OF 6 SEEN", JourneysV1.kicker("The road to Heat", 2, 6))
         val thief = journey().steps[2]
-        assertEquals("2h 2m · ★ 7.4 · Library", JourneysV1.meta(thief))
-        assertEquals("2h 20m · ★ 7.9 · IPTV", JourneysV1.meta(journey().steps[1]))
-        assertEquals("45m", JourneysV1.runtime(45))
-        assertEquals("2h", JourneysV1.runtime(120))
+        assertEquals("2 h 2 m · ★ 7.4 · Library", JourneysV1.meta(thief))
+        assertEquals("2 h 20 m · ★ 7.9 · IPTV", JourneysV1.meta(journey().steps[1]))
+        assertEquals("45 m", JourneysV1.runtime(45))
+        assertEquals("2 h", JourneysV1.runtime(120))
         assertNull(JourneysV1.runtime(null))
         val s = home().journeys.getValue("cur:road-to-heat")
         assertEquals("2 of 6 seen", JourneysV1.progressLabel(s))

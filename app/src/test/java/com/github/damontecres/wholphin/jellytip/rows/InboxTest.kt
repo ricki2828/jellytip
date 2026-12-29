@@ -24,7 +24,7 @@ class InboxTest {
         st = Inbox.apply(st, Inbox.Observed(eps = mapOf("s1" to listOf(ep("a", 1, 1)))), 1000)
         assertTrue(st.events.isEmpty())
         st = Inbox.apply(st, Inbox.Observed(eps = mapOf("s1" to listOf(ep("a", 1, 1), ep("b", 1, 2)))), 2000)
-        assertEquals(listOf("New episode: Show S1 E2"), st.events.map(Inbox::text))
+        assertEquals(listOf("New episode: Show S1E2"), st.events.map(Inbox::text))
         // a re-import of a known episode (new id, same S/E) is not news; two at once are one event
         st = Inbox.apply(st, Inbox.Observed(eps = mapOf("s1" to listOf(ep("a2", 1, 1), ep("c", 1, 3), ep("d", 1, 4)))), 3000)
         assertEquals("Show: 2 new episodes", Inbox.text(st.events.first()))

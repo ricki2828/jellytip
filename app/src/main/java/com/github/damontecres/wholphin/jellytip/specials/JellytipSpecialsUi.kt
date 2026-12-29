@@ -1636,7 +1636,7 @@ internal fun BoxScope.BottomScrim(strength: Float) {
     )
 }
 
-private fun runtime(minutes: Int): String = com.github.damontecres.wholphin.jellytip.stage.JellytipStageRules.runtime(minutes).orEmpty()
+private fun runtime(minutes: Int): String = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 
 private fun stars(rating: Double): String {
     val full = rating.toInt().coerceIn(0, 5)

@@ -28,7 +28,7 @@ class JellytipTitleMenuTest {
     fun filmNotStartedIsPlayDetailsMyListWatchedTaste() {
         val m = JellytipTitleMenu.common(film())
         assertEquals(
-            listOf("Play", "Details", "Add to My list", "Mark as watched", "I like this", "Not for me", "Hide from rows"),
+            listOf("Play", "Details", "Add to My list", "Mark as watched", "I like this", "Not for me", "Not interested (hide from rows)"),
             labels(m),
         )
         assertEquals(listOf(Id.PLAY, Id.DETAILS, Id.MY_LIST, Id.WATCHED, Id.LIKE, Id.NOT_FOR_ME, Id.NOT_INTERESTED), ids(m))

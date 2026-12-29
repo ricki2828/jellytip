@@ -109,9 +109,11 @@ import com.github.damontecres.wholphin.jellytip.JellytipReviews
 import com.github.damontecres.wholphin.jellytip.JellytipReviewsRow
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.TrailerService
+import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.cards.ExtrasRow
 import com.github.damontecres.wholphin.ui.cards.ItemRow
 import com.github.damontecres.wholphin.ui.cards.PersonRow
+import com.github.damontecres.wholphin.ui.cards.SeasonCard
 import com.github.damontecres.wholphin.ui.components.ConfirmDialog
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
@@ -983,7 +985,15 @@ fun SeriesDetailsContent(
                                 )
                             },
                             cardContent = { index, item, mod, onClick, onLongClick ->
-                                com.github.damontecres.wholphin.jellytip.similar.JellytipSimilarCard(item, onClick, onLongClick, mod)
+                                SeasonCard(
+                                    item = item,
+                                    onClick = onClick,
+                                    onLongClick = onLongClick,
+                                    modifier = mod,
+                                    showImageOverlay = true,
+                                    imageHeight = Cards.height2x3,
+                                    imageWidth = Dp.Unspecified,
+                                )
                             },
                             modifier =
                                 Modifier

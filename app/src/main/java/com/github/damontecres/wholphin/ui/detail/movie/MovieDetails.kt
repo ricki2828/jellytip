@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -65,10 +66,12 @@ import com.github.damontecres.wholphin.jellytip.JellytipReviewsRow
 import com.github.damontecres.wholphin.jellytip.subtitles.JellytipSubtitlesDialog
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.TrailerService
+import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.cards.ChapterRow
 import com.github.damontecres.wholphin.ui.cards.ExtrasRow
 import com.github.damontecres.wholphin.ui.cards.ItemRow
 import com.github.damontecres.wholphin.ui.cards.PersonRow
+import com.github.damontecres.wholphin.ui.cards.SeasonCard
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
 import com.github.damontecres.wholphin.ui.components.ContextMenuDialog
@@ -541,6 +544,14 @@ fun MovieDetailsContent(
                                     .focusRequester(focus),
                         )
                     } else {
+                        val imageHeight =
+                            remember(movie.type) {
+                                if (movie.type == BaseItemKind.MOVIE) {
+                                    Cards.height2x3
+                                } else {
+                                    Cards.heightEpisode
+                                }
+                            }
                         ItemRow(
                             title = stringResource(R.string.more_like_this),
                             items = state.similar,
@@ -553,7 +564,15 @@ fun MovieDetailsContent(
                                 onLongClickSimilar.invoke(index, similar)
                             },
                             cardContent = { index, item, mod, onClick, onLongClick ->
-                                com.github.damontecres.wholphin.jellytip.similar.JellytipSimilarCard(item, onClick, onLongClick, mod)
+                                SeasonCard(
+                                    item = item,
+                                    onClick = onClick,
+                                    onLongClick = onLongClick,
+                                    modifier = mod,
+                                    showImageOverlay = true,
+                                    imageHeight = imageHeight,
+                                    imageWidth = Dp.Unspecified,
+                                )
                             },
                             modifier =
                                 Modifier

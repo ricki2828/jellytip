@@ -810,7 +810,7 @@ class SourceNeutralShotsTest {
             assertSameInside(n, "progress bar", tiles, listOf(0 to 1, 2 to 3), hasTestTag(JellytipTileTags.BAR))
             assertSameInside(n, "corner pill (episode E5)", tiles, listOf(0 to 1), hasTestTag(JellytipTileTags.PILL))
             assertSomewhere(n, "corner pill", hasTestTag(JellytipTileTags.PILL), 2)
-            assertEquals("both episode tiles say how long it is", 2, compose.onAllNodes(hasText("E5 · 48m"), useUnmergedTree = true).fetchSemanticsNodes().size)
+            assertEquals("both episode tiles say how long it is", 2, compose.onAllNodes(hasText("E5 · 48 min"), useUnmergedTree = true).fetchSemanticsNodes().size)
             assertSomewhere(n, "progress bar", hasTestTag(JellytipTileTags.BAR), 4)
             assertInfoMatches(n, tiles, listOf(0 to 1, 2 to 3))
             assertNoCornerMark(n)
@@ -1236,7 +1236,7 @@ class SourceNeutralShotsTest {
         }
     }
 
-    private fun tasteLines(): List<String> = listOf("I like this", "Not for me", "Hide from rows")
+    private fun tasteLines(): List<String> = listOf("I like this", "Not for me", "Not interested (hide from rows)")
 
     /** The common block for a film in progress (40%) that is in My list and unwatched, with [other] as the last line. */
     private fun commonBlock(other: String? = null) =

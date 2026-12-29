@@ -83,8 +83,8 @@ class StreamHelpTest {
 
     @Test
     fun `length, end and languages of the copy`() {
-        assertEquals("2h 4m · Ends at 10:04 pm · English audio and subtitles", StreamHelp.copyLine(copy(), null, now, utc))
-        assertEquals("2h 4m · From 42m · Ends at 9:22 pm · English audio and subtitles", StreamHelp.copyLine(copy(), 42 * min, now, utc))
+        assertEquals("2h 04m · Ends at 10:04 pm · English audio and subtitles", StreamHelp.copyLine(copy(), null, now, utc))
+        assertEquals("2h 04m · From 42m · Ends at 9:22 pm · English audio and subtitles", StreamHelp.copyLine(copy(), 42 * min, now, utc))
         assertEquals("", StreamHelp.copyLine(HelpCopy(UUID(0, 1), null, 0, null), null, now, utc))
         assertEquals("English audio", StreamHelp.languages(listOf("fre", "eng"), listOf(null, "fre")))
         assertNull(StreamHelp.languages(listOf(null), listOf("eng")))

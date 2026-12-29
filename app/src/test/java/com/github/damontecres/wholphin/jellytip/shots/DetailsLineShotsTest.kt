@@ -200,8 +200,7 @@ class DetailsLineShotsTest {
         compose.onNode(chips[focusIndex]).assertIsFocused()
         assertEquals("focus moves nothing", rest, chips.map(::bounds))
         assertSharedFocus(shot, rest[focusIndex])
-        // With focus the ivory fill says it; the red line marks the selected season while focus is elsewhere
-        assertEquals("the red line is under the selected season", focusIndex != 1, shot.has(rest[1], JellytipPalette.Jelly))
+        assertTrue("the red line stays under the selected season", shot.has(rest[1], JellytipPalette.Jelly))
     }
 
     @Test

@@ -327,7 +327,7 @@ class JourneyChoiceShotsTest {
             for (line in listOf(
                 "Harbour Noir",
                 "Watching as Bo",
-                "Ready to watch tonight · 3 unseen (6h 4m total)",
+                "Ready to watch tonight · 3 unseen (6h 04m total)",
                 "6 films · 3 unseen ready · 2 watched · 1 not in library",
                 "Unseen for Bo",
                 " · Eli watched",
@@ -553,7 +553,7 @@ class JourneyChoiceShotsTest {
             isFocused("jv-film-3")
             title("Signal Road")
             assertEquals(1, count(hasText(" · Cy watched")))
-            assertEquals(1, count(hasText("2019 · 2h 4m · Ends at 10:04 pm · ★ 7.9 · IPTV")))
+            assertEquals(1, count(hasText("2019 · 2h 04m · Ends at 10:04 pm · ★ 7.9 · IPTV")))
             press(Key.DirectionDown)
             isFocused("jv-btn-play")
             ok()

@@ -273,7 +273,7 @@ fun DialogPopup(
 }
 
 /** The dialog's last focused line. Plain, not snapshot state: nothing is redrawn for it. */
-internal class DialogFocus {
+private class DialogFocus {
     private var key: Any? = null
     private var place = 0
 

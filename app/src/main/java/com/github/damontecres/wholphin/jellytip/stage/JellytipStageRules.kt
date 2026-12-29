@@ -64,13 +64,12 @@ object JellytipStageRules {
     /** 4.5 -> "4.5", 4.0 -> "4", 0.5 -> "0.5" (the web's "★ 4.5 You"). */
     fun stars(r: Double): String = if (r == Math.floor(r)) r.toLong().toString() else String.format(Locale.ROOT, "%.1f", r)
 
-    /** The one way a length is written, on every page and on the web: "1h 52m", "49m", "2h"; null for an unknown length. */
+    /** "2h 02m" / "48m"; null for an unknown length. */
     fun runtime(minutes: Int?): String? =
         when {
             minutes == null || minutes <= 0 -> null
             minutes < 60 -> "${minutes}m"
-            minutes % 60 == 0 -> "${minutes / 60}h"
-            else -> "${minutes / 60}h ${minutes % 60}m"
+            else -> String.format(Locale.ROOT, "%dh %02dm", minutes / 60, minutes % 60)
         }
 
     /** "Ends at 11:58 pm" if started now; null without a length. */
