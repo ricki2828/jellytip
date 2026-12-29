@@ -1684,6 +1684,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
     const rm = remuxRef.current;
     const { pos, dur } = reportPoint(progressFor(v?.currentTime ?? 0, rm?.off ?? 0, v?.duration ?? NaN, lenRef.current, !!rm), heldPos.current);
     const f = finalProgress({ key, pos, dur, creditsStart: credits ? creditsStartAt(chapters?.skip, pos) : null, skip: growRef.current || !!channelId || !(dur > 0 || rm) });
+    if (channelId && key) keepPlace.current?.(pos, dur); // the last word on the channel's own place: later reports are blocked
     if (key && f) void saveProgress(key, f.pos, f.dur, target.episode ? target.series : undefined, f.played || undefined);
     sentKey.current = key;
     return endedWatched(f);
@@ -1725,7 +1726,12 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           }
           watch.end(true);
           if (act === "kickoff") { if (kickoffPlayed.current || firstFrame.current) backToLive(); else kickoffFail("ended, no picture"); }
-          else if (act === "next") nextOnChannel();
+          else if (act === "next") {
+            // Played to its end: its place on the channel goes, however long ago the last report was
+            const len = lenRef.current;
+            if (len > 0) keepPlace.current?.(len, len);
+            nextOnChannel();
+          }
         }}
         onPause={() => { if (!autoMatchingRef.current && !liveBuf.handlePause() && linkRef.current) setPaused(true); }}
         onTimeUpdate={(e) => {
@@ -1881,7 +1887,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
               ...(subTarget && subSnap.track ? [{ id: `ext:${subSnap.track.subId}`, label: extMenuLabel(subSnap.track), detail: subSnap.track.label || undefined, active: subSnap.active }] : []),
             ]}
             subtitlesOff={!subSnap.active && subtitleOff}
-            audioEmptyNote={remux ? "Audio was converted for this browser. Built-in subtitles aren't available with converted audio." : "Single audio track"}
+            audioEmptyNote={remux ? "Audio was converted for this browser. Built-in subtitles aren't available with converted audio." : "No other audio to choose"}
             onPickAudio={(v) => { autoTracks.current.manual = true; manualPick.current.audio = makePick(audioChoices, Number(v)); selectAudio(Number(v)); }}
             onPickSubtitle={(v) => {
               autoTracks.current.manual = true;

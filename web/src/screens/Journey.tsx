@@ -135,15 +135,18 @@ function Monograph({ j }: { j: JvJourney }) {
     const st = x.step;
     const chosen = x === activeEntry;
     const details = stepDetailsPath(st);
+    // A watched film that is no longer here can be asked for again
+    const ask = !isPlayable(st.source) && stepAction(st) === "details";
     return (
       <li key={x.key} className="jv-strip-li" data-fid={`jv:${x.origIndex}`}>
         <button
           type="button"
           data-nav
           className={`jv-strip-step${st.seen ? " done" : st.skipped ? " skipped" : ""}${chosen ? " active" : ""}`}
-          aria-pressed={chosen}
-          disabled={!isPlayable(st.source)}
-          onClick={() => setSelectedKey(x.key)}
+          aria-pressed={ask ? undefined : chosen}
+          aria-label={ask ? `${st.title}: watched, ${stepAsked(st) ? "requested" : "request for library"}` : undefined}
+          disabled={!ask && !isPlayable(st.source)}
+          onClick={() => (ask ? openStep(st) : setSelectedKey(x.key))}
           onDoubleClick={() => details && go(details)}
         >
           <div className="jv-strip-thumb">

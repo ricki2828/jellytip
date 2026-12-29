@@ -656,7 +656,7 @@ export function Details({ id }: { id: string }) {
             <ShowSource
               from={from.label}
               words={from.key === "library" ? (downloaded ? [] : [filePicture(item), soundWords(item.MediaSources?.[0])]) : [pictureWords(from.way.quality)]}
-              other={otherFilm ? `Play from ${otherFilm.label}` : from.copies > 1 ? `${from.copies} copies: choose one` : null}
+              other={otherFilm ? `Switch to ${otherFilm.label}` : from.copies > 1 ? `${from.copies} copies: choose one` : null}
               onOther={() => (otherFilm ? setFromPick(otherFilm.key) : setActionsOpen(true))}
             />
           )}

@@ -61,6 +61,7 @@ export function TrackMenu(p: TrackMenuProps) {
   const { open, onOpenChange, audio, subtitles } = p;
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const closeBtn = useRef<HTMLButtonElement>(null);
   const id = useId();
   const wasOpen = useRef(false);
   const replayBtn = useRef<HTMLButtonElement>(null);
@@ -109,7 +110,11 @@ export function TrackMenu(p: TrackMenuProps) {
     const dis = els.map((el) => (el as HTMLButtonElement).disabled);
     if (act.kind === "close") close();
     else if (act.kind === "move") els[nextFocus(dis, cur < 0 ? 0 : cur, act.key)]?.focus();
-    else if (act.kind === "tab") els[tabTarget(els.length, cur, act.shift)]?.focus();
+    else if (act.kind === "tab") {
+      // Tab also reaches Close; the arrows stay on the choices
+      const all = [...els, ...(closeBtn.current ? [closeBtn.current] : [])];
+      all[tabTarget(all.length, all.indexOf(document.activeElement as HTMLElement), act.shift)]?.focus();
+    }
     else {
       // Left/Right: along the S/M/L/XL, None/Shadow/Box or Lower/Higher row only
       const row = (document.activeElement as HTMLElement | null)?.closest(".track-appearance-row");
@@ -180,7 +185,7 @@ export function TrackMenu(p: TrackMenuProps) {
         <aside className="cs-sheet open track-sheet" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
         <div className="cs-head">
           <h3 className="cs-title">Audio &amp; subtitles</h3>
-          <button type="button" className="cs-close" aria-label="Close" onClick={() => close()}>
+          <button ref={closeBtn} type="button" className="cs-close" aria-label="Close" onClick={() => close()}>
             <svg viewBox="0 0 24 24" aria-hidden>
               <path d="M6 6l12 12M18 6 6 18" />
             </svg>

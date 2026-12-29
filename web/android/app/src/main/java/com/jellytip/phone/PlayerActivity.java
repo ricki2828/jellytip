@@ -952,7 +952,7 @@ public class PlayerActivity extends AppCompatActivity {
                 tracksMenu.addView(choice);
             }
         }
-        if (!found) addTrackMessage(type == C.TRACK_TYPE_TEXT ? "No subtitles in this copy" : "Single audio track");
+        if (!found) addTrackMessage(type == C.TRACK_TYPE_TEXT ? "No subtitles to choose" : "No other audio to choose");
         return found;
     }
 

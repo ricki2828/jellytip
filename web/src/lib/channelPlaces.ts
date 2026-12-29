@@ -86,9 +86,12 @@ export const resumeTarget = (p: SavedPlace, slots: readonly Slot[]): Target => t
 
 const length = (s: number) => hoursMinutes(Math.max(1, Math.floor(Math.max(0, s) / 60)));
 
+/** A show's name alone would read as the episode that is on now. */
+const savedName = (i: ChanItem): string => itemLabel(i).title + (i.SeriesName && i.ParentIndexNumber != null && i.IndexNumber != null ? ` S${i.ParentIndexNumber} E${i.IndexNumber}` : "");
+
 /** "22m in · 1h 26m left", with the title in front when the channel is showing something else now. */
 export const savedLine = (p: SavedPlace, onNow: string | null): string =>
-  [p.item.Id === onNow ? null : itemLabel(p.item).title, `${length(p.pos)} in`, p.run > 0 ? `${length(p.run - p.pos)} left` : null].filter(Boolean).join(" · ");
+  [p.item.Id === onNow ? null : savedName(p.item), `${length(p.pos)} in`, p.run > 0 ? `${length(p.run - p.pos)} left` : null].filter(Boolean).join(" · ");
 
 /** "Next 3 films · until 2:18 am". */
 export function comingUp(next: readonly Slot[], episodes: boolean, clock: (ms: number) => string): string {

@@ -183,7 +183,8 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   useEffect(() => {
     place.current = channel ? placeKeeper(uid() ?? "anon", channel.id, () => (placeItem.current ? chanItemOf(placeItem.current) : null)) : null;
   }, [channel, id]);
-  const keepPlace = () => place.current?.(position() / TICKS_PER_SECOND, runtime() / TICKS_PER_SECOND);
+  // Browser Back: the element is already detached and says no length, so the last known one counts
+  const keepPlace = () => place.current?.(position() / TICKS_PER_SECOND, runtime() / TICKS_PER_SECOND || durationRef.current);
   const progress = () => {
     if (channel) return keepPlace();
     if (localRef.current) recordProgress(id, position(), runtime());

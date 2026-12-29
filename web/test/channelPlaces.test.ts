@@ -67,6 +67,8 @@ test("the line names the title only when something else is on; Resume opens it a
   const p = { item: film("a"), pos: 1320, run: 6000 };
   assert.equal(savedLine(p, "a"), "22m in · 1h 18m left");
   assert.equal(savedLine(p, "b"), "Film a · 22m in · 1h 18m left");
+  const episode = { Id: "e", Name: "Fog", Type: "Episode", SeriesName: "Harbour Watch", ParentIndexNumber: 1, IndexNumber: 3 } as ChanItem;
+  assert.equal(savedLine({ item: episode, pos: 1320, run: 6000 }, "b"), "Harbour Watch S1 E3 · 22m in · 1h 18m left");
   const target = resumeTarget(p, [slot(film("a"), 0), slot(film("b"), 1)]);
   assert.equal(tunePath(target, "noir", true), "/play/a?start=1320&then=b&ch=noir&off=1");
   const ep = resumeTarget({ item: iptvPlaceItem("pp1:e:7", "Tidewater · S1 E2", "pp1:s:3"), pos: 90, run: 2400 }, []);

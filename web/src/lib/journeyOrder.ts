@@ -119,7 +119,7 @@ export function groupCounts(g: JourneyGroups): string {
 
 /** Title and explanation in the place of the films when none is ready. */
 export function nothingReady(g: JourneyGroups): [string, string] {
-  if (!g.missing.length && g.watched.length) return ["You have watched every film here", "Choose one below to watch it again."];
+  if (!g.missing.length && g.watched.length) return ["You have watched every film here", g.watched.some((x) => isPlayableStep(x.step)) ? "Choose one below to watch it again." : "None of them is in the library now."];
   if (!g.missing.length) return ["This journey has no films", "There is nothing to show here yet."];
   if (g.missing.some((x) => x.step.source === "gettable")) return ["No unseen film is ready", "Request one below. It shows up here when it's downloaded."];
   return ["No unseen film is ready", "A film shows up here when it is in the library."];
