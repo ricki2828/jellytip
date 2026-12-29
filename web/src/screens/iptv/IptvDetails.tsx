@@ -510,7 +510,7 @@ export function IptvDetails({ id }: { id: string }) {
             )}
           </section>
         )}
-        {!(film && phone) && (
+        {!(film && phone) && people.length > 0 && (
           <div className={phone ? "film-panel" : film ? "show-cast film-wide" : "show-cast"}>
             <Starring people={people} title={film ? "Starring" : "Cast"} />
           </div>

@@ -873,7 +873,8 @@ body::before {
   cursor: pointer;
   transition: transform var(--dur-focus) var(--ease-cinema), background-color var(--dur-focus) var(--ease-cinema), border-color var(--dur-focus) var(--ease-cinema);
 }
-.jv-strip-step:hover {
+.jv-strip-step:disabled { cursor: default; }
+.jv-strip-step:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.06);
   border-color: var(--border-elevated);
   transform: translateY(-2px);

@@ -108,6 +108,8 @@
   padding: 0 22px;
   font-size: 0.9375rem;
 }
+.film-page .action-cluster .btn.primary { min-width: 0; max-width: 100%; }
+.film-page .btn.primary .show-play-name,
 .show-page .btn.primary .show-play-name {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -359,9 +359,6 @@ test("only the list route's own 404 (no route's body) is route-missing; a 404 wi
   for (const st of [0, 401, 403, 429, 500, 503]) assert.equal(listOutcome(st, null), "retry", String(st));
 });
 
-test("path header facts: n/m seen, k ready to play only when k > 0, max rating", () => {
-});
-
 test("a gone journey (404 for its id) is never fresh: every visit asks again; a normal memo is fresh for the window, per person", () => {
   const m = { uid: "u1", at: 1000, stale: false };
   assert.equal(memoFresh(m, "u1", 1000 + MEMO_TTL_MS - 1), true);

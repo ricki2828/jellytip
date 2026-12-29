@@ -860,7 +860,7 @@ export function Details({ id }: { id: string }) {
           />
         )}
         <ReviewsRow item={item} />
-        {show && (
+        {show && people.length > 0 && (
           <div className={phone ? "film-panel" : "show-cast"}>
             <Starring people={people} title="Cast" />
           </div>

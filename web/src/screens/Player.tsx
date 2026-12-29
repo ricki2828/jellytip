@@ -179,12 +179,15 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const runtime = () => localRef.current?.item.RunTimeTicks ?? (videoRef.current?.duration ?? 0) * TICKS_PER_SECOND;
   // A channel's own place: which title, and how far (lib/channelPlaces); the person's place in the title itself is not touched
   const placeItem = useRef<Item | null>(null);
-  const place = useRef<((pos: number, run: number) => void) | null>(null);
+  const place = useRef<((pos: number, run: number, ended?: boolean) => void) | null>(null);
   useEffect(() => {
     place.current = channel ? placeKeeper(uid() ?? "anon", channel.id, () => (placeItem.current ? chanItemOf(placeItem.current) : null)) : null;
   }, [channel, id]);
   // Browser Back: the element is already detached and says no length, so the last known one counts
-  const keepPlace = () => place.current?.(position() / TICKS_PER_SECOND, runtime() / TICKS_PER_SECOND || durationRef.current);
+  const keepPlace = () => {
+    const run = runtime() / TICKS_PER_SECOND;
+    place.current?.(position() / TICKS_PER_SECOND, Number.isFinite(run) && run > 0 ? run : durationRef.current);
+  };
   const progress = () => {
     if (channel) return keepPlace();
     if (localRef.current) recordProgress(id, position(), runtime());
@@ -1009,6 +1012,9 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         onEnded={() => {
           watch.end(true);
           stop();
+          // Played to its end: no place on the channel to go back to, also when its length is not known
+          place.current?.(0, 0, true);
+          place.current = null;
           const act = endAction({ lib: !!next, iptv: !!nextTv, channel: !!channel });
           if (act === "advance") playNext();
           else if (act === "exit") exit();

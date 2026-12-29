@@ -88,4 +88,9 @@ test("a ready film moves among its neighbours only, and every other film keeps i
   assert.deepEqual(moved, ["tmdb:2", "tmdb:9", "tmdb:1", "tmdb:3"]);
   assert.equal(titles(journeyGroups(steps, moved).ready), "BAC");
   assert.equal(orderAfterMove(steps, moved, ["tmdb:1", "tmdb:2", "tmdb:3"]), null); // back to the journey's own order
+  // A skipped film shows last but keeps its own place in the order: a move and its undo end at the journey's own order
+  const some = [{ ...mk("S", "library", 5), skipped: true }, mk("A", "library", 1), mk("B", "library", 2)];
+  const once = orderAfterMove(some, null, ["tmdb:2", "tmdb:1", "tmdb:5"]);
+  assert.deepEqual(once, ["tmdb:5", "tmdb:2", "tmdb:1"]);
+  assert.equal(orderAfterMove(some, once, ["tmdb:1", "tmdb:2", "tmdb:5"]), null);
 });

@@ -3333,6 +3333,12 @@
     left: max(var(--pad), env(safe-area-inset-left, 0px));
   }
 }
+/* Upright phone: the title has the second line, so this button takes a line of its own under it */
+@media (max-width: 560px) {
+  .player-top .others-button { position: static; order: 2; }
+  .iptv-top-end { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  .iptv-top-end .iptv-tracks-button { flex-wrap: wrap; justify-content: flex-end; }
+}
 
 .iptv-automatch-frame {
   position: absolute;

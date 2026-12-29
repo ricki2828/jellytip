@@ -358,7 +358,7 @@
 @media (max-width: 480px) {
   /* room for the title: the name may take two lines, the button always has one */
   .sr-act {
-    width: 92px;
+    min-width: 92px;
     padding: 0 6px;
     font-size: 13px;
   }

@@ -109,7 +109,7 @@ export function TrackMenu(p: TrackMenuProps) {
     const cur = els.indexOf(document.activeElement as HTMLElement);
     const dis = els.map((el) => (el as HTMLButtonElement).disabled);
     if (act.kind === "close") close();
-    else if (act.kind === "move") els[nextFocus(dis, cur < 0 ? 0 : cur, act.key)]?.focus();
+    else if (act.kind === "move") els[cur < 0 ? nextFocus(dis, 0, act.key === "ArrowUp" || act.key === "End" ? "End" : "Home") : nextFocus(dis, cur, act.key)]?.focus();
     else if (act.kind === "tab") {
       // Tab also reaches Close; the arrows stay on the choices
       const all = [...els.filter((_, i) => !dis[i]), ...(closeBtn.current ? [closeBtn.current] : [])];
@@ -182,7 +182,7 @@ export function TrackMenu(p: TrackMenuProps) {
       {open && (
         // CinemaSheet's shape (slide-over, bottom sheet on a phone), but drawn inside the player: a sheet on <body> is invisible
         // while the player is fullscreen. The list scrolls inside it, so no row is ever cut by the edge of a box.
-        <aside className="cs-sheet open track-sheet" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
+        <aside tabIndex={-1} data-modal className="cs-sheet open track-sheet" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
         <div className="cs-head">
           <h3 className="cs-title">Audio &amp; subtitles</h3>
           <button ref={closeBtn} type="button" className="cs-close" aria-label="Close" onClick={() => close()}>

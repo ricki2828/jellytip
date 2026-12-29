@@ -138,8 +138,10 @@ export function canMoveReady(ready: readonly IndexedStep[], index: number, delta
  */
 export function orderAfterMove(steps: readonly JvStep[], saved: readonly string[] | null, moved: readonly string[]): string[] | null {
   const own = steps.map((step, origIndex) => ({ step, origIndex, key: stepStableKey(step, origIndex) })).filter((x) => isPlayableStep(x.step));
-  const next = [...moved];
-  const all = applyStepOrder(own, saved).map((x) => (moved.includes(x.key) ? next.shift()! : x.key));
+  // Skipped films only take each other's places: they show behind the others, but keep their own place in the order
+  const skipped = new Set(own.filter((x) => x.step.skipped).map((x) => x.key));
+  const next = { open: moved.filter((k) => !skipped.has(k)), skipped: moved.filter((k) => skipped.has(k)) };
+  const all = applyStepOrder(own, saved).map((x) => (moved.includes(x.key) ? (skipped.has(x.key) ? next.skipped : next.open).shift()! : x.key));
   return all.every((k, i) => k === own[i].key) ? null : all;
 }
 

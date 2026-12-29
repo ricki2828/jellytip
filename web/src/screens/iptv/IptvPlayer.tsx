@@ -2468,7 +2468,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         subs.forEach((s) => void s.remove());
       }
       if (r.positionMs > 0) lastPosMs.current = r.positionMs;
-      if (channelId && r.positionMs > 0) keepPlace.current?.(r.positionMs / 1000, r.durationMs / 1000);
+      if (channelId && (r.positionMs > 0 || r.reason === "ended")) keepPlace.current?.(r.positionMs / 1000, r.durationMs / 1000, r.reason === "ended");
       if (key && !channelId && r.durationMs > 0 && r.positionMs > 5000 && maySave(r.positionMs, r.durationMs, r.reason === "ended")) {
         pending.cancel(); // the close result is newer than anything still waiting
         saveNow({ pos: r.positionMs, dur: r.durationMs });
