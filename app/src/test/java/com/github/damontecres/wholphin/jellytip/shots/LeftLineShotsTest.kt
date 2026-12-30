@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -243,10 +244,10 @@ class LeftLineShotsTest {
         advance(500)
     }
 
-    /** Focus the hero's primary button ; only logs when it cannot. */
+    /** Focus the hero's primary button (its label starts with the play triangle); only logs when it cannot. */
     private fun focusHeroButton(name: String) {
         runCatching {
-            compose.onAllNodes(hasTestTag("home-action-0")).onFirst().requestFocus()
+            compose.onAllNodes(hasClickAction() and hasText("▶", substring = true)).onFirst().requestFocus()
         }.onFailure { println("shot $name: hero button focus not set (${it.message?.lineSequence()?.firstOrNull()})") }
         advance(300)
     }

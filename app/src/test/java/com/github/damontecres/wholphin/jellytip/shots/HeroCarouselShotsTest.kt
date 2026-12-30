@@ -45,9 +45,7 @@ import coil3.annotation.ExperimentalCoilApi
 import coil3.asImage
 import coil3.compose.AsyncImagePreviewHandler
 import coil3.compose.LocalAsyncImagePreviewHandler
-import com.github.damontecres.wholphin.jellytip.home.HeroAction
 import com.github.damontecres.wholphin.jellytip.home.JellytipHeroActionButtons
-import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.home.JellytipHeroCarousel
 import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
@@ -193,7 +191,7 @@ class HeroCarouselShotsTest {
             Box(Modifier.padding(start = 48.dp)) {
                 if (slide !is Film) HeroMatchHeader(gameSlide, now)
                 JellytipHeroActionButtons(
-                    buttons = if (slide is Film) listOf(HeroAction("Play", JtIcons.Play) {}, HeroAction("More info") {}) else listOf(HeroAction("Watch", JtIcons.Play) {}, HeroAction("From kick-off") {}, HeroAction("More") {}),
+                    buttons = if (slide is Film) listOf("▶  Play" to {}, "More info" to {}) else listOf("▶  Watch" to {}, "From kick-off" to {}, "More" to {}),
                     soundOn = false,
                     firstRequester = first,
                     onEdge = { right ->
@@ -248,9 +246,9 @@ class HeroCarouselShotsTest {
                     JellytipHeroActionButtons(
                         buttons =
                             if (game) {
-                                listOf(HeroAction("Watch", JtIcons.Play) {}, HeroAction("From kick-off") {}, HeroAction("More") {})
+                                listOf("▶  Watch" to {}, "From kick-off" to {}, "More" to {})
                             } else {
-                                listOf(HeroAction("Play", JtIcons.Play) {}, HeroAction("More info") {})
+                                listOf("▶  Play" to {}, "More info" to {})
                             },
                         soundOn = false,
                         firstRequester = first,

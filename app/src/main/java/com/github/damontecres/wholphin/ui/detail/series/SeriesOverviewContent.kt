@@ -247,7 +247,6 @@ fun SeriesOverviewContent(
                                 onMyList = favoriteOnClick,
                                 // Prev / Next episode and the rest live in the CinemaSheet (moreOnClick)
                                 onMore = moreOnClick,
-                                titleKey = focusedEpisode?.id,
                             ),
                         trailers = emptyList(),
                         onTrailer = {},

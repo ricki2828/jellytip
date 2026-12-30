@@ -17,20 +17,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
+import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,6 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -62,11 +68,7 @@ import com.github.damontecres.wholphin.data.model.LocalTrailer
 import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.jellytip.details.JellytipDetailsHero
 import com.github.damontecres.wholphin.jellytip.details.heroOf
-import com.github.damontecres.wholphin.jellytip.home.JellytipActionIcon
 import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
-import com.github.damontecres.wholphin.jellytip.kit.JtIconData
-import com.github.damontecres.wholphin.jellytip.kit.JtIcons
-import com.github.damontecres.wholphin.jellytip.kit.rememberJtPress
 import com.github.damontecres.wholphin.ui.components.TrailerDialog
 import com.github.damontecres.wholphin.ui.components.rememberLogoUrl
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
@@ -81,7 +83,6 @@ import org.jellyfin.sdk.model.api.PersonKind
  * @param myListOn null = no My list button; true draws ✓, false +
  * @param onTrailer the page's own trailer action (IPTV); null = the library [Trailer] list decides
  * @param onMore opens the page's CinemaSheet; null = no ⋯ button
- * @param titleKey the title the buttons are for: when it changes, My list shows the new title's state without playing the dip
  */
 data class JellytipHeroActions(
     val playLabel: String?,
@@ -92,7 +93,6 @@ data class JellytipHeroActions(
     val onMore: (() -> Unit)? = null,
     /** The triangle on the first button; false when it does not play ("Try again"). */
     val playIcon: Boolean = true,
-    val titleKey: Any? = null,
 )
 
 /**
@@ -455,9 +455,8 @@ private fun HeroActionRow(
         val myListOn = actions.myListOn
         if (myListOn != null) {
             RoundActionButton(
-                icon = if (myListOn) JtIcons.Check else JtIcons.Add,
-                on = myListOn,
-                titleKey = actions.titleKey,
+                icon = if (myListOn) Icons.Filled.Check else Icons.Filled.Add,
+                text = null,
                 contentDescription = if (myListOn) "Remove from My list" else "Add to My list",
                 onClick = actions.onMyList,
                 modifier = Modifier.focusRequester(myListReq).heroButton(HERO_MYLIST).testTag("hero-mylist"),
@@ -466,7 +465,9 @@ private fun HeroActionRow(
         // A film-strip glyph, never a second play triangle next to Play. No trailer = no button.
         if (trailerAction != null) {
             RoundActionButton(
-                icon = JtIcons.Trailer,
+                icon = null,
+                text = stringResource(R.string.fa_film),
+                fontAwesome = true,
                 contentDescription = stringResource(R.string.jellytip_trailer),
                 onClick = trailerAction,
                 modifier = Modifier.focusRequester(trailerReq).heroButton(HERO_TRAILER).testTag("hero-trailer"),
@@ -475,7 +476,8 @@ private fun HeroActionRow(
         val onMore = actions.onMore
         if (onMore != null) {
             RoundActionButton(
-                icon = JtIcons.More,
+                icon = null,
+                text = "⋯",
                 contentDescription = stringResource(R.string.jellytip_more),
                 onClick = {
                     moreOpened = true
@@ -512,14 +514,8 @@ private fun PlayPill(
     icon: Boolean = true,
 ) {
     val pill = RoundedCornerShape(8.dp)
-    val source = remember { MutableInteractionSource() }
-    val press = rememberJtPress()
     Surface(
-        onClick = {
-            press.play()
-            onClick()
-        },
-        interactionSource = source,
+        onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(pill),
         scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
         colors =
@@ -542,7 +538,7 @@ private fun PlayPill(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
         ) {
-            if (icon) JellytipActionIcon(JtIcons.Play, source, press)
+            if (icon) Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(label, fontFamily = JellytipFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
         }
     }
@@ -550,22 +546,16 @@ private fun PlayPill(
 
 @Composable
 private fun RoundActionButton(
-    icon: JtIconData,
+    icon: ImageVector?,
+    text: String?,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** The icon is dipped: the title is in My list. */
-    on: Boolean = false,
-    titleKey: Any? = null,
+    /** [text] is a Font Awesome glyph. */
+    fontAwesome: Boolean = false,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val press = rememberJtPress()
     Surface(
-        onClick = {
-            press.play()
-            onClick()
-        },
-        interactionSource = source,
+        onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = JellytipFocus.SCALE),
         colors =
@@ -582,7 +572,17 @@ private fun RoundActionButton(
             ),
         modifier = modifier.size(HeroTokens.ROUND).semantics { this.contentDescription = contentDescription },
     ) {
-        key(titleKey) { JellytipActionIcon(icon, source, press, Modifier.align(Alignment.Center), on = on) }
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.align(Alignment.Center).size(20.dp))
+        } else if (text != null) {
+            Text(
+                text,
+                fontFamily = if (fontAwesome) FontAwesome else JellytipFontFamily,
+                fontWeight = if (fontAwesome) null else FontWeight.SemiBold,
+                fontSize = if (fontAwesome) 17.sp else 18.sp,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
     }
 }
 

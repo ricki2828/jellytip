@@ -35,10 +35,8 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.github.damontecres.wholphin.jellytip.JellytipApi
-import com.github.damontecres.wholphin.jellytip.home.HeroAction
 import com.github.damontecres.wholphin.jellytip.home.JellytipHomeTokens
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
-import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
@@ -170,15 +168,15 @@ fun JourneyHeroHeader(
     }
 }
 
-/** The hero button row for a journey slide: Play <film> (plays tonight's step), See the path. */
+/** The hero button row for a journey slide: ▶ Play <film> (plays tonight's step), See the path. */
 fun journeyHeroButtons(
     s: JvSummary,
     scope: CoroutineScope,
     navigationManager: NavigationManager,
-): List<HeroAction> =
+): List<Pair<String, () -> Unit>> =
     listOf(
-        HeroAction("Play ${s.nowTitle.orEmpty()}", JtIcons.Play) { playTonight(s, scope, navigationManager) },
-        HeroAction("See the path") { navigationManager.navigateTo(Destination.JellytipJourney(s.id, v1 = true), "home hero journey path") },
+        "▶  Play ${s.nowTitle.orEmpty()}" to { playTonight(s, scope, navigationManager) },
+        "See the path" to { navigationManager.navigateTo(Destination.JellytipJourney(s.id, v1 = true), "home hero journey path") },
     )
 
 /** Home's Play: the journey's steps fresh, then the film shown, played as the journeys page does. Failed: the journey page. */

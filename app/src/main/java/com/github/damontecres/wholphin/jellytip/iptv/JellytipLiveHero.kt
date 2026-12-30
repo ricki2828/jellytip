@@ -48,8 +48,6 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import com.github.damontecres.wholphin.jellytip.home.HeroAction
-import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
@@ -454,21 +452,21 @@ class HomeMatchActions internal constructor(
     fun buttons(
         f: FxItem,
         now: Long,
-    ): List<HeroAction> {
+    ): List<Pair<String, () -> Unit>> {
         val best = SportFixtures.pickChannel(f, now).channel
         val fromStart = best?.takeIf { it.startOver && it.start != null && it.stop != null && !it.dormant }
-        val out = ArrayList<HeroAction>()
+        val out = ArrayList<Pair<String, () -> Unit>>()
         best?.let { ch ->
-            out.add(HeroAction("Watch", JtIcons.Play) { launchFixture(vm.playback, vm.navigationManager, f, ch, false, "home hero", surface = SportEventRules.HOME_HERO) })
+            out.add("\u25B6  Watch" to { launchFixture(vm.playback, vm.navigationManager, f, ch, false, "home hero", surface = SportEventRules.HOME_HERO) })
         }
         fromStart?.let { ch ->
-            out.add(HeroAction("From kick-off") { launchFixture(vm.playback, vm.navigationManager, f, ch, true, "home hero", surface = SportEventRules.HOME_HERO) })
+            out.add("From kick-off" to { launchFixture(vm.playback, vm.navigationManager, f, ch, true, "home hero", surface = SportEventRules.HOME_HERO) })
         }
         val more: () -> Unit = {
             com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl.stop()
             vm.navigationManager.navigateTo(com.github.damontecres.wholphin.ui.nav.Destination.JellytipUpcomingSport, "home hero More")
         }
-        out.add(HeroAction("More", run = more))
+        out.add("More" to more)
         return out
     }
 }
