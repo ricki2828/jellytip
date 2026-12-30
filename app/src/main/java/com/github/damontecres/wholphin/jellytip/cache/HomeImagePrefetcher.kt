@@ -128,9 +128,9 @@ class HomeImagePrefetcher
             }
         }
 
-        /** Cold start: the saved snapshot already holds the specs, so no server data is needed. */
+        /** Cold start: warm only the hero + top visible rows from the saved snapshot so startup doesn't thrash heap/GC. */
         fun warmFromSnapshot(snapshot: HomeSnapshot) {
-            val order = usage.priorityRows(snapshot.rows.map { it.key })
+            val order = coldStartRowOrder(usage.priorityRows(snapshot.rows.map { it.key }))
             scope.launch { warm(order.mapNotNull { snapshot.rows.getOrNull(it)?.thumbs }, snapshot.heroUrl) }
         }
 
@@ -140,6 +140,7 @@ class HomeImagePrefetcher
         ) {
             try {
                 JellytipImageGate.await()
+                SingletonImageLoader.get(context)
                 coroutineScope {
                     heroUrl?.let { launch { loadHero(it, toMemory = true) } }
                     rows.forEach { specs -> specs.forEach { launch { loadThumb(it) } } }
@@ -197,6 +198,7 @@ class HomeImagePrefetcher
             scope.launch {
                 try {
                     JellytipImageGate.await()
+                    SingletonImageLoader.get(context)
                     coroutineScope { specs.forEach { launch { loadThumb(it) } } }
                 } catch (ex: kotlin.coroutines.cancellation.CancellationException) {
                     throw ex
@@ -214,6 +216,7 @@ class HomeImagePrefetcher
             scope.launch {
                 try {
                     JellytipImageGate.await()
+                    SingletonImageLoader.get(context)
                     val (thumbs, stills) = specialsSpecs(page)
                     coroutineScope {
                         stills.forEach { launch { loadHero(it, toMemory = false) } }
@@ -328,7 +331,13 @@ class HomeImagePrefetcher
 
         companion object {
             const val CARDS_PER_ROW = 6
+            const val COLD_START_WARM_ROWS = 2
             private const val PARALLELISM = 3
             private const val FOCUS_DEBOUNCE_MS = 200L
+
+            internal fun coldStartRowOrder(
+                priorityOrder: List<Int>,
+                limit: Int = COLD_START_WARM_ROWS,
+            ): List<Int> = priorityOrder.take(limit.coerceAtLeast(0))
         }
     }

@@ -21,8 +21,9 @@ import com.github.damontecres.wholphin.jellytip.JellytipOverlayKeys
 import com.github.damontecres.wholphin.jellytip.JellytipSession
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import timber.log.Timber
@@ -30,77 +31,94 @@ import java.io.File
 import java.util.UUID
 
 /**
- * Cold-start intro overlay. Drawn on top of the app (which keeps loading underneath), once per process,
- * skipped by any key. Added as a child of the root Surface in MainActivity.
+ * Cold-start intro overlay. Drawn once per process and skipped immediately by any key (including while
+ * preferences load). While active, [MainActivity] defers mounting the heavy Home UI tree so the video plays
+ * smoothly on its own SurfaceView while lightweight session and snapshot warm-up finish in the background.
  */
 @Composable
 fun JellytipSplashOverlay(
     dataStore: DataStore<AppPreferences>,
     coldStart: Boolean,
+    onActiveChanged: (Boolean) -> Unit = {},
 ) {
     var visible by remember { mutableStateOf(coldStart && !JellytipSession.introHandled) }
+    val activeChanged by androidx.compose.runtime.rememberUpdatedState(onActiveChanged)
     val focusManager = LocalFocusManager.current
+    val dismiss: () -> Unit =
+        remember(coldStart) {
+            {
+                JellytipOverlayKeys.onKey = null
+                JellytipSession.introHandled = true
+                JellytipSession.setIntroCovering(false)
+                if (coldStart) {
+                    JellytipSession.introFocusPending = true
+                    JellytipSession.introDoneTick.value++
+                }
+                visible = false
+                activeChanged(false)
+            }
+        }
+    DisposableEffect(visible) {
+        JellytipSession.setIntroCovering(visible)
+        activeChanged(visible)
+        if (visible) {
+            JellytipOverlayKeys.onKey = {
+                JellytipSound.stop()
+                dismiss()
+            }
+        }
+        onDispose {
+            JellytipOverlayKeys.onKey = null
+            JellytipSession.setIntroCovering(false)
+        }
+    }
     if (!visible) {
         // Intro gone: hand focus to the screen underneath (its default target), once
         LaunchedEffect(Unit) {
             if (coldStart) {
+                JellytipSession.introFocusPending = true
+                if (JellytipSession.introDoneTick.value == 0) JellytipSession.introDoneTick.value++
                 withFrameNanos { }
                 focusManager.moveFocus(FocusDirection.Enter)
-                JellytipSession.introFocusPending = true
-                JellytipSession.introDoneTick.value++
             }
         }
         return
     }
     val context = LocalContext.current
-    var prefs by remember { mutableStateOf<AppPreferences?>(null) }
+    var loadState by remember { mutableStateOf<Pair<AppPreferences, File?>?>(null) }
     LaunchedEffect(Unit) {
-        // Don't let a slow datastore hold the intro back: after a short wait play with defaults (sound on)
-        prefs =
-            try {
-                withTimeoutOrNull(400) { dataStore.data.first() } ?: AppPreferences.getDefaultInstance()
-            } catch (ex: Exception) {
-                Timber.w(ex, "Jellytip: could not read prefs for splash")
-                AppPreferences.getDefaultInstance()
+        val reduced = JellytipSession.reducedMotion(context)
+        val loaded =
+            coroutineScope {
+                val fileDeferred =
+                    async(Dispatchers.IO) {
+                        if (reduced) null else JellytipIntroCache.cached(context)
+                    }
+                // Don't let a slow datastore hold the intro back: after a short wait play with defaults (sound on)
+                val readPrefs =
+                    try {
+                        withTimeoutOrNull(400) { dataStore.data.first() } ?: AppPreferences.getDefaultInstance()
+                    } catch (ex: Exception) {
+                        Timber.w(ex, "Jellytip: could not read prefs for splash")
+                        AppPreferences.getDefaultInstance()
+                    }
+                readPrefs to fileDeferred.await()
             }
-        Log.i("Jellytip", "splash prefs ready, disabled=${prefs?.jellytipSplashDisabled}")
-    }
-    var introFile by remember { mutableStateOf<File?>(null) }
-    var introReady by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // Video cached by the previous launch; none on first run. Reduced motion gets the still end card.
-        introFile = if (JellytipSession.reducedMotion(context)) null else withContext(Dispatchers.IO) { JellytipIntroCache.cached(context) }
-        introReady = true
-    }
-    val p = prefs
-    LaunchedEffect(p) {
-        if (p != null && p.jellytipSplashDisabled) {
-            JellytipSession.introHandled = true
-            visible = false
+        Log.i("Jellytip", "splash prefs ready, disabled=${loaded.first.jellytipSplashDisabled}")
+        if (loaded.first.jellytipSplashDisabled) {
+            dismiss()
+        } else {
+            loadState = loaded
         }
-    }
-    DisposableEffect(p) {
-        if (p != null && !p.jellytipSplashDisabled) {
-            JellytipOverlayKeys.onKey = {
-                JellytipOverlayKeys.onKey = null
-                JellytipSound.stop()
-                JellytipSession.introHandled = true
-                visible = false
-            }
-        }
-        onDispose { JellytipOverlayKeys.onKey = null }
     }
     // Night background while preferences load, matching the system splash, so the app never flashes through
     Box(Modifier.fillMaxSize().background(JellytipColors.Night)) {
-        if (p != null && introReady && !p.jellytipSplashDisabled) {
+        val state = loadState
+        if (state != null && !state.first.jellytipSplashDisabled) {
             JellytipIntroClassy(
-                file = introFile,
-                soundEnabled = !p.jellytipSplashSoundDisabled,
-                onFinished = {
-                    JellytipOverlayKeys.onKey = null
-                    JellytipSession.introHandled = true
-                    visible = false
-                },
+                file = state.second,
+                soundEnabled = !state.first.jellytipSplashSoundDisabled,
+                onFinished = dismiss,
             )
         }
     }

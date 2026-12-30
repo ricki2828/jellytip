@@ -2,8 +2,8 @@ package com.github.damontecres.wholphin.jellytip.splash
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -45,14 +45,19 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.compose.PlayerSurface
-import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.state.rememberPresentationState
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.debug.FrameGapCounter
+import com.github.damontecres.wholphin.jellytip.debug.JellytipPerf
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 private val CardBackground = Color(0xFF0A0A0A)
 private val InstrumentSans = FontFamily(Font(R.font.instrument_sans))
@@ -71,10 +76,34 @@ object JellytipIntroCache {
 }
 
 /** The video's own end card starts fading in at about 5.2 s and is fully up by 5.8 s; the chord lands as it settles. */
-private const val CARD_SOUND_AT_MS = 5300L
+internal const val CARD_SOUND_AT_MS = 5300L
 private const val HOLD_AFTER_END_MS = 400L
-private const val START_TIMEOUT_MS = 2500L
+internal const val START_TIMEOUT_MS = 2500L
 private const val TAG = "JellytipIntro"
+
+/**
+ * True only when [elapsedMs] exceeded [timeoutMs] and playback never rendered a first frame or advanced its clock.
+ * Prevents cutting a working intro mid-play if the main thread observed [Player.STATE_READY] late.
+ */
+internal fun shouldTimeoutIntroStart(
+    firstFrameRendered: Boolean,
+    everReady: Boolean,
+    currentPositionMs: Long,
+    elapsedMs: Long,
+    timeoutMs: Long = START_TIMEOUT_MS,
+): Boolean = !firstFrameRendered && !everReady && currentPositionMs <= 0L && elapsedMs > timeoutMs
+
+/** Signed millisecond drift between elapsed video time since first frame and [targetMs], or null before first frame. */
+internal fun introAudioDriftMs(
+    firstFrameUptimeMs: Long,
+    soundStartUptimeMs: Long,
+    targetMs: Long = CARD_SOUND_AT_MS,
+): Long? =
+    if (firstFrameUptimeMs > 0L && soundStartUptimeMs >= firstFrameUptimeMs) {
+        (soundStartUptimeMs - firstFrameUptimeMs) - targetMs
+    } else {
+        null
+    }
 
 /**
  * Cold-start intro: the nightly film-snippet montage from the companion (cached by the previous launch), ending on
@@ -116,27 +145,44 @@ private fun IntroVideo(
     val scope = rememberCoroutineScope()
     val failed by rememberUpdatedState(onFailed)
     val finished by rememberUpdatedState(onFinished)
+    val t0 = remember { SystemClock.uptimeMillis() }
+    val firstFrameUptimeMs = remember { AtomicLong(0L) }
+    val everReady = remember { AtomicBoolean(false) }
+    val disposed = remember { AtomicBoolean(false) }
+    val soundFired = remember { AtomicBoolean(false) }
+    val preparedSound = remember { AtomicReference<android.media.MediaPlayer?>(null) }
     val player =
         remember {
+            Log.i(TAG, "playing ${file.name} (${file.length()} bytes)")
             ExoPlayer.Builder(context).build().apply {
                 volume = 0f
                 repeatMode = Player.REPEAT_MODE_OFF
                 setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                playWhenReady = true
                 prepare()
             }
         }
-    // Smoothness trace (21-Nov, 'super jerky'): decoder, ExoPlayer's dropped frames, and missed UI vsyncs. The intro
-    // draws through a TextureView, so a missed app frame can drop a video frame ExoPlayer never counts (upper bound).
-    val refreshHz = remember { (context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.refreshRate ?: 0f }
+    // Smoothness trace: hardware decoder counters + UI vsync cadence while playing. Video presents directly via SurfaceView
+    // to SurfaceFlinger (MainContent is deferred until the intro finishes, so there is no competing SurfaceView or Home tree).
+    val refreshHz =
+        remember {
+            (context.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+                ?.refreshRate ?: 0f
+        }
     val gaps = remember { FrameGapCounter(FrameGapCounter.periodNs(refreshHz)) }
-    val traced = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val traced = remember { AtomicBoolean(false) }
     val traceSummary: (String) -> Unit = { why ->
         if (traced.compareAndSet(false, true)) {
             val c = player.videoDecoderCounters?.also { it.ensureUpdated() }
             JellytipTrace.log(
                 "intro",
-                "frames $why state=${player.playbackState} pos=${player.currentPosition}ms display=${refreshHz}Hz " +
-                    (c?.let { "rendered=${it.renderedOutputBufferCount} dropped=${it.droppedBufferCount} maxRun=${it.maxConsecutiveDroppedBufferCount} skipped=${it.skippedOutputBufferCount} toKeyframe=${it.droppedToKeyframeCount}" } ?: "counters=none") +
+                "frames $why surface=SurfaceView state=${player.playbackState} pos=${player.currentPosition}ms display=${refreshHz}Hz " +
+                    (
+                        c?.let {
+                            "rendered=${it.renderedOutputBufferCount} dropped=${it.droppedBufferCount} maxRun=${it.maxConsecutiveDroppedBufferCount} skipped=${it.skippedOutputBufferCount} toKeyframe=${it.droppedToKeyframeCount}"
+                        } ?: "counters=none"
+                    ) +
                     " " + gaps.summary(),
             )
         }
@@ -168,17 +214,49 @@ private fun IntroVideo(
         // Only while the video moves: the cold start's own jank before the first frame isn't the intro's
         while (isActive) withFrameNanos { if (player.isPlaying) gaps.onFrame(it) else gaps.pause() }
     }
-    DisposableEffect(player) {
+    DisposableEffect(player, soundEnabled) {
+        val soundMessage =
+            if (soundEnabled) {
+                player
+                    .createMessage { _, _ ->
+                        if (!disposed.get() && soundFired.compareAndSet(false, true)) {
+                            val mp = preparedSound.getAndSet(null)
+                            if (JellytipSound.start(mp)) {
+                                val now = SystemClock.uptimeMillis()
+                                val drift = introAudioDriftMs(firstFrameUptimeMs.get(), now)
+                                Log.i(TAG, "card sound started drift=${drift ?: 0L}ms")
+                                JellytipTrace.log("intro", "sound started target=${CARD_SOUND_AT_MS}ms drift=${drift ?: 0L}ms")
+                            }
+                        }
+                    }.setLooper(JellytipSound.looper)
+                    .setPosition(CARD_SOUND_AT_MS)
+                    .send()
+            } else {
+                null
+            }
         val listener =
             object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
                     Log.i(TAG, "player state=$state pos=${player.currentPosition}")
+                    if (state == Player.STATE_READY && everReady.compareAndSet(false, true)) {
+                        Log.i(TAG, "video ready after ${SystemClock.uptimeMillis() - t0} ms")
+                    }
                     if (state == Player.STATE_ENDED) {
                         traceSummary("ended")
                         scope.launch {
                             delay(HOLD_AFTER_END_MS)
                             finished()
                         }
+                    }
+                }
+
+                override fun onRenderedFirstFrame() {
+                    val now = SystemClock.uptimeMillis()
+                    if (firstFrameUptimeMs.compareAndSet(0L, now)) {
+                        val dt = now - t0
+                        Log.i(TAG, "first frame after $dt ms (pos=${player.currentPosition})")
+                        JellytipTrace.log("intro", "firstFrame +${dt}ms pos=${player.currentPosition}ms")
+                        JellytipPerf.mark("intro")
                     }
                 }
 
@@ -189,46 +267,55 @@ private fun IntroVideo(
             }
         player.addListener(listener)
         onDispose {
+            disposed.set(true)
+            runCatching { soundMessage?.cancel() }
+            JellytipSound.discard(preparedSound.getAndSet(null))
             traceSummary("disposed") // key skip (state=3) or failure/timeout (1/2); no-op after STATE_ENDED; before release nulls the counters
             player.removeListener(listener)
             player.release()
         }
     }
-    LaunchedEffect(player) {
-        val sound = if (soundEnabled) JellytipSound.prepare(context, R.raw.jellytip_intro_card) else null
-        var soundStarted = false
-        var everReady = false
-        val t0 = SystemClock.uptimeMillis()
-        Log.i(TAG, "playing ${file.name} (${file.length()} bytes)")
-        player.playWhenReady = true
-        try {
-            while (isActive) {
-                delay(40)
-                if (!soundStarted && player.currentPosition >= CARD_SOUND_AT_MS) {
-                    JellytipSound.start(sound)
-                    soundStarted = true
-                }
-                if (!everReady && player.playbackState == Player.STATE_READY) {
-                    everReady = true
-                    Log.i(TAG, "video ready after ${SystemClock.uptimeMillis() - t0} ms")
-                    com.github.damontecres.wholphin.jellytip.debug.JellytipPerf.mark("intro")
-                }
-                if (!everReady && SystemClock.uptimeMillis() - t0 > START_TIMEOUT_MS) {
-                    Log.i(TAG, "video not ready in $START_TIMEOUT_MS ms (state=${player.playbackState}); falling back to end card")
-                    failed() // never started: don't hold the user on a black screen
-                    break
+    LaunchedEffect(player, soundEnabled) {
+        if (soundEnabled) {
+            val mp = JellytipSound.prepare(context, R.raw.jellytip_intro_card)
+            if (mp != null) {
+                if (disposed.get()) {
+                    JellytipSound.discard(mp)
+                } else if (soundFired.get()) {
+                    JellytipSound.start(mp)
+                } else if (!preparedSound.compareAndSet(null, mp)) {
+                    JellytipSound.discard(mp)
+                } else if (disposed.get()) {
+                    JellytipSound.discard(preparedSound.getAndSet(null))
                 }
             }
-        } finally {
-            if (!soundStarted) JellytipSound.discard(sound)
         }
     }
+    LaunchedEffect(player) {
+        delay(START_TIMEOUT_MS)
+        val elapsed = SystemClock.uptimeMillis() - t0
+        if (
+            shouldTimeoutIntroStart(
+                firstFrameRendered = firstFrameUptimeMs.get() > 0L,
+                everReady = everReady.get() || player.playbackState == Player.STATE_READY,
+                currentPositionMs = player.currentPosition,
+                elapsedMs = elapsed,
+            )
+        ) {
+            Log.i(TAG, "video not ready in $START_TIMEOUT_MS ms (state=${player.playbackState}); falling back to end card")
+            failed() // never started: don't hold the user on a black screen
+        }
+    }
+    val presentationState = rememberPresentationState(player)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         PlayerSurface(
             player = player,
-            surfaceType = SURFACE_TYPE_TEXTURE_VIEW, // capturable, and no SurfaceView z-order trouble under the Compose overlay
+            surfaceType = SURFACE_TYPE_SURFACE_VIEW,
             modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
         )
+        if (presentationState.coverSurface) {
+            Box(Modifier.fillMaxSize().background(CardBackground))
+        }
     }
 }
 
@@ -241,6 +328,7 @@ private fun IntroEndCard(
     val alpha = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         Log.i(TAG, "end card shown (no video)")
+        JellytipPerf.mark("intro")
         val sound = if (soundEnabled) JellytipSound.prepare(context, R.raw.jellytip_intro_card) else null
         withFrameNanos { }
         JellytipSound.start(sound)

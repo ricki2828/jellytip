@@ -34,13 +34,20 @@ class HomeCache
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        /** Called as early as possible (during the intro): connect to the server and warm images from the snapshot. */
+        /** Called as early as possible (during the intro): connect to the server and warm the first-screen snapshot. */
         fun warmUp() {
             scope.launch {
                 try {
-                    store.read()?.let { prefetcher.warmFromSnapshot(it) }
-                    // Server rows keep their own snapshot (needs the signed-in user, so it may be skipped this early)
-                    rows.warmFromSnapshot()
+                    val snapshot = store.read()
+                    if (com.github.damontecres.wholphin.jellytip.JellytipSession.introCovering) {
+                        kotlinx.coroutines.delay(500)
+                    }
+                    snapshot?.let { prefetcher.warmFromSnapshot(it) }
+                    val user = kotlinx.coroutines.withTimeoutOrNull(5_000) { serverRepository.currentUserFlow.filterNotNull().first() }
+                    if (user != null) {
+                        rows.warmFromSnapshot()
+                        if (rows.peek("home") == null) rows.load("home")
+                    }
                 } catch (ex: Exception) {
                     Timber.w(ex, "Snapshot warm-up failed")
                 }

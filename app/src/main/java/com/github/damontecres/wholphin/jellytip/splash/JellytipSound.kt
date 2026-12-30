@@ -4,8 +4,11 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import androidx.annotation.RawRes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -16,9 +19,18 @@ import timber.log.Timber
  *
  * The player outlives the composable that started it: the Rhodes tail is allowed to ring on after the
  * visuals end. [stop] fades it out quickly, used when the user skips.
+ *
+ * Uses its own audio [HandlerThread] ([looper]) so ExoPlayer's media-clock message at [CARD_SOUND_AT_MS]
+ * fires without waiting on the main thread.
  */
 object JellytipSound {
-    private val main = Handler(Looper.getMainLooper())
+    private val lock = Any()
+    private val audioThread: HandlerThread by lazy {
+        HandlerThread("jellytip-sound", Process.THREAD_PRIORITY_AUDIO).apply { start() }
+    }
+    val looper: Looper
+        get() = audioThread.looper
+    private val handler: Handler by lazy { Handler(looper) }
     private var current: MediaPlayer? = null
 
     /** Decode the asset ahead of time so [start] is instant. Call off the main thread. */
@@ -42,11 +54,11 @@ object JellytipSound {
                     prepare()
                     // Cancelled while decoding: nobody will own this player, so release it here
                     if (!isActive) {
-                        release()
-                        throw kotlinx.coroutines.CancellationException("prepare cancelled")
+                        safeRelease(this)
+                        throw CancellationException("prepare cancelled")
                     }
                 }
-            } catch (ex: kotlinx.coroutines.CancellationException) {
+            } catch (ex: CancellationException) {
                 throw ex
             } catch (ex: Exception) {
                 Timber.w(ex, "Jellytip: could not prepare sound %s", resId)
@@ -54,32 +66,52 @@ object JellytipSound {
             }
         }
 
-    /** Start a prepared player; releases it when done. Must be called on the main thread. */
-    fun start(player: MediaPlayer?) {
-        if (player == null) return
-        try {
-            current?.let { release(it) }
-            current = player
-            player.setOnCompletionListener {
-                release(it)
-                if (current === it) current = null
+    /** Start a prepared player; releases it when done. Thread-safe (main or [looper]). */
+    fun start(player: MediaPlayer?): Boolean {
+        if (player == null) return false
+        var previous: MediaPlayer? = null
+        return try {
+            synchronized(lock) {
+                previous = current
+                current = player
+            }
+            previous?.let { if (it !== player) safeRelease(it) }
+            player.setOnCompletionListener { completed ->
+                synchronized(lock) {
+                    if (current === completed) current = null
+                }
+                safeRelease(completed)
             }
             player.start()
+            true
         } catch (ex: Exception) {
             Timber.w(ex, "Jellytip: could not start sound")
-            release(player)
+            synchronized(lock) {
+                if (current === player) current = null
+            }
+            safeRelease(player)
+            false
         }
     }
 
     /** Throw away a prepared player that was never started. */
     fun discard(player: MediaPlayer?) {
-        if (player != null && player !== current) release(player)
+        if (player == null) return
+        val shouldRelease =
+            synchronized(lock) {
+                player !== current
+            }
+        if (shouldRelease) safeRelease(player)
     }
 
     /** Fade out and release whatever is playing. */
     fun stop() {
-        val p = current ?: return
-        current = null
+        val p =
+            synchronized(lock) {
+                val active = current ?: return
+                current = null
+                active
+            }
         var step = 0
         val steps = 6
         val tick =
@@ -89,17 +121,19 @@ object JellytipSound {
                     try {
                         val v = (1f - step / steps.toFloat()).coerceAtLeast(0f)
                         p.setVolume(v, v)
-                    } catch (ex: Exception) {
+                    } catch (_: Exception) {
                         // player already released
                     }
-                    if (step >= steps) release(p) else main.postDelayed(this, 30)
+                    if (step >= steps) safeRelease(p) else handler.postDelayed(this, 30)
                 }
             }
-        main.post(tick)
+        handler.post(tick)
     }
 
-    private fun release(p: MediaPlayer) {
+    private fun safeRelease(p: MediaPlayer) {
         try {
+            p.setOnCompletionListener(null)
+            p.setOnErrorListener(null)
             p.release()
         } catch (ex: Exception) {
             Timber.v(ex, "Jellytip: release failed")

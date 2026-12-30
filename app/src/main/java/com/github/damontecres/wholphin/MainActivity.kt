@@ -284,57 +284,68 @@ class MainActivity : AppCompatActivity() {
         setContent {
             MaterialTheme(colorScheme = Jellytip2030ThemeColors.darkScheme) {
                 Surface(Modifier.fillMaxSize()) {
+                    var introActive by remember {
+                        mutableStateOf(savedInstanceState == null && !com.github.damontecres.wholphin.jellytip.JellytipSession.introHandled)
+                    }
                     val userPreferences by userPreferencesService.flow.collectAsState(null)
-                    if (userPreferences == null) {
-                        // Show loading page if it is taking a while to get app preferences
-                        var showLoading by remember { mutableStateOf(false) }
-                        LaunchedEffect(Unit) {
-                            delay(500.milliseconds)
-                            Timber.i("Showing loading page")
-                            showLoading = true
-                        }
-                        if (showLoading) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .background(Color.Black),
-                            ) {
-                                LoadingPage()
+                    userPreferences?.let { loadedPreferences ->
+                        CoilConfig(
+                            prefs = loadedPreferences.appPreferences,
+                            okHttpClient = okHttpClient,
+                            debugLogging = false,
+                            enableCache = true,
+                        )
+                    }
+                    if (!introActive) {
+                        if (userPreferences == null) {
+                            // Show loading page if it is taking a while to get app preferences
+                            var showLoading by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) {
+                                delay(500.milliseconds)
+                                Timber.i("Showing loading page")
+                                showLoading = true
                             }
-                        }
-                    } else {
-                        userPreferences?.let { userPreferences ->
-                            val appPreferences = userPreferences.appPreferences
-                            CoilConfig(
-                                prefs = appPreferences,
-                                okHttpClient = okHttpClient,
-                                debugLogging = false,
-                                enableCache = true,
-                            )
-                            LaunchedEffect(appPreferences.debugLogging) {
-                                DebugLogTree.INSTANCE.enabled = appPreferences.debugLogging
-                            }
-                            CompositionLocalProvider(LocalImageUrlService provides imageUrlService) {
-                                WholphinTheme(
-                                    true,
-                                    appThemeColors = appPreferences.interfacePreferences.appThemeColors,
+                            if (showLoading) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black),
                                 ) {
-                                    ProvideLocalClock {
-                                        MainContent(
-                                            backStack = setupNavigationManager.backStack,
-                                            navigationManager = navigationManager,
-                                            userPreferences = userPreferences,
-                                            backdropService = backdropService,
-                                            screensaverService = screensaverService,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
+                                    LoadingPage()
+                                }
+                            }
+                        } else {
+                            userPreferences?.let { userPreferences ->
+                                val appPreferences = userPreferences.appPreferences
+                                LaunchedEffect(appPreferences.debugLogging) {
+                                    DebugLogTree.INSTANCE.enabled = appPreferences.debugLogging
+                                }
+                                CompositionLocalProvider(LocalImageUrlService provides imageUrlService) {
+                                    WholphinTheme(
+                                        true,
+                                        appThemeColors = appPreferences.interfacePreferences.appThemeColors,
+                                    ) {
+                                        ProvideLocalClock {
+                                            MainContent(
+                                                backStack = setupNavigationManager.backStack,
+                                                navigationManager = navigationManager,
+                                                userPreferences = userPreferences,
+                                                backdropService = backdropService,
+                                                screensaverService = screensaverService,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    JellytipSplashOverlay(userPreferencesDataStore, savedInstanceState == null)
+                    JellytipSplashOverlay(
+                        dataStore = userPreferencesDataStore,
+                        coldStart = savedInstanceState == null,
+                        onActiveChanged = { introActive = it },
+                    )
                 }
             }
         }
@@ -581,6 +592,8 @@ class MainActivityViewModel
                 }
             }
             viewModelScope.launchDefault {
+                // Defer the ~200 MediaCodecList probes until the cold-start intro finishes opening its decoder
+                com.github.damontecres.wholphin.jellytip.JellytipSession.awaitIntroDone()
                 // Create the mediaCodecCapabilitiesTest if needed
                 deviceProfileService.mediaCodecCapabilitiesTest.supportsAVC()
             }

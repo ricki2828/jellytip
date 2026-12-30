@@ -469,9 +469,9 @@ class JellytipRowsService
             }
         }
 
-        /** Cold start (during the intro): warm the images of the saved server rows. */
-        fun warmFromSnapshot() {
-            val thumbs = snapshotRows().values.flatMap { it.thumbs }
+        /** Cold start (during the intro): warm only the first visible saved server rows so heap/GC stay quiet. */
+        fun warmFromSnapshot(maxRows: Int = HomeImagePrefetcher.COLD_START_WARM_ROWS) {
+            val thumbs = snapshotRows().values.take(maxRows.coerceAtLeast(0)).flatMap { it.thumbs }
             if (thumbs.isNotEmpty()) prefetcher.warmThumbs(thumbs)
         }
 

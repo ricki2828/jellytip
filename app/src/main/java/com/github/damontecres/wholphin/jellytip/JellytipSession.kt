@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import kotlinx.coroutines.flow.first
 
 /**
  * Process-wide state for the splash/ident features.
@@ -12,6 +13,24 @@ object JellytipSession {
     /** Set once the cold-start intro has been shown (or skipped) in this process. */
     @Volatile
     var introHandled = false
+
+    /** True while the cold-start intro overlay is actively covering the screen. */
+    val introCoveringFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+
+    val introCovering: Boolean
+        get() = introCoveringFlow.value
+
+    fun setIntroCovering(covering: Boolean) {
+        introCoveringFlow.value = covering
+    }
+
+    /** Suspends while the cold-start intro overlay is covering the screen (bounded by [timeoutMs]). */
+    suspend fun awaitIntroDone(timeoutMs: Long = 10_000L) {
+        if (!introCoveringFlow.value) return
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            introCoveringFlow.first { !it }
+        }
+    }
 
     /** Bumped when the cold-start intro hands over, so Home can focus its first row explicitly. */
     @Volatile
