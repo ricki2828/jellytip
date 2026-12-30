@@ -1188,7 +1188,7 @@ button.overview.open {
   opacity: 1;
   pointer-events: auto;
 }
-/* Audio & subtitles / "What did they say?" fade with the rest of the controls; stay while their menu is open or focused */
+/* Audio & subtitles fades with the rest of the controls; stays while its menu is open or focused */
 .player .player-track-trigger,
 .player .iptv-tracks-button {
   opacity: 0;
@@ -1217,9 +1217,9 @@ button.overview.open {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The buttons at the top right are placed on their own: keep the title and "Direct" out from under them */
+/* The Audio & subtitles button at the top right is placed on its own: keep the title and "Direct" out from under it */
 .player:has(> .player-track-trigger) .player-top {
-  padding-right: calc(var(--pad) + 310px);
+  padding-right: calc(var(--pad) + 165px);
 }
 .player-method {
   margin-left: auto;
@@ -1865,7 +1865,7 @@ button.overview.open {
     padding: calc(8px + env(safe-area-inset-top, 0px)) max(var(--pad), env(safe-area-inset-right, 0px)) 8px max(var(--pad), env(safe-area-inset-left, 0px));
   }
   .player:has(> .player-track-trigger) .player-top {
-    padding-right: calc(max(var(--pad), env(safe-area-inset-right, 0px)) + 290px);
+    padding-right: calc(max(var(--pad), env(safe-area-inset-right, 0px)) + 160px);
   }
   .player-track-trigger {
     top: calc(8px + env(safe-area-inset-top, 0px));
@@ -2473,7 +2473,7 @@ button.overview.open {
 .continue-more:focus-visible {
   opacity: 1;
 }
-/* Upright phone: no room beside the buttons, so the title goes on its own line under them */
+/* Upright phone: keep Back and Audio & subtitles on the first line, with the title on its own line under them */
 @media (max-width: 560px) {
   .player:has(> .player-track-trigger) .player-top {
     flex-wrap: wrap;
@@ -2483,23 +2483,6 @@ button.overview.open {
   .player:has(> .player-track-trigger) .player-title {
     order: 1;
     flex: 0 0 100%;
-  }
-}
-/* Narrow phone (360 and 384 px are common): Back does not fit beside the two buttons either. Back and the title share the first
-   line, the buttons go under them */
-@media (max-width: 389px) {
-  .player:has(> .player-track-trigger) .player-top {
-    flex-wrap: nowrap;
-  }
-  .player:has(> .player-track-trigger) .player-title {
-    order: 0;
-    flex: 1 1 auto;
-  }
-  .player:has(> .player-track-trigger) .player-top > .btn {
-    flex: none;
-  }
-  .player > .player-track-trigger {
-    top: calc(60px + env(safe-area-inset-top, 0px));
   }
 }
 @media (hover: none) {

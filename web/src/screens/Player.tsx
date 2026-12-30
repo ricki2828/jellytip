@@ -33,7 +33,6 @@ import { autoMatch } from "../api/subSync";
 import { clampNudge, doneNote, findNewTrack, isAutoMatched, loadNudge, progressText, saveNudge, stepNudge, trackIdentity } from "../lib/subSync.ts";
 import { useSubtitlePrefs } from "../lib/useSubtitlePrefs.ts";
 import { jellyfinAudioLabel, playerKeyWhileMenu } from "../lib/trackMenu.ts";
-import { replayDone, replayTarget, reportedSubtitle, startReplay, type Replay } from "../lib/captionReplay.ts";
 import { isPhone, useIsPhone, useUpright } from "../lib/device";
 import { noteNativeFullscreen, useFullscreen } from "../lib/useFullscreen";
 import { localPosition, playableDownload, recordProgress, subtitleText, type DownloadRecord } from "../lib/downloads";
@@ -112,15 +111,12 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const [duration, setDuration] = useState(0);
   const durationRef = useRef(0);
   durationRef.current = duration;
-  // Time-derived flags that rarely flip (crossing t=2s or final 40s); clock/scrubber/subtitles read timeupdate in their own leaf components
+  // Time-derived flag that rarely flips (entering final 40s); clock/scrubber/subtitles read timeupdate in their own leaf components
   const [nearEnd, setNearEnd] = useState(false);
-  const [canReplay, setCanReplay] = useState(false);
   const syncTimeFlags = useCallback((t: number, dur: number) => {
     const rem = dur - t;
     const near = rem > 0 && rem < NEXT_UP_SECONDS;
     setNearEnd((prev) => (prev === near ? prev : near));
-    const ok = replayTarget(t, 0) != null;
-    setCanReplay((prev) => (prev === ok ? prev : ok));
   }, []);
   const [buffering, setBuffering] = useState(true);
   const [controls, setControls] = useState(true);
@@ -132,7 +128,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const canFindSubs = useCanManageSubtitles();
   const { prefs } = usePrefs({ defer: true });
   const { prefs: subPrefs, setPrefs: setSubPrefs, vars: subVars } = useSubtitlePrefs();
-  const replayRef = useRef<Replay | null>(null);
   const [subIndex, setSubIndex] = useState<number>(-1);
   const [cues, setCues] = useState<Cue[]>([]);
   const [delay, setDelayState] = useState<number>(0); // per title + subtitle track, see applyDelay
@@ -170,7 +165,7 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   const lastSecRef = useRef<number | null>(null);
   const position = () => (finishedRef.current && durationRef.current) ? durationRef.current * TICKS_PER_SECOND : (stopPositionSec(videoRef.current?.currentTime, lastSecRef.current) ?? 0) * TICKS_PER_SECOND;
   const report = useCallback(
-    () => ({ itemId: id, plan: planRef.current!, positionTicks: position(), paused: videoRef.current?.paused, subtitleStreamIndex: reportedSubtitle(subIndexRef.current, replayRef.current) }),
+    () => ({ itemId: id, plan: planRef.current!, positionTicks: position(), paused: videoRef.current?.paused, subtitleStreamIndex: subIndexRef.current }),
     [id],
   );
 
@@ -367,7 +362,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     setCredits(false);
     setNextSure(false);
     finishedRef.current = false;
-    setCanReplay(false);
     // Today's lookup (the next library episode) first; a split show then replaces it with the merged answer (lib/playerNext)
     const applyNext = (it: Item, all: Item[]) => {
       if (thenId) return;
@@ -384,7 +378,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     };
     if (thenId && /^[0-9a-f]{32}$/i.test(thenId)) getItem(thenId).then((t) => setNext(t), () => undefined);
     setCues([]);
-    replayRef.current = null;
     setBuffering(true);
     localRef.current = null;
     (async () => {
@@ -870,7 +863,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
     const newTrack = select ? addedSubtitle(old, streams) : null;
     const added = newTrack?.IsTextSubtitleStream ? newTrack : null;
     if (added) {
-      replayRef.current = null;
       remember({ subtitle: added.Index });
       setSubIndex(added.Index);
     } else setSubIndex((cur) => remapActive(old, streams, cur));
@@ -903,7 +895,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           const at = streams ? findNewTrack(planRef.current?.source.MediaStreams ?? [], streams, r.newStreamIndex, r.fileName) : null;
           if (fresh && at != null) {
             addedSubtitles(fresh);
-            replayRef.current = null;
             remember({ subtitle: at });
             setSubIndex(at);
             return;
@@ -919,19 +910,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
   };
   const onMenuOpenChange = useCallback((o: boolean) => { setMenu(o); menuRef.current = o; if (o) setControls(true); else poke(); }, [poke]);
   const textSubs = subs.filter((x) => x.IsTextSubtitleStream);
-  /** "What did they say?": back ~10 s with captions on, then the previous subtitle state returns once that span has played */
-  const replayCaptions = () => {
-    const v = videoRef.current;
-    if (!v) return;
-    const pick = textSubs.find((x) => x.Index === plan?.source.DefaultSubtitleStreamIndex) ?? textSubs[0];
-    const r = startReplay(v.currentTime, subIndex, pick ? pick.Index : null, 0, replayRef.current);
-    if (!r) return;
-    replayRef.current = r.replay;
-    if (r.show != null) setSubIndex(r.show);
-    seekTarget.current = r.seekTo;
-    v.currentTime = r.seekTo;
-    setMenu(false);
-  };
   const phone = useIsPhone();
   const upright = useUpright();
   const end: EndState = { upright: phone && upright, chained: !!channel || !!thenId, hasNext: !!next || !!nextTv, credits, marked: !!endCredits(skips, duration), nearEnd, waiting: waitingNext, stayed: stayed === id };
@@ -997,11 +975,6 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
           lastSecRef.current = t;
           syncTimeFlags(t, isFinite(e.currentTarget.duration) ? e.currentTarget.duration : durationRef.current);
           watch.tick(t);
-          const r = replayRef.current;
-          if (r && replayDone(r, t)) {
-            replayRef.current = null;
-            setSubIndex(r.restore);
-          }
         }}
         onDurationChange={(e) => {
           const d = isFinite(e.currentTarget.duration) ? e.currentTarget.duration : (item?.RunTimeTicks ?? 0) / TICKS_PER_SECOND;
@@ -1071,10 +1044,9 @@ export function Player({ id, startParam, thenId, chId, offSchedule = false }: { 
         subtitles={subs.map((x) => ({ id: String(x.Index), label: subLabel(x) + (x.IsTextSubtitleStream ? "" : " (image, not supported yet)"), active: x.Index === subIndex, disabled: !x.IsTextSubtitleStream }))}
         subtitlesOff={subIndex < 0}
         onPickAudio={(v) => chooseAudio(Number(v))}
-        onPickSubtitle={(v) => { replayRef.current = null; const n = v == null ? -1 : Number(v); remember({ subtitle: n }); setSubIndex(n); }}
+        onPickSubtitle={(v) => { const n = v == null ? -1 : Number(v); remember({ subtitle: n }); setSubIndex(n); }}
         prefs={subPrefs}
         onPrefs={setSubPrefs}
-        replay={textSubs.length ? { disabled: !canReplay, run: replayCaptions } : undefined}
         barClassName="player-track-trigger"
         onActivity={poke}
         findSubtitles={canFindSubs && item && !localRef.current ? () => setFindSubs("pick") : undefined}

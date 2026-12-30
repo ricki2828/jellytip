@@ -6,9 +6,9 @@ import { plainName } from "../src/lib/channelName.ts";
 
 const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
 
-test("the player's title keeps clear of the buttons at the top right", () => {
+test("the player's title keeps clear of the Audio & subtitles button at the top right", () => {
   const css = src("styles.css");
-  assert.match(css, /\.player:has\(> \.player-track-trigger\) \.player-top \{\s*padding-right: calc\(var\(--pad\) \+ 310px\)/);
+  assert.match(css, /\.player:has\(> \.player-track-trigger\) \.player-top \{\s*padding-right: calc\(var\(--pad\) \+ 165px\)/);
   assert.match(css, /max-width: 560px\) \{\s*\.player:has\(> \.player-track-trigger\) \.player-top \{\s*flex-wrap: wrap/);
 });
 
@@ -26,8 +26,9 @@ test("only a country in front is taken off a channel's name", () => {
   for (const [a, b] of [["UK: Channel One", "Channel One"], ["NZ | Channel Two", "Channel Two"], ["ABC - One", "ABC - One"], ["TV-3", "TV-3"], ["ABC", "ABC"], ["UK:", "UK:"], ["Channel One", "Channel One"]]) assert.equal(plainName(a), b, a);
 });
 
-test("on a narrow phone the player's two buttons go under Back", () => {
-  assert.match(src("styles.css"), /max-width: 389px\) \{[\s\S]{0,520}\.player > \.player-track-trigger \{\s*top: calc\(60px/);
+test("TrackMenu does not render the removed caption-replay button", () => {
+  const tsx = src("components/TrackMenu.tsx");
+  assert.doesNotMatch(tsx, /What did they say\?|track-replay/);
 });
 
 test("Ways to watch on a phone: the button keeps the width of its label, long text beside it wraps", () => {
