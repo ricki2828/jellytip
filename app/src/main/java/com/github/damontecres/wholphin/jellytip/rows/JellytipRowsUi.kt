@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -63,6 +64,8 @@ import com.github.damontecres.wholphin.jellytip.home.JellytipHomeViewModel
 import com.github.damontecres.wholphin.jellytip.home.JellytipPalette
 import com.github.damontecres.wholphin.jellytip.home.JellytipTrailerControl
 import com.github.damontecres.wholphin.jellytip.home.jellytipRowOptions
+import com.github.damontecres.wholphin.jellytip.kit.JtIcon
+import com.github.damontecres.wholphin.jellytip.kit.JtIcons
 import com.github.damontecres.wholphin.jellytip.jellytipRowBleed
 import com.github.damontecres.wholphin.jellytip.rememberIsJellytipAdmin
 import com.github.damontecres.wholphin.jellytip.rememberJellytipSizes
@@ -836,7 +839,6 @@ internal fun MissingPoster(
     part: JellytipCollection.Missing,
     showGetIt: Boolean,
 ) {
-    val sizes = rememberJellytipSizes()
     var failed by remember(part.posterUrl) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().alpha(0.35f)) {
@@ -853,20 +855,32 @@ internal fun MissingPoster(
             }
         }
         if (showGetIt) {
-            Text(
-                text = "Get it",
-                color = Color.White,
-                fontFamily = JellytipFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = sizes.sp(com.github.damontecres.wholphin.jellytip.JellytipLayout.MIN_TEXT_PX),
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 8.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            GetItBadge(Modifier.align(Alignment.BottomCenter))
         }
+    }
+}
+
+/** "Get it" on a title that is not in the library and can be asked for: OK opens its page, where it is requested. */
+@Composable
+internal fun GetItBadge(modifier: Modifier = Modifier) {
+    val sizes = rememberJellytipSizes()
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .padding(bottom = 8.dp)
+                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        JtIcon(JtIcons.Get, tint = Color.White, size = 16.dp)
+        Text(
+            text = "Get it",
+            color = Color.White,
+            fontFamily = JellytipFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = sizes.sp(com.github.damontecres.wholphin.jellytip.JellytipLayout.MIN_TEXT_PX),
+        )
     }
 }
 
