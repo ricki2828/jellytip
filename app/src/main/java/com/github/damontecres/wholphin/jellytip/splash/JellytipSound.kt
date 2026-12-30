@@ -37,6 +37,11 @@ object JellytipSound {
     /** Current stop generation; pass to [start] so a sound queued just as [stop] ran is discarded instead of started. */
     fun generation(): Long = synchronized(lock) { stopGeneration }
 
+    internal fun isGenerationCurrent(
+        expectedGeneration: Long?,
+        currentGeneration: Long,
+    ): Boolean = expectedGeneration == null || expectedGeneration == currentGeneration
+
     /** Decode the asset ahead of time so [start] is instant. Call off the main thread. */
     suspend fun prepare(
         context: Context,
@@ -80,7 +85,7 @@ object JellytipSound {
         return try {
             val stale =
                 synchronized(lock) {
-                    if (expectedGeneration != null && expectedGeneration != stopGeneration) {
+                    if (!isGenerationCurrent(expectedGeneration, stopGeneration)) {
                         true
                     } else {
                         previous = current

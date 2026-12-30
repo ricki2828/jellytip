@@ -85,10 +85,58 @@ class JellytipIntroTimingTest {
     @Test
     fun soundStopInvalidatesGenerationForQueuedStarts() {
         val gen0 = JellytipSound.generation()
+        assertTrue(JellytipSound.isGenerationCurrent(gen0, JellytipSound.generation()))
+        assertTrue(JellytipSound.isGenerationCurrent(null, JellytipSound.generation()))
         JellytipSound.stop()
         val gen1 = JellytipSound.generation()
         assertTrue(gen1 > gen0)
-        assertFalse(JellytipSound.start(null, expectedGeneration = gen0))
+        assertFalse(JellytipSound.isGenerationCurrent(gen0, gen1))
+        assertTrue(JellytipSound.isGenerationCurrent(gen1, gen1))
+    }
+
+    @Test
+    fun oncePerDayGatePlaysOnlyOnFirstLaunchOfLocalDay() {
+        assertTrue(
+            shouldShowIntroToday(
+                coldStart = true,
+                introHandledThisProcess = false,
+                lastShownIsoDay = null,
+                todayIsoDay = "2026-12-30",
+            ),
+        )
+        assertTrue(
+            shouldShowIntroToday(
+                coldStart = true,
+                introHandledThisProcess = false,
+                lastShownIsoDay = "2026-12-29",
+                todayIsoDay = "2026-12-30",
+            ),
+        )
+        assertFalse(
+            shouldShowIntroToday(
+                coldStart = true,
+                introHandledThisProcess = false,
+                lastShownIsoDay = "2026-12-30",
+                todayIsoDay = "2026-12-30",
+            ),
+        )
+        assertFalse(
+            shouldShowIntroToday(
+                coldStart = false,
+                introHandledThisProcess = false,
+                lastShownIsoDay = "2026-12-29",
+                todayIsoDay = "2026-12-30",
+            ),
+        )
+        assertFalse(
+            shouldShowIntroToday(
+                coldStart = true,
+                introHandledThisProcess = true,
+                lastShownIsoDay = "2026-12-29",
+                todayIsoDay = "2026-12-30",
+            ),
+        )
+        assertEquals("Press any button to skip", INTRO_SKIP_HINT_TEXT)
     }
 
     @Test

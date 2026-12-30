@@ -212,7 +212,7 @@ fun JellytipHomeHero(
     androidx.compose.runtime.SideEffect { JellytipTrailerControl.heroSoundSetting = heroPrefSound || settings.trailerSound }
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) {
-        delay(3000) // home content first; the ~6 MB download is for the next launch
+        delay(15_000) // home browsing settles first; the ~3 MB download is for tomorrow's launch
         viewModel.refreshIntro(com.github.damontecres.wholphin.jellytip.splash.JellytipIntroCache.dir(appContext))
     }
 

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,7 +40,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -51,10 +56,14 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.jellytip.debug.FrameGapCounter
 import com.github.damontecres.wholphin.jellytip.debug.JellytipPerf
 import com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
+import com.github.damontecres.wholphin.jellytip.JellytipSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -62,8 +71,13 @@ import java.util.concurrent.atomic.AtomicReference
 private val CardBackground = Color(0xFF0A0A0A)
 private val InstrumentSans = FontFamily(Font(R.font.instrument_sans))
 
-/** Where [com.github.damontecres.wholphin.jellytip.JellytipApi.refreshIntro] keeps the downloaded intro. */
+/** Where [com.github.damontecres.wholphin.jellytip.JellytipApi.refreshIntro] keeps the downloaded intro and daily gate. */
 object JellytipIntroCache {
+    private const val LAST_SHOWN_DAY_FILE = "intro.shown_day"
+
+    @Volatile
+    private var lastShownDayMemo: String? = null
+
     fun dir(context: Context): File = File(context.filesDir, "jellytip-intro")
 
     /** The cached intro video, or null on first run / after a failed download. Do the disk check off the main thread. */
@@ -73,13 +87,73 @@ object JellytipIntroCache {
         Log.i("JellytipIntro", if (f != null) "cache hit version=$version bytes=${f.length()}" else "cache miss (dir=${dir(context)})")
         return f
     }
+
+    private fun todayIsoDay(): String = LocalDate.now().toString()
+
+    private fun readLastShownDay(context: Context): String? {
+        lastShownDayMemo?.let { return it }
+        return runCatching {
+            File(dir(context), LAST_SHOWN_DAY_FILE)
+                .takeIf { it.isFile }
+                ?.readText()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.also { lastShownDayMemo = it }
+        }.getOrNull()
+    }
+
+    /** True when the cold-start intro has not yet played during the current local calendar day. */
+    fun shouldPlayToday(
+        context: Context,
+        coldStart: Boolean,
+    ): Boolean {
+        val today = todayIsoDay()
+        val last = readLastShownDay(context)
+        val show =
+            shouldShowIntroToday(
+                coldStart = coldStart,
+                introHandledThisProcess = JellytipSession.introHandled,
+                lastShownIsoDay = last,
+                todayIsoDay = today,
+            )
+        if (coldStart && !JellytipSession.introHandled && !show && last == today) {
+            Log.i(TAG, "skipping intro: already shown today ($today)")
+        }
+        return show
+    }
+
+    /** Record that today's cold-start intro was shown (or skipped by the viewer) so later launches today open straight to Home. */
+    fun markShownToday(context: Context) {
+        val today = todayIsoDay()
+        if (lastShownDayMemo == today) return
+        lastShownDayMemo = today
+        val targetDir = dir(context)
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching {
+                targetDir.mkdirs()
+                File(targetDir, LAST_SHOWN_DAY_FILE).writeText(today)
+            }
+        }
+    }
 }
 
 /** The video's own end card starts fading in at about 5.2 s and is fully up by 5.8 s; the chord lands as it settles. */
 internal const val CARD_SOUND_AT_MS = 5300L
 private const val HOLD_AFTER_END_MS = 400L
 internal const val START_TIMEOUT_MS = 2500L
+internal const val INTRO_SKIP_HINT_TEXT = "Press any button to skip"
 private const val TAG = "JellytipIntro"
+
+/**
+ * True when the cold-start intro should run: fresh Activity launch ([coldStart]), not yet handled in this process,
+ * and not already shown on [todayIsoDay] (local calendar date, e.g. "2026-12-30").
+ */
+internal fun shouldShowIntroToday(
+    coldStart: Boolean,
+    introHandledThisProcess: Boolean,
+    lastShownIsoDay: String?,
+    todayIsoDay: String,
+): Boolean = coldStart && !introHandledThisProcess && lastShownIsoDay != todayIsoDay
 
 /**
  * True only when [elapsedMs] exceeded [timeoutMs] and playback never rendered a first frame or advanced its clock.
@@ -130,7 +204,7 @@ fun JellytipIntroClassy(
 @Composable
 private fun CardSurface(
     modifier: Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) = Box(modifier.fillMaxSize().background(CardBackground)) { content() }
 
 @OptIn(UnstableApi::class)
@@ -255,6 +329,7 @@ private fun IntroVideo(
                     val now = SystemClock.uptimeMillis()
                     if (firstFrameUptimeMs.compareAndSet(0L, now)) {
                         val dt = now - t0
+                        JellytipIntroCache.markShownToday(context)
                         Log.i(TAG, "first frame after $dt ms (pos=${player.currentPosition})")
                         JellytipTrace.log("intro", "firstFrame +${dt}ms pos=${player.currentPosition}ms")
                         JellytipPerf.mark("intro")
@@ -286,8 +361,13 @@ private fun IntroVideo(
                     JellytipSound.start(mp, soundGeneration)
                 } else if (!preparedSound.compareAndSet(null, mp)) {
                     JellytipSound.discard(mp)
-                } else if (disposed.get()) {
-                    JellytipSound.discard(preparedSound.getAndSet(null))
+                } else {
+                    if (soundFired.get()) {
+                        preparedSound.getAndSet(null)?.let { JellytipSound.start(it, soundGeneration) }
+                    }
+                    if (disposed.get()) {
+                        JellytipSound.discard(preparedSound.getAndSet(null))
+                    }
                 }
             }
         }
@@ -316,7 +396,32 @@ private fun IntroVideo(
         )
         if (presentationState.coverSurface) {
             Box(Modifier.fillMaxSize().background(CardBackground))
+        } else {
+            IntroSkipHint()
         }
+    }
+}
+
+@Composable
+private fun BoxScope.IntroSkipHint() {
+    Box(
+        modifier =
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 48.dp, bottom = 36.dp)
+                .background(Color(0x730A0A0A), RoundedCornerShape(6.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        BasicText(
+            text = INTRO_SKIP_HINT_TEXT,
+            style =
+                TextStyle(
+                    color = Color(0xFFF0ECE4).copy(alpha = 0.78f),
+                    fontFamily = InstrumentSans,
+                    fontSize = 13.sp,
+                    letterSpacing = 0.03.em,
+                ),
+        )
     }
 }
 
@@ -329,6 +434,7 @@ private fun IntroEndCard(
     val alpha = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         Log.i(TAG, "end card shown (no video)")
+        JellytipIntroCache.markShownToday(context)
         JellytipPerf.mark("intro")
         val sound = if (soundEnabled) JellytipSound.prepare(context, R.raw.jellytip_intro_card) else null
         withFrameNanos { }
@@ -337,7 +443,10 @@ private fun IntroEndCard(
         delay(1000)
         onFinished()
     }
-    CardSurface(Modifier.graphicsLayer { this.alpha = alpha.value }) { EndCardContent() }
+    CardSurface(Modifier.graphicsLayer { this.alpha = alpha.value }) {
+        EndCardContent()
+        IntroSkipHint()
+    }
 }
 
 /** Matches assets/endcard.png of the server's intro (icon, wordmark, slogan on #0A0A0A), scaled to the screen height. */

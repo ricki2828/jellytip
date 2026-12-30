@@ -41,6 +41,7 @@ fun JellytipSplashOverlay(
     coldStart: Boolean,
     onActiveChanged: (Boolean) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var visible by remember { mutableStateOf(coldStart && !JellytipSession.introHandled) }
     var dismissedThisMount by remember { mutableStateOf(false) }
     val activeChanged by androidx.compose.runtime.rememberUpdatedState(onActiveChanged)
@@ -65,6 +66,7 @@ fun JellytipSplashOverlay(
         activeChanged(visible)
         if (visible) {
             JellytipOverlayKeys.onKey = {
+                JellytipIntroCache.markShownToday(context)
                 JellytipSound.stop()
                 dismiss()
             }
@@ -84,7 +86,6 @@ fun JellytipSplashOverlay(
         }
         return
     }
-    val context = LocalContext.current
     var loadState by remember { mutableStateOf<Pair<AppPreferences, File?>?>(null) }
     LaunchedEffect(Unit) {
         val reduced = JellytipSession.reducedMotion(context)
