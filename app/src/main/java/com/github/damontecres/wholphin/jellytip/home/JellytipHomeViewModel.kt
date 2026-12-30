@@ -87,7 +87,12 @@ class JellytipHomeViewModel
 
         suspend fun getExtras(item: BaseItem): JellytipExtras? = jellytipApi.getExtras(item)
 
-        /** Once home is up: download the newest cold-start intro for the next launch. */
+        /** Once home is up: schedule downloading the newest cold-start intro for tomorrow's launch on an app-lived scope. */
+        fun scheduleRefreshIntro(
+            dir: java.io.File,
+            delayMs: Long = 15_000L,
+        ) = jellytipApi.scheduleRefreshIntro(dir, delayMs)
+
         suspend fun refreshIntro(dir: java.io.File) = jellytipApi.refreshIntro(dir)
 
         /** Single Jellyfin backdrop capped at 1920 wide; episodes and seasons use their series' backdrop. */

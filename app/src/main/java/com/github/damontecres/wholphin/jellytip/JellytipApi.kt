@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -459,6 +460,20 @@ class JellytipApi
         }
 
         private val introRefreshStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val introRefreshScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val introRefreshScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + WholphinDispatchers.IO)
+
+        /** Schedule [refreshIntro] on an app-lived background scope so leaving Home early does not cancel tomorrow's cache update. */
+        fun scheduleRefreshIntro(
+            dir: File,
+            delayMs: Long = 15_000L,
+        ) {
+            if (!introRefreshScheduled.compareAndSet(false, true)) return
+            introRefreshScope.launch {
+                kotlinx.coroutines.delay(delayMs)
+                refreshIntro(dir)
+            }
+        }
 
         /**
          * Background, once per process: fetch the newest cold-start intro (~6 MB) into [dir] for the NEXT launch.

@@ -43,20 +43,14 @@ fun JellytipSplashOverlay(
 ) {
     val context = LocalContext.current
     var visible by remember { mutableStateOf(coldStart && !JellytipSession.introHandled) }
-    var dismissedThisMount by remember { mutableStateOf(false) }
     val activeChanged by androidx.compose.runtime.rememberUpdatedState(onActiveChanged)
     val focusManager = LocalFocusManager.current
     val dismiss: () -> Unit =
-        remember(coldStart) {
+        remember {
             {
                 JellytipOverlayKeys.onKey = null
                 JellytipSession.introHandled = true
                 JellytipSession.setIntroCovering(false)
-                if (coldStart) {
-                    JellytipSession.introFocusPending = true
-                    JellytipSession.introDoneTick.value++
-                }
-                dismissedThisMount = true
                 visible = false
                 activeChanged(false)
             }
@@ -77,11 +71,13 @@ fun JellytipSplashOverlay(
         }
     }
     if (!visible) {
-        // Intro just dismissed: hand focus to the screen that mounted underneath, once
-        LaunchedEffect(dismissedThisMount) {
-            if (coldStart && dismissedThisMount) {
+        // Intro gone (or already shown earlier today): hand focus to the screen underneath, once
+        LaunchedEffect(Unit) {
+            if (coldStart) {
                 withFrameNanos { }
                 focusManager.moveFocus(FocusDirection.Enter)
+                JellytipSession.introFocusPending = true
+                JellytipSession.introDoneTick.value++
             }
         }
         return

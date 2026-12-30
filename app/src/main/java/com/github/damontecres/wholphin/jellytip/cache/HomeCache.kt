@@ -36,17 +36,19 @@ class HomeCache
 
         /** Called as early as possible (during the intro): connect to the server and warm the first-screen snapshot. */
         fun warmUp() {
+            val wasIntroCovering = com.github.damontecres.wholphin.jellytip.JellytipSession.introCovering
             scope.launch {
                 try {
                     val snapshot = store.read()
-                    if (com.github.damontecres.wholphin.jellytip.JellytipSession.introCovering) {
+                    if (wasIntroCovering) {
                         kotlinx.coroutines.delay(500)
                     }
                     snapshot?.let { prefetcher.warmFromSnapshot(it) }
                     val user = kotlinx.coroutines.withTimeoutOrNull(5_000) { serverRepository.currentUserFlow.filterNotNull().first() }
                     if (user != null) {
                         rows.warmFromSnapshot()
-                        if (rows.peek("home") == null) rows.load("home")
+                        // Only pre-fetch the Home manifest while the intro holds Home unmounted; otherwise Home loads it directly
+                        if (wasIntroCovering && rows.peek("home") == null) rows.load("home")
                     }
                 } catch (ex: Exception) {
                     Timber.w(ex, "Snapshot warm-up failed")
