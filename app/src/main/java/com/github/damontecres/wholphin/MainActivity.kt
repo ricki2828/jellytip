@@ -278,6 +278,10 @@ class MainActivity : AppCompatActivity() {
             playerBackend = prefs.playbackPreferences.playerBackend
         }
 
+        // Mark intro covering before appStart / warmUp launch so their background deferrals see true from t=0
+        com.github.damontecres.wholphin.jellytip.JellytipSession.setIntroCovering(
+            savedInstanceState == null && !com.github.damontecres.wholphin.jellytip.JellytipSession.introHandled,
+        )
         viewModel.appStart(intent)
         // Overlaps the cold-start intro: open the server connection and warm home images from the last session
         homeCache.warmUp()

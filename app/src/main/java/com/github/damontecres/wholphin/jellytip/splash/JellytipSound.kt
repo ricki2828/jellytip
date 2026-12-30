@@ -32,6 +32,10 @@ object JellytipSound {
         get() = audioThread.looper
     private val handler: Handler by lazy { Handler(looper) }
     private var current: MediaPlayer? = null
+    private var stopGeneration: Long = 0L
+
+    /** Current stop generation; pass to [start] so a sound queued just as [stop] ran is discarded instead of started. */
+    fun generation(): Long = synchronized(lock) { stopGeneration }
 
     /** Decode the asset ahead of time so [start] is instant. Call off the main thread. */
     suspend fun prepare(
@@ -66,14 +70,27 @@ object JellytipSound {
             }
         }
 
-    /** Start a prepared player; releases it when done. Thread-safe (main or [looper]). */
-    fun start(player: MediaPlayer?): Boolean {
+    /** Start a prepared player unless [expectedGeneration] was invalidated by [stop]; releases it when done. */
+    fun start(
+        player: MediaPlayer?,
+        expectedGeneration: Long? = null,
+    ): Boolean {
         if (player == null) return false
         var previous: MediaPlayer? = null
         return try {
-            synchronized(lock) {
-                previous = current
-                current = player
+            val stale =
+                synchronized(lock) {
+                    if (expectedGeneration != null && expectedGeneration != stopGeneration) {
+                        true
+                    } else {
+                        previous = current
+                        current = player
+                        false
+                    }
+                }
+            if (stale) {
+                safeRelease(player)
+                return false
             }
             previous?.let { if (it !== player) safeRelease(it) }
             player.setOnCompletionListener { completed ->
@@ -104,10 +121,11 @@ object JellytipSound {
         if (shouldRelease) safeRelease(player)
     }
 
-    /** Fade out and release whatever is playing. */
+    /** Fade out and release whatever is playing, and invalidate any concurrently queued [start]. */
     fun stop() {
         val p =
             synchronized(lock) {
+                stopGeneration++
                 val active = current ?: return
                 current = null
                 active

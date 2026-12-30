@@ -83,6 +83,15 @@ class JellytipIntroTimingTest {
     }
 
     @Test
+    fun soundStopInvalidatesGenerationForQueuedStarts() {
+        val gen0 = JellytipSound.generation()
+        JellytipSound.stop()
+        val gen1 = JellytipSound.generation()
+        assertTrue(gen1 > gen0)
+        assertFalse(JellytipSound.start(null, expectedGeneration = gen0))
+    }
+
+    @Test
     fun awaitIntroDoneResumesImmediatelyOnDismissAndBoundsTimeout() =
         runTest {
             JellytipSession.setIntroCovering(false)

@@ -150,6 +150,7 @@ private fun IntroVideo(
     val everReady = remember { AtomicBoolean(false) }
     val disposed = remember { AtomicBoolean(false) }
     val soundFired = remember { AtomicBoolean(false) }
+    val soundGeneration = remember { JellytipSound.generation() }
     val preparedSound = remember { AtomicReference<android.media.MediaPlayer?>(null) }
     val player =
         remember {
@@ -221,7 +222,7 @@ private fun IntroVideo(
                     .createMessage { _, _ ->
                         if (!disposed.get() && soundFired.compareAndSet(false, true)) {
                             val mp = preparedSound.getAndSet(null)
-                            if (JellytipSound.start(mp)) {
+                            if (JellytipSound.start(mp, soundGeneration)) {
                                 val now = SystemClock.uptimeMillis()
                                 val drift = introAudioDriftMs(firstFrameUptimeMs.get(), now)
                                 Log.i(TAG, "card sound started drift=${drift ?: 0L}ms")
@@ -282,7 +283,7 @@ private fun IntroVideo(
                 if (disposed.get()) {
                     JellytipSound.discard(mp)
                 } else if (soundFired.get()) {
-                    JellytipSound.start(mp)
+                    JellytipSound.start(mp, soundGeneration)
                 } else if (!preparedSound.compareAndSet(null, mp)) {
                     JellytipSound.discard(mp)
                 } else if (disposed.get()) {
