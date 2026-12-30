@@ -1,6 +1,4 @@
 /* Shared audio / subtitle menu (Jellyfin + IPTV players) */
-.track-replay { white-space: nowrap; }
-.track-replay:disabled { opacity: 0.45; cursor: default; }
 [role="menu"] [role="note"] { margin: 0.35rem 0.6rem; font-size: 13px; color: var(--dim, #bbb); }
 [role="menu"] button:focus-visible { outline: 2px solid var(--vanilla, #f2f2f0); outline-offset: 1px; }
 [role="menu"] button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
