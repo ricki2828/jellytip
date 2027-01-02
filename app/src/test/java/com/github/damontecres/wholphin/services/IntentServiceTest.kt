@@ -558,6 +558,18 @@ class IntentServiceTest {
             setupAutoSignInUnprotected()
             signedInAs(kid = true)
             assertEquals(IntentResult.NoOp, intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1&match=m1")))
+            assertEquals("no channel: still no profile list", IntentResult.NoOp, intentService.parseIntent(watchLink("wholphin://watch")))
+        }
+
+    @Test
+    fun `a watch link never switches the profile`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = true)
+            for (who in listOf("userId=$userId&serverId=$serverId", "userId=$userId", "serverId=$serverId")) {
+                assertEquals(who, IntentResult.NoOp, intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1&$who")))
+            }
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
         }
 
     @Test

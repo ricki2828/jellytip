@@ -49,6 +49,10 @@ class IntentService
                 return IntentResult.NoOp
             }
 
+            // Jellytip: a live channel link never picks the profile (prepare() switches without asking for a PIN): normal app start
+            val watchLink = action == ACTION_WATCH_LINK || action == "watch"
+            if (watchLink && (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null)) return IntentResult.NoOp
+
             val result = prepare(intent)
             if (result != null) {
                 return result
@@ -65,10 +69,10 @@ class IntentService
             }
 
             // Jellytip: a live channel from another app on this TV. After prepare(), so a cold start is signed in and a PIN is never passed.
-            if (action == ACTION_WATCH_LINK || action == "watch") {
-                val channel = intent.data?.getQueryParameter("channel")?.takeIf { it.isNotBlank() } ?: return IntentResult.Error("No channel in the link")
-                // Kids mode: another app never opens a live channel for a kid
+            if (watchLink) {
+                // Kids mode: another app never opens a live channel for a kid (first: an error would open the profile list)
                 if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) return IntentResult.NoOp
+                val channel = intent.data?.getQueryParameter("channel")?.takeIf { it.isNotBlank() } ?: return IntentResult.Error("No channel in the link")
                 return IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(channel, intent.data?.getQueryParameter("match"))))
             }
 
