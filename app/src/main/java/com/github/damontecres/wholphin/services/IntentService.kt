@@ -64,6 +64,14 @@ class IntentService
                 } ?: IntentResult.Error("Invalid parameters")
             }
 
+            // Jellytip: a live channel from another app on this TV. After prepare(), so a cold start is signed in and a PIN is never passed.
+            if (action == ACTION_WATCH_LINK || action == "watch") {
+                val channel = intent.data?.getQueryParameter("channel")?.takeIf { it.isNotBlank() } ?: return IntentResult.Error("No channel in the link")
+                // Kids mode: another app never opens a live channel for a kid
+                if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) return IntentResult.NoOp
+                return IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(channel, intent.data?.getQueryParameter("match"))))
+            }
+
             if (action == Intent.ACTION_SEARCH || action == "search") {
                 val query = intent.getStringParam(SearchManager.QUERY)
                 return IntentResult.Target(listOf(Destination.Search(query ?: "")))
@@ -271,6 +279,7 @@ class IntentService
             const val INTENT_USER_ID = "userId"
 
             const val ACTION_PLAYBACK = "com.github.damontecres.wholphin.PLAYBACK"
+            const val ACTION_WATCH_LINK = "com.github.damontecres.wholphin.WATCH"
         }
     }
 
