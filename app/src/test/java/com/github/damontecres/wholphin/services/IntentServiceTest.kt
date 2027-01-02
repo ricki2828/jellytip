@@ -15,7 +15,6 @@ import com.github.damontecres.wholphin.test.server
 import com.github.damontecres.wholphin.test.user
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.successResponse
-import com.github.damontecres.wholphin.ui.toServerString
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -93,7 +92,7 @@ class IntentServiceTest {
             setupAutoSignInUnprotected()
 
             val intent = Intent()
-            val result = intentService.prepare(intent)
+            val result = intentService.prepare()
             assertNull(result)
 
             coVerify { serverRepository.restoreLastSession() }
@@ -111,7 +110,7 @@ class IntentServiceTest {
             coEvery { serverRepository.tryChangeUser(serverId, userId) } returns currentUser
 
             val intent = Intent()
-            val result = intentService.prepare(intent)
+            val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
             coVerify(exactly = 0) { serverRepository.tryChangeUser(serverId, userId) }
@@ -129,7 +128,7 @@ class IntentServiceTest {
                 RestoredSession.ServerOnly(protectedCurrentUser.server)
 
             val intent = Intent()
-            val result = intentService.prepare(intent)
+            val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
             coVerify(exactly = 0) { serverRepository.tryChangeUser(serverId, userId) }
@@ -147,7 +146,7 @@ class IntentServiceTest {
                 RestoredSession.ServerOnly(protectedCurrentUser.server)
 
             val intent = Intent()
-            val result = intentService.prepare(intent)
+            val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
             coVerify(exactly = 1) { serverRepository.restoreLastSession() }
@@ -164,74 +163,10 @@ class IntentServiceTest {
 //            coEvery { serverRepository.restoreSession(serverId, userId) } returns protectedCurrentUser
 
             val intent = Intent()
-            val result = intentService.prepare(intent)
+            val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
             coVerify(exactly = 0) { serverRepository.tryChangeUser(serverId, userId) }
-        }
-
-    @Test
-    fun `Test user specified with unprotected profile`() =
-        runTest {
-            setupPreferences {
-                signInAutomatically = true
-            }
-            every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(null)
-            coEvery { serverRepository.tryChangeUser(serverId, userId) } returns currentUser
-            coEvery { serverRepository.restoreLastSession() } returns
-                RestoredSession.Success(currentUser)
-
-            val intent =
-                Intent().apply {
-                    putExtra(IntentService.INTENT_SERVER_ID, serverId.toServerString())
-                    putExtra(IntentService.INTENT_USER_ID, userId.toServerString())
-                }
-            val result = intentService.prepare(intent)
-            assertNull(result)
-
-            coVerify(exactly = 1) { serverRepository.tryChangeUser(serverId, userId) }
-        }
-
-    @Test
-    fun `Test user specified with protected profile`() =
-        runTest {
-            setupPreferences {
-                signInAutomatically = true
-            }
-            every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(null)
-            coEvery { serverRepository.tryChangeUser(serverId, userId) } returns null
-//            coEvery { serverRepository.restoreLastSession() } returns
-//                RestoredSession.ServerOnly(protectedCurrentUser.server)
-
-            val intent =
-                Intent().apply {
-                    putExtra(IntentService.INTENT_SERVER_ID, serverId.toServerString())
-                    putExtra(IntentService.INTENT_USER_ID, userId.toServerString())
-                }
-            val result = intentService.prepare(intent)
-            assertTrue(result is IntentResult.Error)
-
-            coVerify(exactly = 1) { serverRepository.tryChangeUser(serverId, userId) }
-        }
-
-    @Test
-    fun `Test user specified does not exist`() =
-        runTest {
-            setupPreferences {
-                signInAutomatically = true
-            }
-            every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(null)
-            coEvery { serverRepository.tryChangeUser(serverId, userId) } returns null
-
-            val intent =
-                Intent().apply {
-                    putExtra(IntentService.INTENT_SERVER_ID, serverId.toServerString())
-                    putExtra(IntentService.INTENT_USER_ID, userId.toServerString())
-                }
-            val result = intentService.prepare(intent)
-            assertTrue(result is IntentResult.Error)
-
-            coVerify(exactly = 1) { serverRepository.tryChangeUser(serverId, userId) }
         }
 
     @Test
@@ -275,81 +210,6 @@ class IntentServiceTest {
             assertTrue(result.addHomeToBackStack)
 
             coVerify(exactly = 0) { userLibraryApi.getItem(itemId) }
-        }
-
-    @Test
-    fun `Test parseIntent with view and switch user`() =
-        runTest {
-            setupAutoSignInUnprotected()
-
-            val newUserId = UUID.randomUUID()
-            val newServerId = UUID.randomUUID()
-            val newCurrentUser = currentUser(newServerId, newUserId)
-
-            every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(currentUser)
-            coEvery {
-                serverRepository.tryChangeUser(
-                    newServerId,
-                    newUserId,
-                )
-            } returns newCurrentUser
-
-            val intent =
-                Intent().apply {
-                    action = Intent.ACTION_VIEW
-                    putExtra("userId", newUserId.toString())
-                    putExtra("serverId", newServerId.toString())
-                }
-            val result = intentService.parseIntent(intent)
-            assertIs<IntentResult.Target>(result)
-
-            val destinations = result.destinations
-            assertEquals(0, destinations.size)
-            assertTrue(result.addHomeToBackStack)
-
-            coVerify(exactly = 0) { serverRepository.tryChangeUser(serverId, userId) }
-            coVerify { serverRepository.tryChangeUser(newServerId, newUserId) }
-            coVerify(exactly = 0) { userLibraryApi.getItem(itemId) }
-        }
-
-    @Test
-    fun `Test parseIntent with view, itemId, and switch user`() =
-        runTest {
-            setupAutoSignInUnprotected()
-
-            val newUserId = UUID.randomUUID()
-            val newServerId = UUID.randomUUID()
-            val newCurrentUser = currentUser(newServerId, newUserId)
-
-            every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(currentUser)
-            coEvery {
-                serverRepository.tryChangeUser(
-                    newServerId,
-                    newUserId,
-                )
-            } returns newCurrentUser
-
-            val intent =
-                Intent().apply {
-                    action = Intent.ACTION_VIEW
-                    putExtra("userId", newUserId.toString())
-                    putExtra("serverId", newServerId.toString())
-                    putExtra("itemId", itemId.toString())
-                }
-            val result = intentService.parseIntent(intent)
-            assertIs<IntentResult.Target>(result)
-
-            val destinations = result.destinations
-            assertEquals(1, destinations.size)
-            assertTrue(result.addHomeToBackStack)
-            val first = destinations.first()
-            assertIs<Destination.MediaItem>(first)
-
-            assertEquals(itemId, first.itemId)
-
-            coVerify(exactly = 0) { serverRepository.tryChangeUser(serverId, userId) }
-            coVerify { serverRepository.tryChangeUser(newServerId, newUserId) }
-            coVerify { userLibraryApi.getItem(itemId) }
         }
 
     @Test
@@ -639,21 +499,106 @@ class IntentServiceTest {
             assertTrue(intentService.parseIntent(searchLink("?query=tin")) is IntentResult.Error)
         }
 
+    /** Every kind of link, sent every way: an address of ours, one nobody knows, or none. */
+    private fun everyLink(): Map<String, Intent> {
+        val addresses = listOf("view", "play", "watch", "resume", "search", "other", null)
+        val actions =
+            listOf(
+                Intent.ACTION_VIEW,
+                Intent.ACTION_SEARCH,
+                Intent.ACTION_MAIN,
+                "com.github.damontecres.wholphin.PLAYBACK",
+                IntentService.ACTION_WATCH_LINK,
+                IntentService.ACTION_RESUME_LINK,
+                "nobody.knows.THIS",
+                null,
+            )
+        return addresses
+            .flatMap { address ->
+                actions.map { action ->
+                    "$address $action" to
+                        Intent().apply {
+                            this.action = action
+                            if (address != null) data = android.net.Uri.parse("wholphin://$address?itemId=$itemId&channel=p1%3A1&kind=movie&id=m1&query=tin")
+                        }
+                }
+            }.toMap()
+    }
+
+    private val other = UUID.randomUUID()
+
+    /** Puts a profile in the link; false when it can't be put there. */
+    private fun nameProfile(
+        how: String,
+        link: Intent,
+    ): Boolean {
+        when (how) {
+            "both in the address" -> {
+                val address = link.data ?: return false
+                link.data =
+                    address
+                        .buildUpon()
+                        .appendQueryParameter("userId", other.toString())
+                        .appendQueryParameter("serverId", serverId.toString())
+                        .build()
+            }
+
+            "only the person" -> {
+                link.putExtra("userId", other.toString())
+            }
+
+            "only the server" -> {
+                link.putExtra("serverId", serverId.toString())
+            }
+
+            "the one signed in" -> {
+                link.putExtra("userId", userId.toString())
+                link.putExtra("serverId", serverId.toString())
+            }
+
+            else -> {
+                link.putExtra("userId", other.toString())
+                link.putExtra("serverId", serverId.toString())
+                if (how == "with a launcher card's stamp") {
+                    link.putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, other.toString())
+                }
+            }
+        }
+        return true
+    }
+
     @Test
-    fun `no link of ours switches the profile, however it is sent`() =
+    fun `no link that names a profile switches to it or opens anything`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            coEvery { serverRepository.tryChangeUser(any(), any()) } returns currentUser(serverId, other)
+            var tried = 0
+            for (who in listOf("a kid", "a grown-up", "not known yet", "nobody")) {
+                when (who) {
+                    "a kid" -> signedInAs(kid = true)
+                    "a grown-up" -> signedInAs(kid = false)
+                    else -> com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
+                }
+                if (who == "nobody") every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(null)
+                for (how in listOf("both in the address", "both as extras", "the one signed in", "only the person", "only the server", "with a launcher card's stamp")) {
+                    for ((what, link) in everyLink()) {
+                        if (!nameProfile(how, link)) continue
+                        assertEquals("$who, $how: $what", IntentResult.NoOp, intentService.parseIntent(link))
+                        tried++
+                    }
+                }
+            }
+            assertEquals("all but the 8 without an address to put it in", 4 * (6 * 7 * 8 - 8), tried)
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+            coVerify(exactly = 0) { serverRepository.restoreLastSession() }
+        }
+
+    @Test
+    fun `without a profile in it no link switches either`() =
         runTest {
             setupAutoSignInUnprotected()
             signedInAs(kid = true)
-            for (host in listOf("watch", "resume", "search")) {
-                val link =
-                    Intent().apply {
-                        action = Intent.ACTION_VIEW
-                        data = android.net.Uri.parse("wholphin://$host?userId=$userId&serverId=$serverId")
-                    }
-                assertEquals(host, IntentResult.NoOp, intentService.parseIntent(link))
-            }
-            val search = Intent(Intent.ACTION_SEARCH).putExtra("userId", userId.toString()).putExtra("serverId", serverId.toString())
-            assertEquals("a search without an address", IntentResult.NoOp, intentService.parseIntent(search))
+            for (link in everyLink().values) intentService.parseIntent(link)
             coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
         }
 

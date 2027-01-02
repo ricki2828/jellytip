@@ -38,17 +38,18 @@ class IntentService
                 return if (ch.isNullOrBlank() || com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) IntentResult.NoOp else IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match)))
             }
             val action = intent.action ?: intent.data?.host
-            // Jellytip: a live channel link never picks the profile (else it could go from a kid to a grown-up without a PIN): normal app start
+            // Jellytip: no link picks the profile, whatever it opens and however it is sent (else it could go from a kid to a
+            // grown-up): normal app start. Nobody who sends us links names one.
+            if (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null) return IntentResult.NoOp
             val watchLink = action == ACTION_WATCH_LINK || action == "watch"
-            // ...nor does a link that goes on with an internet TV title
+            // Goes on with an internet TV title
             val resumeLink = action == ACTION_RESUME_LINK || action == "resume"
-            // ...nor does a search link. Another app sends it as a plain link (VIEW), so its address counts, not its action
+            // Another app sends a search link as a plain link (VIEW), so its address counts, not its action
             val searchLink = intent.data?.scheme == "wholphin" && intent.data?.host == "search"
-            val picksProfile = intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null || intent.hasExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER)
-            // By the address too: sent as a plain link (VIEW) it is no such link, but it would still switch first
+            // None of them carries the stamp of our own launcher cards. By the address too: sent as a plain link (VIEW) it is no such link
             val ownAddress = intent.data?.scheme == "wholphin" && intent.data?.host in setOf("watch", "resume", "search")
             val searchAction = action == Intent.ACTION_SEARCH || action == "search"
-            if ((watchLink || resumeLink || searchAction || ownAddress) && picksProfile) return IntentResult.NoOp
+            if ((watchLink || resumeLink || searchAction || ownAddress) && intent.hasExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER)) return IntentResult.NoOp
 
             // Jellytip: an item card without a profile stamp is from before the kids / profile checks: normal app start, never the item
             if (intent.getStringExtra(INTENT_ITEM_TYPE) != null && intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) == null) return IntentResult.NoOp
@@ -62,7 +63,7 @@ class IntentService
                 return IntentResult.NoOp
             }
 
-            val result = prepare(intent)
+            val result = prepare()
             if (result != null) {
                 return result
             }
@@ -214,7 +215,7 @@ class IntentService
          */
         private suspend fun parseTvRowCard(intent: Intent): IntentResult {
             val cardUser = intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER)
-            if (serverRepository.current.value == null && prepare(intent) != null) return IntentResult.NoOp
+            if (serverRepository.current.value == null && prepare() != null) return IntentResult.NoOp
             val current = serverRepository.current.value?.user?.id?.toString()
             if (!com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRowRules.mayOpenCard(
                     com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value,
@@ -267,21 +268,12 @@ class IntentService
             return rules == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult
         }
 
+        /** Signs the last person in again when that is allowed; null = go on. Never another one. */
         @VisibleForTesting
-        internal suspend fun prepare(intent: Intent): IntentResult? {
+        internal suspend fun prepare(): IntentResult? {
             val appPrefs = userPreferencesService.flow.first().appPreferences
 
-            val userId = intent.getStringParam(INTENT_USER_ID)?.toUUIDOrNull()
-            val serverId = intent.getStringParam(INTENT_SERVER_ID)?.toUUIDOrNull()
-            return if (userId != null && serverId != null) {
-                Timber.v("Intent switches user")
-                val user = serverRepository.tryChangeUser(serverId, userId)
-                if (user != null) {
-                    null
-                } else {
-                    IntentResult.Error("Error restoring user")
-                }
-            } else if (appPrefs.signInAutomatically) {
+            return if (appPrefs.signInAutomatically) {
                 Timber.v("No current user, so restoring last")
                 val result = serverRepository.restoreLastSession()
                 Timber.v("Restored result=%s", result)
@@ -289,7 +281,7 @@ class IntentService
                     RestoredSession.None,
                     is RestoredSession.ServerOnly,
                     -> {
-                        IntentResult.Error("Could not auto sign-in, specify a server & user")
+                        IntentResult.Error("Could not auto sign-in")
                     }
 
                     is RestoredSession.Success -> {
