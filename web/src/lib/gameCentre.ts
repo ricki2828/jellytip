@@ -2,6 +2,7 @@
 // Followed teams' games from the upcoming-sport feed and the person's recordings, each with its ways to watch, and a
 // title sanitiser so no score or result leaks through EPG strings. Scores are shown only after a reveal (or when the
 // person's "Show scores (spoilers)" setting is on).
+import { feedName } from "./channelName.ts";
 import { parseFailFor, pickPlayable, type LastFail } from "./streamFail.ts";
 import { targetPath, liveExtrasQuery, type LiveExtras } from "./iptvPlay.ts";
 import type { Fixture } from "./matchInfo.ts";
@@ -191,7 +192,7 @@ export function waysFor(g: Game, now: number): Ways {
   if (g.rec && g.rec.playable !== false && (g.rec.state === "done" || g.rec.state === "recording"))
     ways.push({ kind: "recording", label: "Your recording, from the start", path: `${targetPath({ recording: String(g.rec.id) })}&t=${t}${liveExtrasQuery({ nospoil: true })}` });
   if (g.event?.startOver && best && phase !== "upcoming")
-    ways.push({ kind: "catchup", label: `Catch-up on ${best.name}, from the start`, path: `${targetPath({ channel: best.id, start: g.start, stop: g.stop })}&t=${t}${liveExtrasQuery(extrasOf(g, best.id))}` });
+    ways.push({ kind: "catchup", label: `Catch-up on ${feedName(best.name)}, from the start`, path: `${targetPath({ channel: best.id, start: g.start, stop: g.stop })}&t=${t}${liveExtrasQuery(extrasOf(g, best.id))}` });
   if (phase === "live" && best) ways.push({ kind: "live", label: `Live on ${best.name}`, path: `${targetPath({ channel: best.id })}&t=${t}${liveExtrasQuery(extrasOf(g, best.id))}` });
   const fromStart = ways.some((w) => w.kind !== "live");
   let note: string;
@@ -563,7 +564,7 @@ export function waysForFixture(f: FxItem, rec: Rec | null, now: number): FxWays 
   if (rec && rec.playable !== false && (rec.state === "done" || rec.state === "recording"))
     ways.push({ kind: "recording", label: "Your recording, from the start", path: `${targetPath({ recording: String(rec.id) })}&t=${t}${liveExtrasQuery({ nospoil: true })}` });
   if (best?.startOver && best.start != null && best.stop != null && best.stop > best.start && phase !== "upcoming" && !best.dormant)
-    ways.push({ kind: "catchup", label: `Catch-up on ${best.name}, from the start`, path: `${targetPath({ channel: best.id, start: best.start, stop: best.stop })}&t=${t}${liveExtrasQuery({ nospoil: true, matchId: f.matchId ?? f.fid, alternates: f.channels.filter((c) => c.id !== best.id).map((c) => ({ id: c.id, name: c.name })) })}` });
+    ways.push({ kind: "catchup", label: `Catch-up on ${feedName(best.name)}, from the start`, path: `${targetPath({ channel: best.id, start: best.start, stop: best.stop })}&t=${t}${liveExtrasQuery({ nospoil: true, matchId: f.matchId ?? f.fid, alternates: f.channels.filter((c) => c.id !== best.id).map((c) => ({ id: c.id, name: c.name })) })}` });
   if (phase === "live" && best) {
     const alternates = f.channels.filter((c) => c.id !== best.id).map((c) => ({ id: c.id, name: c.name }));
     ways.push({ kind: "live", label: `${solid ? "Live on" : "May be live on"} ${best.name}`, path: `${targetPath({ channel: best.id })}&t=${t}${liveExtrasQuery({ matchId: f.matchId ?? f.fid, alternates })}` });

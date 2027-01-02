@@ -270,7 +270,7 @@ export function LiveTv() {
   const rows = useMemo(() => (channels ?? []).slice(range[0], range[1]), [channels, range]);
 
   // ---- actions ----
-  const playChannel = (ch: Channel, t: Partial<PlayTarget> = {}, label = ch.name, x?: LiveExtras) => go(`${targetPath({ channel: ch.id, ...t })}&t=${encodeURIComponent(label)}${liveExtrasQuery(x)}`);
+  const playChannel = (ch: Channel, t: Partial<PlayTarget> = {}, label = plainName(ch.name), x?: LiveExtras) => go(`${targetPath({ channel: ch.id, ...t })}&t=${encodeURIComponent(label)}${liveExtrasQuery(x)}`);
   // Kick-off (catch-up) and pre-game (real start still ahead) travel with the play link
   const liveExtrasOf = (p: Prog): LiveExtras => {
     const at = parseStartsAt(p.startsAt);
@@ -278,7 +278,7 @@ export function LiveTv() {
     return { kickoff: p.startOver && !pre ? { start: p.start, stop: p.stop } : null, startsAt: pre ? at : null };
   };
   const open = (ch: Channel, p: Prog, el?: HTMLElement) => {
-    if (p.start <= now && now < p.stop) playChannel(ch, {}, ch.name, liveExtrasOf(p));
+    if (p.start <= now && now < p.stop) playChannel(ch, {}, plainName(ch.name), liveExtrasOf(p));
     else openSheet(ch, p, el);
   };
   const openSheet = (ch: Channel, prog: Prog | null, el?: HTMLElement | null) => {
@@ -330,7 +330,7 @@ export function LiveTv() {
     // Left the guide meanwhile: hidden on the server, no Undo
     if (!alive.current) return;
     if (err) {
-      flash(`Couldn't hide ${ch.name} (${err}).`);
+      flash(`Couldn't hide ${plainName(ch.name)} (${err}).`);
       setFocusChan(ch.id); // a failed hide keeps the row, and focus on it
       return;
     }
@@ -361,12 +361,12 @@ export function LiveTv() {
     if (!t) return;
     const err = await saveGroupChannels(t.pid, t.cat, { hide: { [t.sid]: false } });
     if (!alive.current) return;
-    if (err) return flash(`Couldn't bring back ${h.ch.name}. Show it again in Settings → Live TV / IPTV.`);
+    if (err) return flash(`Couldn't bring back ${plainName(h.ch.name)}. Show it again in Settings → Live TV / IPTV.`);
     // Only into the group it came from (another group's load shows it again anyway)
     if (groupRef.current !== h.group) return;
     setChannels((cs) => (cs ? restoreHidden(cs, h) : cs));
     setFocusChan(h.ch.id);
-    flash(`${h.ch.name} is back in the guide.`);
+    flash(`${plainName(h.ch.name)} is back in the guide.`);
   };
   useEffect(() => {
     if (!hidden) return;
@@ -536,7 +536,7 @@ export function LiveTv() {
                           {ch.num != null && <span className="livetv-num">{ch.num}</span>}
                           <span className="livetv-chan-name">
                             {ch.match && (ch.match.team || ch.match.league) && <span className="sport-star" title={`Your ${ch.match.team ? "team" : "league"}: ${ch.match.team ?? ch.match.league}`}>★ </span>}
-                            {ch.name}
+                            {plainName(ch.name)}
                           </span>
                           <SportBadges quality={ch.quality} size="sm" />
                         </span>
@@ -545,7 +545,7 @@ export function LiveTv() {
                     </button>
                     {/* Mouse: the row's menu. Not a spatial-nav stop (the menu key / M opens it from the keyboard) */}
                     {!phone && (
-                      <button className="livetv-more" tabIndex={-1} aria-label={`More options for ${ch.name}`} aria-haspopup="dialog" title="More options" onClick={(e) => openSheet(ch, null, e.currentTarget.previousElementSibling as HTMLElement | null)}>
+                      <button className="livetv-more" tabIndex={-1} aria-label={`More options for ${plainName(ch.name)}`} aria-haspopup="dialog" title="More options" onClick={(e) => openSheet(ch, null, e.currentTarget.previousElementSibling as HTMLElement | null)}>
                         ⋯
                       </button>
                     )}
@@ -595,18 +595,18 @@ export function LiveTv() {
       )}
       {sheet && (
         <div className="livetv-sheet-back" onClick={closeSheet}>
-          <div className="livetv-sheet" role="dialog" aria-label={sheet.prog?.title ?? sheet.ch.name} onClick={(e) => e.stopPropagation()}>
+          <div className="livetv-sheet" role="dialog" aria-label={sheet.prog?.title ?? plainName(sheet.ch.name)} onClick={(e) => e.stopPropagation()}>
             <SheetClose onClose={closeSheet} />
             {sheet.prog ? (
               <>
                 <p className="iptv-hint">
-                  {sheet.ch.name} · {new Date(sheet.prog.start * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} {clock(sheet.prog.start)}–{clock(sheet.prog.stop)}
+                  {plainName(sheet.ch.name)} · {new Date(sheet.prog.start * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} {clock(sheet.prog.start)}–{clock(sheet.prog.stop)}
                 </p>
                 <h2>{sheet.prog.title}</h2>
                 {sheet.prog.desc && <p className="livetv-desc">{sheet.prog.desc}</p>}
               </>
             ) : (
-              <h2>{sheet.ch.name}</h2>
+              <h2>{plainName(sheet.ch.name)}</h2>
             )}
             <div className="buttons">
               {sheet.prog && sheet.prog.catchup && sheet.prog.stop <= now && (
@@ -620,7 +620,7 @@ export function LiveTv() {
                 </button>
               )}
               <button className="btn" data-nav data-autofocus={!sheet.prog || (sheet.prog.start <= now && !(sheet.prog.catchup && sheet.prog.stop <= now)) || undefined} onClick={() => playChannel(sheet.ch, {}, sheet.ch.name, sheet.prog && sheet.prog.start <= now && now < sheet.prog.stop ? liveExtrasOf(sheet.prog) : undefined)}>
-                Watch {sheet.ch.name} now
+                Watch {plainName(sheet.ch.name)} now
               </button>
               {!sheet.prog && (
                 <button className="btn" data-nav onClick={() => (void fav(sheet.ch), closeSheet())}>
@@ -642,7 +642,7 @@ export function LiveTv() {
       )}
       {hidden && (
         <p className="livetv-toast livetv-undo" role="status">
-          <span className="livetv-undo-text">Hid {hidden.ch.name} from the guide (for everyone on this provider)</span>
+          <span className="livetv-undo-text">Hid {plainName(hidden.ch.name)} from the guide (for everyone on this provider)</span>
           <button
             data-nav
             onClick={() => void undo(hidden)}

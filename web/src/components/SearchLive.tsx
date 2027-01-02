@@ -1,5 +1,6 @@
 // Live TV as a list of rows on Search: "Live and upcoming" (programmes, then channels) and, with an empty box, "On now". A row plays
 // the channel; one still ahead has a Remind me button, and opens a small sheet. The time stands in front, as in a guide.
+import { feedName, plainName } from "../lib/channelName";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { hasLiveTv, onNow } from "../api/iptv";
 import { addReminderFor, currentReminders, removeReminder, useReminders } from "../api/reminderStore";
@@ -106,7 +107,7 @@ export function ProgrammeLine({ h, itemKey, onOpened }: { h: LiveHit; itemKey: s
         when={w.label}
         hot={w.label === "LIVE"}
         title={title}
-        sub={line(w.time, h.league ?? h.fixture?.league, h.channel.name)}
+        sub={line(w.time, h.league ?? h.fixture?.league, feedName(h.channel.name))}
         watch={w.on}
         act={
           wasAhead
@@ -156,7 +157,7 @@ function AheadSheet({ h, title, rem, onClose }: { h: LiveHit; title: string; rem
     <div className="livetv-sheet-back" onClick={onClose}>
       <div className="livetv-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <SheetClose onClose={onClose} />
-        <p className="iptv-hint">{line(h.league ?? h.fixture?.league, h.channel.name, dayTime(isPre(h.startsAt, h.start, h.phase) ? h.startsAt! : h.start, Date.now() / 1000))}</p>
+        <p className="iptv-hint">{line(h.league ?? h.fixture?.league, feedName(h.channel.name), dayTime(isPre(h.startsAt, h.start, h.phase) ? h.startsAt! : h.start, Date.now() / 1000))}</p>
         <h2>{title}</h2>
         {msg && (
           <p className="iptv-hint" role="alert">
@@ -182,7 +183,7 @@ export function ChannelLine({ c, itemKey, onOpened }: { c: ChannelHit; itemKey: 
   return (
     <LiveLine
       when="Channel"
-      title={c.name}
+      title={plainName(c.name)}
       sub={c.now ? `${c.now.phase === "pre" ? "Coverage is on" : "On now"}: ${c.now.title}` : c.group ?? "Live TV"}
       watch
       fixture={c.fixture}

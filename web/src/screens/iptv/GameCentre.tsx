@@ -1,6 +1,7 @@
 // #/games: Game Centre. Followed teams' games from today and recent days, each with its ways to watch. Spoiler-safe by
 // default: no scores, results, art or programme descriptions; scores only behind a two-press reveal (or when "Show scores
 // (spoilers)" is on in Settings). Logic in lib/gameCentre.ts.
+import { feedName } from "../../lib/channelName";
 import { getSession } from "../../api/jellyfin";
 import { recPause, type RecPause } from "../../lib/recPause";
 import { failureMessage } from "../../lib/loadError";
@@ -293,7 +294,7 @@ function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress
         )}
         {w.recordOn && !recorded && !pause && (
           <button className="btn small" data-nav aria-disabled={busy || undefined} onClick={busy ? undefined : onRecord}>
-            {busy ? "Recording…" : `Record on ${w.recordOn.name}${w.recordOn.maybe ? " (may carry it)" : ""}`}
+            {busy ? "Recording…" : `Record on ${feedName(w.recordOn.name)}${w.recordOn.maybe ? " (may carry it)" : ""}`}
           </button>
         )}
         {!pref && w.phase !== "upcoming" && (

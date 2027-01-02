@@ -1,5 +1,6 @@
 // Match info: an ⓘ button for sport tiles and the player, and the modal it opens (header, where to watch, odds, line-ups,
 // form and head to head, Watch / Remind me / Record, "Show score"). Every field is optional. Contract: ~/ai/plans/jellytip-live-sport.md.
+import { feedIn } from "../lib/channelName";
 import { RemindControl } from "./TeamRemind";
 import { fixtureSides } from "../lib/teamReminders";
 import { useEffect, useState } from "react";
@@ -240,7 +241,7 @@ export function MatchInfoHost() {
                 <div className="buttons">
                   {d.channels.slice(0, 6).map((c, i) => (
                     <button key={c.id} className={`btn small${i === 0 ? " primary" : ""}`} data-nav onClick={() => (close(), go(livePath(c.id, c.name, { alternates: d.channels.filter((x) => x.id !== c.id).map((x) => ({ id: x.id, name: x.name })), matchId: f.id })))}>
-                      {c.name}
+                      {feedIn(c.name, d.channels)}
                       {c.quality && c.quality !== "unknown" && <span className="livetv-count">{c.quality}</span>}
                     </button>
                   ))}

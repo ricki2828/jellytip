@@ -1,5 +1,6 @@
 // Upcoming sport: a tile, the overlay it opens (matchup, time, channels best first with quality, Record, Watch when
 // live) and the Home row. The page (screens/iptv/UpcomingPage) reuses the tile and overlay.
+import { feedIn, plainName } from "../lib/channelName";
 import { RemindControl } from "./TeamRemind";
 import { fixtureSides } from "../lib/teamReminders";
 import { useEffect, useState } from "react";
@@ -50,12 +51,12 @@ export function UpTile({ e, onOpen }: { e: UpEvent; onOpen: () => void }) {
   );
 }
 
-function ChannelLine({ c, live, onWatch }: { c: UpChannel; live: boolean; onWatch: () => void }) {
+function ChannelLine({ c, all, live, onWatch }: { c: UpChannel; all: UpChannel[]; live: boolean; onWatch: () => void }) {
   const src = logoSrc(c.logo, 96);
   return (
     <li className="up-chan">
-      {src ? <img className="onnow-logo" src={src} alt="" loading="lazy" /> : <span className="onnow-logo blank">{c.name.slice(0, 2)}</span>}
-      <span className="up-chan-name">{c.name}</span>
+      {src ? <img className="onnow-logo" src={src} alt="" loading="lazy" /> : <span className="onnow-logo blank">{plainName(c.name).slice(0, 2)}</span>}
+      <span className="up-chan-name">{feedIn(c.name, all)}</span>
       <SportBadges quality={c.quality} size="sm" />
       {live && (
         <button className="btn small primary" data-nav onClick={onWatch}>
@@ -119,7 +120,7 @@ export function UpcomingSheet({ e, onClose }: { e: UpEvent; onClose: () => void 
         <h2>{e.title}</h2>
         <ul className="up-chans">
           {e.channels.map((c) => (
-            <ChannelLine key={c.id} c={c} live={live} onWatch={() => go(livePath(c.id, c.name, watchExtras(e, c.id)))} />
+            <ChannelLine key={c.id} c={c} all={e.channels} live={live} onWatch={() => go(livePath(c.id, c.name, watchExtras(e, c.id)))} />
           ))}
         </ul>
         {msg && <p className="iptv-hint">{msg}</p>}
