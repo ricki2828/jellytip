@@ -36,8 +36,11 @@ export function feedName(name: string): string {
   return s.split(SEP).filter((p) => !GAME.test(p)).join(SEP) || s;
 }
 
-/** [feedName] of one channel in a list to choose from. Two that would read the same keep their names as sent ("US| ORB", "CA| ORB"). */
+const country = (name: string): string => (LEAD.exec(name)?.[0] ?? "").replace(/[^A-Z-]/g, "");
+
+/** [feedName] of one channel in a list to choose from. Two that read the same get their country when that tells them apart: "ORB HD (US)". */
 export function feedIn(name: string, all: readonly { name: string }[]): string {
   const s = feedName(name);
-  return all.filter((x) => feedName(x.name) === s).length > 1 ? name.trim() : s;
+  const c = country(name);
+  return c && new Set(all.filter((x) => feedName(x.name) === s).map((x) => country(x.name))).size > 1 ? `${s} (${c})` : s;
 }

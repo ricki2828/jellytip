@@ -36,7 +36,9 @@ test("a game's sheet names the feed, not the game again; the player's title is c
   assert.equal(feedName("Harbour Herons vs Salt Rockets @ Jan 1 8:00 PM :ORB  04"), "ORB 04");
   assert.equal(feedName("ORB | News at Six"), "ORB · News at Six");
   const two = [{ name: "US-P| ORB HD" }, { name: "CA-F| ORB HD" }, { name: "US-P| QIX" }];
-  assert.deepEqual(two.map((c) => feedIn(c.name, two)), ["US-P| ORB HD", "CA-F| ORB HD", "QIX"]);
+  assert.deepEqual(two.map((c) => feedIn(c.name, two)), ["ORB HD (US-P)", "ORB HD (CA-F)", "QIX"]);
+  const same = [{ name: "ORB | HERONS" }, { name: "ORB| HERONS" }];
+  assert.deepEqual(same.map((c) => feedIn(c.name, same)), ["ORB · HERONS", "ORB · HERONS"]);
   assert.equal(feedName("Herons v Rockets"), "Herons v Rockets");
   assert.ok(livePath("p:1", "ORB | ROCKETS").includes(`&t=${encodeURIComponent("ORB · ROCKETS")}`));
 });
