@@ -26,7 +26,27 @@ class IntentService
         private val serverRepository: ServerRepository,
         private val userPreferencesService: UserPreferencesService,
     ) {
+        /**
+         * Jellytip: what a link may open, in one place for every kind of link, our launcher cards and the screensaver. NoOp = the
+         * normal app start, which asks for the PIN when the profile has one.
+         */
         suspend fun parseIntent(intent: Intent): IntentResult {
+            // Jellytip: no link picks the profile, whatever it opens and however it is sent (else it could go from a kid to a
+            // grown-up): normal app start. Nobody who sends us links names one.
+            if (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null) return IntentResult.NoOp
+            val result = parse(intent)
+            return when {
+                // Behind the profile list a profile with a PIN is still the current one: nothing opens in it without the PIN
+                result is IntentResult.Target && serverRepository.current.value?.user?.isProtected == true -> IntentResult.NoOp
+
+                // An error opens the profile list: never for a kid, or while it is not known yet who it is
+                result is IntentResult.Error && com.github.damontecres.wholphin.jellytip.kids.JellytipKids.rulesFlow.value != com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult -> IntentResult.NoOp
+
+                else -> result
+            }
+        }
+
+        private suspend fun parse(intent: Intent): IntentResult {
             Timber.v("Parsing intent %s", intent)
             Timber.v("Intent extras: %s", intent.extras)
             Timber.v("Intent data: %s", intent.data)
@@ -35,12 +55,10 @@ class IntentService
                 val ch = intent.getStringExtra(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.EXTRA_CHANNEL)
                 val match = intent.getStringExtra(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.EXTRA_MATCH)
                 // Kids mode: a sport takeover never opens a live channel for a kid
-                return if (ch.isNullOrBlank() || com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) IntentResult.NoOp else IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match)))
+                if (ch.isNullOrBlank() || (serverRepository.current.value == null && prepare() != null) || !knownAdult()) return IntentResult.NoOp
+                return IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match)))
             }
             val action = intent.action ?: intent.data?.host
-            // Jellytip: no link picks the profile, whatever it opens and however it is sent (else it could go from a kid to a
-            // grown-up): normal app start. Nobody who sends us links names one.
-            if (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null) return IntentResult.NoOp
             val watchLink = action == ACTION_WATCH_LINK || action == "watch"
             // Goes on with an internet TV title
             val resumeLink = action == ACTION_RESUME_LINK || action == "resume"
@@ -81,7 +99,7 @@ class IntentService
             // Jellytip: a live channel from another app on this TV. After prepare(), so a cold start is signed in and a PIN is never passed.
             if (watchLink) {
                 // Kids mode: another app never opens a live channel for a kid (first: an error would open the profile list)
-                if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) return IntentResult.NoOp
+                if (!knownAdult()) return IntentResult.NoOp
                 val channel = intent.data?.getQueryParameter("channel")?.takeIf { it.isNotBlank() } ?: return IntentResult.Error("No channel in the link")
                 return IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(channel, intent.data?.getQueryParameter("match"))))
             }

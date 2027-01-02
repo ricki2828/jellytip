@@ -91,7 +91,6 @@ class IntentServiceTest {
         runTest {
             setupAutoSignInUnprotected()
 
-            val intent = Intent()
             val result = intentService.prepare()
             assertNull(result)
 
@@ -109,7 +108,6 @@ class IntentServiceTest {
                 RestoredSession.Success(currentUser)
             coEvery { serverRepository.tryChangeUser(serverId, userId) } returns currentUser
 
-            val intent = Intent()
             val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
@@ -127,7 +125,6 @@ class IntentServiceTest {
             coEvery { serverRepository.restoreLastSession() } returns
                 RestoredSession.ServerOnly(protectedCurrentUser.server)
 
-            val intent = Intent()
             val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
@@ -145,7 +142,6 @@ class IntentServiceTest {
             coEvery { serverRepository.restoreLastSession() } returns
                 RestoredSession.ServerOnly(protectedCurrentUser.server)
 
-            val intent = Intent()
             val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
@@ -162,7 +158,6 @@ class IntentServiceTest {
             coEvery { serverRepository.restoreLastSession() } returns RestoredSession.None
 //            coEvery { serverRepository.restoreSession(serverId, userId) } returns protectedCurrentUser
 
-            val intent = Intent()
             val result = intentService.prepare()
             assertTrue(result is IntentResult.Error)
 
@@ -260,6 +255,7 @@ class IntentServiceTest {
     fun `Test parseIntent with play but no itemId`() =
         runTest {
             setupAutoSignInUnprotected()
+            signedInAs(kid = false)
 
             val intent =
                 Intent().apply {
@@ -510,6 +506,7 @@ class IntentServiceTest {
                 "com.github.damontecres.wholphin.PLAYBACK",
                 IntentService.ACTION_WATCH_LINK,
                 IntentService.ACTION_RESUME_LINK,
+                com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.ACTION_WATCH,
                 "nobody.knows.THIS",
                 null,
             )
@@ -519,6 +516,7 @@ class IntentServiceTest {
                     "$address $action" to
                         Intent().apply {
                             this.action = action
+                            putExtra(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.EXTRA_CHANNEL, "p1:1")
                             if (address != null) data = android.net.Uri.parse("wholphin://$address?itemId=$itemId&channel=p1%3A1&kind=movie&id=m1&query=tin")
                         }
                 }
@@ -588,18 +586,61 @@ class IntentServiceTest {
                     }
                 }
             }
-            assertEquals("all but the 8 without an address to put it in", 4 * (6 * 7 * 8 - 8), tried)
+            assertEquals("all but the 9 without an address to put it in", 4 * (6 * 7 * 9 - 9), tried)
             coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
             coVerify(exactly = 0) { serverRepository.restoreLastSession() }
         }
 
+    /** [everyLink] and a card of our own launcher rows, for the person signed in. */
+    private fun everyLinkAndCard() =
+        everyLink() +
+            (
+                "launcher card" to
+                    Intent(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.ACTION_TONIGHT)
+                        .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, userId.toString())
+            )
+
     @Test
-    fun `without a profile in it no link switches either`() =
+    fun `no link opens anything in a profile with a PIN, also when it is still the current one`() =
         runTest {
             setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(protectedCurrentUser)
+            for (restored in listOf(RestoredSession.ServerOnly(protectedCurrentUser.server), RestoredSession.Success(protectedCurrentUser))) {
+                coEvery { serverRepository.restoreLastSession() } returns restored
+                for ((what, link) in everyLinkAndCard()) {
+                    assertTrue(what, intentService.parseIntent(link) !is IntentResult.Target)
+                }
+            }
+        }
+
+    @Test
+    fun `no link takes a kid, or somebody not known yet, to the profile list`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            coEvery { userLibraryApi.getItem(itemId) } throws IllegalStateException("not there")
+            for (who in listOf("a kid", "not known yet")) {
+                if (who == "a kid") signedInAs(kid = true) else com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
+                for ((what, link) in everyLinkAndCard()) {
+                    assertTrue("$who: $what", intentService.parseIntent(link) !is IntentResult.Error)
+                }
+            }
+        }
+
+    @Test
+    fun `a launcher card and the screensaver still open for a grown-up without a PIN`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            assertIs<IntentResult.Target>(intentService.parseIntent(everyLinkAndCard().getValue("launcher card")))
+            val watch =
+                Intent(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.ACTION_WATCH)
+                    .putExtra(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.EXTRA_CHANNEL, "p1:1")
+            val result = intentService.parseIntent(watch)
+            assertIs<IntentResult.Target>(result)
+            assertEquals(listOf(Destination.JellytipLiveTvPlayer("p1:1", null)), result.destinations)
             signedInAs(kid = true)
-            for (link in everyLink().values) intentService.parseIntent(link)
-            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+            assertEquals("never for a kid", IntentResult.NoOp, intentService.parseIntent(watch))
         }
 
     private val place = com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
