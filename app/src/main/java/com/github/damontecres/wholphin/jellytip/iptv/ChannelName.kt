@@ -22,9 +22,9 @@ internal object ChannelName {
     private val feed = Regex("""(?:^|\s):\s*(?=\p{L})""")
 
     /** "ORB: ORB TV" */
-    private val twice = Regex("""^(\w+)\s*:\s*(?=\1\b)""")
+    private val twice = Regex("""^([A-Za-z0-9]+)\s*:\s*(?=\1\b)""")
     private val spaces = Regex("""\s+""")
-    private val game = Regex("""\s(?:vs?\.?|at)\s""", RegexOption.IGNORE_CASE)
+    private val game = Regex("""\svs?\.?\s""", RegexOption.IGNORE_CASE)
     private const val SEP = " · "
 
     /** "US| ORB SPORTS HD" -> "ORB SPORTS HD"; the name as sent when nothing would be left. Cleaning twice changes nothing. */
@@ -43,5 +43,12 @@ internal object ChannelName {
         val s = clean(name)
         val rest = s.split(SEP).filterNot { game.containsMatchIn(it) }
         return rest.joinToString(SEP).ifEmpty { s }
+    }
+
+    /** [feedOf] for a list to choose from, in order. Two that would read the same keep their names as sent: "US| ORB" and "CA| ORB". */
+    fun feeds(names: List<String>): List<String> {
+        val short = names.map { feedOf(it) }
+        val twice = short.groupingBy { it }.eachCount()
+        return names.mapIndexed { i, n -> if (twice.getValue(short[i]) > 1) n.trim() else short[i] }
     }
 }

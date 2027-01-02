@@ -51,7 +51,13 @@ class ChannelNameTest {
         assertEquals("ORB US 17", ChannelName.feedOf("ORB US 17|  Herons vs. Rockets (2027-01-02 01:28:00)"))
         assertEquals("ORB 04", ChannelName.feedOf("Harbour Herons vs Salt Rockets @ Jan 1 8:00 PM :ORB  04"))
         assertEquals("ORB SPORTS 1", ChannelName.feedOf("|NZ| ORB SPORTS 1"))
+        assertEquals("ORB · News at Six", ChannelName.feedOf("ORB | News at Six"))
         // Only the game is known: better than nothing
         assertEquals("Herons v Rockets", ChannelName.feedOf("Herons v Rockets"))
+    }
+
+    @Test
+    fun `two choices never read the same`() {
+        assertEquals(listOf("US| ORB HD", "CA| ORB HD", "QIX"), ChannelName.feeds(listOf("US| ORB HD", "CA| ORB HD", "US| QIX")))
     }
 }

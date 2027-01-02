@@ -324,12 +324,12 @@ private fun UpcomingOverlay(
     val channels = listOf(u.channel) + u.alternateChannels
     val items =
         buildList {
-            channels.forEach { ch ->
+            channels.zip(ChannelName.feeds(channels.map { it.name })).forEach { (ch, name) ->
                 add(
                     DialogItem(
                         headlineContent = {
                             Text(
-                                (if (live) "Watch on " else "") + ChannelName.feedOf(ch.name),
+                                (if (live) "Watch on " else "") + name,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

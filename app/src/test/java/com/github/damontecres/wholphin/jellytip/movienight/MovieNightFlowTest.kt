@@ -994,6 +994,26 @@ class MovieNightFlowTest {
     }
 
     @Test
+    fun `under 100m also holds for the films Home adds to the vote`() {
+        // 1 to 3 are short, 4 and 5 long, 6 has no known length
+        val lib =
+            (1..6).map { i ->
+                movie(id = UUID(3, i.toLong()), name = "Invented Film $i").copy(
+                    runTimeTicks = if (i == 6) null else (if (i <= 3) 90L else 150L) * 60_000L * 10_000L,
+                )
+            }
+        serve { lib }
+        everybodyChecked()
+        coEvery { rows.load("home") } returns
+            JellytipRowsAnswer(listOf(JellytipServerRow("for-you", "library", "foryou", "For you", "standard", "movie", lib.map { it.id }, null)), emptySet())
+        val vm = page()
+        vm.quickShort(true)
+        vm.voteOnPhones()
+        run()
+        assertEquals(setOf(filmHex(1), filmHex(2), filmHex(3)), (vm.phase() as Phase.Pick).films.map { it.id }.toSet())
+    }
+
+    @Test
     fun `any change while getting the vote shortlist cancels it and leaves the page usable`() {
         val lib =
             (1..6).map { i ->

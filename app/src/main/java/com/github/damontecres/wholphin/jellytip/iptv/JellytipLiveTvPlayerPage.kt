@@ -1760,8 +1760,7 @@ fun JellytipLiveTvPlayerPage(
                             },
                         )
                     }
-                    others.forEach { ch ->
-                        val name = ChannelName.feedOf(ch.name)
+                    others.zip(ChannelName.feeds(others.map { it.name })).forEach { (ch, name) ->
                         add(
                             com.github.damontecres.wholphin.ui.components.DialogItem("Watch on $name", dismissOnClick = true) {
                                 tried += ch.id

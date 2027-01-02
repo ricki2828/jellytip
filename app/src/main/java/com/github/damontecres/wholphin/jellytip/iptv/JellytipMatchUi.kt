@@ -258,7 +258,7 @@ fun JellytipMatchModal(
                             if (d.channels.isNotEmpty() || d.broadcasts.isNotEmpty()) {
                                 Column {
                                     SectionHead("Where to watch", caps = false)
-                                    d.channels.forEach { ch -> ChannelRow(ch) { onWatch(ch) } }
+                                    d.channels.zip(ChannelName.feeds(d.channels.map { it.name })).forEach { (ch, name) -> ChannelRow(ch, name) { onWatch(ch) } }
                                     if (d.broadcasts.isNotEmpty()) Muted("On air: ${d.broadcasts.joinToString(", ")}")
                                 }
                             }
@@ -348,6 +348,7 @@ private fun Section(
 @Composable
 private fun ChannelRow(
     ch: IptvChannel,
+    name: String,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -365,7 +366,7 @@ private fun ChannelRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Text(
-                ChannelName.feedOf(ch.name),
+                name,
                 fontFamily = Barlow,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,

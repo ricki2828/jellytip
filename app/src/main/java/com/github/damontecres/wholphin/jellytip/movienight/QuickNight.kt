@@ -174,16 +174,16 @@ object QuickNight {
     ): Boolean = finishBy == null || (endsAt(f, now)?.let { it <= finishBy } ?: false)
 
     /** Short enough for the "Under 100m" chip; a film without a known length never is. */
-    private fun lengthOk(
-        f: QuickFilm,
+    fun lengthOk(
+        runMs: Long,
         q: QuickState,
-    ): Boolean = !q.short || (f.runMs > 0 && f.runMs < SHORT_MIN * 60_000L)
+    ): Boolean = !q.short || (runMs > 0 && runMs < SHORT_MIN * 60_000L)
 
     /** What the two choices at the top leave: the finish time and the length. */
     private fun offered(
         f: QuickFilm,
         q: QuickState,
-    ): Boolean = lengthOk(f, q) && fits(f, q.now, q.finishBy)
+    ): Boolean = lengthOk(f.runMs, q) && fits(f, q.now, q.finishBy)
 
     /**
      * Every 30 s. The films on screen stay (somebody may be about to press Play); one that no longer ends in time says so
@@ -518,8 +518,8 @@ object QuickNight {
             q.load == QuickLoad.LOADING || q.picking -> QuickAction.WAIT
             q.load == QuickLoad.FAILED -> QuickAction.RETRY
             q.pool.any { it.id in q.passed && offered(it, q) } -> QuickAction.AGAIN
-            q.finishBy != null && q.pool.any { it.id !in q.slots && lengthOk(it, q) && !fits(it, q.now, q.finishBy) } -> QuickAction.ANY_TIME
-            q.pool.any { it.id !in q.slots && !lengthOk(it, q) } -> QuickAction.ANY_LENGTH
+            q.finishBy != null && q.pool.any { it.id !in q.slots && lengthOk(it.runMs, q) && !fits(it, q.now, q.finishBy) } -> QuickAction.ANY_TIME
+            q.pool.any { it.id !in q.slots && !lengthOk(it.runMs, q) } -> QuickAction.ANY_LENGTH
             q.shown.isNotEmpty() -> null
             q.chosen != setOf(q.me) -> QuickAction.ONLY_ME
             else -> QuickAction.RETRY

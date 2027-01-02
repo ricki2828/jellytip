@@ -627,7 +627,7 @@ class JellytipMovieNightViewModel
                     val rest = orNull("shortlist") { shortlist(not, notTmdb, q) }.orEmpty()
                     if (!isActive || _state.value.phase != Phase.Quick) return@launch
                     val cur = _quick.value
-                    if (cur == null || cur.picking || cur.chosen != q.chosen || cur.passed != q.passed || cur.played != q.played || cur.finishBy != q.finishBy || cur.seen != q.seen || cur.films != q.films || cur.picks != q.picks) {
+                    if (cur == null || cur.picking || cur.chosen != q.chosen || cur.passed != q.passed || cur.played != q.played || cur.finishBy != q.finishBy || cur.short != q.short || cur.seen != q.seen || cur.films != q.films || cur.picks != q.picks) {
                         _state.value = _state.value.copy(busy = false)
                         return@launch
                     }
@@ -663,6 +663,7 @@ class JellytipMovieNightViewModel
             return load(ids.toList())
                 .filter { item ->
                     if (item.type != BaseItemKind.MOVIE) return@filter false
+                    if (!QuickNight.lengthOk((item.data.runTimeTicks ?: 0L) / 10_000L, q)) return@filter false
                     val id = MovieNight.itemId(item.id.toString()) ?: return@filter false
                     if (id in seenIds) return@filter false
                     val tmdb = tmdbId(item.data)

@@ -243,9 +243,10 @@ fun ChannelChips(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Cond("Other channels for this game", 14.sp, Broadcast.Gold, tracking = 0.06f)
+        val names = ChannelName.feeds(channels.map { it.name })
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             channels.forEachIndexed { i, ch ->
-                val name = ChannelName.feedOf(ch.name)
+                val name = names[i]
                 val focused = i == cursor
                 Text(
                     (if (ch.id == currentId) "✓ " else "") + name,

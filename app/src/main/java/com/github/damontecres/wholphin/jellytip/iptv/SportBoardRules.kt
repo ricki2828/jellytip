@@ -446,11 +446,11 @@ object SportBoardRules {
             favourite = g.star,
             autoRecord = false,
             channels =
-                // A finished game: only the channel whose guide row it is. Another one would play what is on there now
-                g.channels.take(if (g.full) 1 else Int.MAX_VALUE).mapIndexed { i, c ->
+                // Named together, so two never read the same. A finished game: only the channel whose guide row it is. Another one would play what is on there now
+                g.channels.take(if (g.full) 1 else Int.MAX_VALUE).zip(ChannelName.feeds(g.channels.map { it.name })).mapIndexed { i, (c, shown) ->
                     FxChannel(
                         id = c.id,
-                        name = cleanChannel(c.name),
+                        name = shown,
                         num = c.num,
                         logo = c.logo,
                         quality = null,
