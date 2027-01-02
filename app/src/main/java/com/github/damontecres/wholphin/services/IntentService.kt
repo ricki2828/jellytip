@@ -54,7 +54,9 @@ class IntentService
             val watchLink = action == ACTION_WATCH_LINK || action == "watch"
             // ...nor does a link that goes on with an internet TV title
             val resumeLink = action == ACTION_RESUME_LINK || action == "resume"
-            if ((watchLink || resumeLink) && (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null)) return IntentResult.NoOp
+            // ...nor does a search link. Another app sends it as a plain link (VIEW), so its address counts, not its action
+            val searchLink = intent.data?.scheme == "wholphin" && intent.data?.host == "search"
+            if ((watchLink || resumeLink || searchLink) && (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null)) return IntentResult.NoOp
 
             val result = prepare(intent)
             if (result != null) {
@@ -80,6 +82,11 @@ class IntentService
             }
 
             if (resumeLink) return parseResumeLink(intent)
+
+            if (searchLink) {
+                if (!knownAdult()) return IntentResult.NoOp
+                return IntentResult.Target(listOf(Destination.Search(intent.data?.getQueryParameter(SearchManager.QUERY)?.trim().orEmpty())))
+            }
 
             if (action == Intent.ACTION_SEARCH || action == "search") {
                 val query = intent.getStringParam(SearchManager.QUERY)
@@ -247,6 +254,13 @@ class IntentService
             } else {
                 IntentResult.Target(listOf(dest), addHomeToBackStack = false)
             }
+        }
+
+        /** Another app's link works only for a grown-up, and right after a cold start the rules take a moment. */
+        private suspend fun knownAdult(): Boolean {
+            val kids = com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+            val rules = withTimeoutOrNull(RULES_WAIT_MS) { kids.rulesFlow.first { it != com.github.damontecres.wholphin.jellytip.kids.KidsRules.Unknown } }
+            return rules == com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult
         }
 
         @VisibleForTesting

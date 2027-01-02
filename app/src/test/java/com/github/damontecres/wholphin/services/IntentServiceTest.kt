@@ -590,6 +590,49 @@ class IntentServiceTest {
             assertTrue(intentService.parseIntent(watchLink("wholphin://watch?channel=%20")) is IntentResult.Error)
         }
 
+    private fun searchLink(
+        query: String,
+        action: String? = Intent.ACTION_VIEW,
+    ) = Intent().apply {
+        this.action = action
+        data = android.net.Uri.parse("wholphin://search$query")
+    }
+
+    @Test
+    fun `a search link opens search with its words, however it is sent`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            for (action in listOf(Intent.ACTION_VIEW, Intent.ACTION_SEARCH, null)) {
+                val result = intentService.parseIntent(searchLink("?query=salt%20%26%20tin%20", action))
+                assertIs<IntentResult.Target>(result)
+                assertEquals("$action", listOf(Destination.Search("salt & tin")), result.destinations)
+                assertTrue("Back goes Home", result.addHomeToBackStack)
+            }
+            for (empty in listOf("", "?query=", "?query=%20")) {
+                val result = intentService.parseIntent(searchLink(empty))
+                assertIs<IntentResult.Target>(result)
+                assertEquals("an empty box", listOf(Destination.Search("")), result.destinations)
+            }
+        }
+
+    @Test
+    fun `a search link keeps the rules for kids, profiles and PINs`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = true)
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(searchLink("?query=tin")))
+            com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
+            assertEquals("not known yet", IntentResult.NoOp, intentService.parseIntent(searchLink("?query=tin")))
+            signedInAs(kid = false)
+            for (who in listOf("userId=$userId&serverId=$serverId", "userId=$userId", "serverId=$serverId")) {
+                assertEquals(who, IntentResult.NoOp, intentService.parseIntent(searchLink("?query=tin&$who")))
+            }
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+            coEvery { serverRepository.restoreLastSession() } returns RestoredSession.Success(protectedCurrentUser)
+            assertTrue(intentService.parseIntent(searchLink("?query=tin")) is IntentResult.Error)
+        }
+
     private val place = com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
     private val readPlace = place.read
     private val readRecordingPlace = place.readRecording
