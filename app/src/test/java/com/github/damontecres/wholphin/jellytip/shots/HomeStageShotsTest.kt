@@ -131,7 +131,7 @@ class HomeStageShotsTest {
             HomeStageEntry("e", "Copper Dusk", "1994", "1h 41m left", "Ends at 9:41 pm", 0.1f),
             HomeStageEntry("f", "A Title Far Too Long For The Width Of This Panel", "S11 E24 · An Equally Long Name", "1h 59m left", "Ends at 12:59 am", 0.2f),
         )
-    private val full = HomeStageModel(pick, seen = "Ana saw it · Seen by Bo", myListOn = false, hasTrailer = true, person = "Bo", entries = six, pictures = six.associate { it.key to "https://x/${it.key}.jpg" })
+    private val full = HomeStageModel(pick, seen = "Seen by Ana and Bo", myListOn = false, hasTrailer = true, person = "Bo", entries = six, pictures = six.associate { it.key to "https://x/${it.key}.jpg" })
 
     private var model by mutableStateOf(full)
     private var stageFocused by mutableStateOf(false)

@@ -145,7 +145,7 @@ object HomeStageRules {
         }
 
     /**
-     * "Ana saw it · Seen by Bo" for a library film. Without an answer ([seen] null: an older server, not an administrator) or for
+     * "Seen by Ana and Bo" for a library film. Without an answer ([seen] null: an older server, not an administrator) or for
      * a series there is no line. A view the server can't match to the film is not in that data: that something was not seen is
      * never said.
      */

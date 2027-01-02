@@ -137,9 +137,10 @@ class HouseholdTest {
 
     @Test
     fun `the words`() {
-        assertEquals("Ana saw it · Unseen for Bo", Household.line(listOf("Ana"), "Bo", false))
-        assertEquals("Ana and Cy saw it · Seen by Bo", Household.line(listOf("Ana", "Cy"), "Bo", true))
-        assertEquals("Ana and 2 others saw it", Household.line(listOf("Ana", "Cy", "Dee"), null, false))
+        assertEquals("Seen by Ana · Unseen for Bo", Household.line(listOf("Ana"), "Bo", false))
+        assertEquals("Seen by Ana, Cy and Bo", Household.line(listOf("Ana", "Cy"), "Bo", true))
+        assertEquals("Seen by Ana, Cy and Dee", Household.line(listOf("Ana", "Cy", "Dee"), null, false))
+        assertEquals("Seen by Ana, Cy and 2 others", Household.line(listOf("Ana", "Cy", "Dee"), "Bo", true))
         assertEquals("Unseen for Bo", Household.line(emptyList(), "Bo", false))
         assertNull(Household.line(emptyList(), " ", false))
     }

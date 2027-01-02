@@ -98,7 +98,7 @@ class StreamHelpTest {
         assertEquals("Series", StreamHelp.timeLine(film(50 * min, film = false), now, utc))
         assertEquals("Mystery, Noir", StreamHelp.factLine(film(132 * min), "Bo", emptyList()))
         assertEquals("Mystery, Noir · Seen by Bo", StreamHelp.factLine(film(132 * min), "Bo", emptyList(), watched = true))
-        assertEquals("Mystery, Noir · Ana saw it", StreamHelp.factLine(film(132 * min), "Bo", listOf("Ana")))
+        assertEquals("Mystery, Noir · Seen by Ana", StreamHelp.factLine(film(132 * min), "Bo", listOf("Ana")))
         assertEquals("Resume from 42m · Mystery, Noir", StreamHelp.factLine(film(114 * min, 42 * min), "Bo", listOf("Ana")))
         assertEquals("Mystery, Noir", StreamHelp.factLine(film(null, film = false), "Bo", emptyList()))
     }

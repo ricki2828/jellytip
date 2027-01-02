@@ -150,8 +150,8 @@ class HomeStageRulesTest {
 
     @Test
     fun whoHasSeenIt() {
-        assertEquals("Ana saw it", line(seen(bo to emptySet(), ana to setOf(55))))
-        assertEquals("Ana saw it · Seen by Bo", line(seen(bo to setOf(55), ana to setOf(55))))
+        assertEquals("Seen by Ana", line(seen(bo to emptySet(), ana to setOf(55))))
+        assertEquals("Seen by Ana and Bo", line(seen(bo to setOf(55), ana to setOf(55))))
         // He may have watched it on internet TV, which is not in the data: "Unseen" is never said
         assertNull(line(seen(bo to emptySet(), ana to emptySet())))
         // Watched elsewhere (Plex) counts as seen, and so does the library's own mark
@@ -166,14 +166,14 @@ class HomeStageRulesTest {
     @Test
     fun whatCouldNotBeReadIsNotSaid() {
         assertNull(line(seen()))
-        assertEquals("Ana saw it", line(seen(ana to setOf(55))))
+        assertEquals("Seen by Ana", line(seen(ana to setOf(55))))
     }
 
     /** What somebody watched on internet TV is not in the data: "Unseen" would be a guess. */
     @Test
     fun internetTvFilmsAreNeverCalledUnseen() {
         val v = IptvVodItem(id = "v", kind = "movie", tmdbId = 55, title = "Harbour Fog", year = 2023, quality = emptyList(), poster = null, backdrop = null, overview = "", rating = null, providerName = null, progress = null)
-        assertEquals("Ana saw it", line(seen(bo to emptySet(), ana to setOf(55)), JellytipStagePick(special(), null, v)))
+        assertEquals("Seen by Ana", line(seen(bo to emptySet(), ana to setOf(55)), JellytipStagePick(special(), null, v)))
         assertNull(line(seen(bo to emptySet(), ana to emptySet()), JellytipStagePick(special(), null, v)))
     }
 

@@ -66,7 +66,7 @@ import com.github.damontecres.wholphin.ui.theme.JellytipFontFamily
 /** Everything the full-screen stage draws; null / empty = left out. */
 data class HomeStageModel(
     val pick: StageModel,
-    /** "Ana saw it · Seen by Bo". */
+    /** "Seen by Ana and Bo". */
     val seen: String? = null,
     val playLabel: String = "Play",
     /** null = My list is not available for this pick. */

@@ -261,24 +261,27 @@ object Household {
         return HouseholdPicks(want, unknown, films, failed)
     }
 
-    /** "Ana saw it", "Ana and Cy saw it", "Ana and 2 others saw it"; null when nobody did. */
-    fun sawIt(names: List<String>): String? =
-        when (names.size) {
-            0 -> null
-            1 -> "${names[0]} saw it"
-            2 -> "${names[0]} and ${names[1]} saw it"
-            else -> "${names[0]} and ${names.size - 1} others saw it"
-        }
-
-    /** "Ana saw it · Unseen for Bo". [watched] is this person's own mark; without a name only the others are said. */
+    /**
+     * "Seen by Ana and Bo", "Seen by Ana · Unseen for Bo"; null when there is nothing to say. [watched] is this person's own
+     * mark; without a name only the others are said.
+     */
     fun line(
         others: List<String>,
         me: String?,
         watched: Boolean,
-    ): String? =
-        listOfNotNull(sawIt(others), me?.takeIf { it.isNotBlank() }?.let { if (watched) "Seen by $it" else "Unseen for $it" })
-            .joinToString(" · ")
-            .takeIf { it.isNotEmpty() }
+    ): String? {
+        val name = me?.takeIf { it.isNotBlank() }
+        val by = others + listOfNotNull(name.takeIf { watched })
+        val seen =
+            when (by.size) {
+                0 -> null
+                1 -> by[0]
+                2 -> "${by[0]} and ${by[1]}"
+                3 -> "${by[0]}, ${by[1]} and ${by[2]}"
+                else -> "${by[0]}, ${by[1]} and ${by.size - 2} others"
+            }?.let { "Seen by $it" }
+        return listOfNotNull(seen, name?.takeIf { !watched }?.let { "Unseen for $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }
+    }
 
     private fun JSONArray.strings() = (0 until length()).mapNotNull { opt(it) as? String }
 
