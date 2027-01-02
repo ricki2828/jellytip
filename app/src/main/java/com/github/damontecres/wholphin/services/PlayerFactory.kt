@@ -74,6 +74,7 @@ class PlayerFactory
             withContext(WholphinDispatchers.Main) {
                 if (currentPlayer?.isReleased == false) {
                     Timber.w("Player was not released before trying to create a new one!")
+                    currentPlayer?.let { com.github.damontecres.wholphin.jellytip.playback.JellytipSoundFocus.done(it) }
                     currentPlayer?.release()
                 }
             }

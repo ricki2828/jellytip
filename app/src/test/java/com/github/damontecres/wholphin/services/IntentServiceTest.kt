@@ -628,6 +628,20 @@ class IntentServiceTest {
         }
 
     @Test
+    fun `a place read for one person never starts for the next`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            val current = MutableStateFlow<CurrentUser?>(currentUser)
+            every { serverRepository.current } returns current
+            place.read = { _, _ ->
+                current.value = currentUser(serverId, UUID.randomUUID())
+                IptvPlace(90_000L)
+            }
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(resumeLink("kind=movie&id=m&title=F&started=1")))
+        }
+
+    @Test
     fun `a page link opens the title and plays nothing`() =
         runTest {
             setupAutoSignInUnprotected()

@@ -160,6 +160,7 @@ class IntentService
             val kids = com.github.damontecres.wholphin.jellytip.kids.JellytipKids
             val unknown = com.github.damontecres.wholphin.jellytip.kids.KidsRules.Unknown
             val adult = com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult
+            val person = serverRepository.current.value?.user?.id
             if (withTimeoutOrNull(RULES_WAIT_MS) { kids.rulesFlow.first { it != unknown } } != adult) return IntentResult.NoOp
 
             fun q(key: String) = intent.data?.getQueryParameter(key)?.takeIf { it.isNotBlank() }
@@ -176,8 +177,8 @@ class IntentService
                     kind == "recording" -> start.placeOfRecording(id)
                     else -> return IntentResult.NoOp
                 }
-            // The profile may have changed while the place was read
-            if (kids.rulesFlow.value != adult) return IntentResult.NoOp
+            // Another person may have signed in while the place was read: it is not theirs, and the player would save over theirs
+            if (kids.rulesFlow.value != adult || serverRepository.current.value?.user?.id != person) return IntentResult.NoOp
             if (place == null) {
                 val page = if (kind == "recording") null else Destination.JellytipIptvDetails(id = series ?: id, title = title, pick = true)
                 return IntentResult.Target(listOfNotNull(page), toast = start.UNREADABLE)

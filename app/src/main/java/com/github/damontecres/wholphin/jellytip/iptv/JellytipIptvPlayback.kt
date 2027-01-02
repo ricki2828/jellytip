@@ -535,6 +535,7 @@ class JellytipIptvPlayback
                 // A different live buffer: rebuild at this open (the old stream is being replaced anyway)
                 JellytipTrace.player("iptv", "live buffer ${builtProfile.label} -> ${profile.label}: rebuilding player")
                 current.removeListener(listener)
+                com.github.damontecres.wholphin.jellytip.playback.JellytipSoundFocus.done(current)
                 current.release()
                 player = null
             }

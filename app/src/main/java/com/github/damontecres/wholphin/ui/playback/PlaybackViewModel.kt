@@ -422,6 +422,7 @@ class PlaybackViewModel
                 this@PlaybackViewModel.trackChangeListener?.let {
                     player.removeListener(it)
                 }
+                com.github.damontecres.wholphin.jellytip.playback.JellytipSoundFocus.done(player)
                 player.release()
                 mediaSession?.release()
             }
