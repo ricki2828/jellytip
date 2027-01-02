@@ -60,5 +60,6 @@ class ChannelNameTest {
     fun `two choices that read the same get their country, when it differs`() {
         assertEquals(listOf("ORB HD (US-P)", "ORB HD (CA)", "QIX"), ChannelName.feeds(listOf("US-P| ORB HD", "CA| ORB HD", "US| QIX")))
         assertEquals(listOf("ORB · HERONS", "ORB · HERONS"), ChannelName.feeds(listOf("ORB | HERONS", "ORB| HERONS")))
+        assertEquals(listOf("ORB HD (VIP US-P)", "ORB HD (VIP CA)"), ChannelName.feeds(listOf("VIP: US-P| ORB HD", "VIP: CA| ORB HD")))
     }
 }

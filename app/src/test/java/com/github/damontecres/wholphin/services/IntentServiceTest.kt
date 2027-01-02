@@ -639,6 +639,24 @@ class IntentServiceTest {
             assertTrue(intentService.parseIntent(searchLink("?query=tin")) is IntentResult.Error)
         }
 
+    @Test
+    fun `no link of ours switches the profile, however it is sent`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = true)
+            for (host in listOf("watch", "resume", "search")) {
+                val link =
+                    Intent().apply {
+                        action = Intent.ACTION_VIEW
+                        data = android.net.Uri.parse("wholphin://$host?userId=$userId&serverId=$serverId")
+                    }
+                assertEquals(host, IntentResult.NoOp, intentService.parseIntent(link))
+            }
+            val search = Intent(Intent.ACTION_SEARCH).putExtra("userId", userId.toString()).putExtra("serverId", serverId.toString())
+            assertEquals("a search without an address", IntentResult.NoOp, intentService.parseIntent(search))
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+        }
+
     private val place = com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
     private val readPlace = place.read
     private val readRecordingPlace = place.readRecording

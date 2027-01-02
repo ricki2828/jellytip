@@ -45,7 +45,12 @@ internal object ChannelName {
         return rest.joinToString(SEP).ifEmpty { s }
     }
 
-    private fun country(name: String): String = lead.find(name)?.value.orEmpty().filter { it in 'A'..'Z' || it == '-' }
+    /** The marks in front of a name, both when there are two: "VIP: US| ORB" -> "VIP US". */
+    private fun country(name: String): String {
+        val first = lead.find(name)?.value.orEmpty()
+        val second = lead.find(name.removePrefix(first))?.value.orEmpty()
+        return listOf(first, second).map { mark -> mark.filter { it in 'A'..'Z' || it == '-' } }.filter { it.isNotEmpty() }.joinToString(" ")
+    }
 
     /** [feedOf] for a list to choose from, in order. Two that read the same get their country when that tells them apart: "ORB HD (US)". */
     fun feeds(names: List<String>): List<String> {

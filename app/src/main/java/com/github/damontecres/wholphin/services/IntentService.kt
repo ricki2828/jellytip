@@ -45,7 +45,10 @@ class IntentService
             // ...nor does a search link. Another app sends it as a plain link (VIEW), so its address counts, not its action
             val searchLink = intent.data?.scheme == "wholphin" && intent.data?.host == "search"
             val picksProfile = intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null || intent.hasExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER)
-            if ((watchLink || resumeLink || searchLink) && picksProfile) return IntentResult.NoOp
+            // By the address too: sent as a plain link (VIEW) it is no such link, but it would still switch first
+            val ownAddress = intent.data?.scheme == "wholphin" && intent.data?.host in setOf("watch", "resume", "search")
+            val searchAction = action == Intent.ACTION_SEARCH || action == "search"
+            if ((watchLink || resumeLink || searchAction || ownAddress) && picksProfile) return IntentResult.NoOp
 
             // Jellytip: an item card without a profile stamp is from before the kids / profile checks: normal app start, never the item
             if (intent.getStringExtra(INTENT_ITEM_TYPE) != null && intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) == null) return IntentResult.NoOp
