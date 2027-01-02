@@ -193,11 +193,11 @@ export function waysFor(g: Game, now: number): Ways {
     ways.push({ kind: "recording", label: "Your recording, from the start", path: `${targetPath({ recording: String(g.rec.id) })}&t=${t}${liveExtrasQuery({ nospoil: true })}` });
   if (g.event?.startOver && best && phase !== "upcoming")
     ways.push({ kind: "catchup", label: `Catch-up on ${feedName(best.name)}, from the start`, path: `${targetPath({ channel: best.id, start: g.start, stop: g.stop })}&t=${t}${liveExtrasQuery(extrasOf(g, best.id))}` });
-  if (phase === "live" && best) ways.push({ kind: "live", label: `Live on ${best.name}`, path: `${targetPath({ channel: best.id })}&t=${t}${liveExtrasQuery(extrasOf(g, best.id))}` });
+  if (phase === "live" && best) ways.push({ kind: "live", label: `Live on ${feedName(best.name)}`, path: `${targetPath({ channel: best.id })}&t=${t}${liveExtrasQuery(extrasOf(g, best.id))}` });
   const fromStart = ways.some((w) => w.kind !== "live");
   let note: string;
   if (phase === "upcoming") note = startsText(g.event?.startsAt && g.event.phase === "pre" ? g.event.startsAt : g.start, now);
-  else if (phase === "live") note = fromStart ? `Live${best ? ` on ${best.name}` : ""} — watch from the start` : `Live only — started ${agoText(now - g.start)}`;
+  else if (phase === "live") note = fromStart ? `Live${best ? ` on ${feedName(best.name)}` : ""} — watch from the start` : `Live only — started ${agoText(now - g.start)}`;
   else note = fromStart ? "Finished — watch from the start" : "Finished — no replay available";
   return { phase, ways, note };
 }
@@ -567,12 +567,12 @@ export function waysForFixture(f: FxItem, rec: Rec | null, now: number): FxWays 
     ways.push({ kind: "catchup", label: `Catch-up on ${feedName(best.name)}, from the start`, path: `${targetPath({ channel: best.id, start: best.start, stop: best.stop })}&t=${t}${liveExtrasQuery({ nospoil: true, matchId: f.matchId ?? f.fid, alternates: f.channels.filter((c) => c.id !== best.id).map((c) => ({ id: c.id, name: c.name })) })}` });
   if (phase === "live" && best) {
     const alternates = f.channels.filter((c) => c.id !== best.id).map((c) => ({ id: c.id, name: c.name }));
-    ways.push({ kind: "live", label: `${solid ? "Live on" : "May be live on"} ${best.name}`, path: `${targetPath({ channel: best.id })}&t=${t}${liveExtrasQuery({ matchId: f.matchId ?? f.fid, alternates })}` });
+    ways.push({ kind: "live", label: `${solid ? "Live on" : "May be live on"} ${feedName(best.name)}`, path: `${targetPath({ channel: best.id })}&t=${t}${liveExtrasQuery({ matchId: f.matchId ?? f.fid, alternates })}` });
   }
   const noStream = phase !== "finished" && !best;
   let note: string;
-  if (phase === "upcoming") note = best ? `${startsText(f.kickoff, now)} · ${solid ? best.name : `may be on ${best.name}`}` : `${startsText(f.kickoff, now)} · No stream found yet`;
-  else if (phase === "live") note = !best ? "Live · No stream found yet" : solid ? `Live on ${best.name}` : `Live · may be on ${best.name}`;
+  if (phase === "upcoming") note = best ? `${startsText(f.kickoff, now)} · ${solid ? feedName(best.name) : `may be on ${feedName(best.name)}`}` : `${startsText(f.kickoff, now)} · No stream found yet`;
+  else if (phase === "live") note = !best ? "Live · No stream found yet" : solid ? `Live on ${feedName(best.name)}` : `Live · may be on ${feedName(best.name)}`;
   else note = ways.length ? "Finished — watch from the start" : "Finished — no replay available";
   const auto = best?.autoRecord ?? f.autoRecord;
   const recordOn = phase !== "finished" && best && best.start != null && !best.dormant && !auto && f.recordingId == null && !rec ? best : null;

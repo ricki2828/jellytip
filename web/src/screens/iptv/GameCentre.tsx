@@ -1,7 +1,7 @@
 // #/games: Game Centre. Followed teams' games from today and recent days, each with its ways to watch. Spoiler-safe by
 // default: no scores, results, art or programme descriptions; scores only behind a two-press reveal (or when "Show scores
 // (spoilers)" is on in Settings). Logic in lib/gameCentre.ts.
-import { feedName } from "../../lib/channelName";
+import { feedName, plainName } from "../../lib/channelName";
 import { getSession } from "../../api/jellyfin";
 import { recPause, type RecPause } from "../../lib/recPause";
 import { failureMessage } from "../../lib/loadError";
@@ -125,7 +125,7 @@ function GameCard({ g, now, pref, shown, scoreLine, gate, onPress, remId, remBus
         {w.phase === "live" && <span className="rec-chip rec">LIVE</span>}
         {g.league && <span className="gc-league">{g.league}</span>}
         {g.channel && <span className="gc-league">{g.channel}</span>}
-        {chan && <ChannelLogo logo={chan.logo} name={chan.name} />}
+        {chan && <ChannelLogo logo={chan.logo} name={plainName(chan.name)} />}
       </div>
       <Matchup title={g.title} home={fx?.home.name ?? null} away={fx?.away.name ?? null} homeLogo={fx?.home.logo} awayLogo={fx?.away.logo} />
       <p className="gc-note">{w.note}</p>
@@ -276,7 +276,7 @@ function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress
         {art.src && <LeagueBadge key={f.badge ?? ""} path={f.badge} className="gc-badge" />}
         {f.league && <span className="gc-league">{f.league}</span>}
         {f.stage && <span className="gc-league">{f.stage}</span>}
-        {best && <ChannelLogo logo={best.logo} name={best.name} />}
+        {best && <ChannelLogo logo={best.logo} name={plainName(best.name)} />}
       </div>
       <Matchup title={title} home={f.away ? f.home : null} away={f.away || null} homeLogo={f.homeLogo} awayLogo={f.awayLogo} />
       <p className="gc-note">{w.note}{best && <> <FailNote id={best.id} lastFail={best.lastFail} /></>}</p>

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { feedIn, feedName, plainName } from "../src/lib/channelName.ts";
-import { livePath } from "../src/lib/iptvPlay.ts";
 
 // The shapes of a real provider's list, with invented names (the same table as the TV's ChannelNameTest)
 const bar = (c: string, rest: string) => `|${c}|` + rest;
@@ -31,7 +30,7 @@ test("the name without the provider's marks, and cleaning twice changes nothing"
   for (const n of ["Orb One", "ORB SPORTS 24/7", "F1: Orb Grand Prix", "Orb 7:30 News", "Ōrb Māori", "Orb+1", ""]) assert.equal(plainName(n), n);
 });
 
-test("a game's sheet names the feed, not the game again; the player's title is clean too", () => {
+test("a game's sheet names the feed, not the game again", () => {
   assert.equal(feedName("ORB US 17|  Herons vs. Rockets (2027-01-02 01:28:00)"), "ORB US 17");
   assert.equal(feedName("Harbour Herons vs Salt Rockets @ Jan 1 8:00 PM :ORB  04"), "ORB 04");
   assert.equal(feedName("ORB | News at Six"), "ORB · News at Six");
@@ -40,5 +39,6 @@ test("a game's sheet names the feed, not the game again; the player's title is c
   const same = [{ name: "ORB | HERONS" }, { name: "ORB| HERONS" }];
   assert.deepEqual(same.map((c) => feedIn(c.name, same)), ["ORB · HERONS", "ORB · HERONS"]);
   assert.equal(feedName("Herons v Rockets"), "Herons v Rockets");
-  assert.ok(livePath("p:1", "ORB | ROCKETS").includes(`&t=${encodeURIComponent("ORB · ROCKETS")}`));
+  const vip = [{ name: "VIP: US-P| ORB HD" }, { name: "VIP: CA-F| ORB HD" }];
+  assert.deepEqual(vip.map((c) => feedIn(c.name, vip)), ["ORB HD (VIP US-P)", "ORB HD (VIP CA-F)"]);
 });

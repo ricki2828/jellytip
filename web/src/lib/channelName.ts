@@ -36,7 +36,17 @@ export function feedName(name: string): string {
   return s.split(SEP).filter((p) => !GAME.test(p)).join(SEP) || s;
 }
 
-const country = (name: string): string => (LEAD.exec(name)?.[0] ?? "").replace(/[^A-Z-]/g, "");
+/** The marks in front of a name, both when there are two: "VIP: US| ORB" -> "VIP US". */
+const country = (name: string): string => {
+  const marks: string[] = [];
+  for (let s = name; marks.length < 2; ) {
+    const m = LEAD.exec(s)?.[0];
+    if (!m) break;
+    marks.push(m.replace(/[^A-Z-]/g, ""));
+    s = s.slice(m.length);
+  }
+  return marks.join(" ");
+};
 
 /** [feedName] of one channel in a list to choose from. Two that read the same get their country when that tells them apart: "ORB HD (US)". */
 export function feedIn(name: string, all: readonly { name: string }[]): string {

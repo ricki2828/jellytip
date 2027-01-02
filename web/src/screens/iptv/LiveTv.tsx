@@ -270,7 +270,7 @@ export function LiveTv() {
   const rows = useMemo(() => (channels ?? []).slice(range[0], range[1]), [channels, range]);
 
   // ---- actions ----
-  const playChannel = (ch: Channel, t: Partial<PlayTarget> = {}, label = plainName(ch.name), x?: LiveExtras) => go(`${targetPath({ channel: ch.id, ...t })}&t=${encodeURIComponent(label)}${liveExtrasQuery(x)}`);
+  const playChannel = (ch: Channel, t: Partial<PlayTarget> = {}, label = ch.name, x?: LiveExtras) => go(`${targetPath({ channel: ch.id, ...t })}&t=${encodeURIComponent(label)}${liveExtrasQuery(x)}`);
   // Kick-off (catch-up) and pre-game (real start still ahead) travel with the play link
   const liveExtrasOf = (p: Prog): LiveExtras => {
     const at = parseStartsAt(p.startsAt);
@@ -278,7 +278,7 @@ export function LiveTv() {
     return { kickoff: p.startOver && !pre ? { start: p.start, stop: p.stop } : null, startsAt: pre ? at : null };
   };
   const open = (ch: Channel, p: Prog, el?: HTMLElement) => {
-    if (p.start <= now && now < p.stop) playChannel(ch, {}, plainName(ch.name), liveExtrasOf(p));
+    if (p.start <= now && now < p.stop) playChannel(ch, {}, ch.name, liveExtrasOf(p));
     else openSheet(ch, p, el);
   };
   const openSheet = (ch: Channel, prog: Prog | null, el?: HTMLElement | null) => {
@@ -527,7 +527,7 @@ export function LiveTv() {
                 const blocks = progs ? layoutRow(progs, from, to, pps, now) : [];
                 return (
                   <div key={ch.id} className="livetv-row" style={{ transform: `translate3d(0, ${idx * ROW_H}px, 0)` }} {...rowMenu(ch)}>
-                    <button className="livetv-chan" data-nav data-chan={ch.id} onClick={() => playChannel(ch)} onContextMenu={(e) => (e.preventDefault(), void fav(ch))} title={`${ch.name} · play`}>
+                    <button className="livetv-chan" data-nav data-chan={ch.id} onClick={() => playChannel(ch)} onContextMenu={(e) => (e.preventDefault(), void fav(ch))} title={`${plainName(ch.name)} · play`}>
                       <ChannelLogo ch={ch} />
                       {/* Phone: the name, not the quality; logos alone do not say which channel it is */}
                       {phone && <span className="livetv-chan-small">{plainName(ch.name)}</span>}
