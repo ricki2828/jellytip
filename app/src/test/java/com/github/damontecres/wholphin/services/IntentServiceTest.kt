@@ -628,6 +628,12 @@ class IntentServiceTest {
             for (who in listOf("userId=$userId&serverId=$serverId", "userId=$userId", "serverId=$serverId")) {
                 assertEquals(who, IntentResult.NoOp, intentService.parseIntent(searchLink("?query=tin&$who")))
             }
+            // Nobody signed in, and the link carries the stamp of our own launcher cards: still no way to another profile
+            every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(null)
+            val stamped =
+                searchLink("?query=tin&userId=$userId&serverId=$serverId")
+                    .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, userId.toString())
+            assertEquals("stamped", IntentResult.NoOp, intentService.parseIntent(stamped))
             coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
             coEvery { serverRepository.restoreLastSession() } returns RestoredSession.Success(protectedCurrentUser)
             assertTrue(intentService.parseIntent(searchLink("?query=tin")) is IntentResult.Error)

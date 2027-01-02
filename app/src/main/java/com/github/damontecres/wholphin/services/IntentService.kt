@@ -37,11 +37,20 @@ class IntentService
                 // Kids mode: a sport takeover never opens a live channel for a kid
                 return if (ch.isNullOrBlank() || com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) IntentResult.NoOp else IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(ch, match)))
             }
+            val action = intent.action ?: intent.data?.host
+            // Jellytip: a live channel link never picks the profile (else it could go from a kid to a grown-up without a PIN): normal app start
+            val watchLink = action == ACTION_WATCH_LINK || action == "watch"
+            // ...nor does a link that goes on with an internet TV title
+            val resumeLink = action == ACTION_RESUME_LINK || action == "resume"
+            // ...nor does a search link. Another app sends it as a plain link (VIEW), so its address counts, not its action
+            val searchLink = intent.data?.scheme == "wholphin" && intent.data?.host == "search"
+            val picksProfile = intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null || intent.hasExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER)
+            if ((watchLink || resumeLink || searchLink) && picksProfile) return IntentResult.NoOp
+
             // Jellytip: an item card without a profile stamp is from before the kids / profile checks: normal app start, never the item
             if (intent.getStringExtra(INTENT_ITEM_TYPE) != null && intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) == null) return IntentResult.NoOp
             // Jellytip: a card from our launcher rows (Watch Next / Recently added / Tonight)
             if (intent.getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) != null) return parseTvRowCard(intent)
-            val action = intent.action ?: intent.data?.host
             if (
                 intent.getStringParam(INTENT_ITEM_TYPE) == null &&
                 (action == Intent.ACTION_MAIN || action.isNullOrBlank())
@@ -49,14 +58,6 @@ class IntentService
                 // Normal app launch
                 return IntentResult.NoOp
             }
-
-            // Jellytip: a live channel link never picks the profile (else it could go from a kid to a grown-up without a PIN): normal app start
-            val watchLink = action == ACTION_WATCH_LINK || action == "watch"
-            // ...nor does a link that goes on with an internet TV title
-            val resumeLink = action == ACTION_RESUME_LINK || action == "resume"
-            // ...nor does a search link. Another app sends it as a plain link (VIEW), so its address counts, not its action
-            val searchLink = intent.data?.scheme == "wholphin" && intent.data?.host == "search"
-            if ((watchLink || resumeLink || searchLink) && (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null)) return IntentResult.NoOp
 
             val result = prepare(intent)
             if (result != null) {
