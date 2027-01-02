@@ -27,6 +27,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.operations.UserLibraryApi
 import org.jellyfin.sdk.model.UUID
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -503,5 +504,77 @@ class IntentServiceTest {
                 com.github.damontecres.wholphin.jellytip.playback.JellytipStartPlace
                     .firstMs(play, com.github.damontecres.wholphin.data.model.BaseItem(now)),
             )
+        }
+
+    private fun signedInAs(kid: Boolean) =
+        com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+            .set(
+                mockk<org.jellyfin.sdk.model.api.UserPolicy>(relaxed = true) {
+                    every { maxParentalRating } returns if (kid) 0 else null
+                    every { blockedTags } returns null
+                    every { blockUnratedItems } returns null
+                },
+            )
+
+    private fun watchLink(
+        uri: String,
+        withAction: Boolean = true,
+    ) = Intent().apply {
+        if (withAction) action = IntentService.ACTION_WATCH_LINK
+        data = android.net.Uri.parse(uri)
+    }
+
+    @After
+    fun clearKids() =
+        com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+            .clear()
+
+    @Test
+    fun `a watch link opens the live channel with its match`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            for (withAction in listOf(true, false)) {
+                val result = intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1&match=m1", withAction))
+                assertIs<IntentResult.Target>(result)
+                assertEquals(listOf(Destination.JellytipLiveTvPlayer("p1:1", "m1")), result.destinations)
+                assertTrue("Back goes Home", result.addHomeToBackStack)
+            }
+        }
+
+    @Test
+    fun `a watch link without a match opens the channel`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            val result = intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1"))
+            assertIs<IntentResult.Target>(result)
+            assertEquals(listOf(Destination.JellytipLiveTvPlayer("p1:1", null)), result.destinations)
+        }
+
+    @Test
+    fun `a watch link never opens a channel for a kid`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = true)
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1&match=m1")))
+        }
+
+    @Test
+    fun `a watch link never passes a PIN`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            coEvery { serverRepository.restoreLastSession() } returns RestoredSession.Success(protectedCurrentUser)
+            assertTrue(intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1")) is IntentResult.Error)
+        }
+
+    @Test
+    fun `a watch link without a channel is an error`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            assertTrue(intentService.parseIntent(watchLink("wholphin://watch?match=m1")) is IntentResult.Error)
+            assertTrue(intentService.parseIntent(watchLink("wholphin://watch?channel=%20")) is IntentResult.Error)
         }
 }
