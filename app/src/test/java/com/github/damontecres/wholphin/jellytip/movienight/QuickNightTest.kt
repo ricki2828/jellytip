@@ -381,6 +381,47 @@ class QuickNightTest {
     }
 
     @Test
+    fun `under 100m offers only shorter films and never one of unknown length`() {
+        val q = QuickNight.short(page(listOf(film(1, 99), film(2, 100), film(3, 0), film(4, 80), film(5, 150))), true)
+        assertEquals(setOf("Film 1", "Film 4"), q.shown.map { it.name }.toSet())
+        assertEquals(2, QuickNight.fitting(q))
+        assertEquals(setOf("Film 1", "Film 4"), QuickNight.shortlist(q).map { it.name }.toSet())
+        assertEquals(QuickAction.ANY_LENGTH, QuickNight.action(q))
+        assertEquals("Nothing else under 100m", QuickNight.emptyText(q).first)
+        val any = QuickNight.finish(q, null)
+        assertEquals("5 films Ana has not seen · 2 under 100m · Showing 2 of 2", counts(any))
+        // Passed on and nothing short left: the same place starts again
+        val passed = QuickNight.pass(q, q.slots.indexOfFirst { it == id(1) })
+        assertEquals(QuickAction.AGAIN, QuickNight.action(passed))
+    }
+
+    @Test
+    fun `any length fills the place that was pressed, also beside a finish time`() {
+        val q = QuickNight.short(QuickNight.finish(page(listOf(film(1, 90), film(2, 110), film(3, 200))), at(22, 0)), true)
+        assertEquals("3 films Ana has not seen · 1 under 100m finishes by 10:00 pm · Showing 1 of 1", counts(q))
+        val slot = q.slots.indexOfLast { it == null }
+        val more = QuickNight.act(q, slot)
+        assertEquals(false, more.short)
+        assertEquals("the finish time stays", at(22, 0), more.finishBy)
+        assertEquals("Film 2", more.film(slot)?.name)
+        // Too long and too late: first the length, then the time
+        val none = QuickNight.short(QuickNight.finish(page(listOf(film(3, 200))), at(22, 0)), true)
+        assertEquals(QuickAction.ANY_LENGTH, QuickNight.action(none))
+        val late = QuickNight.act(none, 1)
+        assertEquals(QuickAction.ANY_TIME, QuickNight.action(late))
+        assertEquals(1, QuickNight.act(late, 1).shown.size)
+    }
+
+    @Test
+    fun `a short film that ends too late leads to any time, and the length stays chosen`() {
+        val q = QuickNight.short(QuickNight.finish(page(listOf(film(1, 95), film(2, 150))), at(21, 0)), true)
+        assertEquals(QuickAction.ANY_TIME, QuickNight.action(q))
+        val any = QuickNight.act(q, 0)
+        assertEquals(true, any.short)
+        assertEquals("Film 1", any.film(0)?.name)
+    }
+
+    @Test
     fun `a late film passed on still leaves a button in its place`() {
         val late = QuickNight.tick(QuickNight.finish(page(listOf(film(1))), at(22, 0)), at(20, 40))
         assertEquals(1, late.shown.size)

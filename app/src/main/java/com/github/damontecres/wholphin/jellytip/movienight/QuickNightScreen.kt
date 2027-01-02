@@ -126,6 +126,7 @@ internal fun QuickNightScreen(
     art: (QuickFilm) -> String?,
     onToggle: (String) -> Unit,
     onFinish: (Long?) -> Unit,
+    onShort: (Boolean) -> Unit,
     onPlay: (QuickFilm) -> Unit,
     onPass: (Int) -> Unit,
     onAct: (Int) -> Unit,
@@ -217,6 +218,9 @@ internal fun QuickNightScreen(
                         }
                     }
                 }
+            }
+            Track(Modifier.padding(end = 16.dp)) {
+                Chip("Under ${QuickNight.SHORT_MIN}m", on = q.short, many = true, modifier = Modifier.testTag("quick-short")) { onShort(!q.short) }
             }
             Line("Finish by", Soft, modifier = Modifier.padding(end = 10.dp))
             Track {

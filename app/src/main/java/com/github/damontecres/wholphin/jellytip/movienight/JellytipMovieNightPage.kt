@@ -550,6 +550,8 @@ class JellytipMovieNightViewModel
 
         fun quickFinish(by: Long?) = pressQuick { QuickNight.finish(it, by) }
 
+        fun quickShort(on: Boolean) = pressQuick { QuickNight.short(it, on) }
+
         /** Swaps one card. Nothing is sent: a pass is not a taste. */
         fun quickPass(slot: Int) = pressQuick { QuickNight.pass(it, slot) }
 
@@ -985,6 +987,7 @@ private fun QuickPage(
             art = vm::quickArt,
             onToggle = vm::quickToggle,
             onFinish = vm::quickFinish,
+            onShort = vm::quickShort,
             onPlay = vm::quickPlay,
             onPass = vm::quickPass,
             onAct = vm::quickAct,

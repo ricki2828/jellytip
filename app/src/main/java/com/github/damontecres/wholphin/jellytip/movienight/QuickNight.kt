@@ -56,7 +56,7 @@ enum class QuickProfile {
 enum class QuickLoad { LOADING, READY, FAILED }
 
 /** What the button of a place without a film does. */
-enum class QuickAction { WAIT, RETRY, AGAIN, ANY_TIME, ONLY_ME }
+enum class QuickAction { WAIT, RETRY, AGAIN, ANY_TIME, ANY_LENGTH, ONLY_ME }
 
 data class QuickState(
     /** The signed-in person's id (dashless hex). */
@@ -82,6 +82,8 @@ data class QuickState(
     val finishBy: Long? = null,
     /** The time stands: a person chose it, or it was worked out for the first films shown. */
     val finishSet: Boolean = false,
+    /** Only films under [QuickNight.SHORT_MIN] minutes. */
+    val short: Boolean = false,
     val passed: Set<String> = emptySet(),
     /** Started from this page: not offered again in this visit, whoever is ticked, also after "Start again". */
     val played: Set<String> = emptySet(),
@@ -112,6 +114,9 @@ object QuickNight {
 
     /** The first finish time leaves room for a film of this length. */
     const val ROOM_MS = 105 * 60_000L
+
+    /** The "Under 100m" chip. */
+    const val SHORT_MIN = 100
     private const val HALF_HOUR_MS = 30 * 60_000L
 
     /** A different genre is looked for among this many of the best films left, so it never costs much rating. */
@@ -167,6 +172,18 @@ object QuickNight {
         now: Long,
         finishBy: Long?,
     ): Boolean = finishBy == null || (endsAt(f, now)?.let { it <= finishBy } ?: false)
+
+    /** Short enough for the "Under 100m" chip; a film without a known length never is. */
+    private fun lengthOk(
+        f: QuickFilm,
+        q: QuickState,
+    ): Boolean = !q.short || (f.runMs > 0 && f.runMs < SHORT_MIN * 60_000L)
+
+    /** What the two choices at the top leave: the finish time and the length. */
+    private fun offered(
+        f: QuickFilm,
+        q: QuickState,
+    ): Boolean = lengthOk(f, q) && fits(f, q.now, q.finishBy)
 
     /**
      * Every 30 s. The films on screen stay (somebody may be about to press Play); one that no longer ends in time says so
@@ -434,14 +451,14 @@ object QuickNight {
         val p = c.copy(pool = order(unseenFilms, c.picks, c.day))
         // Once, for the first films: after that only a person or the clock changes the time, not a tick or a late answer
         if (p.load != QuickLoad.READY || p.finishSet) return refill(p)
-        val by = p.choices.lastOrNull()?.takeIf { t -> p.pool.count { fits(it, p.now, t) } >= ENOUGH }
+        val by = p.choices.lastOrNull()?.takeIf { t -> p.pool.count { offered(it, p.copy(finishBy = t)) } >= ENOUGH }
         return refill(p.copy(finishBy = by, finishSet = p.pool.isNotEmpty(), choices = if (by == null) finishChoices(p.now, p.zone) else p.choices))
     }
 
     /** Films that still qualify keep their place; the place acted on last is filled first, then the others. */
     private fun refill(q: QuickState): QuickState {
         if (q.picking) return q.copy(slots = List(SLOTS) { null })
-        val ok = q.pool.filter { it.id !in q.passed && fits(it, q.now, q.finishBy) }
+        val ok = q.pool.filter { it.id !in q.passed && offered(it, q) }
         val okIds = ok.map { it.id }.toSet()
         val slots = q.slots.map { id -> id?.takeIf { it in okIds } }.toMutableList()
         val order = listOf(q.anchor) + slots.indices.filter { it != q.anchor }
@@ -475,6 +492,12 @@ object QuickNight {
         return refill(q.copy(finishBy = t, finishSet = true, choices = if (t == null) finishChoices(q.now, q.zone) else q.choices))
     }
 
+    /** "Under 100m" on or off. Films on screen that still qualify stay. */
+    fun short(
+        q: QuickState,
+        on: Boolean,
+    ): QuickState = refill(q.copy(short = on))
+
     /** Not this one now. Only for this visit: nothing is sent or kept. */
     fun pass(
         q: QuickState,
@@ -484,7 +507,7 @@ object QuickNight {
         // Only this card changes: the other two stay, also one that has become too late
         val gone = q.copy(passed = q.passed + id, anchor = slot)
         val beside = q.slots.filterIndexed { i, s -> i != slot && s != null }.filterNotNull().toSet()
-        val ok = gone.pool.filter { it.id in beside || (it.id !in gone.passed && fits(it, q.now, q.finishBy)) }
+        val ok = gone.pool.filter { it.id in beside || (it.id !in gone.passed && offered(it, q)) }
         val next = pick(ok, beside)?.id
         return gone.copy(slots = q.slots.mapIndexed { i, s -> if (i == slot) next else s })
     }
@@ -494,8 +517,9 @@ object QuickNight {
         when {
             q.load == QuickLoad.LOADING || q.picking -> QuickAction.WAIT
             q.load == QuickLoad.FAILED -> QuickAction.RETRY
-            q.pool.any { it.id in q.passed && fits(it, q.now, q.finishBy) } -> QuickAction.AGAIN
-            q.finishBy != null && q.pool.any { it.id !in q.slots && !fits(it, q.now, q.finishBy) } -> QuickAction.ANY_TIME
+            q.pool.any { it.id in q.passed && offered(it, q) } -> QuickAction.AGAIN
+            q.finishBy != null && q.pool.any { it.id !in q.slots && lengthOk(it, q) && !fits(it, q.now, q.finishBy) } -> QuickAction.ANY_TIME
+            q.pool.any { it.id !in q.slots && !lengthOk(it, q) } -> QuickAction.ANY_LENGTH
             q.shown.isNotEmpty() -> null
             q.chosen != setOf(q.me) -> QuickAction.ONLY_ME
             else -> QuickAction.RETRY
@@ -511,6 +535,7 @@ object QuickNight {
             QuickAction.AGAIN -> refill(a.copy(passed = emptySet()))
             // The films passed on come back too: without them this place could stay empty
             QuickAction.ANY_TIME -> finish(a.copy(passed = emptySet()), null)
+            QuickAction.ANY_LENGTH -> short(a.copy(passed = emptySet()), false)
             QuickAction.ONLY_ME -> {
                 val clear = q.picks != null || q.picking
                 settle(
@@ -538,6 +563,7 @@ object QuickNight {
             QuickAction.RETRY -> if (q.load == QuickLoad.FAILED) "Try again" else "Check again"
             QuickAction.AGAIN -> "Start again"
             QuickAction.ANY_TIME -> "Any time"
+            QuickAction.ANY_LENGTH -> "Any length"
             QuickAction.ONLY_ME -> name(q, q.me)?.let { "Only $it" } ?: "Only me"
         }
 
@@ -550,6 +576,8 @@ object QuickNight {
             QuickAction.AGAIN -> "No more films" to "You passed on the rest. Start again to see them once more."
             QuickAction.ANY_TIME ->
                 (if (some) "Nothing else ends by $by" else "Nothing ends by $by") to "There is more to choose from with any time."
+            QuickAction.ANY_LENGTH ->
+                (if (some) "Nothing else under ${SHORT_MIN}m" else "Nothing under ${SHORT_MIN}m") to "There is more to choose from with any length."
             QuickAction.RETRY ->
                 if (q.load == QuickLoad.FAILED) {
                     "Your films did not load" to "The server did not answer. Try again in a moment."
@@ -591,7 +619,7 @@ object QuickNight {
         return "not marked as seen by $who"
     }
 
-    fun fitting(q: QuickState): Int = q.pool.count { fits(it, q.now, q.finishBy) }
+    fun fitting(q: QuickState): Int = q.pool.count { offered(it, q) }
 
     /** The counts line in pieces; true = strong. "18 films neither has seen · 12 finish by 10:30 pm · Showing 3 of 12". */
     fun countParts(q: QuickState): List<Pair<String, Boolean>> {
@@ -601,13 +629,14 @@ object QuickNight {
         out += "${number(all)} film${if (all == 1) "" else "s"}" to true
         out += " ${claim(q)}" to false
         var of = all
-        if (q.finishBy != null) {
+        if (q.finishBy != null || q.short) {
             of = fitting(q)
             out += " · " to false
             out += number(of) to true
-            out += " finish${if (of == 1) "es" else ""} by ${JellytipClock.ofMs(q.finishBy, q.zone)}" to false
+            if (q.short) out += " under ${SHORT_MIN}m" to false
+            if (q.finishBy != null) out += " finish${if (of == 1) "es" else ""} by ${JellytipClock.ofMs(q.finishBy, q.zone)}" to false
         }
-        val on = q.shown.count { fits(it, q.now, q.finishBy) }
+        val on = q.shown.count { offered(it, q) }
         if (on > 0) out += " · Showing $on of ${number(of)}" to false
         return out
     }
@@ -615,7 +644,7 @@ object QuickNight {
     private fun number(n: Int): String = String.format(Locale.US, "%,d", n)
 
     /** Films that would come next. */
-    fun more(q: QuickState): Int = q.pool.count { it.id !in q.passed && it.id !in q.slots && fits(it, q.now, q.finishBy) }
+    fun more(q: QuickState): Int = q.pool.count { it.id !in q.passed && it.id !in q.slots && offered(it, q) }
 
     /** The right-hand line: first whatever limits the claim, then how many are left. */
     fun note(q: QuickState): String? {
@@ -778,7 +807,7 @@ object QuickNight {
     ): List<QuickFilm> {
         val shown = q.shown
         val shownIds = shown.map { it.id }.toSet()
-        val more = q.pool.filter { it.id !in shownIds && it.id !in q.passed && fits(it, q.now, q.finishBy) }
+        val more = q.pool.filter { it.id !in shownIds && it.id !in q.passed && offered(it, q) }
         return (shown + more).take(max)
     }
 }

@@ -152,6 +152,7 @@ class QuickNightShotsTest {
                             art = { "https://x/${it.id}.jpg" },
                             onToggle = { q = QuickNight.toggle(q, it) },
                             onFinish = { q = QuickNight.finish(q, it) },
+                            onShort = { q = QuickNight.short(q, it) },
                             onPlay = {},
                             onPass = { q = QuickNight.pass(q, it) },
                             onAct = { q = QuickNight.act(q, it) },
@@ -220,6 +221,28 @@ class QuickNightShotsTest {
         settle()
         press("quick-2-side", Key.DirectionUp)
         compose.onNode(hasClickAction() and isFocused()).assertTextContains("Any time")
+    }
+
+    @Test
+    fun underAHundredMinutes() {
+        show(page(library + (20..22).map { film(it, "Short Film $it", 1990 + it, 92, 6f, "Comedy") }))
+        press("quick-0-play", Key.DirectionUp)
+        compose.onNodeWithTag("quick-short").requestFocus()
+        press("quick-short")
+        compose.onNodeWithTag("quick-short").assertIsFocused()
+        compose.onNodeWithTag("quick-counts").assertTextContains("21 films Ana has not seen · 3 under 100m finish by 10:30 pm · Showing 3 of 3")
+        shot("short")
+        press("quick-short")
+        assertEquals(false, q.short)
+        // No short film at all: one button leads back, and the focus stays on it
+        compose.runOnIdle { q = QuickNight.short(page(library), true) }
+        settle()
+        compose.onNodeWithTag("quick-${q.anchor}-side").requestFocus()
+        settle()
+        shot("short-none")
+        press("quick-${q.anchor}-side")
+        settle()
+        assertEquals(3, q.shown.size)
     }
 
     @Test
