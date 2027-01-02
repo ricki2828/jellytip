@@ -591,13 +591,13 @@ class IntentServiceTest {
             coVerify(exactly = 0) { serverRepository.restoreLastSession() }
         }
 
-    /** [everyLink] and a card of our own launcher rows, for the person signed in. */
-    private fun everyLinkAndCard() =
+    /** [everyLink] and a card of our own launcher rows, for [person]. */
+    private fun everyLinkAndCard(person: CurrentUser) =
         everyLink() +
             (
                 "launcher card" to
                     Intent(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.ACTION_TONIGHT)
-                        .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, userId.toString())
+                        .putExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER, person.user.id.toString())
             )
 
     @Test
@@ -608,7 +608,7 @@ class IntentServiceTest {
             every { serverRepository.current } returns MutableStateFlow<CurrentUser?>(protectedCurrentUser)
             for (restored in listOf(RestoredSession.ServerOnly(protectedCurrentUser.server), RestoredSession.Success(protectedCurrentUser))) {
                 coEvery { serverRepository.restoreLastSession() } returns restored
-                for ((what, link) in everyLinkAndCard()) {
+                for ((what, link) in everyLinkAndCard(protectedCurrentUser)) {
                     assertTrue(what, intentService.parseIntent(link) !is IntentResult.Target)
                 }
             }
@@ -621,7 +621,7 @@ class IntentServiceTest {
             coEvery { userLibraryApi.getItem(itemId) } throws IllegalStateException("not there")
             for (who in listOf("a kid", "not known yet")) {
                 if (who == "a kid") signedInAs(kid = true) else com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
-                for ((what, link) in everyLinkAndCard()) {
+                for ((what, link) in everyLinkAndCard(currentUser)) {
                     assertTrue("$who: $what", intentService.parseIntent(link) !is IntentResult.Error)
                 }
             }
@@ -632,7 +632,7 @@ class IntentServiceTest {
         runTest {
             setupAutoSignInUnprotected()
             signedInAs(kid = false)
-            assertIs<IntentResult.Target>(intentService.parseIntent(everyLinkAndCard().getValue("launcher card")))
+            assertIs<IntentResult.Target>(intentService.parseIntent(everyLinkAndCard(currentUser).getValue("launcher card")))
             val watch =
                 Intent(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.ACTION_WATCH)
                     .putExtra(com.github.damontecres.wholphin.jellytip.iptv.SportAmbientIntent.EXTRA_CHANNEL, "p1:1")
