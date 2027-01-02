@@ -464,7 +464,7 @@ class JellytipLiveTvViewModel
                     val code = service.hideChannel(t, true)
                     JellytipTrace.log("iptv", "hide channel ${ch.id} -> $code")
                     if (code != 200) {
-                        _state.update { it.copy(message = "Couldn't hide ${ch.name} (${if (code == 0) "no answer" else code}).") }
+                        _state.update { it.copy(message = "Couldn't hide ${ChannelName.clean(ch.name)} (${if (code == 0) "no answer" else code}).") }
                         return@launch
                     }
                     // Left the guide or changed tab meanwhile: hidden on the server; the next load leaves it out. No Undo.
@@ -495,14 +495,14 @@ class JellytipLiveTvViewModel
                 val code = service.hideChannel(t, false)
                 JellytipTrace.log("iptv", "unhide channel ${h.ch.id} -> $code")
                 if (code != 200) {
-                    _state.update { it.copy(message = "Couldn't bring back ${h.ch.name}. Show it again in IPTV settings on the web.") }
+                    _state.update { it.copy(message = "Couldn't bring back ${ChannelName.clean(h.ch.name)}. Show it again in IPTV settings on the web.") }
                     return@launch
                 }
                 // Only into the tab it came from, while the guide is open (a later load shows it again anyway)
                 if (gen != pageGen || _state.value.tab != h.tab) return@launch
                 all = HideChannelLogic.restore(all, h)
                 publish()
-                _state.update { it.copy(message = "${h.ch.name} is back in the guide.") }
+                _state.update { it.copy(message = "${ChannelName.clean(h.ch.name)} is back in the guide.") }
                 _restored.value = h.ch.id
             }
         }
@@ -516,7 +516,7 @@ class JellytipLiveTvViewModel
                 }
                 all = all.map { if (it.id == ch.id) it.copy(favourite = !it.favourite) else it }
                 publish()
-                _state.update { it.copy(message = if (!ch.favourite) "Added ${ch.name} to Favourites." else "Removed ${ch.name} from Favourites.") }
+                _state.update { it.copy(message = if (!ch.favourite) "Added ${ChannelName.clean(ch.name)} to Favourites." else "Removed ${ChannelName.clean(ch.name)} from Favourites.") }
             }
         }
 
@@ -1116,7 +1116,7 @@ private fun HiddenUndo(
             modifier = Modifier.background(Color.Black.copy(alpha = 0.88f), RoundedCornerShape(8.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             Text(
-                "Hid ${h.ch.name} from the guide (for everyone on this provider)",
+                "Hid ${ChannelName.clean(h.ch.name)} from the guide (for everyone on this provider)",
                 color = JellytipPalette.Vanilla,
                 fontFamily = JellytipFontFamily,
                 fontSize = 14.sp,
@@ -1172,7 +1172,7 @@ private fun ProgrammeActions(
     val owned by viewModel.owned.collectAsState()
     val items =
         buildList {
-            add(DialogItem("Watch ${ch.name} live", dismissOnClick = true) { onWatch(ch, IptvTarget(ch.id, ch.name)) })
+            add(DialogItem("Watch ${ChannelName.clean(ch.name)} live", dismissOnClick = true) { onWatch(ch, IptvTarget(ch.id, ch.name)) })
             if (viewModel.canCatchUp(ch, p)) {
                 add(DialogItem(if (p.isOn(now)) "Watch from the start" else "Watch “${p.title}”", dismissOnClick = true) { onWatch(ch, IptvTarget(ch.id, p.title, p.start, p.stop)) })
             }
@@ -1182,10 +1182,10 @@ private fun ProgrammeActions(
             add(DialogItem(if (ch.favourite) "Remove from Favourites" else "Add to Favourites", dismissOnClick = true) { viewModel.toggleFavourite(ch) })
             // Owner only: hides it in the provider for everyone on it (Undo for 8 s, or Show again on the web)
             if (HideChannelLogic.target(ch, owned) != null) {
-                add(DialogItem("Hide ${ch.name} from the guide", dismissOnClick = true) { onHide(ch) })
+                add(DialogItem("Hide ${ChannelName.clean(ch.name)} from the guide", dismissOnClick = true) { onHide(ch) })
             }
         }
-    val subtitle = if (p.title.isNotEmpty()) "${p.title}  ·  ${hhmm(p.start)}–${hhmm(p.stop)}" else ch.name
+    val subtitle = if (p.title.isNotEmpty()) "${p.title}  ·  ${hhmm(p.start)}–${hhmm(p.stop)}" else ChannelName.clean(ch.name)
     com.github.damontecres.wholphin.jellytip.JellytipDialog(
         showDialog = true,
         title = subtitle,
@@ -1256,7 +1256,7 @@ private fun RecordingsList(
                             ) {
                                 if (r.state == "recording") Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(JellytipPalette.Jelly))
                                 Text(r.title, fontFamily = JellytipFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text("${r.channel.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), "")}  ·  $day ${hhmm(r.start)}–${hhmm(r.stop)}", fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1)
+                                Text("${ChannelName.clean(r.channel)}  ·  $day ${hhmm(r.start)}–${hhmm(r.stop)}", fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1)
                                 Text(stateText, fontFamily = JellytipFontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(180.dp))
                             }
                         }
@@ -1338,7 +1338,7 @@ internal fun FocusInfo(
             if (prog?.kind != "live" || prog?.isOn(now) == true) KindPill(prog?.shownKind)
             if (ch?.sport == true || prog?.sport == true) SportMark(JellytipPalette.Vanilla.copy(alpha = 0.7f), 13.dp)
             Text(
-                text = listOfNotNull(ch?.num?.toString(), ch?.name, ch?.let { alsoOnText((it.alternates + it.alternateChannels.map { a -> a.id }).distinct().size) }).joinToString("  "),
+                text = listOfNotNull(ch?.num?.toString(), ch?.name?.let(ChannelName::clean), ch?.let { alsoOnText((it.alternates + it.alternateChannels.map { a -> a.id }).distinct().size) }).joinToString("  "),
                 color = JellytipPalette.Vanilla.copy(alpha = 0.7f),
                 fontFamily = JellytipFontFamily,
                 fontSize = 13.sp,
@@ -1436,7 +1436,7 @@ private fun ChannelCell(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (ch.sport == true) SportMark(JellytipPalette.Vanilla.copy(alpha = 0.7f), 11.dp)
                 Text(
-                    text = (if (ch.favourite) "★ " else "") + ch.name.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), ""),
+                    text = (if (ch.favourite) "★ " else "") + ChannelName.clean(ch.name),
                     color = JellytipPalette.Vanilla.copy(alpha = if (focusedRow) 1f else 0.75f),
                     fontFamily = JellytipFontFamily,
                     fontWeight = if (focusedRow) FontWeight.Medium else FontWeight.Normal,
@@ -1452,8 +1452,8 @@ private fun ChannelCell(
 }
 
 internal fun initials(name: String): String =
-    name
-        .replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), "")
+    ChannelName
+        .clean(name)
         .split(Regex("""\s+"""))
         .filter { it.isNotBlank() && it.first().isLetterOrDigit() }
         .take(2)

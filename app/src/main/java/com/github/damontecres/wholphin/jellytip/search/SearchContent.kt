@@ -489,9 +489,9 @@ private fun rowState(
     key: String,
 ) = remember(edges.owner, key) { edges.owner.row(key) }
 
-private val providerPrefix = Regex("""^\s*\|[A-Z]{2,3}\|\s*""")
-
-internal fun channelName(name: String): String = name.replace(providerPrefix, "")
+internal fun channelName(name: String): String =
+    com.github.damontecres.wholphin.jellytip.iptv.ChannelName
+        .clean(name)
 
 private enum class LiveLook { MAIN, PLAIN, ON }
 

@@ -365,7 +365,7 @@ private fun ChannelRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Text(
-                ch.name.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), ""),
+                ChannelName.feedOf(ch.name),
                 fontFamily = Barlow,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,

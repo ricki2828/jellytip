@@ -186,15 +186,15 @@ object SportBoardRules {
         return (if (w.size > 2) w.take(3).joinToString("") { it.take(1) } else w.firstOrNull().orEmpty().take(3)).uppercase(Locale.ENGLISH)
     }
 
-    /** A channel's name without the country mark in front ("|NZ| ORB SPORTS 1" -> "ORB SPORTS 1"). */
-    fun cleanChannel(name: String): String = name.replace(Regex("""^\s*\|[A-Z]{2,3}\|+\s*"""), "").trim().ifEmpty { name }
+    /** The feed a game is on: the channel's name without the provider's marks and without the game again. */
+    fun cleanChannel(name: String): String = ChannelName.feedOf(name)
 
     /** The best channel's name when it reads as one; null for an event's or a team's own feed, named after the game. */
     fun channelLabel(g: BoardGame): String? {
         val c = g.channels.firstOrNull() ?: return null
         if (c.event == true) return null
         if (listOfNotNull(g.home, g.away).any { c.name.contains(teamLabel(it, g.leagueKey), ignoreCase = true) }) return null
-        return cleanChannel(c.name).takeIf { it.isNotEmpty() && it.length <= 28 && '|' !in it }
+        return cleanChannel(c.name).takeIf { it.isNotEmpty() && it.length <= 28 && '·' !in it }
     }
 
     private fun what(g: BoardGame): String? = g.stage ?: g.league

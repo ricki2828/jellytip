@@ -329,7 +329,7 @@ private fun UpcomingOverlay(
                     DialogItem(
                         headlineContent = {
                             Text(
-                                (if (live) "Watch on " else "") + ch.name.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), ""),
+                                (if (live) "Watch on " else "") + ChannelName.feedOf(ch.name),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

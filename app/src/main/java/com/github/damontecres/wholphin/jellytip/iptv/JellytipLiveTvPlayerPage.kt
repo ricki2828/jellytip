@@ -246,7 +246,7 @@ fun JellytipLiveTvPlayerPage(
         current = target
         bannerTick++
         playback.play(target, "alternate after $why")
-        val name = next.name.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), "")
+        val name = ChannelName.clean(next.name)
         android.widget.Toast.makeText(context, "Switched to $name", android.widget.Toast.LENGTH_SHORT).show()
         return true
     }
@@ -1509,10 +1509,10 @@ fun JellytipLiveTvPlayerPage(
         val recoveryNote by playback.note.collectAsState()
         val status =
             recoveryNote ?: when (val s = playState) {
-                is IptvPlayState.Opening -> if (s.target.channelId == channel.id) "Tuning ${channel.name}…" else null
+                is IptvPlayState.Opening -> if (s.target.channelId == channel.id) "Tuning ${ChannelName.clean(channel.name)}…" else null
                 is IptvPlayState.Full -> s.message
                 is IptvPlayState.Failed -> if (s.canRetry) "${s.message}\nOK: try again" else s.message
-                IptvPlayState.Idle -> "Tuning ${channel.name}…"
+                IptvPlayState.Idle -> "Tuning ${ChannelName.clean(channel.name)}…"
                 is IptvPlayState.Playing -> null
             }
         status?.let {
@@ -1761,7 +1761,7 @@ fun JellytipLiveTvPlayerPage(
                         )
                     }
                     others.forEach { ch ->
-                        val name = ch.name.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), "")
+                        val name = ChannelName.feedOf(ch.name)
                         add(
                             com.github.damontecres.wholphin.ui.components.DialogItem("Watch on $name", dismissOnClick = true) {
                                 tried += ch.id
@@ -1867,7 +1867,7 @@ private fun NowNextBanner(
                     if (!catchUp) KindPill(p?.shownKind)
                     if (ch.sport == true || p?.sport == true) SportMark(JellytipPalette.Vanilla.copy(alpha = 0.75f), 14.dp)
                     Text(
-                        text = listOfNotNull(ch.num?.toString(), ch.name, if (catchUp) "Catch-up" else null).joinToString("  "),
+                        text = listOfNotNull(ch.num?.toString(), ChannelName.clean(ch.name), if (catchUp) "Catch-up" else null).joinToString("  "),
                         color = JellytipPalette.Vanilla.copy(alpha = 0.75f),
                         fontFamily = JellytipFontFamily,
                         fontSize = 14.sp,

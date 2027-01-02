@@ -133,7 +133,7 @@ fun OnNowCard(
                     Text(
                         text =
                             listOfNotNull(
-                                o.channel.name.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), ""),
+                                ChannelName.clean(o.channel.name),
                                 alsoOnText(o.alternates.size),
                             ).joinToString("  ·  "),
                         fontFamily = JellytipFontFamily,
@@ -219,7 +219,7 @@ fun AlternatesMenu(
             com.github.damontecres.wholphin.ui.components.DialogItem(
                 headlineContent = {
                     Text(
-                        listOfNotNull(ch.num?.toString(), ch.name.replace(Regex("""^\s*\|[A-Z]{2,3}\|\s*"""), "")).joinToString("  "),
+                        listOfNotNull(ch.num?.toString(), ChannelName.clean(ch.name)).joinToString("  "),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
