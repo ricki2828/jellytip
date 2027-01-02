@@ -55,6 +55,7 @@ import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ServerEventListener
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.open
+import com.github.damontecres.wholphin.services.tell
 import com.github.damontecres.wholphin.services.SetupNavigationManager
 import com.github.damontecres.wholphin.services.SuggestionsSchedulerService
 import com.github.damontecres.wholphin.services.UpdateChecker
@@ -629,7 +630,7 @@ class MainActivityViewModel
          */
         @VisibleForTesting
         internal suspend fun handleIntent(intent: Intent?): Boolean {
-            val result = intent?.let { intentService.parseIntent(intent) }
+            val result = if (intent != null) intentService.parseIntent(intent) else intentService.waitingAt()?.let { IntentResult.Locked(it) }
             when (result) {
                 is IntentResult.Error -> {
                     val current = serverRepository.current.value
@@ -650,7 +651,8 @@ class MainActivityViewModel
                     if (current != null) {
                         Timber.i("Received valid intent, switching to AppContent")
 
-                        navigationManager.open(context, result)
+                        navigationManager.open(result)
+                        result.tell(context)
                         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
                             .nav("intent", null, result.destinations.lastOrNull(), "intent ${intent?.action}")
 

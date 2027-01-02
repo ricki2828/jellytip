@@ -41,6 +41,10 @@ class IntentService
 
         private val waiting = AtomicReference<Waiting?>(null)
 
+        /** Whose PIN was asked last. The profile list forgets the stored last person, and a second link still has to find them. */
+        @Volatile
+        private var asked: CurrentUser? = null
+
         @VisibleForTesting
         internal var now: () -> Long = { android.os.SystemClock.elapsedRealtime() }
 
@@ -55,9 +59,10 @@ class IntentService
             // grown-up): normal app start. Nobody who sends us links names one.
             if (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null) return IntentResult.NoOp
             // Behind a PIN nothing is read or opened yet: the profile list shows, and the link waits for this person's PIN
-            val last = serverRepository.current.value ?: serverRepository.lastPerson()
+            val last = serverRepository.current.value ?: serverRepository.lastPerson() ?: asked
             if (last?.user?.isProtected == true && !intent.isPlainStart()) {
                 waiting.set(Waiting(Intent(intent), last.server.id, last.user.id, now()))
+                asked = last
                 return IntentResult.Locked(last.server)
             }
             val result = parse(intent)
@@ -77,6 +82,7 @@ class IntentService
          * this person. Null = nothing waited, it was for somebody else, or it waited too long.
          */
         suspend fun openWaiting(person: CurrentUser): IntentResult.Target? {
+            asked = null
             val link = waiting.getAndSet(null) ?: return null
             if (link.user != person.user.id || link.server != person.server.id || now() - link.since > KEEP_LINK_MS) return null
             val result =
@@ -95,6 +101,9 @@ class IntentService
                 else -> null
             }
         }
+
+        /** While a link waits for a PIN: where the profile list is, so that coming back to the app shows that list again. */
+        fun waitingAt(): JellyfinServer? = waiting.get()?.takeIf { now() - it.since <= KEEP_LINK_MS }?.let { asked?.server }
 
         /** The app opened from its icon: no title, no address. */
         private fun Intent.isPlainStart() =
@@ -452,13 +461,14 @@ sealed interface IntentResult {
     ) : IntentResult
 }
 
-/** Puts what a link opens on the page stack, and says what it has to say. The caller shows the app. */
-internal suspend fun NavigationManager.open(
-    context: android.content.Context,
-    target: IntentResult.Target,
-) {
+/** Puts what a link opens on the page stack. The caller shows the app. */
+internal fun NavigationManager.open(target: IntentResult.Target) {
     if (target.addHomeToBackStack) reloadHome() else backStack.clear()
     backStack.addAll(target.destinations)
-    target.removeCardItemId?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.removeItemCard(context, it) }
-    target.toast?.let { com.github.damontecres.wholphin.ui.showToast(context, it) }
+}
+
+/** What a link has to say besides opening. */
+internal suspend fun IntentResult.Target.tell(context: android.content.Context) {
+    removeCardItemId?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.removeItemCard(context, it) }
+    toast?.let { com.github.damontecres.wholphin.ui.showToast(context, it) }
 }

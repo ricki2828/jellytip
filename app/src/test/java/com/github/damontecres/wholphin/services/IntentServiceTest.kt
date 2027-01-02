@@ -871,6 +871,23 @@ class IntentServiceTest {
         }
 
     @Test
+    fun `a second link finds the person when the profile list has forgotten them`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            signedIn(null)
+            coEvery { serverRepository.lastPerson() } returns pinned
+            assertNull("nothing waits", intentService.waitingAt())
+            assertIs<IntentResult.Locked>(intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1")))
+            assertEquals(pinned.server, intentService.waitingAt())
+            coEvery { serverRepository.lastPerson() } returns null
+            assertEquals(IntentResult.Locked(pinned.server), intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A2")))
+            signedIn(pinned)
+            assertEquals(listOf(Destination.JellytipLiveTvPlayer("p1:2", null)), intentService.openWaiting(pinned)?.destinations)
+            assertNull("nothing waits any more", intentService.waitingAt())
+        }
+
+    @Test
     fun `a waiting link keeps the rules for a kid, also with a PIN`() =
         runTest {
             setupAutoSignInUnprotected()

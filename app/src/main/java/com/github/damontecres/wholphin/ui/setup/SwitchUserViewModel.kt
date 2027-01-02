@@ -16,6 +16,7 @@ import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.SetupNavigationManager
 import com.github.damontecres.wholphin.services.open
+import com.github.damontecres.wholphin.services.tell
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.util.LoadingState
@@ -134,8 +135,19 @@ class SwitchUserViewModel
 
         /** Signed in: shows the app, at the link that waited for this person's PIN when there is one. */
         private suspend fun enter(current: CurrentUser) {
-            intentService.openWaiting(current)?.let { navigationManager.open(context, it) }
+            val target = intentService.openWaiting(current)
+            // Reading the link takes a moment: when somebody else signed in meanwhile, the app is theirs
+            val now = serverRepository.current.value
+            if (now?.user?.id != current.user.id || now.server.id != current.server.id) return
+            target?.let { navigationManager.open(it) }
             setupNavigationManager.navigateTo(SetupDestination.AppContent(current))
+            try {
+                target?.tell(context)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.w(ex, "Signed in, but the link's message failed")
+            }
         }
 
         fun trySwitchUser(user: JellyfinUser): Deferred<SwitchUserResult> =

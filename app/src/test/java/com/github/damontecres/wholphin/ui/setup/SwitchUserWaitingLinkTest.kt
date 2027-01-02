@@ -20,6 +20,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -61,6 +62,7 @@ class SwitchUserWaitingLinkTest {
     fun setUp() {
         WholphinDispatchers.configure(testDispatcher)
         every { navigationManager.backStack } returns pages
+        every { serverRepository.current } returns MutableStateFlow(person)
         every { setupNavigationManager.navigateTo(SetupDestination.AppContent(person)) } answers { shown.add(pages.toList()) }
     }
 
@@ -84,6 +86,21 @@ class SwitchUserWaitingLinkTest {
             assertEquals(SwitchUserResult.Success, viewModel.trySwitchUser(person.user).await())
             assertEquals(listOf(emptyList<Destination>()), shown)
             verify { navigationManager.reloadHome() }
+        }
+
+    @Test
+    fun `somebody who signed in meanwhile keeps the app`() =
+        runTest(testDispatcher) {
+            val current = MutableStateFlow<CurrentUser?>(person)
+            every { serverRepository.current } returns current
+            coEvery { serverRepository.changeUser(server, person.user) } returns person
+            coEvery { intentService.openWaiting(person) } answers {
+                current.value = CurrentUser(server, user(server.id))
+                IntentResult.Target(listOf(Destination.Favorites))
+            }
+            viewModel.trySwitchUser(person.user).await()
+            assertEquals(emptyList<List<Destination>>(), shown)
+            assertEquals(emptyList<Destination>(), pages)
         }
 
     @Test

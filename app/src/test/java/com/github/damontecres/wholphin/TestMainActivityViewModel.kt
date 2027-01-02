@@ -413,6 +413,16 @@ class TestMainActivityViewModel {
         }
 
     @Test
+    fun `coming back to the app keeps the profile list while a link waits`() =
+        runTest(testDispatcher) {
+            every { intentService.waitingAt() } returns server
+            assertTrue(viewModel.handleIntent(null))
+            verify(exactly = 1) { setupNavigationManager.navigateTo(SetupDestination.UserList(server)) }
+            every { intentService.waitingAt() } returns null
+            assertFalse("a normal start", viewModel.handleIntent(null))
+        }
+
+    @Test
     fun `Test intent result is target, has no server`() =
         runTest(testDispatcher) {
             setupPreferences {
