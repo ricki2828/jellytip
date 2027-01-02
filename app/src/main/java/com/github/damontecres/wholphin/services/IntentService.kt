@@ -3,11 +3,14 @@ package com.github.damontecres.wholphin.services
 import android.app.SearchManager
 import android.content.Intent
 import androidx.annotation.VisibleForTesting
+import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.RestoredSession
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.ui.detail.series.SeasonEpisodeIds
 import com.github.damontecres.wholphin.ui.nav.Destination
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.api.client.ApiClient
@@ -15,6 +18,8 @@ import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,14 +31,35 @@ class IntentService
         private val serverRepository: ServerRepository,
         private val userPreferencesService: UserPreferencesService,
     ) {
+        /** A link that waits for [user] to sign in: nobody else gets it. */
+        private class Waiting(
+            val intent: Intent,
+            val server: UUID,
+            val user: UUID,
+            val since: Long,
+        )
+
+        private val waiting = AtomicReference<Waiting?>(null)
+
+        @VisibleForTesting
+        internal var now: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
         /**
          * Jellytip: what a link may open, in one place for every kind of link, our launcher cards and the screensaver. NoOp = the
          * normal app start, which asks for the PIN when the profile has one.
          */
         suspend fun parseIntent(intent: Intent): IntentResult {
+            // The newest start counts: what waited for a PIN until now is forgotten
+            waiting.set(null)
             // Jellytip: no link picks the profile, whatever it opens and however it is sent (else it could go from a kid to a
             // grown-up): normal app start. Nobody who sends us links names one.
             if (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null) return IntentResult.NoOp
+            // Behind a PIN nothing is read or opened yet: the profile list shows, and the link waits for this person's PIN
+            val last = serverRepository.current.value ?: serverRepository.lastPerson()
+            if (last?.user?.isProtected == true && !intent.isPlainStart()) {
+                waiting.set(Waiting(Intent(intent), last.server.id, last.user.id, now()))
+                return IntentResult.Locked(last.server)
+            }
             val result = parse(intent)
             return when {
                 // Behind the profile list a profile with a PIN is still the current one: nothing opens in it without the PIN
@@ -46,7 +72,39 @@ class IntentService
             }
         }
 
-        private suspend fun parse(intent: Intent): IntentResult {
+        /**
+         * The link that waited for [person], who has just signed in with the PIN or password. It is read only now, by the rules of
+         * this person. Null = nothing waited, it was for somebody else, or it waited too long.
+         */
+        suspend fun openWaiting(person: CurrentUser): IntentResult.Target? {
+            val link = waiting.getAndSet(null) ?: return null
+            if (link.user != person.user.id || link.server != person.server.id || now() - link.since > KEEP_LINK_MS) return null
+            val result =
+                try {
+                    withTimeoutOrNull(OPEN_LINK_MS) { parse(link.intent, signedIn = true) } ?: IntentResult.Error("The title did not answer in time")
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.w(ex, "Error opening the link that waited for the PIN")
+                    IntentResult.Error("Could not open the title")
+                }
+            if (serverRepository.current.value?.user?.id != person.user.id) return null
+            return when (result) {
+                is IntentResult.Target -> result
+                is IntentResult.Error -> IntentResult.Target(emptyList(), toast = result.message)
+                else -> null
+            }
+        }
+
+        /** The app opened from its icon: no title, no address. */
+        private fun Intent.isPlainStart() =
+            (action.isNullOrBlank() || action == Intent.ACTION_MAIN) && data == null && getStringExtra(INTENT_ITEM_TYPE) == null &&
+                getStringExtra(com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.EXTRA_USER) == null
+
+        private suspend fun parse(
+            intent: Intent,
+            signedIn: Boolean = false,
+        ): IntentResult {
             Timber.v("Parsing intent %s", intent)
             Timber.v("Intent extras: %s", intent.extras)
             Timber.v("Intent data: %s", intent.data)
@@ -81,7 +139,7 @@ class IntentService
                 return IntentResult.NoOp
             }
 
-            val result = prepare()
+            val result = if (signedIn) null else prepare()
             if (result != null) {
                 return result
             }
@@ -364,6 +422,11 @@ class IntentService
             const val ACTION_PLAYBACK = "com.github.damontecres.wholphin.PLAYBACK"
             const val ACTION_WATCH_LINK = "com.github.damontecres.wholphin.WATCH"
             private const val RULES_WAIT_MS = 3_000L
+
+            /** How long a link waits for the PIN. */
+            @VisibleForTesting
+            internal const val KEEP_LINK_MS = 5 * 60_000L
+            private const val OPEN_LINK_MS = 10_000L
             const val ACTION_RESUME_LINK = "com.github.damontecres.wholphin.RESUME"
         }
     }
@@ -375,6 +438,11 @@ sealed interface IntentResult {
 
     data object NoOp : IntentResult
 
+    /** The profile has a PIN: show the profile list of [server]. The link opens after the PIN ([IntentService.openWaiting]). */
+    data class Locked(
+        val server: JellyfinServer,
+    ) : IntentResult
+
     data class Target(
         val destinations: List<Destination>,
         val addHomeToBackStack: Boolean = true,
@@ -382,4 +450,15 @@ sealed interface IntentResult {
         val toast: String? = null,
         val removeCardItemId: String? = null,
     ) : IntentResult
+}
+
+/** Puts what a link opens on the page stack, and says what it has to say. The caller shows the app. */
+internal suspend fun NavigationManager.open(
+    context: android.content.Context,
+    target: IntentResult.Target,
+) {
+    if (target.addHomeToBackStack) reloadHome() else backStack.clear()
+    backStack.addAll(target.destinations)
+    target.removeCardItemId?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.removeItemCard(context, it) }
+    target.toast?.let { com.github.damontecres.wholphin.ui.showToast(context, it) }
 }

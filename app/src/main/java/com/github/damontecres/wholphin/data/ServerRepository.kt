@@ -188,6 +188,14 @@ class ServerRepository
          */
         suspend fun getMostRecentServer(): RestoredSession = getMostRecentServerInternal(mostRecentServerProvider.get())
 
+        /** Jellytip: who used the app last, as stored. Signs nobody in and changes nothing. */
+        suspend fun lastPerson(): CurrentUser? =
+            withContext(ioDispatcher) {
+                val last = mostRecentServerProvider.get() as? MostRecentServer.ServerAndUser ?: return@withContext null
+                val stored = serverDao.getServer(last.serverId) ?: return@withContext null
+                stored.users.firstOrNull { it.id == last.userId }?.let { CurrentUser(stored.server, it) }
+            }
+
         suspend fun getMostRecentServerInternal(recentServer: MostRecentServer): RestoredSession {
             val recentServer = recentServer ?: mostRecentServerProvider.get()
             val serverId =

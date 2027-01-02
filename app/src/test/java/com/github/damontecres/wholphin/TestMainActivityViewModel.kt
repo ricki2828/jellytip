@@ -401,6 +401,18 @@ class TestMainActivityViewModel {
         }
 
     @Test
+    fun `a link behind a PIN shows the profile list and opens nothing yet`() =
+        runTest(testDispatcher) {
+            coEvery { intentService.parseIntent(any()) } returns IntentResult.Locked(server)
+
+            assertTrue(viewModel.handleIntent(Intent()))
+
+            verify(exactly = 1) { setupNavigationManager.navigateTo(SetupDestination.UserList(server)) }
+            verify(exactly = 0) { navigationManager.backStack }
+            verify(exactly = 0) { navigationManager.reloadHome() }
+        }
+
+    @Test
     fun `Test intent result is target, has no server`() =
         runTest(testDispatcher) {
             setupPreferences {

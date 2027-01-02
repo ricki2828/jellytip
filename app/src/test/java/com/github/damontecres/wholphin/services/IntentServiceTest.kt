@@ -61,6 +61,7 @@ class IntentServiceTest {
     fun setup() {
         intentService = IntentService(api, serverRepository, userPreferencesService)
         every { api.userLibraryApi } returns userLibraryApi
+        coEvery { serverRepository.lastPerson() } returns null
         coEvery { userLibraryApi.getItem(itemId) } returns successResponse(movie(itemId))
     }
 
@@ -745,6 +746,157 @@ class IntentServiceTest {
             assertTrue(intentService.parseIntent(resumeLink(movie)) is IntentResult.Error)
             assertEquals("no place was asked for", 0, asked)
             coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+        }
+
+    private val noPin = CurrentUser(server(serverId), user(serverId, userId))
+    private val pinned = CurrentUser(noPin.server, noPin.user.copy(pin = "1234"))
+
+    private fun signedIn(person: CurrentUser?) = every { serverRepository.current } returns MutableStateFlow(person)
+
+    /** Every link and card but the start from the icon, for the person with [userId]. */
+    private fun everyOpening() = everyLinkAndCard(noPin).filterKeys { it != "null null" && it != "null ${Intent.ACTION_MAIN}" }
+
+    @Test
+    fun `a link waits for the PIN and then opens what it opens without a PIN`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            place.read = { _, _ -> IptvPlace(1_000L) }
+            var opened = 0
+            for (start in listOf("still the current one", "nobody signed in yet")) {
+                for ((what, link) in everyOpening()) {
+                    signedIn(noPin)
+                    coEvery { serverRepository.restoreLastSession() } returns RestoredSession.Success(noPin)
+                    val without = intentService.parseIntent(link)
+                    // With a PIN the app can't sign in by itself
+                    coEvery { serverRepository.restoreLastSession() } returns RestoredSession.ServerOnly(pinned.server)
+
+                    if (start == "still the current one") signedIn(pinned) else signedIn(null)
+                    coEvery { serverRepository.lastPerson() } returns pinned
+                    assertEquals("$start: $what", IntentResult.Locked(pinned.server), intentService.parseIntent(link))
+
+                    signedIn(pinned)
+                    val after = intentService.openWaiting(pinned)
+                    when (without) {
+                        is IntentResult.Target -> {
+                            opened++
+                            assertEquals("$start: $what", without, after)
+                        }
+
+                        is IntentResult.Error -> {
+                            assertEquals("$start: $what", IntentResult.Target(emptyList(), toast = without.message), after)
+                        }
+
+                        else -> {
+                            assertNull("$start: $what", after)
+                        }
+                    }
+                    assertNull("only once: $what", intentService.openWaiting(pinned))
+                }
+            }
+            assertTrue("$opened opened", opened > 40)
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+        }
+
+    @Test
+    fun `before the PIN a link reads nothing and signs nobody in`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            var asked = 0
+            place.read = { _, _ ->
+                asked++
+                IptvPlace(1_000L)
+            }
+            signedIn(pinned)
+            for ((what, link) in everyOpening()) assertEquals(what, IntentResult.Locked(pinned.server), intentService.parseIntent(link))
+            assertEquals(0, asked)
+            coVerify(exactly = 0) { serverRepository.restoreLastSession() }
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+            coVerify(exactly = 0) { userLibraryApi.getItem(any()) }
+        }
+
+    @Test
+    fun `a waiting link opens for nobody else`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            val somebody = CurrentUser(pinned.server, user(serverId, other))
+            signedIn(pinned)
+            assertIs<IntentResult.Locked>(intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1")))
+            signedIn(somebody)
+            assertNull(intentService.openWaiting(somebody))
+            signedIn(pinned)
+            assertNull("gone for good", intentService.openWaiting(pinned))
+
+            assertIs<IntentResult.Locked>(intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1")))
+            assertNull("same person on another server", intentService.openWaiting(CurrentUser(server(other), pinned.user)))
+
+            assertIs<IntentResult.Locked>(intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A1")))
+            signedIn(somebody)
+            assertNull("somebody else signed in meanwhile", intentService.openWaiting(pinned))
+        }
+
+    @Test
+    fun `a waiting link is forgotten after a while, by a normal start and by a newer link`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            signedIn(pinned)
+            var time = 1_000L
+            intentService.now = { time }
+            val watch = watchLink("wholphin://watch?channel=p1%3A1")
+            val channel = listOf(Destination.JellytipLiveTvPlayer("p1:1", null))
+
+            intentService.parseIntent(watch)
+            time += IntentService.KEEP_LINK_MS
+            assertEquals("just in time", channel, intentService.openWaiting(pinned)?.destinations)
+            intentService.parseIntent(watch)
+            time += IntentService.KEEP_LINK_MS + 1
+            assertNull("too late", intentService.openWaiting(pinned))
+
+            for (icon in listOf(Intent(Intent.ACTION_MAIN), Intent())) {
+                intentService.parseIntent(watch)
+                assertEquals("the icon is a normal start", IntentResult.NoOp, intentService.parseIntent(icon))
+                assertNull(intentService.openWaiting(pinned))
+            }
+
+            intentService.parseIntent(watch)
+            assertEquals("names a profile", IntentResult.NoOp, intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A2&userId=$userId")))
+            assertNull("and does not wait itself", intentService.openWaiting(pinned))
+
+            intentService.parseIntent(watch)
+            intentService.parseIntent(watchLink("wholphin://watch?channel=p1%3A2"))
+            assertEquals(listOf(Destination.JellytipLiveTvPlayer("p1:2", null)), intentService.openWaiting(pinned)?.destinations)
+        }
+
+    @Test
+    fun `a waiting link keeps the rules for a kid, also with a PIN`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            place.read = { _, _ -> IptvPlace(1_000L) }
+            val links = listOf(watchLink("wholphin://watch?channel=p1%3A1"), searchLink("?query=tin"), resumeLink("kind=movie&id=m&title=F&started=1"), resumeLink("kind=page&id=m&title=F"))
+            for (who in listOf("a kid", "not known yet")) {
+                for (link in links) {
+                    if (who == "a kid") signedInAs(kid = true) else com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
+                    signedIn(pinned)
+                    assertIs<IntentResult.Locked>(intentService.parseIntent(link))
+                    assertNull("$who: ${link.data}", intentService.openWaiting(pinned))
+                }
+            }
+        }
+
+    @Test
+    fun `a waiting title that can't be fetched says so`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            signedIn(pinned)
+            coEvery { userLibraryApi.getItem(itemId) } throws IllegalStateException("not there")
+            assertIs<IntentResult.Locked>(intentService.parseIntent(everyLink().getValue("play null")))
+            val said = intentService.openWaiting(pinned)
+            assertEquals(emptyList<Destination>(), said?.destinations)
+            assertTrue(!said?.toast.isNullOrBlank())
         }
 }
 

@@ -54,6 +54,7 @@ import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ServerEventListener
 import com.github.damontecres.wholphin.services.SetupDestination
+import com.github.damontecres.wholphin.services.open
 import com.github.damontecres.wholphin.services.SetupNavigationManager
 import com.github.damontecres.wholphin.services.SuggestionsSchedulerService
 import com.github.damontecres.wholphin.services.UpdateChecker
@@ -649,14 +650,7 @@ class MainActivityViewModel
                     if (current != null) {
                         Timber.i("Received valid intent, switching to AppContent")
 
-                        if (result.addHomeToBackStack) {
-                            navigationManager.reloadHome()
-                        } else {
-                            navigationManager.backStack.clear()
-                        }
-                        navigationManager.backStack.addAll(result.destinations)
-                        result.removeCardItemId?.let { com.github.damontecres.wholphin.jellytip.tvrow.JellytipTvRows.removeItemCard(context, it) }
-                        result.toast?.let { showToast(context, it) }
+                        navigationManager.open(context, result)
                         com.github.damontecres.wholphin.jellytip.debug.JellytipTrace
                             .nav("intent", null, result.destinations.lastOrNull(), "intent ${intent?.action}")
 
@@ -669,6 +663,11 @@ class MainActivityViewModel
                         Timber.e("Error parsing intent, no user is active")
                         showToast(context, "An error occurred parsing the intent")
                     }
+                    return true
+                }
+
+                is IntentResult.Locked -> {
+                    setupNavigationManager.navigateTo(SetupDestination.UserList(result.server))
                     return true
                 }
 

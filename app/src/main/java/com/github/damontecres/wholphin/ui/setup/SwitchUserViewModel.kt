@@ -5,14 +5,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
+import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.services.ImageUrlService
+import com.github.damontecres.wholphin.services.IntentService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SetupDestination
 import com.github.damontecres.wholphin.services.SetupNavigationManager
+import com.github.damontecres.wholphin.services.open
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.util.LoadingState
@@ -56,6 +59,7 @@ class SwitchUserViewModel
         val navigationManager: NavigationManager,
         val setupNavigationManager: SetupNavigationManager,
         val imageUrlService: ImageUrlService,
+        private val intentService: IntentService,
         @Assisted val server: JellyfinServer,
     ) : ViewModel() {
         @AssistedFactory
@@ -128,12 +132,18 @@ class SwitchUserViewModel
             }
         }
 
+        /** Signed in: shows the app, at the link that waited for this person's PIN when there is one. */
+        private suspend fun enter(current: CurrentUser) {
+            intentService.openWaiting(current)?.let { navigationManager.open(context, it) }
+            setupNavigationManager.navigateTo(SetupDestination.AppContent(current))
+        }
+
         fun trySwitchUser(user: JellyfinUser): Deferred<SwitchUserResult> =
             viewModelScope.async(WholphinDispatchers.IO) {
                 try {
                     val current = serverRepository.changeUser(server, user)
                     navigationManager.reloadHome()
-                    setupNavigationManager.navigateTo(SetupDestination.AppContent(current))
+                    enter(current)
                     SwitchUserResult.Success
                 } catch (ex: InvalidStatusException) {
                     when (ex.status) {
@@ -180,7 +190,7 @@ class SwitchUserViewModel
                     )
                     val current =
                         serverRepository.changeUser(server.url, authenticationResult, existingUser)
-                    setupNavigationManager.navigateTo(SetupDestination.AppContent(current))
+                    enter(current)
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error logging in user")
                     if (ex is InvalidStatusException && ex.status == 401) {
@@ -226,7 +236,7 @@ class SwitchUserViewModel
                                 authenticationResult,
                                 existingUser,
                             )
-                        setupNavigationManager.navigateTo(SetupDestination.AppContent(current))
+                        enter(current)
                     } catch (_: CancellationException) {
                         // no-op, user may have canceled
                     } catch (ex: Exception) {
