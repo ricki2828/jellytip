@@ -175,6 +175,7 @@ class PlayerFactory
                         throw IllegalArgumentException("Cannot create a player for external playback")
                     }
                 }
+            withContext(WholphinDispatchers.Main) { com.github.damontecres.wholphin.jellytip.playback.JellytipSoundFocus.follow(context, newPlayer) }
             currentPlayer = newPlayer
             return PlayerCreation(newPlayer, assHandler)
         }

@@ -589,4 +589,84 @@ class IntentServiceTest {
             assertTrue(intentService.parseIntent(watchLink("wholphin://watch?match=m1")) is IntentResult.Error)
             assertTrue(intentService.parseIntent(watchLink("wholphin://watch?channel=%20")) is IntentResult.Error)
         }
+
+    private val place = com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+    private val readPlace = place.read
+    private val readRecordingPlace = place.readRecording
+
+    @After
+    fun restorePlaces() {
+        place.read = readPlace
+        place.readRecording = readRecordingPlace
+    }
+
+    private fun resumeLink(query: String) =
+        Intent(IntentService.ACTION_RESUME_LINK, android.net.Uri.parse("wholphin://resume?$query"))
+
+    @Test
+    fun `a resume link plays at the saved place`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            place.read = { id, ep -> IptvPlace(0L, 40_000L).takeIf { (id to ep) in listOf("p:s:1" to "p:e:2", "p:m:3" to null) } }
+            place.readRecording = { id -> IptvPlace(90_000L).takeIf { id == "rec" } }
+            val expected =
+                mapOf(
+                    "kind=episode&id=p%3Ae%3A2&series=p%3As%3A1&title=A%20%26%20B&started=1" to
+                        Destination.JellytipIptvPlay(title = "A & B", seriesId = "p:s:1", episodeId = "p:e:2", resumeMs = 40_000L),
+                    "kind=episode&id=p%3Ae%3A2&series=p%3As%3A1&title=A" to
+                        Destination.JellytipIptvPlay(title = "A", seriesId = "p:s:1", episodeId = "p:e:2", resumeMs = 0L),
+                    "kind=movie&id=p%3Am%3A3&title=F&started=1" to Destination.JellytipIptvPlay(title = "F", vodId = "p:m:3", resumeMs = 40_000L),
+                    "kind=recording&id=rec&title=R&started=1" to Destination.JellytipIptvPlay(title = "R", recordingId = "rec", resumeMs = 90_000L),
+                )
+            for ((query, destination) in expected) {
+                val result = intentService.parseIntent(resumeLink(query))
+                assertIs<IntentResult.Target>(result)
+                assertEquals(query, listOf(destination), result.destinations)
+                assertTrue("Back goes Home", result.addHomeToBackStack)
+            }
+        }
+
+    @Test
+    fun `a resume link plays nothing when the place can't be read`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            place.read = { _, _ -> null }
+            place.readRecording = { null }
+            val episode = intentService.parseIntent(resumeLink("kind=episode&id=e&series=s&title=A&started=1"))
+            assertIs<IntentResult.Target>(episode)
+            assertEquals(listOf(Destination.JellytipIptvDetails(id = "s", title = "A", pick = true)), episode.destinations)
+            assertEquals(place.UNREADABLE, episode.toast)
+            val recording = intentService.parseIntent(resumeLink("kind=recording&id=r&title=A"))
+            assertIs<IntentResult.Target>(recording)
+            assertEquals(emptyList<Destination>(), recording.destinations)
+        }
+
+    @Test
+    fun `a resume link keeps the rules for kids, profiles and PINs`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            var asked = 0
+            place.read = { _, _ ->
+                asked++
+                IptvPlace(1_000L)
+            }
+            val movie = "kind=movie&id=m&title=F&started=1"
+            signedInAs(kid = true)
+            assertEquals(IntentResult.NoOp, intentService.parseIntent(resumeLink(movie)))
+            for (who in listOf("userId=$userId&serverId=$serverId", "userId=$userId", "serverId=$serverId")) {
+                assertEquals(who, IntentResult.NoOp, intentService.parseIntent(resumeLink("$movie&$who")))
+            }
+            signedInAs(kid = false)
+            for (broken in listOf("kind=movie", "id=m", "kind=episode&id=e", "kind=other&id=m")) {
+                assertEquals(broken, IntentResult.NoOp, intentService.parseIntent(resumeLink(broken)))
+            }
+            coEvery { serverRepository.restoreLastSession() } returns RestoredSession.Success(protectedCurrentUser)
+            assertTrue(intentService.parseIntent(resumeLink(movie)) is IntentResult.Error)
+            assertEquals("no place was asked for", 0, asked)
+            coVerify(exactly = 0) { serverRepository.tryChangeUser(any(), any()) }
+        }
 }
+
+private typealias IptvPlace = com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart.Place

@@ -79,6 +79,9 @@ internal object IptvFilmStart {
         episodeId: String? = null,
     ): Place? = inTime { read(id, episodeId) }
 
+    /** The same for a recording. */
+    suspend fun placeOfRecording(id: String): Place? = inTime { readRecording(id) }
+
     private suspend fun inTime(read: suspend () -> Place?): Place? =
         try {
             withTimeoutOrNull(WAIT_MS) { read() }
@@ -199,7 +202,7 @@ internal object IptvFilmStart {
         exact: Boolean = false,
         go: (Destination) -> Unit,
         unreadable: () -> Unit,
-    ) = start("recording $id", title, { inTime { readRecording(id) } }, unreadable) { place ->
+    ) = start("recording $id", title, { placeOfRecording(id) }, unreadable) { place ->
         go(Destination.JellytipIptvPlay(title = title, recordingId = id, resumeMs = if (exact) place.exactMs else place.ms))
     }
 

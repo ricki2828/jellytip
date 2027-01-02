@@ -70,6 +70,8 @@
                 <action android:name="com.github.damontecres.wholphin.PLAYBACK" />
                 <!-- Jellytip: wholphin://watch?channel=..&match=.. opens a live channel (the living-room home app asks whether this resolves) -->
                 <action android:name="com.github.damontecres.wholphin.WATCH" />
+                <!-- Jellytip: wholphin://resume?kind=movie|episode|recording&id=..&series=..&title=..&started=1 goes on with an internet TV title -->
+                <action android:name="com.github.damontecres.wholphin.RESUME" />
 
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="wholphin" />

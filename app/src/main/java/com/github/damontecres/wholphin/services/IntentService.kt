@@ -51,7 +51,9 @@ class IntentService
 
             // Jellytip: a live channel link never picks the profile (else it could go from a kid to a grown-up without a PIN): normal app start
             val watchLink = action == ACTION_WATCH_LINK || action == "watch"
-            if (watchLink && (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null)) return IntentResult.NoOp
+            // ...nor does a link that goes on with an internet TV title
+            val resumeLink = action == ACTION_RESUME_LINK || action == "resume"
+            if ((watchLink || resumeLink) && (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null)) return IntentResult.NoOp
 
             val result = prepare(intent)
             if (result != null) {
@@ -75,6 +77,8 @@ class IntentService
                 val channel = intent.data?.getQueryParameter("channel")?.takeIf { it.isNotBlank() } ?: return IntentResult.Error("No channel in the link")
                 return IntentResult.Target(listOf(Destination.JellytipLiveTvPlayer(channel, intent.data?.getQueryParameter("match"))))
             }
+
+            if (resumeLink) return parseResumeLink(intent)
 
             if (action == Intent.ACTION_SEARCH || action == "search") {
                 val query = intent.getStringParam(SearchManager.QUERY)
@@ -143,6 +147,46 @@ class IntentService
                 }
 
             return IntentResult.Target(destinations, true)
+        }
+
+        /**
+         * Jellytip: goes on with an internet TV film, episode or recording from another app on this TV, as OK on its Continue
+         * Watching tile does: at the place saved for the person signed in now. When that can't be read nothing plays, because the
+         * player saves over it: the title's page opens. After prepare(), like a live channel link, and never for a kid.
+         */
+        private suspend fun parseResumeLink(intent: Intent): IntentResult {
+            if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) return IntentResult.NoOp
+
+            fun q(key: String) = intent.data?.getQueryParameter(key)?.takeIf { it.isNotBlank() }
+            val start = com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
+            val id = q("id") ?: return IntentResult.NoOp
+            val kind = q("kind")
+            val series = q("series")
+            val title = q("title").orEmpty()
+            val place =
+                when {
+                    kind == "movie" -> start.placeOf(id)
+                    kind == "episode" && series != null -> start.placeOf(series, id)
+                    kind == "recording" -> start.placeOfRecording(id)
+                    else -> return IntentResult.NoOp
+                }
+            // The profile may have changed to a kid while the place was read
+            if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) return IntentResult.NoOp
+            if (place == null) {
+                val page = if (kind == "recording") null else Destination.JellytipIptvDetails(id = series ?: id, title = title, pick = true)
+                return IntentResult.Target(listOfNotNull(page), toast = start.UNREADABLE)
+            }
+            // Shown as in progress: exactly where it stopped. Else the usual rule, so that a few seconds in is the beginning.
+            val at = if (q("started") == "1") place.exactMs else place.ms
+            return IntentResult.Target(
+                listOf(
+                    when (kind) {
+                        "movie" -> Destination.JellytipIptvPlay(title = title, vodId = id, resumeMs = at)
+                        "episode" -> Destination.JellytipIptvPlay(title = title, seriesId = series, episodeId = id, resumeMs = at)
+                        else -> Destination.JellytipIptvPlay(title = title, recordingId = id, resumeMs = at)
+                    },
+                ),
+            )
         }
 
         /**
@@ -284,6 +328,7 @@ class IntentService
 
             const val ACTION_PLAYBACK = "com.github.damontecres.wholphin.PLAYBACK"
             const val ACTION_WATCH_LINK = "com.github.damontecres.wholphin.WATCH"
+            const val ACTION_RESUME_LINK = "com.github.damontecres.wholphin.RESUME"
         }
     }
 

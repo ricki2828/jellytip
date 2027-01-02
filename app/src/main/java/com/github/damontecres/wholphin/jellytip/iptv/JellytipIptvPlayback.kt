@@ -714,6 +714,7 @@ class JellytipIptvPlayback
                     .build()
                     .also {
                         it.addListener(listener)
+                        com.github.damontecres.wholphin.jellytip.playback.JellytipSoundFocus.follow(context, it)
                         it.volume = volume
                         player = it
                         JellytipTrace.player("iptv", "player created")
