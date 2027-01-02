@@ -1,6 +1,6 @@
 // A game's sheet on the Sport row and page: every way to watch and everything Game Centre's cards could do (other channels, from the
 // start, record, match info, reminders for the game or a team, reveal score, not interested). No score until it is asked for twice.
-import { feedIn } from "../lib/channelName";
+import { feedIn, plainName } from "../lib/channelName";
 import { useEffect, useRef, useState } from "react";
 import { getSession } from "../api/jellyfin";
 import { logoSrc } from "../api/iptv";
@@ -50,7 +50,7 @@ function useSides(g: BoardGame, fx: TeamSide[] | null): TeamSide[] {
 
 function Logo({ src, name }: { src: string | null; name: string }) {
   const [failed, setFailed] = useState(false);
-  return src && !failed ? <img className="onnow-logo" src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span className="onnow-logo blank" aria-hidden>{name.slice(0, 2)}</span>;
+  return src && !failed ? <img className="onnow-logo" src={src} alt="" loading="lazy" onError={() => setFailed(true)} /> : <span className="onnow-logo blank" aria-hidden>{plainName(name).slice(0, 2)}</span>;
 }
 
 export function GameSheet({ g, surface, onClose }: { g: BoardGame; surface: SportSurface; onClose: () => void }) {
