@@ -45,10 +45,15 @@ internal object ChannelName {
         return rest.joinToString(SEP).ifEmpty { s }
     }
 
-    /** [feedOf] for a list to choose from, in order. Two that would read the same keep their names as sent: "US| ORB" and "CA| ORB". */
+    private fun country(name: String): String = lead.find(name)?.value.orEmpty().filter { it in 'A'..'Z' || it == '-' }
+
+    /** [feedOf] for a list to choose from, in order. Two that read the same get their country when that tells them apart: "ORB HD (US)". */
     fun feeds(names: List<String>): List<String> {
-        val short = names.map { feedOf(it) }
-        val twice = short.groupingBy { it }.eachCount()
-        return names.mapIndexed { i, n -> if (twice.getValue(short[i]) > 1) n.trim() else short[i] }
+        val same = names.groupBy { feedOf(it) }
+        return names.map { n ->
+            val s = feedOf(n)
+            val c = country(n)
+            if (c.isNotEmpty() && same.getValue(s).distinctBy { country(it) }.size > 1) "$s ($c)" else s
+        }
     }
 }
