@@ -1850,7 +1850,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       <PlayerNote />
       <div className="player-top">
         <BackArrow onClick={exit} />
-        <span className="player-title">{target.channel ? plainName(title) : title}</span>
+        <span className="player-title">{target.channel && target.start == null ? plainName(title) : title}</span>
         {isLive && state.kind === "playing" && (extras?.replay ? <span className="iptv-live-pill replay">Replay</span> : <span className="iptv-live-pill">Live</span>)}
         {live_ok && isLive && <MatchInfoButton id={extras?.matchId} />}
         {live_ok && <FantasyChip matchId={guessedMatch ? undefined : extras?.matchId} active={isLive && !extras?.replay && state.kind === "playing" && !catchHold} reveal={revealClock.reveal} replay={revealClock.replay} />}
@@ -1975,7 +1975,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       {findSubsOpen && subTarget && (
         <SubtitleSearchDialog
           itemId={subTarget.item}
-          title={target.channel ? plainName(title) : title}
+          title={target.channel && target.start == null ? plainName(title) : title}
           subtitleLangs={langPrefs?.subtitleLangs}
           where="player"
           backend={subBackend}
@@ -2402,7 +2402,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         r = await NativePlayer.open({
           openId,
           url: link.url,
-          title: target.channel ? plainName(title) : title,
+          title: target.channel && target.start == null ? plainName(title) : title,
           mime: a.mime,
           live,
           growing: !live && !!a.growing,
@@ -2654,7 +2654,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       )}
       <div className="player-top">
         <BackArrow onClick={exit} />
-        <span className="player-title">{target.channel ? plainName(title) : title}</span>
+        <span className="player-title">{target.channel && target.start == null ? plainName(title) : title}</span>
       </div>
     </div>
   );

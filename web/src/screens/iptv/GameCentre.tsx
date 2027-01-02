@@ -124,7 +124,7 @@ function GameCard({ g, now, pref, shown, scoreLine, gate, onPress, remId, remBus
       <div className="gc-top">
         {w.phase === "live" && <span className="rec-chip rec">LIVE</span>}
         {g.league && <span className="gc-league">{g.league}</span>}
-        {g.channel && <span className="gc-league">{g.channel}</span>}
+        {g.channel && <span className="gc-league">{feedName(g.channel)}</span>}
         {chan && <ChannelLogo logo={chan.logo} name={plainName(chan.name)} />}
       </div>
       <Matchup title={g.title} home={fx?.home.name ?? null} away={fx?.away.name ?? null} homeLogo={fx?.home.logo} awayLogo={fx?.away.logo} />
@@ -254,7 +254,7 @@ function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress
   const title = fxTitle(f);
   const canRec = !!w.recordOn && !recorded && !busy && !pause;
   // Sport events for the ranker (fire-and-forget): every way to watch is 'watch'; only setting a reminder counts, not clearing one
-  const press = (path: string) => { logSportAt("watch", place); if (w.skipped) flashNote(skippedNote(w.skipped)); go(path); }; // a channel that failed earlier is passed over, and we say so
+  const press = (path: string) => { logSportAt("watch", place); if (w.skipped) flashNote(skippedNote(feedName(w.skipped))); go(path); }; // a channel that failed earlier is passed over, and we say so
   const onRecord = () => { logSportAt("record", place); recordIt(); };
   const onRemind = () => { if (remId == null) logSportAt("remind", place); remindIt(); };
   const openInfo = () => { logSportAt("opened", place); openMatchInfo(f.matchId!); };
