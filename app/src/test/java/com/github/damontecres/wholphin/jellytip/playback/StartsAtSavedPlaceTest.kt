@@ -1103,6 +1103,7 @@ class StartsAtSavedPlaceTest {
             sortedMapOf(
                 // Just read
                 "JellytipIptvFilmStart.kt" to 3,
+                "IntentService.kt" to 3, // another app's resume link: read for the person signed in, or nothing plays
                 "ChannelNext.kt" to 1, // the next episode, for both players: see its callers below
                 "JellytipJourneysV1Page.kt" to 1,
                 "JellytipSearchPage.kt" to 2,
