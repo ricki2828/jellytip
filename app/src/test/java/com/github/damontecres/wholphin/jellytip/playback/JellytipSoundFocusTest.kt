@@ -49,6 +49,7 @@ class JellytipSoundFocusTest {
         tell(Player.STATE_BUFFERING)
         asked(0)
         tell()
+        tell(Player.STATE_BUFFERING)
         tell()
         asked(1)
         tell(play = false)

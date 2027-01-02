@@ -44,12 +44,14 @@ internal class JellytipSoundFocus(
                     events: Player.Events,
                 ) {
                     val state = player.playbackState
-                    val now = player.playWhenReady && state == Player.STATE_READY && player.volume > 0f
+                    val meant = player.playWhenReady && player.volume > 0f
+                    val now = meant && state == Player.STATE_READY
                     if (now && !heard) {
                         users += player
                         ask()
                     }
-                    heard = now
+                    // A rebuffer is no new beginning: another app may have been given the sound since
+                    heard = now || (heard && meant && state == Player.STATE_BUFFERING)
                     if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) done(player)
                 }
             },
