@@ -523,6 +523,23 @@ class ServerRepositoryTest {
             val result = create().restoreLastSession()
             assertTrue(result is RestoredSession.None)
         }
+
+    @Test
+    fun `the last person is read without signing anybody in`() =
+        runTest(testDispatcher) {
+            val repository = create()
+            every { mockMostRecentServerProvider.get() } returns MostRecentServer.ServerAndUser(serverId, server.url, userId, "token")
+            assertEquals(CurrentUser(server, user), repository.lastPerson())
+            every { mockMostRecentServerProvider.get() } returns MostRecentServer.ServerAndUser(serverId, server.url, UUID.randomUUID(), "token")
+            Assert.assertNull("no longer on this TV", repository.lastPerson())
+            for (nobody in listOf(MostRecentServer.None, MostRecentServer.Server(serverId, server.url))) {
+                every { mockMostRecentServerProvider.get() } returns nobody
+                Assert.assertNull(repository.lastPerson())
+            }
+            Assert.assertNull(repository.currentUser)
+            verify(exactly = 0) { mockApiClient.update(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { mockMostRecentServerProvider.save(any()) }
+        }
 }
 
 class TestMostRecentServerProvider : MostRecentServerProvider {
@@ -558,21 +575,4 @@ class TestMostRecentServerProvider : MostRecentServerProvider {
             is MostRecentServer.ServerAndUser -> MostRecentServer.Server(s.serverId, s.serverUrl)
         }
     }
-
-    @Test
-    fun `the last person is read without signing anybody in`() =
-        runTest(testDispatcher) {
-            val repository = create()
-            every { mockMostRecentServerProvider.get() } returns MostRecentServer.ServerAndUser(serverId, server.url, userId, "token")
-            assertEquals(CurrentUser(server, user), repository.lastPerson())
-            every { mockMostRecentServerProvider.get() } returns MostRecentServer.ServerAndUser(serverId, server.url, UUID.randomUUID(), "token")
-            Assert.assertNull("no longer on this TV", repository.lastPerson())
-            for (nobody in listOf(MostRecentServer.None, MostRecentServer.Server(serverId, server.url))) {
-                every { mockMostRecentServerProvider.get() } returns nobody
-                Assert.assertNull(repository.lastPerson())
-            }
-            Assert.assertNull(repository.currentUser)
-            verify(exactly = 0) { mockApiClient.update(any(), any(), any(), any()) }
-            coVerify(exactly = 0) { mockMostRecentServerProvider.save(any()) }
-        }
 }
