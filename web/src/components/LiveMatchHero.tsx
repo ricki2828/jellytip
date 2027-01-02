@@ -2,6 +2,7 @@
 // in the two team colours with big crests, a gold-on-red LIVE tag (never a score or clock), Watch / From kick-off / More and, with more
 // than one of his games live, ‹ › to cycle them. Fixtures carry no colours: they come from the match record (GET v1/sport/match/{id},
 // the in-match palette's source), cached per match and fetched at most 3 at a time; neutral until then or when the server has none.
+import { feedName } from "../lib/channelName";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { hasLiveTv, logoSrc } from "../api/iptv";
 import { refreshFixtures, useFixtures } from "../api/fixtures";
@@ -162,7 +163,7 @@ export function LiveMatchHero({ picks, nowSec, kicker, autoFocus, spoilers = fal
   const fromStart = w.ways.find((x) => x.kind === "catchup");
   const press = (path: string) => {
     if (place) logSportAt("watch", place);
-    if (w.skipped) flashNote(skippedNote(w.skipped));
+    if (w.skipped) flashNote(skippedNote(feedName(w.skipped)));
     go(path);
   };
   const wash = c.known ? `linear-gradient(90deg, ${blend(c.home, 0.85)} 0%, ${BASE} 46%, ${BASE} 54%, ${blend(c.away, 0.85)} 100%)` : BASE;

@@ -2,6 +2,7 @@
 // for a 4 h stream link, plays .ts through mpegts.js, .m3u8 through hls.js and files natively. A link answering 410
 // stale or 403 expired gets one fresh /play and a retry; 409 shows who holds the connection. Leaving tears the stream
 // down at once (the provider may allow a single connection).
+import { feedIn, plainName } from "../../lib/channelName";
 import { uid } from "../../api/jellyfin";
 import { iptvPlaceItem, placeKeeper } from "../../lib/channelPlaces";
 import { loginNow, useLoginHealth } from "../../api/loginHealth";
@@ -1838,7 +1839,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
               <div className="buttons others-list">
                 {extras!.alternates!.map((a, i) => (
                   <button key={a.id} className="btn small" data-nav onClick={() => switchAlt(i)}>
-                    {a.name} <FailNote id={a.id} />
+                    {feedIn(a.name, extras?.alternates ?? [])} <FailNote id={a.id} />
                   </button>
                 ))}
               </div>
@@ -1849,7 +1850,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       <PlayerNote />
       <div className="player-top">
         <BackArrow onClick={exit} />
-        <span className="player-title">{title}</span>
+        <span className="player-title">{target.channel && target.start == null ? plainName(title) : title}</span>
         {isLive && state.kind === "playing" && (extras?.replay ? <span className="iptv-live-pill replay">Replay</span> : <span className="iptv-live-pill">Live</span>)}
         {live_ok && isLive && <MatchInfoButton id={extras?.matchId} />}
         {live_ok && <FantasyChip matchId={guessedMatch ? undefined : extras?.matchId} active={isLive && !extras?.replay && state.kind === "playing" && !catchHold} reveal={revealClock.reveal} replay={revealClock.replay} />}
@@ -1974,7 +1975,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
       {findSubsOpen && subTarget && (
         <SubtitleSearchDialog
           itemId={subTarget.item}
-          title={title}
+          title={target.channel && target.start == null ? plainName(title) : title}
           subtitleLangs={langPrefs?.subtitleLangs}
           where="player"
           backend={subBackend}
@@ -2010,7 +2011,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
                   data-nav
                   onClick={() => go(livePath(a.id, a.name, switchExtras(extras!, a.id, { id: target.channel!, name: title })), true)}
                 >
-                  {a.name} <FailNote id={a.id} />
+                  {feedIn(a.name, extras?.alternates ?? [])} <FailNote id={a.id} />
                 </button>
               ))}
             </div>
@@ -2023,7 +2024,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           <div className="buttons">
             {extras!.alternates!.map((a, i) => (
               <button key={a.id} className="btn small" data-nav onClick={() => switchAlt(i)}>
-                {a.name} <FailNote id={a.id} />
+                {feedIn(a.name, extras?.alternates ?? [])} <FailNote id={a.id} />
               </button>
             ))}
             <button className="btn small ghost" data-nav onClick={() => setOthers(false)}>
@@ -2037,7 +2038,7 @@ function WebIptvPlayer({ target, title, resume = 0, extras: extrasIn, channelId,
           <span>{copy}</span>
           <button className="btn primary small" data-nav data-autofocus onClick={retryNow}>Retry now</button>
           {rec.phase === "stalled" && <button className="btn small" data-nav onClick={() => { quietUntil.current = Date.now() + QUIET_MS; }}>Keep waiting</button>}
-          {(rec.phase === "failed" || rec.phase === "denied" || rec.phase === "stalled") && (extras?.alternates ?? []).map((a) => <button key={a.id} className="btn small" data-nav onClick={() => go(livePath(a.id, a.name, switchExtras(extras ?? {}, a.id, { id: target.channel!, name: title })), true)}>Switch to {a.name} <FailNote id={a.id} /></button>)}
+          {(rec.phase === "failed" || rec.phase === "denied" || rec.phase === "stalled") && (extras?.alternates ?? []).map((a) => <button key={a.id} className="btn small" data-nav onClick={() => go(livePath(a.id, a.name, switchExtras(extras ?? {}, a.id, { id: target.channel!, name: title })), true)}>Switch to {feedIn(a.name, extras?.alternates ?? [])} <FailNote id={a.id} /></button>)}
           <button className="btn small" data-nav onClick={() => dispatchRef.current({ t: "cancel" })}>Back</button>
           <button className="btn small" data-nav onClick={reportStall}>Send diagnostics</button>
         </div>
@@ -2401,7 +2402,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
         r = await NativePlayer.open({
           openId,
           url: link.url,
-          title,
+          title: target.channel && target.start == null ? plainName(title) : title,
           mime: a.mime,
           live,
           growing: !live && !!a.growing,
@@ -2653,7 +2654,7 @@ function NativeIptvPlayer({ target, title, resume = 0, extras: extrasIn, channel
       )}
       <div className="player-top">
         <BackArrow onClick={exit} />
-        <span className="player-title">{title}</span>
+        <span className="player-title">{target.channel && target.start == null ? plainName(title) : title}</span>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 // Contract: ~/ai/plans/jellytip-sport-board.md. This file is the words, the order and the rules; pure, tested in
 // web/test/sportBoard.test.ts. What is live comes from the server's `state` and `sure`; the device clock makes the words, and
 // only fills the gap between a kick-off and the next answer (such a game says "On now", never "Live now").
+import { plainName } from "./channelName.ts";
 import { clock } from "./tonightTimeline.ts";
 import { partAt } from "./dayPart.ts";
 import { parseFailFor } from "./streamFail.ts";
@@ -345,8 +346,8 @@ export function channelLabel(g: BoardGame): string | null {
   if (!c || c.event) return null;
   const low = c.name.toLowerCase();
   if ([g.home, g.away].some((t) => t && low.includes(teamLabel(t, g.leagueKey).toLowerCase()))) return null;
-  const n = c.name.replace(/^[A-Z]{2,3}\s*[|:]\s*/, "").trim();
-  return n && n.length <= 28 && !/[|]/.test(n) ? n : null;
+  const n = plainName(c.name);
+  return n && n.length <= 28 && !n.includes("·") ? n : null;
 }
 const what = (g: BoardGame): string | null => g.stage ?? g.league;
 /** The line under a title on the Sport page. */

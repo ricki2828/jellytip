@@ -1,5 +1,6 @@
 // The sport board's pieces, shared by the Home row and the Sport page (screens/iptv/SportPage): a game's crests, card, line and
 // button, and the rule that nothing changes place under a finger or a keyboard focus. Words and order: lib/sportBoard.ts.
+import { feedName } from "../lib/channelName";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { logoSrc } from "../api/iptv";
 import { addReminder, removeReminder, useReminders } from "../api/reminderStore";
@@ -87,7 +88,7 @@ export function watchGame(g: BoardGame, surface: SportSurface): void {
     return go(path);
   }
   const p = pickPlayable(best, g.channels, nowS);
-  if (p.skipped) flashNote(skippedNote(p.skipped));
+  if (p.skipped) flashNote(skippedNote(feedName(p.skipped)));
   logGame("watch", g, surface);
   go(livePath(p.chosen.id, p.chosen.name, playExtras(g, p.chosen.id, nowS)));
 }

@@ -1,6 +1,7 @@
 // Phone app (native ExoPlayer activity) decisions, kept pure for tests (test/nativePhone.test.ts). The native player covers
 // the web app, so web cards that float over the web player (kick-off, full time) become short notes inside it, and a stream
 // the web player would retry is retried here too. Audit: ~/ai/state/jellytip-phone-gap-20261121.md.
+import { feedName } from "./channelName.ts";
 import { fxScoreText, fxTitle, pickChannel, type FxItem } from "./gameCentre.ts";
 import { kickoffHeadline, nextLine, type KickoffDue } from "./sportWow.ts";
 import { permanentReason } from "./streamRecovery.ts";
@@ -29,7 +30,7 @@ export function nativeRetryDelayMs(r: { httpStatus?: number; errorCode?: string;
 /** The kick-off card as a note in the native player: "Kick-off now: Arsenal v Spurs · Sky Sport 1". */
 export function kickoffNotice(d: KickoffDue, nowSec: number): string {
   const c = pickChannel(d.fixture, nowSec).channel;
-  return `${kickoffHeadline(d, nowSec)}: ${fxTitle(d.fixture)}${c ? ` · ${c.name}` : ""}`;
+  return `${kickoffHeadline(d, nowSec)}: ${fxTitle(d.fixture)}${c ? ` · ${feedName(c.name)}` : ""}`;
 }
 
 /**

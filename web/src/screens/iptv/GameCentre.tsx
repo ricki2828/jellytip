@@ -1,6 +1,7 @@
 // #/games: Game Centre. Followed teams' games from today and recent days, each with its ways to watch. Spoiler-safe by
 // default: no scores, results, art or programme descriptions; scores only behind a two-press reveal (or when "Show scores
 // (spoilers)" is on in Settings). Logic in lib/gameCentre.ts.
+import { feedName, plainName } from "../../lib/channelName";
 import { getSession } from "../../api/jellyfin";
 import { recPause, type RecPause } from "../../lib/recPause";
 import { failureMessage } from "../../lib/loadError";
@@ -123,8 +124,8 @@ function GameCard({ g, now, pref, shown, scoreLine, gate, onPress, remId, remBus
       <div className="gc-top">
         {w.phase === "live" && <span className="rec-chip rec">LIVE</span>}
         {g.league && <span className="gc-league">{g.league}</span>}
-        {g.channel && <span className="gc-league">{g.channel}</span>}
-        {chan && <ChannelLogo logo={chan.logo} name={chan.name} />}
+        {g.channel && <span className="gc-league">{feedName(g.channel)}</span>}
+        {chan && <ChannelLogo logo={chan.logo} name={plainName(chan.name)} />}
       </div>
       <Matchup title={g.title} home={fx?.home.name ?? null} away={fx?.away.name ?? null} homeLogo={fx?.home.logo} awayLogo={fx?.away.logo} />
       <p className="gc-note">{w.note}</p>
@@ -253,7 +254,7 @@ function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress
   const title = fxTitle(f);
   const canRec = !!w.recordOn && !recorded && !busy && !pause;
   // Sport events for the ranker (fire-and-forget): every way to watch is 'watch'; only setting a reminder counts, not clearing one
-  const press = (path: string) => { logSportAt("watch", place); if (w.skipped) flashNote(skippedNote(w.skipped)); go(path); }; // a channel that failed earlier is passed over, and we say so
+  const press = (path: string) => { logSportAt("watch", place); if (w.skipped) flashNote(skippedNote(feedName(w.skipped))); go(path); }; // a channel that failed earlier is passed over, and we say so
   const onRecord = () => { logSportAt("record", place); recordIt(); };
   const onRemind = () => { if (remId == null) logSportAt("remind", place); remindIt(); };
   const openInfo = () => { logSportAt("opened", place); openMatchInfo(f.matchId!); };
@@ -275,7 +276,7 @@ function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress
         {art.src && <LeagueBadge key={f.badge ?? ""} path={f.badge} className="gc-badge" />}
         {f.league && <span className="gc-league">{f.league}</span>}
         {f.stage && <span className="gc-league">{f.stage}</span>}
-        {best && <ChannelLogo logo={best.logo} name={best.name} />}
+        {best && <ChannelLogo logo={best.logo} name={plainName(best.name)} />}
       </div>
       <Matchup title={title} home={f.away ? f.home : null} away={f.away || null} homeLogo={f.homeLogo} awayLogo={f.awayLogo} />
       <p className="gc-note">{w.note}{best && <> <FailNote id={best.id} lastFail={best.lastFail} /></>}</p>
@@ -293,7 +294,7 @@ function FixtureCard({ f, place, rec, now, pref, shown, scoreLine, gate, onPress
         )}
         {w.recordOn && !recorded && !pause && (
           <button className="btn small" data-nav aria-disabled={busy || undefined} onClick={busy ? undefined : onRecord}>
-            {busy ? "Recording…" : `Record on ${w.recordOn.name}${w.recordOn.maybe ? " (may carry it)" : ""}`}
+            {busy ? "Recording…" : `Record on ${feedName(w.recordOn.name)}${w.recordOn.maybe ? " (may carry it)" : ""}`}
           </button>
         )}
         {!pref && w.phase !== "upcoming" && (
