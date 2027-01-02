@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.ui.detail.series.SeasonEpisodeIds
 import com.github.damontecres.wholphin.ui.nav.Destination
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -152,10 +153,14 @@ class IntentService
         /**
          * Jellytip: goes on with an internet TV film, episode or recording from another app on this TV, as OK on its Continue
          * Watching tile does: at the place saved for the person signed in now. When that can't be read nothing plays, because the
-         * player saves over it: the title's page opens. After prepare(), like a live channel link, and never for a kid.
+         * player saves over it: the title's page opens. `kind=page` only opens that page. After prepare(), like a live channel
+         * link, and only once the person is known to be a grown-up: right after a cold start that takes a moment.
          */
         private suspend fun parseResumeLink(intent: Intent): IntentResult {
-            if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) return IntentResult.NoOp
+            val kids = com.github.damontecres.wholphin.jellytip.kids.JellytipKids
+            val unknown = com.github.damontecres.wholphin.jellytip.kids.KidsRules.Unknown
+            val adult = com.github.damontecres.wholphin.jellytip.kids.KidsRules.Adult
+            if (withTimeoutOrNull(RULES_WAIT_MS) { kids.rulesFlow.first { it != unknown } } != adult) return IntentResult.NoOp
 
             fun q(key: String) = intent.data?.getQueryParameter(key)?.takeIf { it.isNotBlank() }
             val start = com.github.damontecres.wholphin.jellytip.iptv.IptvFilmStart
@@ -163,6 +168,7 @@ class IntentService
             val kind = q("kind")
             val series = q("series")
             val title = q("title").orEmpty()
+            if (kind == "page") return IntentResult.Target(listOf(Destination.JellytipIptvDetails(id = id, title = title)))
             val place =
                 when {
                     kind == "movie" -> start.placeOf(id)
@@ -170,8 +176,8 @@ class IntentService
                     kind == "recording" -> start.placeOfRecording(id)
                     else -> return IntentResult.NoOp
                 }
-            // The profile may have changed to a kid while the place was read
-            if (com.github.damontecres.wholphin.jellytip.kids.JellytipKids.active) return IntentResult.NoOp
+            // The profile may have changed while the place was read
+            if (kids.rulesFlow.value != adult) return IntentResult.NoOp
             if (place == null) {
                 val page = if (kind == "recording") null else Destination.JellytipIptvDetails(id = series ?: id, title = title, pick = true)
                 return IntentResult.Target(listOfNotNull(page), toast = start.UNREADABLE)
@@ -328,6 +334,7 @@ class IntentService
 
             const val ACTION_PLAYBACK = "com.github.damontecres.wholphin.PLAYBACK"
             const val ACTION_WATCH_LINK = "com.github.damontecres.wholphin.WATCH"
+            private const val RULES_WAIT_MS = 3_000L
             const val ACTION_RESUME_LINK = "com.github.damontecres.wholphin.RESUME"
         }
     }

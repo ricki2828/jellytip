@@ -628,6 +628,16 @@ class IntentServiceTest {
         }
 
     @Test
+    fun `a page link opens the title and plays nothing`() =
+        runTest {
+            setupAutoSignInUnprotected()
+            signedInAs(kid = false)
+            val result = intentService.parseIntent(resumeLink("kind=page&id=p%3As%3A1&title=A"))
+            assertIs<IntentResult.Target>(result)
+            assertEquals(listOf(Destination.JellytipIptvDetails(id = "p:s:1", title = "A")), result.destinations)
+        }
+
+    @Test
     fun `a resume link plays nothing when the place can't be read`() =
         runTest {
             setupAutoSignInUnprotected()
@@ -658,6 +668,8 @@ class IntentServiceTest {
             for (who in listOf("userId=$userId&serverId=$serverId", "userId=$userId", "serverId=$serverId")) {
                 assertEquals(who, IntentResult.NoOp, intentService.parseIntent(resumeLink("$movie&$who")))
             }
+            com.github.damontecres.wholphin.jellytip.kids.JellytipKids.clear()
+            for (link in listOf(movie, "kind=page&id=m&title=F")) assertEquals("not known yet: $link", IntentResult.NoOp, intentService.parseIntent(resumeLink(link)))
             signedInAs(kid = false)
             for (broken in listOf("kind=movie", "id=m", "kind=episode&id=e", "kind=other&id=m")) {
                 assertEquals(broken, IntentResult.NoOp, intentService.parseIntent(resumeLink(broken)))
