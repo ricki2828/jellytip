@@ -49,7 +49,7 @@ class IntentService
                 return IntentResult.NoOp
             }
 
-            // Jellytip: a live channel link never picks the profile (prepare() switches without asking for a PIN): normal app start
+            // Jellytip: a live channel link never picks the profile (else it could go from a kid to a grown-up without a PIN): normal app start
             val watchLink = action == ACTION_WATCH_LINK || action == "watch"
             if (watchLink && (intent.getStringParam(INTENT_USER_ID) != null || intent.getStringParam(INTENT_SERVER_ID) != null)) return IntentResult.NoOp
 
